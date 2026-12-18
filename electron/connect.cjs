@@ -1,4 +1,4 @@
-// The Mac app's connection to the Taskdesk service: retry timing, why it failed, and the page shown meanwhile.
+// The Mac app's connection to the Dreamshift service: retry timing, why it failed, and the page shown meanwhile.
 // Pure functions (no Electron), tested in connect.test.cjs. Texts in the person's language (i18n.cjs).
 const { t: L, esc, getLang } = require('./i18n.cjs');
 
@@ -14,7 +14,7 @@ const SETUP_URL = 'taskdesk-setup://open';
  *  main.cjs opens the demo (web/demo.html: the app with sample tasks, answered in the page) and goes back from it. */
 const DEMO_URL = 'taskdesk-demo://open';
 const DEMO_LEAVE_URL = 'taskdesk-demo://leave';
-/** The start page's "Taskdesk Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
+/** The start page's "Dreamshift Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
 const { OPEN_URL: CLOUD_URL } = require('./cloudpage.cjs');
 
 /**
@@ -65,33 +65,34 @@ function isLocal(url) {
  */
 function reasonOf({ url, online, status = null, mesh = false }) {
   if (status) return { kind: 'error', status };
-  // A server on the Taskdesk network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
+  // A server on the Dreamshift network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
   if (isLocal(url) && !mesh) return { kind: 'starting' };
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
 
 const TEXT = {
-  connecting: { title: 'Connecting to Taskdesk…', body: '' },
-  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
+  connecting: { title: 'Connecting to Dreamshift…', body: '' },
+  starting: { title: 'Starting Dreamshift…', body: 'The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.' },
   // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
-  // the invite link the server's setup ended with (docs/deploy.md). (A tailnet address still works until the Tailscale code goes, TAS-298.)
+  // the invite link the server's setup ended with (docs/deploy.md): the app joins only with a taskdesk://join code.
+  // A server address saved before (no `mesh` entry) that does not answer offers the same field (`change`).
   noservice: {
-    title: 'Connect to your Taskdesk server',
-    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
+    title: 'Connect to your Dreamshift server',
+    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Dreamshift network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
-  // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
+  // A server on the Dreamshift network (docs/mesh.md): the app's own helper connects.
   meshdown: {
-    title: 'Can’t reach the Taskdesk server',
-    body: 'Your network is on, but the server does not answer over the Taskdesk network. Your chats keep running on the server.',
+    title: 'Can’t reach the Dreamshift server',
+    body: 'Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.',
   },
-  joining: { title: 'Connecting to the Taskdesk network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
-  offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your chats keep running on the server.' },
+  joining: { title: 'Connecting to the Dreamshift network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
+  offline: { title: 'You are offline', body: 'Dreamshift connects again by itself when your network is back. Your chats keep running on the server.' },
   unreachable: {
-    title: 'Can’t reach the Taskdesk server',
-    body: 'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your chats keep running on the server.',
+    title: 'Can’t reach the Dreamshift server',
+    body: 'Your network is on, but the server does not answer. Your chats keep running on the server.',
   },
-  error: { title: 'The Taskdesk server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
+  error: { title: 'The Dreamshift server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
 };
 
 function textOf(state) {
@@ -117,17 +118,17 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
   // error words, no Retry and no server offer yet; only when it takes longer the help and the second choice show.
   const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
   // It says what runs: on a new computer the first start of the service takes longer (#1284).
-  if (calm) body = L('The Taskdesk service on this computer is starting. The first start can take up to a minute.');
-  // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
+  if (calm) body = L('The Dreamshift service on this computer is starting. The first start can take up to a minute.');
+  // The check names the exact cause (no internet, DNS, refused, a firewall, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
-    body = `${net.hint} ${L('Taskdesk connects again by itself. Your chats keep running on the server.')}`;
+    body = `${net.hint} ${L('Dreamshift connects again by itself. Your chats keep running on the server.')}`;
   }
   let host = url;
   try {
     host = new URL(url).host;
   } catch {}
-  // On the Taskdesk network the page names the server, not the proxy's address on this computer.
+  // On the Dreamshift network the page names the server, not the proxy's address on this computer.
   if (mesh) host = String(mesh.target || '').replace(/:80$/, '');
   return {
     kind: reason.kind,
@@ -138,7 +139,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
     mac,
     // The field for the invite link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
-    // Server › Add Server… (or the welcome tour's "Taskdesk is already on it", both call changeServer), or opened an invite link.
+    // Server › Add Server… (or the welcome tour's "Dreamshift is already on it", both call changeServer), or opened an invite link.
     // Otherwise the app shows its own local service.
     ask: ask ?? ((!mac && !selfService) || changing),
     // Add Server… can be left again: Cancel goes back to the server this app showed.
@@ -166,7 +167,7 @@ function offlinePage(state) {
     works: L('works'), fails: L('fails'), skip: L('not checked'), starting: L('Starting…'), connecting: L('Connecting…'),
     again: L('Trying again in {n} s'), attempt: L('attempt {n}'),
   }).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Taskdesk</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Dreamshift</title><style>
   :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
   @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
@@ -195,7 +196,7 @@ function offlinePage(state) {
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
-  /* Waiting text shimmers, as everywhere in Taskdesk (docs/ui.md, "Loading and motion"): no spinner. */
+  /* Waiting text shimmers, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
   .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
   @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
   button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
@@ -224,13 +225,13 @@ function offlinePage(state) {
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Taskdesk server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Dreamshift server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
-  <div id="cl" hidden><p class="alt">${h('Or let Taskdesk run the server for you, with a Taskdesk Cloud plan.')}</p><button id="clb" type="button" class="alt-btn" title="${h('Sign in to Taskdesk Cloud, the hosted version, and connect to the server it runs for you (C)')}">${h('Taskdesk Cloud (hosted)')}<kbd>C</kbd></button></div>
-  <div id="dm" hidden><p class="alt">${h('Just looking? Try Taskdesk with sample chats first, no server needed.')}</p><button id="dmb" type="button" class="alt-btn" title="${h('Try Taskdesk with sample chats. Nothing leaves this computer (D)')}">${h('Try the demo')}<kbd>D</kbd></button></div>
+  <div id="cl" hidden><p class="alt">${h('Or let Dreamshift run the server for you, with a Dreamshift Cloud plan.')}</p><button id="clb" type="button" class="alt-btn" title="${h('Sign in to Dreamshift Cloud, the hosted version, and connect to the server it runs for you (C)')}">${h('Dreamshift Cloud (hosted)')}<kbd>C</kbd></button></div>
+  <div id="dm" hidden><p class="alt">${h('Just looking? Try Dreamshift with sample chats first, no server needed.')}</p><button id="dmb" type="button" class="alt-btn" title="${h('Try Dreamshift with sample chats. Nothing leaves this computer (D)')}">${h('Try the demo')}<kbd>D</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server with its invite link or address')}">${h('Change server')}<kbd>S</kbd></button></div>
-  <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
+  <div id="s2" hidden><p class="alt">${h('Dreamshift runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>${h('Still stuck?')}</summary>${h('Restart the service in Terminal:')}<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -294,7 +295,7 @@ function mayRetry({ loading, waiting, changing }) {
 
 // A blank window at start (no internet yet, a network that is still coming up): three ways the window could stay an
 // empty page instead of saying what is wrong. Each one now ends on the start page above, which retries by itself.
-/** The Taskdesk network's helper waits up to a minute for its control server; the window waits this long for it. */
+/** The Dreamshift network's helper waits up to a minute for its control server; the window waits this long for it. */
 const MESH_WAIT_MS = 10_000;
 /** How long one load of the server's page may take before the start page shows again: 10 s at first (a hang must
  *  not leave an empty window), longer on later tries so a slow but working line still gets the whole page in. */
@@ -322,7 +323,7 @@ function afterLoad({ drawn = 0, live = false, elapsed = 0 } = {}) {
 }
 
 /** Whether a failed load runs the network check (netcheck.cjs) so the page can say which side is down. A gateway
- *  error of the Taskdesk network's own proxy (502–504) means the server did not answer through it, not that it broke. */
+ *  error of the Dreamshift network's own proxy (502–504) means the server did not answer through it, not that it broke. */
 function wantsNetCheck(reason, mesh = false) {
   if (reason.kind === 'unreachable' || reason.kind === 'offline') return true;
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));

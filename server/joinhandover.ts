@@ -1,8 +1,8 @@
 // The move from the person's computer to their new server (the join, electron/joinhandover.cjs): the desktop app ran
-// Taskdesk on this computer first (the local service: the welcome tour, the setup session, connectors), then the setup
+// Dreamshift on this computer first (the local service: the welcome tour, the setup session, connectors), then the setup
 // session helped set up a server of the person's own and the app joined it. Before the app opens the server, it reads
 // what the person set up here (`GET /api/join-handover/bundle` on the local service) and hands it to the server
-// (`POST /api/join-handover`, as the person over the Taskdesk network), so the server does not start from zero:
+// (`POST /api/join-handover`, as the person over the Dreamshift network), so the server does not start from zero:
 //
 //   name, settings     the person's name (on a shared server into people.json) and their own settings (language,
 //                      features, how Automatic picks, voice, memory mode, context size, …)
@@ -71,7 +71,7 @@ const MAX_ALL = 600_000;
 const cut = (s: unknown, n = MAX_TEXT) => (typeof s === 'string' ? (s.length > n ? `${s.slice(0, n)}…` : s) : '');
 
 /** The setup session's chat as it moves: the person's messages, the agent's text, cards (as answered) and done
- *  reports; no tool calls (they name this computer's files), no hidden (rewound) rows, no cards Taskdesk itself made. The newest at most MAX_EVENTS,
+ *  reports; no tool calls (they name this computer's files), no hidden (rewound) rows, no cards Dreamshift itself made. The newest at most MAX_EVENTS,
  *  the person's first message always kept (the goal). Pure. */
 export function movedEvents(events: ChatEvent[]): MovedEvent[] {
   const out: MovedEvent[] = [];
@@ -79,7 +79,7 @@ export function movedEvents(events: ChatEvent[]): MovedEvent[] {
     if (ev.hidden) continue;
     if (ev.kind === 'user' && ev.text.trim()) out.push({ kind: 'user', text: cut(ev.text) });
     else if (ev.kind === 'assistant' && ev.text.trim()) out.push({ kind: 'assistant', text: cut(ev.text) });
-    // Taskdesk's own cards (a bug report offer, a split or merge proposal) belong to that computer's task, not the chat.
+    // Dreamshift's own cards (a bug report offer, a split or merge proposal) belong to that computer's task, not the chat.
     else if (ev.kind === 'ask' && !ev.proposal && ev.question.trim())
       out.push({ kind: 'ask', question: cut(ev.question, 2000), ...(ev.context ? { context: cut(ev.context, 4000) } : {}), options: (ev.options ?? []).slice(0, 12).map((o) => ({ label: cut(o.label, 200), ...(o.description ? { description: cut(o.description, 500) } : {}) })) });
     else if (ev.kind === 'done' && ev.summary.trim()) out.push({ kind: 'done', summary: cut(ev.summary, 8000) });
@@ -102,7 +102,7 @@ export function movedSettings(s: Record<string, unknown>): Bundle['settings'] {
 
 /** The tour on the server after the move: the computer's marks where the server has none. Finished only when it was
  *  finished on either side: a person who joined from the desktop app's first screen (before its tour ran) gets the
- *  server's own tour (name, how they use Taskdesk, the model). Pure. */
+ *  server's own tour (name, how they use Dreamshift, the model). Pure. */
 export function mergedTour(here: Tour, there: Bundle['tour'], now = Date.now()): Tour {
   const marks: Tour['marks'] = { ...here.marks };
   for (const [k, m] of Object.entries(there?.marks ?? {})) {
@@ -142,7 +142,7 @@ export function mergedItems(here: Stored, there: Bundle['items']): Stored {
 export function checkBundle(b: unknown): Bundle | string {
   if (!b || typeof b !== 'object') return 'bundle: an object';
   const o = b as Record<string, unknown>;
-  if (o.v !== BUNDLE_V) return `bundle.v must be ${BUNDLE_V} (update Taskdesk on your computer or on the server)`;
+  if (o.v !== BUNDLE_V) return `bundle.v must be ${BUNDLE_V} (update Dreamshift on your computer or on the server)`;
   if (typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(o.id)) return 'bundle.id: 8 to 64 letters, digits, - or _';
   const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
   const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -158,7 +158,7 @@ export function checkBundle(b: unknown): Bundle | string {
     tour: obj(o.tour) ? (o.tour as Bundle['tour']) : null,
     onboardedAt: typeof o.onboardedAt === 'number' ? o.onboardedAt : null,
     items: obj(o.items) ? (o.items as Bundle['items']) : null,
-    task: task && Array.isArray(task.events) ? { title: str(task.title, 120) || 'Set up Taskdesk', events: movedEvents(task.events as ChatEvent[]) } : null,
+    task: task && Array.isArray(task.events) ? { title: str(task.title, 120) || 'Set up Dreamshift', events: movedEvents(task.events as ChatEvent[]) } : null,
     logins: { claude: str(logins.claude, 200) || null, github: str(logins.github, 100) || null },
     claudeTokens: claudeTokensOf(o.claudeTokens),
     kit: obj(o.kit),
@@ -210,7 +210,7 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
   const lines = [
     `Moved from ${o.from} to this server: the setup session goes on here where it stopped.`,
     '',
-    `[Taskdesk: ${who} set up Taskdesk on ${o.from} first; that setup session helped set up this server, and the desktop app has joined it. Taskdesk moved the setup over: this is the same setup session, now on the server, with the chat so far. The welcome tour counts as done here: never start it again and never ask ${who} again for what the chat already settled (the name, how they use Taskdesk, the choices on the cards).`,
+    `[Dreamshift: ${who} set up Dreamshift on ${o.from} first; that setup session helped set up this server, and the desktop app has joined it. Dreamshift moved the setup over: this is the same setup session, now on the server, with the chat so far. The welcome tour counts as done here: never start it again and never ask ${who} again for what the chat already settled (the name, how they use Dreamshift, the choices on the cards).`,
     `What came over: ${o.result.moved.length ? o.result.moved.join('; ') : 'nothing besides the chat'}.${o.result.failed.length ? ` Did not come over: ${o.result.failed.join('; ')} (offer Import from your computer for it, \`POST /api/import-computer/open\`).` : ''}`,
     `${o.from} stays linked: it is a place agents can use when ${who} allows it. Chats so far stay on ${o.from}; new chats run here.`,
   ];
@@ -220,11 +220,11 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
   if (claude && !o.claudeReady) sign.push(`Claude${claude.account ? ` (${claude.account})` : ''}: its login belongs to ${o.from} and is not copied (a shared login would sign the other machine out). ${who} adds it here once: ⇧A › Add account (the server's own sign-in, POST /api/accounts/add).`);
   if (gh && !o.githubReady) sign.push(`GitHub${gh.account ? ` (${gh.account})` : ''}: the same reason; put \`taskdesk github login\` on a command card (a one-time code at github.com/login/device), as the github item says.`);
   if (sign.length && o.signInCard)
-    lines.push(`Sign-ins: Taskdesk itself puts one card "Connect … on your server" into this chat with the links (Claude, GitHub). Never repeat it or add another card for them; once they are in, go on. Only when that card is closed as failed, offer the missing one: ${sign.join(' ')}`);
+    lines.push(`Sign-ins: Dreamshift itself puts one card "Connect … on your server" into this chat with the links (Claude, GitHub). Never repeat it or add another card for them; once they are in, go on. Only when that card is closed as failed, offer the missing one: ${sign.join(' ')}`);
   else if (sign.length) lines.push(`Sign in again on this server, say it to ${who} in one line each, no more: ${sign.join(' ')}`);
   if (o.security)
     lines.push(
-      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Taskdesk needs, every other way in only over ${who}'s private network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (closing public SSH is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Taskdesk's card for it up; on the Taskdesk network, suggest closing public SSH once ${who} has tested the SSH command in Settings › Environments › Taskdesk network), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
+      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Dreamshift needs, every other way in only over the Dreamshift network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (closing public SSH is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Dreamshift's card for it up; suggest closing public SSH once ${who} has tested the SSH command in Settings › Environments › Dreamshift network), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
     );
   lines.push(`Then go on with the open items below, starting with a short "We're on your server now" in ${who}'s language.]`);
   return lines.join('\n');

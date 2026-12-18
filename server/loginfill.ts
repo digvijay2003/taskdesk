@@ -1,4 +1,4 @@
-// Types a login into a tab over CDP (website logins, sitelogins.ts): of the server browser through Taskdesk's own mux client,
+// Types a login into a tab over CDP (website logins, sitelogins.ts): of the server browser through Dreamshift's own mux client,
 // or of the person's own Chrome through the extension bridge (chromebridge.ts bridgeFill). It
 // attaches to the tab, makes an isolated world in its main frame (the page's scripts cannot see it or its source)
 // and calls one function there with the values as an argument. That function checks the page's own address again

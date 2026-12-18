@@ -1,0 +1,69 @@
+{
+  "$doc": "Shared v0.6.0 rebrand reveal state machine cases. Run on web (web/brand.test.ts), iOS (BrandRevealTests.swift), and Android (BrandRevealTest.kt).",
+  "cases": [
+    {
+      "name": "existing user before reveal starts as Taskdesk and plays reveal",
+      "existingUser": true,
+      "revealed": false,
+      "override": null,
+      "brand": "taskdesk",
+      "showReveal": true
+    },
+    {
+      "name": "existing user after reveal stays Dreamshift without reveal",
+      "existingUser": true,
+      "revealed": true,
+      "override": null,
+      "brand": "dreamshift",
+      "showReveal": false
+    },
+    {
+      "name": "fresh install starts directly as Dreamshift without reveal",
+      "existingUser": false,
+      "revealed": false,
+      "override": null,
+      "brand": "dreamshift",
+      "showReveal": false
+    },
+    {
+      "name": "fresh install marked revealed stays Dreamshift without reveal",
+      "existingUser": false,
+      "revealed": true,
+      "override": null,
+      "brand": "dreamshift",
+      "showReveal": false
+    },
+    {
+      "name": "debug override reveal forces pre-reveal Taskdesk with overlay even when revealed",
+      "existingUser": true,
+      "revealed": true,
+      "override": "reveal",
+      "brand": "taskdesk",
+      "showReveal": true
+    },
+    {
+      "name": "debug override reveal forces reveal on fresh install too",
+      "existingUser": false,
+      "revealed": false,
+      "override": "reveal",
+      "brand": "taskdesk",
+      "showReveal": true
+    },
+    {
+      "name": "debug override taskdesk shows pre-reveal Taskdesk without overlay",
+      "existingUser": true,
+      "revealed": true,
+      "override": "taskdesk",
+      "brand": "taskdesk",
+      "showReveal": false
+    },
+    {
+      "name": "debug override dreamshift shows post-reveal Dreamshift without overlay",
+      "existingUser": true,
+      "revealed": false,
+      "override": "dreamshift",
+      "brand": "dreamshift",
+      "showReveal": false
+    }
+  ]
+}

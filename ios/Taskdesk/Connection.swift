@@ -2,7 +2,7 @@ import Foundation
 
 /// The phone apps' request rule (docs/mesh.md, "Requests and the connection"; the same rule as Android's
 /// api/ConnectionRules.kt, both run every case of web/connection.cases.json): after a request got no answer, whether it
-/// goes out again, after how long, and whether the Taskdesk network's node starts again first. A request waits for its
+/// goes out again, after how long, and whether the Dreamshift network's node starts again first. A request waits for its
 /// answer up to `budget` (a read 20 s, a send 30 s) before the app says the server cannot be reached.
 enum ConnectionRules {
     enum Failure: String {
@@ -62,11 +62,11 @@ enum ConnectionRules {
         case .cannotConnectToHost: return .refused
         case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive: return .noNetwork
         case .cannotFindHost, .dnsLookupFailed: return .unreachable
-        default: return .noAnswer // timedOut, networkConnectionLost, cancelled (API.resetConnections), …
+        default: return .noAnswer // timedOut, networkConnectionLost, cancelled, …
         }
     }
 
-    /// A 502 of the Taskdesk network's own proxy (meshclient ErrorHeader): "unreachable" when nothing went out.
+    /// A 502 of the Dreamshift network's own proxy (meshclient ErrorHeader): "unreachable" when nothing went out.
     static func failure(ofProxyAnswer header: String?) -> Failure { header == "unreachable" ? .unreachable : .noAnswer }
 }
 

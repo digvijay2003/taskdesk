@@ -1,0 +1,15 @@
+# Server Security's broker (scripts/server/broker.mjs run): checks each request in @DATA@/security/requests/ against
+# its fixed list of actions, the settings and root's own scan, does what passes, and logs every request with who asked
+# and how to undo it in /var/lib/taskdesk-security/actions.jsonl. Started by taskdesk-security-broker.path. Installed
+# by scripts/install-server.sh with the deploy checkout and the data folder filled in.
+[Unit]
+Description=Taskdesk Server Security broker
+Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/docs/server-security.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Environment=TASKDESK_SECURITY_TRUST_PERSON=@TRUST_PERSON@
+ExecStart=/usr/bin/env node @CHECKOUT@/scripts/server/broker.mjs run --data @DATA@
+TimeoutStartSec=45min

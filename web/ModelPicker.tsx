@@ -1,4 +1,4 @@
-// The model picker, built like T3 Code's (MIT; spec in docs) in Taskdesk's look: a bar of provider icons on top with ♥ Favorites, search over every
+// The model picker, built like T3 Code's (MIT; spec in docs) in Dreamshift's look: a bar of provider icons on top with ♥ Favorites, search over every
 // model, ⌘1–⌘9, "Show more", and, docked under the reply box or in New task, the Reasoning column for the picked model
 // and a bottom bar with Speed and Ultracode). One picker for every place that picks a model: the reply box's trigger
 // (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service
@@ -14,7 +14,7 @@ import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nex
 import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
-import { Badge, Chip, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
+import { Badge, Chip, Count, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
 import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
@@ -111,6 +111,7 @@ export function ModelPicker({
   focusEffort,
   autoMode,
   onAutoMode,
+  loading,
 }: {
   models: Model[];
   providers: ProviderStatus[];
@@ -136,9 +137,14 @@ export function ModelPicker({
    *  column shows Economy, Balanced and Quality while Automatic is picked. */
   autoMode?: RouteMode;
   onAutoMode?: (m: RouteMode, was: RouteMode) => void;
+  /** Models or providers still coming in (a page that loads them itself, like Settings › AI providers): the list
+   *  shows shimmer rows under the ones it has, so it never looks complete while more will appear. Default: until
+   *  the shared model list has loaded. */
+  loading?: boolean;
 }) {
   const tr = useT();
   const { loaded: modelsLoaded } = useModels();
+  const busy = loading ?? !modelsLoaded;
   const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
   // A task on one of an agent's accounts (`codex-3`) picks within its agent (provideraccount.ts); picking the agent keeps the account.
   const agentId = isAutoPick(given) ? given.provider : agentIdOf(given.provider, providers);
@@ -257,7 +263,7 @@ export function ModelPicker({
                   : [p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ')}
                 onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
                 <Logo kind={logoKey(p)} size={18} />
-                {tags.get(p.id) && <span className="mp-rail-tag">{tags.get(p.id)}</span>}
+                {tags.get(p.id) && <Count size="compact" tone="strong" className="mp-rail-tag" n={tags.get(p.id)} />}
               </Btn>
             ))}
           </div>
@@ -298,8 +304,8 @@ export function ModelPicker({
               }}
             />
           <div className="mp-list" ref={list} role="listbox">
-            {rows.length === 0 && !modelsLoaded && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
-            {rows.length === 0 && modelsLoaded && (q.trim()
+            {rows.length === 0 && busy && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
+            {rows.length === 0 && !busy && (q.trim()
               ? <SearchEmpty query={q} things={tr('models')} onClear={() => setQ('')} />
               : <div className="mp-empty">{tab === FAV ? tr('No favorites yet') : tr('No models found')}</div>)}
             {rows.map((r, i) => {
@@ -333,6 +339,8 @@ export function ModelPicker({
                 </div>
               );
             })}
+            {/* More still coming in: shimmer under the rows we have, never a list that looks finished. */}
+            {rows.length > 0 && busy && <ModelPickerSkeleton rows={2} label={tr('Loading…')} />}
           </div>
           {notReady && !q && (
             <div className="mp-notice">

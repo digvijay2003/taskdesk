@@ -1,5 +1,5 @@
 // Sealed connector credentials (lib/credseal.mjs) and the gateway's sealed calls (lib/gateway.mjs sealedCall): the
-// clear copies go once Taskdesk sealed them, the export carries what the approving device refreshes with, an approval
+// clear copies go once Dreamshift sealed them, the export carries what the approving device refreshes with, an approval
 // brings only the access token that device minted, and nothing of it stays on disk after the approval.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -62,7 +62,7 @@ test('export, drop only what was sealed, import back; GitHub and phone-held ones
   assert.equal((fs.statSync(path.join(dir, 'ms365', 'token-cache.json')).mode & 0o777).toString(8), '600')
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'gateway-logins.json'), 'utf8')).linear.accessToken, 'A1')
   assert.throws(() => cs.importCred('ms', ms, { v: 9 }, { dir }), /Not a connector credential/)
-  // A file with no place in the connector any more: nothing is written, Taskdesk keeps it sealed.
+  // A file with no place in the connector any more: nothing is written, Dreamshift keeps it sealed.
   assert.throws(() => cs.importCred('ms', { ...ms, env: {} }, b, { dir }), /changed since its sign-in was sealed/)
 })
 
@@ -194,7 +194,7 @@ test('a sealed local connector: free list from the kept one, calls only with the
     const refused = await (await post(url, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mail', arguments: {} } })).json()
     assert.match(refused.error.message, /Asks you/)
     const headers = { 'x-taskdesk-grant': 'grant_seal01', 'x-taskdesk-grant-token': 'grant-token-0123456789', 'x-taskdesk-grant-mode': 'write', 'x-taskdesk-grant-expires': String(Date.now() + 60_000) }
-    // The approval's headers alone (the gateway restarted, say): Taskdesk is told to send the credential again.
+    // The approval's headers alone (the gateway restarted, say): Dreamshift is told to send the credential again.
     const missing = await (await post(url, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
     assert.equal(missing.error.code, gw.CRED_MISSING)
     const cred = { v: 1, minted: { accessToken: 'AT-one', expiresAt: Date.now() + 3600_000, scope: 's1 s2', account: 'me@example.com' }, keys: { G_KEY: 'k1' } }
@@ -209,20 +209,20 @@ test('a sealed local connector: free list from the kept one, calls only with the
     assert.ok(got.file.endsWith('/me@example.com.json'))
     assert.ok(!got.file.startsWith(dir), 'the token file is in the approval folder, not in the kit folder')
     assert.deepEqual(JSON.parse(got.keys), { G_KEY: 'k1' })
-    // The device refreshed (a new token from Taskdesk): a new server with it, the old folder goes.
+    // The device refreshed (a new token from Dreamshift): a new server with it, the old folder goes.
     await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred: { ...cred, minted: { ...cred.minted, accessToken: 'AT-two' } }, until: Date.now() + 7200_000 })
     const got2 = JSON.parse((await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()).result.content[0].text)
     assert.equal(got2.content.token, 'AT-two')
     assert.notEqual(got2.pid, got.pid)
     await until('the first token\'s folder goes', () => !fs.existsSync(got.file))
-    // Its token ends within two minutes: not passed on, Taskdesk gets a new one first.
+    // Its token ends within two minutes: not passed on, Dreamshift gets a new one first.
     await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred: { ...cred, minted: { ...cred.minted, accessToken: 'AT-three', expiresAt: Date.now() + 60_000 } }, until: Date.now() + 7200_000 })
     const ends = await (await post(url, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
     assert.equal(ends.error.code, gw.MINT_NEEDED)
     // A credential of before (the whole sign-in, no minted token) is refused: the device must mint.
     await post(`${u}/grant`, { id: 'grant_seal05', token: 'grant-token-0123456789', name: 'outlook', cred: { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'T1' }] }, until: Date.now() + 60_000 })
     const old = await (await post(`${u}/mcp/outlook`, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'mail', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal05' })).json()
-    assert.match(old.error.message, /Update the Taskdesk app/)
+    assert.match(old.error.message, /Update the Dreamshift app/)
     // Microsoft: the token in MS365_MCP_OAUTH_TOKEN, nothing else.
     await post(`${u}/grant`, { id: 'grant_seal06', token: 'grant-token-0123456789', name: 'outlook', cred: { v: 1, minted: { accessToken: 'MS-AT', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
     const msr = JSON.parse((await (await post(`${u}/mcp/outlook`, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'mail', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal06' })).json()).result.content[0].text)
@@ -263,11 +263,11 @@ test('a sealed remote connector signs in with the approval\'s login only', async
     const other = await (await post(`${u}/mcp/remote`, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'x', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal04' })).json()
     assert.match(other.error.message, /changed since its sign-in was sealed/)
     assert.equal(seen.length, 1)
-    // The approval ends: Taskdesk tells the gateway, which drops the credential at once.
+    // The approval ends: Dreamshift tells the gateway, which drops the credential at once.
     await post(`${u}/grant`, { id: 'grant_seal02', drop: true })
     const gone = await (await post(`${u}/mcp/remote`, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'x', arguments: {} } }, headers)).json()
     assert.equal(gone.error.code, gw.CRED_MISSING)
-    // A new sign-in in the clear (Sign in again, before Taskdesk seals it): used as usual, no credential needed.
+    // A new sign-in in the clear (Sign in again, before Dreamshift seals it): used as usual, no credential needed.
     fs.writeFileSync(path.join(dir, 'gateway-logins.json'), JSON.stringify({ remote: { clientId: 'c', accessToken: 'AT-clear' } }))
     const clear = await post(`${u}/mcp/remote`, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'x', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal03' })
     assert.equal(clear.status, 200)

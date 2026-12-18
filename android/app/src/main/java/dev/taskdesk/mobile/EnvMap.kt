@@ -7,8 +7,8 @@ import kotlin.math.ceil
 /**
  * Settings › Environments (ui/DevicesScreen.kt, ui/EnvMapView.kt): the pure parts, a port of web/envmap.ts. The web
  * (envmap.test.ts), the iPhone (EnvMapTests) and EnvMapTest run the same cases, web/envmap.cases.json: change them
- * together. One list of every machine the person has: the server, their computers and phones on the Taskdesk network,
- * and the machines agents reach over SSH. The map centres the Taskdesk service host inside the network area. An SSH
+ * together. One list of every machine the person has: the server, their computers and phones on the Dreamshift network,
+ * and the machines agents reach over SSH. The map centres the Dreamshift service host inside the network area. An SSH
  * environment sits outside it with an "SSH" line. The list under the map groups the same devices. Kinds, states and
  * places are the web's words ("server", "working", "net", …), so the cases compare as they are.
  */
@@ -20,8 +20,8 @@ object EnvMap {
     data class Client(val kind: String, val name: String)
 
     /**
-     * `hub`: what the place "mac" (the service this app talks to) is: "me" (Taskdesk on this device; never on a phone),
-     * "server" or "computer" (a computer's own Taskdesk the phone is paired with). `hubName`: its name while there is no
+     * `hub`: what the place "mac" (the service this app talks to) is: "me" (Dreamshift on this device; never on a phone),
+     * "server" or "computer" (a computer's own Dreamshift the phone is paired with). `hubName`: its name while there is no
      * place for it yet.
      */
     data class EnvInput(
@@ -57,6 +57,10 @@ object EnvMap {
         val ssh: String? = null,
         val host: String? = null,
         val lastSeen: String? = null,
+        /** Free memory there in MB (a place that answered), for the row's number column. */
+        val memMb: Double? = null,
+        /** Why a place cannot be reached: the red line under its name. */
+        val error: String? = null,
     )
 
     private const val AUTO = "auto"
@@ -66,6 +70,8 @@ object EnvMap {
     private val Place.ok: Boolean get() = status?.ok != false
     private val Place.taskCount: Int get() = tasks ?: 0
     private val Place.sshHost: String? get() = ssh?.takeIf { it.isNotEmpty() }
+    private fun Place.memOf(): Double? = if (ok) status?.memAvailableMb else null
+    private fun Place.errOf(): String? = if (ok) null else status?.error ?: ""
     private fun placeState(p: Place): String = if (!p.ok) "offline" else if (p.taskCount > 0) "working" else "online"
 
     /** Every machine once, in the list's order: servers, computers, phones, SSH environments; this device first in its group. */
@@ -83,14 +89,14 @@ object EnvMap {
         val hub = EnvDevice(
             id = "place:$HUB", kind = if (input.hub == "server") "server" else "computer", name = hubName,
             state = hubPlace?.let(::placeState) ?: "online", tasks = hubPlace?.taskCount ?: 0, me = input.hub == "me",
-            isDefault = hubPlace?.default == true, place = HUB,
+            isDefault = hubPlace?.default == true, place = HUB, memMb = hubPlace?.memOf(), error = hubPlace?.errOf(),
             server = if (asServer) current!!.id else null,
             host = if (asServer) current!!.host.takeIf { it.isNotEmpty() && it != hubName } else null,
         )
         out += hub
-        for (p in others) out += EnvDevice(id = "place:${p.id}", kind = "server", name = p.name, place = p.id, isDefault = p.default, state = placeState(p), tasks = p.taskCount)
+        for (p in others) out += EnvDevice(id = "place:${p.id}", kind = "server", name = p.name, place = p.id, isDefault = p.default, state = placeState(p), tasks = p.taskCount, memMb = p.memOf(), error = p.errOf())
 
-        // The person's devices on the Taskdesk network; one that is their computer running tasks is that place, once.
+        // The person's devices on the Dreamshift network; one that is their computer running tasks is that place, once.
         val used = mutableSetOf<String>()
         for (m in input.devices) {
             val p = m.place?.takeIf { it.isNotEmpty() }?.let { id -> own.find { it.id == id } }
@@ -102,7 +108,7 @@ object EnvMap {
                 me = m.self == true && !hub.me,
                 netName = m.name.takeIf { it.isNotEmpty() && it != name },
                 lastSeen = if (m.online) null else m.lastSeen,
-                place = p?.id, linked = p?.mac == true, isDefault = p?.default == true, tasks = p?.taskCount ?: 0,
+                place = p?.id, linked = p?.mac == true, isDefault = p?.default == true, tasks = p?.taskCount ?: 0, memMb = p?.memOf(), error = p?.errOf(),
                 state = if (!m.online) "offline" else if (p != null && p.taskCount > 0) "working" else "online",
             )
         }
@@ -113,6 +119,7 @@ object EnvMap {
             out += EnvDevice(
                 id = "place:${p.id}", kind = if (ssh != null) "ssh" else "computer", name = p.name, place = p.id, linked = p.mac == true,
                 isDefault = p.default, state = placeState(p), tasks = p.taskCount, ssh = ssh, where = if (ssh != null) "ssh" else "net",
+                memMb = p.memOf(), error = p.errOf(),
             )
         }
         // This device, when the network did not name it: a phone without the network, an older server.
@@ -162,7 +169,7 @@ object EnvMap {
     const val CARD_H = 56.0
 
     /**
-     * The Taskdesk service host sits at the centre, with network devices in columns on either side.
+     * The Dreamshift service host sits at the centre, with network devices in columns on either side.
      * SSH environments sit outside the network area, on the right when wide and below when narrow.
      */
     fun layoutMap(devices: List<EnvDevice>, wide: Boolean): MapLayout {

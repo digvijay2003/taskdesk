@@ -3,9 +3,9 @@ package dev.taskdesk.mobile
 import java.net.URI
 
 /**
- * Where a link opens when the server is on the Taskdesk network (docs/mesh.md, "Pages and links"): a port of
+ * Where a link opens when the server is on the Dreamshift network (docs/mesh.md, "Pages and links"): a port of
  * web/netlinks.ts `routeLink`, one rule for the web, the iPhone and this app. NetLinksTest runs every case of
- * web/netlinks.cases.json: change them together. A phone on the Taskdesk network reaches only the server, through the
+ * web/netlinks.cases.json: change them together. A phone on the Dreamshift network reaches only the server, through the
  * node's proxy: a share link or a page of the server itself must open in the app's preview, never in a browser that
  * cannot reach it. Pure.
  */
@@ -19,20 +19,20 @@ object NetLinks {
         data class Share(val id: String, val path: String) : Link
         /** A task's files on the server (`/local-browser/<token>/…` or legacy `/preview/<token>/…`). */
         data class LocalBrowser(val path: String) : Link
-        /** Taskdesk network only: a page of the server on another port; the app shares the port first (`POST /api/mesh/shares`). */
+        /** Dreamshift network only: a page of the server on another port; the app shares the port first (`POST /api/mesh/shares`). */
         data class Port(val port: Int, val path: String) : Link
-        /** Taskdesk network only: any other page of the server; only the desktop app or a browser on the server's network opens it. */
+        /** Dreamshift network only: any other page of the server; only the desktop app or a browser on the server's network opens it. */
         data class Server(val path: String) : Link
         /** Any other link: it opens as before. */
         data object Web : Link
     }
 
-    /** `mesh`: paired over the Taskdesk network (then every `*.ts.net` page counts as the server's). `hosts`: the server's own host names. */
+    /** `mesh`: paired over the Dreamshift network (then every `*.ts.net` page, an old link in a chat, counts as the server's). `hosts`: the server's own host names. */
     data class Ctx(val mesh: Boolean, val hosts: List<String>)
 
     val NO_CTX = Ctx(false, emptyList())
 
-    /** The context of a pairing: over the Taskdesk network or not, and the server's names the phone knows. */
+    /** The context of a pairing: over the Dreamshift network or not, and the server's names the phone knows. */
     fun ctxOf(p: Pairing?): Ctx {
         if (p == null || p.isDemo) return NO_CTX
         val hosts = listOfNotNull(p.host, p.mesh?.target?.substringBeforeLast(':')).filter { it.isNotBlank() }.distinct()
@@ -40,10 +40,11 @@ object NetLinks {
     }
 
     /** What the app says for a page only the desktop app or a browser on the server's network opens (`Link.Server`). */
-    const val SERVER_NOTE = "This page is on your Taskdesk server. Open it in the desktop app or in a browser on the server's network."
+    const val SERVER_NOTE = "This page is on your Dreamshift server. Open it in the desktop app or in a browser on the server's network."
 
-    /** The canonical share link (server/meshshare.ts `shareDeepLink`): opens in every app. */
-    fun shareLink(id: String) = "taskdesk://netshare/$id"
+    /** The canonical share link (server/meshshare.ts `shareDeepLink`): opens in every app. Its scheme is
+     *  [DeepLink.LINK_SCHEME] (still `taskdesk`: older apps only open that). */
+    fun shareLink(id: String) = "${DeepLink.LINK_SCHEME}://netshare/$id"
 
     /** The share link of a page in a share (the page left out when it is the share's root). */
     fun shareLink(id: String, path: String) = shareLink(id) + if (path == "/" || path.isEmpty()) "" else if (path.startsWith("/")) path else "/$path"
@@ -64,7 +65,8 @@ object NetLinks {
     }
 
     fun routeLink(raw: String?, ctx: Ctx): Link {
-        val s = raw.orEmpty().trim()
+        // `dreamshift://…` is the same deep link as `taskdesk://…` (DeepLink).
+        val s = DeepLink.canonical(raw.orEmpty()).trim()
         if (s.isEmpty()) return Link.Web
         // The app's deep link. `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's: not ours.
         DEEP.find(s)?.let { d ->

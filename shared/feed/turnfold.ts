@@ -2,7 +2,7 @@
 // one line "Worked for 2m 3s" (or "Stopped after 1m"), all steps show, or only messages and cards. Pure; the phone
 // apps port it (TurnFold.swift, TurnFold.kt) and all three run shared/feed/turnfold.cases.json.
 //
-// A turn starts at a message of the person (or Taskdesk, a coordinator, another task): every row up to the next one
+// A turn starts at a message of the person (or Dreamshift, a coordinator, another task): every row up to the next one
 // belongs to it. A queued message (sent while the agent works, not read yet) and a question on a card start none.
 // What folds: tool calls and commands (except a running subagent), orchestrator notes, status lines whose notice `tone`
 // is not `warn` or `danger`, the "Stopped" row and the agent's short texts on the way ("Checking the tests."). Texts
@@ -95,14 +95,30 @@ const CARD_KINDS = new Set(['ask', 'done', 'stack']);
 export const isStep = (r: FoldRow) => STEP_KINDS.has(r.kind);
 /** A grey line Hide steps leaves out too: the context compaction ("368k → 44k tokens") or a pre-folded turn. */
 const quietOut = (r: FoldRow) => isStep(r) || r.kind === 'compact' || r.kind === 'fold';
-const startsTurn = (r: FoldRow) => r.kind === 'user' && r.by !== 'orchestrator' && !r.queued && !r.cardQ;
+export const startsTurn = (r: FoldRow) => r.kind === 'user' && r.by !== 'orchestrator' && !r.queued && !r.cardQ;
+export const isFileOverlap = (r: FoldRow) => r.kind === 'activity' && r.act === 'overlap' && (r.text ?? '').startsWith('Changes the same files (');
+
+/** A turn has one file-overlap group, anchored where its first alert appeared. */
+export function fileOverlapGroups<T>(items: readonly T[], rowOf: (item: T) => FoldRow): Map<number, number[]> {
+  const groups = new Map<number, number[]>();
+  let current: number[] | undefined;
+  for (const [i, item] of items.entries()) {
+    const row = rowOf(item);
+    if (startsTurn(row)) current = undefined;
+    if (!isFileOverlap(row)) continue;
+    if (current) current.push(i);
+    else groups.set(i, current = [i]);
+  }
+  return groups;
+}
+
 /** "Sent now: the current step was stopped": a queued message went in at once; the turn goes on, nobody stopped it. */
 const isSentNow = (r: FoldRow) => r.kind === 'activity' && r.act === 'stop' && (r.text ?? '').startsWith('Sent now');
 /** The person (or another task's agent) stopped the turn. */
 const isStop = (r: FoldRow) => r.kind === 'activity' && r.act === 'stop' && !isSentNow(r);
 const folds = (r: FoldRow) => (isStep(r) && !r.running) || (r.kind === 'status' && !toneWarns(r.tone)) || isStop(r) || isSentNow(r);
 const lastAt = (r: FoldRow) => r.end ?? r.at ?? 0;
-/** A row of the agent's work, for the turn's time: not the person's own commands, not Taskdesk's status lines (a
+/** A row of the agent's work, for the turn's time: not the person's own commands, not Dreamshift's status lines (a
  *  usage limit, a folder choice) or activity rows (a reminder, a rename, a reply hours later), not messages. A Stop
  *  counts: the turn ended there. */
 const works = (r: FoldRow) => r.kind !== 'user' && r.kind !== 'status' && r.kind !== 'command' && !(r.kind === 'activity' && !isStop(r)) && !(r.kind === 'tools' && r.by === 'you');
@@ -188,6 +204,7 @@ export function foldTurns(rows: FoldRow[], o: { mode: ChatSteps; live?: boolean;
     const held = idx.filter((i) => {
       const r = rows[i];
       if (r.running) return false;
+      if (isFileOverlap(r)) return o.mode === 'fold';
       if (o.mode === 'fold' && r.keep !== undefined) return !r.keep;
       if (o.mode === 'hide' && r.keep !== undefined && r.kind !== 'assistant' && !isStop(r)) return !r.keep;
       if (o.mode === 'hide' && r.kind === 'assistant' && r.keep === true) return false;

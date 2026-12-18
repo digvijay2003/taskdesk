@@ -2,7 +2,7 @@
 // taskdesk private-scan: a PreToolUse hook that keeps private and infra data (our IPs, host and
 // tailnet names, staff emails, phone numbers, Slack IDs, names from the private denylist) out of what
 // a public repo publishes: commit messages, PR titles and bodies, branch names. Only in repos that opt
-// in with a .private-scan.json at their top level (Taskdesk does); other repos are not checked.
+// in with a .private-scan.json at their top level (Dreamshift does); other repos are not checked.
 //   Bash: git commit -m/-F, heredocs, gh pr create/edit --title/--body/--body-file/--head,
 //         git checkout -b / switch -c / branch <new> / push <remote> <branch>
 // The diff itself is checked by the repo's git pre-commit hook (.githooks/pre-commit).
@@ -102,6 +102,7 @@ export function published(cmd, cwd = process.cwd()) {
       if (sub === 'commit') {
         publishes = true
         for (let i = 0; i < a.length; i++) {
+          a[i] = a[i].replace(/^-[aeinopqsvz]+(?=[mF])/, '-') // -am "…" is -a -m "…"
           const m = /^(?:-m|--message)(?:=(.*))?$/.exec(a[i])
           const f = /^(?:-F|--file)(?:=(.*))?$/.exec(a[i])
           if (m) texts.push({ where: 'commit message', text: m[1] ?? a[++i] ?? '' })

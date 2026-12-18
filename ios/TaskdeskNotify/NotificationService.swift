@@ -1,6 +1,6 @@
 import UserNotifications
 
-/// Opens a sealed notification from the Taskdesk push relay (PushSeal.swift): Apple delivers "Taskdesk / A task needs
+/// Opens a sealed notification from the Dreamshift push relay (PushSeal.swift): Apple delivers "Dreamshift / A task needs
 /// you", this puts in the real question, its buttons and the task to open. Not sealed, or it cannot be opened: shown as
 /// it came. Every server the phone is on sends its own notifications (`sid`, docs/multi-server-push.md): the badge
 /// shown is the sum of each server's last count (PushBadges), a task's thread is `<sid8>:<taskId>`.
@@ -28,7 +28,7 @@ final class NotificationService: UNNotificationServiceExtension {
             if let b = (content.userInfo["badge"] as? Int) ?? content.badge?.intValue { content.badge = NSNumber(value: PushBadges.set(sid, b)) }
             if let task = content.userInfo["taskId"] as? String { content.threadIdentifier = PushBadges.thread(sid: sid, taskId: task) }
         }
-        // The phone's own "Sound when a chat needs you" (PushSound.swift): Taskdesk's sound, the system's or none.
+        // The phone's own "Sound when a chat needs you" (PushSound.swift): Dreamshift's sound, the system's or none.
         PushSound.apply(to: content)
         contentHandler(content)
         handler = nil

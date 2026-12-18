@@ -33,7 +33,7 @@ test('a gated feature stays off until the store has its version, unless the conn
     assert.equal(cs.extFeatureOn('relayV2'), false);
     assert.equal(cs.extFeatureOn('relayV2', '0.5.1.999'), false);
     assert.equal(cs.extFeatureOn('relayV2', '0.6.0.1'), true); // a beta of the extension, or an update that came early
-    assert.match(cs.notInStoreText('relayV2'), /needs Taskdesk for Chrome 0\.6\.0.*still has 0\.5\.1\.999/);
+    assert.match(cs.notInStoreText('relayV2'), /needs Dreamshift for Chrome 0\.6\.0.*still has 0\.5\.1\.999/);
     // Within 6 hours the answer is reused; after that the store is asked again.
     assert.equal(await cs.refreshStoreVersion(ID, 2_000, fakeFetch(xml('0.6.0.999'))), '0.5.1.999');
     assert.equal(await cs.refreshStoreVersion(ID, 1_000 + 6 * 3600_000, fakeFetch(xml('0.6.0.999'))), '0.6.0.999');
@@ -87,4 +87,20 @@ test('the beta item: a beta or edge server points to it only once it is live', a
   assert.equal(cs.storeChannel(undefined), 'beta');
   assert.equal(cs.storeVersion(cs.CHROME_BETA_ID), '0.5.1.1');
   assert.equal(cs.storeVersion(), '0.5.0.999');
+});
+
+test('storeChecked: false until the store answered or failed once, so the status can wait for the first answer (#4672)', async () => {
+  const BETA = cs.CHROME_BETA_ID;
+  assert.equal(cs.storeChecked(ID), false);
+  assert.equal(cs.storeChecked(BETA), false);
+  assert.equal(cs.storeChannel('beta'), 'stable', 'before the first answer the beta item is not live yet');
+  await cs.refreshStoreVersion(BETA, Date.now(), fakeFetch(xml('0.5.1.2')));
+  await cs.refreshStoreVersion(ID, Date.now(), fakeFetch('', false));
+  assert.equal(cs.storeChecked(BETA), true);
+  assert.equal(cs.storeChecked(ID), true, 'a failed check counts as checked (it retries in 10 minutes)');
+  assert.equal(cs.storeChannel('beta'), 'beta');
+  assert.equal(cs.storeChecked(''), true, 'no item: nothing to wait for');
+  cs._resetStoreVersion();
+  process.env.TASKDESK_CHROME_STORE_VERSION = '0.5.1';
+  assert.equal(cs.storeChecked(ID), true, 'the override skips the check');
 });

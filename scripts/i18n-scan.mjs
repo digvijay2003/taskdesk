@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const T_CALLS = new Set(['t', 'tr', 'translate', 'tn', 'tNodes', 'translateNodes']);
 const ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'label', 'data-tip', 'hint', 'tip', 'emptyText', 'sub', 'desc', 'heading', 'empty']);
 // Names and words that read the same in German: never flagged alone.
-const SAME = /^(Taskdesk|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Esc|Enter|Tab|Shift|Cmd|Ctrl|Alt|Option|esc|cron|Markdown|HTML|JSON|PDF|SVG|QR|1Password|Bitwarden|KeePassXC|Cua Driver|Touch ID|Face ID|Gmail|Notion|Sentry|Stripe|Cloudflare|Headscale|Xcode|TestFlight|Electron|Node|pnpm|git|gh|Admin|admin|Beta|beta|Stable|stable|Edge|edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Model|Modell|Login|Logins|Token|Tokens|Cache|Push|Web Push)$/;
+const SAME = /^(Dreamshift|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Esc|Enter|Tab|Shift|Cmd|Ctrl|Alt|Option|esc|cron|Markdown|HTML|JSON|PDF|SVG|QR|1Password|Bitwarden|KeePassXC|Cua Driver|Touch ID|Face ID|Gmail|Notion|Sentry|Stripe|Cloudflare|Headscale|Xcode|TestFlight|Electron|Node|pnpm|git|gh|Admin|admin|Beta|beta|Stable|stable|Edge|edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Model|Modell|Login|Logins|Token|Tokens|Cache|Push|Web Push)$/;
 
 const letters = (s) => /[A-Za-z]{2,}/.test(s);
 function flagged(text) {
@@ -125,9 +125,15 @@ export function keysUsed(files) {
       if (n.type === 'CallExpression') {
         const name = calleeName(n.callee);
         if (T_CALLS.has(name)) {
-          const arg = n.arguments[name === 'translate' || name === 'translateNodes' ? 1 : 0];
-          if (arg?.type === 'Literal' && typeof arg.value === 'string') out.push({ file, key: arg.value });
-          else if (arg?.type === 'TemplateLiteral' && arg.expressions.length === 0) out.push({ file, key: arg.quasis[0].value.cooked });
+          // A key picked with ?:, || or ?? (t(n === 1 ? 'A' : 'B')) counts with each of its texts, so it needs them too.
+          const add = (arg) => {
+            if (arg?.type === 'Literal' && typeof arg.value === 'string') { if (arg.value) out.push({ file, key: arg.value }); }
+            else if (arg?.type === 'TemplateLiteral' && arg.expressions.length === 0) out.push({ file, key: arg.quasis[0].value.cooked });
+            else if (arg?.type === 'ConditionalExpression') { add(arg.consequent); add(arg.alternate); }
+            else if (arg?.type === 'LogicalExpression') { add(arg.left); add(arg.right); }
+            else if (arg?.type === 'ParenthesizedExpression') add(arg.expression);
+          };
+          add(n.arguments[name === 'translate' || name === 'translateNodes' ? 1 : 0]);
         }
       }
       for (const c of children(n)) visit(c);

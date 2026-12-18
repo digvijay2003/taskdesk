@@ -13,7 +13,7 @@ interface PeopleTask {
     val offerTo: String? get() = null
 }
 
-/** Who the phone acts as (GET /api/me). Single-user Taskdesk: [SINGLE], where every task is mine. */
+/** Who the phone acts as (GET /api/me). Single-user Dreamshift: [SINGLE], where every task is mine. */
 data class Viewer(val person: String?, val admin: Boolean = false, val multiplayer: Boolean = false) {
     /** Multiplayer only with a person (web/team.ts `setMe`). */
     val shared: Boolean get() = multiplayer && person != null

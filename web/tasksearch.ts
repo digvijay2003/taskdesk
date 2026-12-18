@@ -17,9 +17,10 @@ export const foundInArchive = (t: { id: string; status?: string }, q: string, fo
 
 /**
  * Asks the service for one search after a short pause. The returned cleanup drops the timer, and an answer that comes
- * after it: a slow answer for an earlier search must not take the place of a newer one.
+ * after it: a slow answer for an earlier search must not take the place of a newer one. `failed` ends the list's
+ * "still searching" shimmer when the service could not answer.
  */
-export function askArchive<P>(ask: () => Promise<P>, got: (page: P) => void, ms = 250): () => void {
+export function askArchive<P>(ask: () => Promise<P>, got: (page: P) => void, ms = 250, failed?: () => void): () => void {
   let stale = false;
   const timer = setTimeout(
     () =>
@@ -27,7 +28,9 @@ export function askArchive<P>(ask: () => Promise<P>, got: (page: P) => void, ms 
         .then((page) => {
           if (!stale) got(page);
         })
-        .catch(() => {}),
+        .catch(() => {
+          if (!stale) failed?.();
+        }),
     ms,
   );
   return () => {

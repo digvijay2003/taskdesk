@@ -32,7 +32,7 @@ struct SecretRowItem: Decodable, Equatable, Identifiable {
         if missing == true || check?.ok == false || serverCannot == true || conflict != nil { return "needs" }
         return usedBy.isEmpty ? "agents" : "used"
     }
-    /// The service for the calls: none for Taskdesk's own keys.
+    /// The service for the calls: none for Dreamshift's own keys.
     var svc: String? { service == "taskdesk" ? nil : service }
 }
 struct SecretsPage: Decodable, Equatable {
@@ -89,12 +89,12 @@ extension API {
 
 enum SecretWords {
     static let levels: [(id: String, label: String, tip: String)] = [
-        ("free", "Fills at once", "Taskdesk and your agents use it without asking you"), // i18n-ignore: tr() where shown
+        ("free", "Fills at once", "Dreamshift and your agents use it without asking you"), // i18n-ignore: tr() where shown
         ("approval", "Asks you", "A chat asks you first, on your phone or computer (face or fingerprint)"), // i18n-ignore: tr() where shown
         ("never", "Never for agents", "Only you, on your own devices"), // i18n-ignore: tr() where shown
     ]
     static func level(_ id: String?) -> String { tr(levels.first { $0.id == id }?.label ?? "") }
-    /// The list in its order: needs you, in use, agents and scripts; Taskdesk's own first, then by name.
+    /// The list in its order: needs you, in use, agents and scripts; Dreamshift's own first, then by name.
     static func sorted(_ rows: [SecretRowItem]) -> [SecretRowItem] {
         let rank = ["needs": 0, "used": 1, "agents": 2]
         return rows.sorted { a, b in
@@ -124,17 +124,57 @@ enum SecretWords {
     /// The check's words and whether they are bad (web checkText).
     static func check(_ r: SecretRowItem) -> (text: String, bad: Bool, ok: Bool) {
         if r.missing == true { return (tr("No value yet"), true, false) }
-        if r.serverCannot == true { return (tr("Taskdesk cannot open it at this level"), true, false) }
+        if r.serverCannot == true { return (tr("Dreamshift cannot open it at this level"), true, false) }
         if r.conflict != nil { return (tr("Two values: pick one"), true, false) }
         guard let c = r.check else { return (r.checkable ? tr("Not checked yet") : tr("No automatic check"), false, false) }
         if c.ok == false { return (c.detail ?? tr("Failed"), true, false) }
         if c.ok == nil { return (c.detail ?? tr("No automatic check"), false, false) }
         return (tr("Works · {when}", ["when": ago(c.at)]), false, true)
     }
+    /// The check as the row's icon and its words (web Secrets.tsx `checkText`): a check that worked, a warning, a clock
+    /// for not checked yet, a minus for no automatic check.
+    static func checkIcon(_ r: SecretRowItem) -> (symbol: String, tip: String, tone: IconTone) {
+        let c = check(r)
+        if c.bad { return ("exclamationmark.triangle", c.text, .bad) }
+        if c.ok { return ("checkmark", c.text, .ok) }
+        if r.check == nil && r.checkable { return ("clock", tr("Not checked yet"), .plain) }
+        return ("minus", c.text, .plain)
+    }
     static func ago(_ ms: Double) -> String {
         let f = RelativeDateTimeFormatter()
         f.locale = L10n.shared.locale
         return f.localizedString(for: Date(timeIntervalSince1970: ms / 1000), relativeTo: Date())
+    }
+}
+
+/// A key's row (web Secrets.tsx): its name (and its key name and service under it when it has a title), a failed check
+/// as the one red line, then icon columns: what uses it (a terminal for agents and scripts, else how many with the list
+/// on a long press), its check and its level.
+struct SecretRowLabel: View {
+    let r: SecretRowItem
+    var body: some View {
+        let c = SecretWords.check(r)
+        let check = SecretWords.checkIcon(r)
+        let titled = !r.title.isEmpty && r.title != r.name
+        let sub = [titled ? r.name : "", r.service != "taskdesk" ? r.service : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(titled ? r.title : r.name).font(titled ? .body : .subheadline.monospaced()).lineLimit(1).truncationMode(.middle)
+                if !sub.isEmpty { Text(sub).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
+                if c.bad { Text(c.text).font(.caption).foregroundStyle(Palette.danger).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                if r.usedBy.isEmpty {
+                    IconCell(symbol: "terminal", tip: tr("Agents and scripts"), width: 34)
+                } else {
+                    NumCell(n: r.usedBy.count, symbol: "puzzlepiece.extension", tip: tr("Used by {list}", ["list": r.usedBy.map(SecretWords.used).joined(separator: ", ")]), width: 34)
+                }
+                IconCell(symbol: check.symbol, tip: check.tip, tone: check.tone)
+                let lv = SecretWords.levels.first { $0.id == r.level }
+                IconCell(symbol: lv.map { LevelIcon.of($0.id) }, tip: lv.map { "\(tr($0.label)) · \(tr($0.tip))" })
+            }
+        }
     }
 }
 
@@ -163,7 +203,7 @@ struct SecretsView: View {
                 }
                 if let move = page.move, move.error != nil || !move.failed.isEmpty {
                     Section {
-                        Text(move.error.map { tr("Moving your keys into the vaults did not run yet: {why}. Taskdesk tries again at its next start.", ["why": $0]) } ?? tr("{n} keys could not move into the vaults yet ({names}). Taskdesk tries again at its next start; until then they work from where they were.", ["n": move.failed.count, "names": move.failed.map(\.name).joined(separator: ", ")]))
+                        Text(move.error.map { tr("Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.", ["why": $0]) } ?? tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", ["n": move.failed.count, "names": move.failed.map(\.name).joined(separator: ", ")]))
                             .foregroundStyle(.orange)
                     }
                 }
@@ -184,18 +224,7 @@ struct SecretsView: View {
                                 ForEach(these) { r in
                                     NavigationLink {
                                         SecretDetailView(row: r, devices: page.devices) { Task { await load() } }
-                                    } label: {
-                                        let c = SecretWords.check(r)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack {
-                                                Text(r.title != r.name ? r.title : r.name).lineLimit(1)
-                                                Spacer()
-                                                Text(SecretWords.level(r.level)).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            Text(r.name).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                                            Text(SecretWords.usedText(r) + " · " + c.text).font(.caption).foregroundStyle(c.bad ? Color.red : .secondary).lineLimit(2)
-                                        }
-                                    }
+                                    } label: { SecretRowLabel(r: r) }
                                 }
                             }
                         }
@@ -335,10 +364,10 @@ private struct SecretDetailView: View {
                 }
             }
             if r.conflict != nil {
-                Section { Text(tr("When Taskdesk moved your keys into the vaults, an older copy of this key had another value than the one kept here. Taskdesk uses the one here. Replace the value to keep the right one.")).foregroundStyle(.orange) }
+                Section { Text(tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")).foregroundStyle(.orange) }
             }
             if r.serverCannot == true {
-                Section { Text(tr("Taskdesk itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")).foregroundStyle(.orange) }
+                Section { Text(tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")).foregroundStyle(.orange) }
             }
             Section {
                 LabeledContent(tr("Used by")) { Text(SecretWords.usedText(r)).multilineTextAlignment(.trailing) }
@@ -436,7 +465,7 @@ private struct SecretDetailView: View {
         let cur = r ?? row
         await run("check") { api in
             let c = try await api.secretCheck(cur.name, service: cur.svc)
-            store.show(c.ok == true ? tr("{name} works.", ["name": cur.name]) : c.ok == false ? tr("{name} failed: {why}", ["name": cur.name, "why": c.detail ?? ""]) : tr("No check is known for {name}.", ["name": cur.name]), undo: nil, reopen: nil)
+            store.show(c.ok == true ? tr("{name} works.", ["name": cur.name]) : c.ok == false ? tr("{name} failed: {why}", ["name": cur.name, "why": c.detail ?? ""]) : ((c.detail?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? tr("No check is known for {name}.", ["name": cur.name])), undo: nil, reopen: nil)
             await refresh()
         }
     }

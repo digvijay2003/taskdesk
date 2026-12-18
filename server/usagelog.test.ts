@@ -51,7 +51,8 @@ test('Antigravity prompt totals keep the owner and stay out of per-call usage', 
   const from = Date.now() - 60_000;
   u.observeAntigravityTurn('bob', 120);
   u.observeAntigravityTurn('bob', 120);
-  u.observeAntigravityTurn('alice', 23);
+  u.observeAntigravityTurn('alice', 23, 'chat', 'gemini-4-carbon-high');
+  assert.ok(u.loadLedgerRows(from).some((r) => 'antigravityTokens' in r && r.am === 'gemini-4-carbon-high'));
   for (const invalid of [undefined, '120', -1, 0, 1.5, Infinity]) u.observeAntigravityTurn('bob', invalid);
 
   const readTurns = () => u.loadLedgerRows(from)
@@ -135,7 +136,7 @@ test('summary: shares per person, kind and category, top items with a reason, bi
   assert.equal(s.total.calls, 4);
   assert.deepEqual(s.people.map((p) => p.id).sort(), ['alice', 'bob']);
   assert.ok(Math.abs(s.people.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
-  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Taskdesk');
+  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Dreamshift');
   assert.ok(s.categories.find((c) => c.id === 'coding')!.share > 0.4);
   assert.ok(s.categories.some((c) => c.id === 'unsorted'));
   assert.equal(s.top[0].title, 'Build it');
@@ -247,7 +248,7 @@ test('what you pay, split: per provider; the work per day, person and task (plan
     const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
     assert.deepEqual(unused.providers.map((p) => [p.kind, p.paidAs, p.cost]), [['codex', 'subscription', 0]]);
     assert.equal(unused.perDay.length, 4);
-    // Codex with an API key Taskdesk supplied and a plan: both.
+    // Codex with an API key Dreamshift supplied and a plan: both.
     const mixed = u.costSplit([{ t, k: 'task', m: 'gpt-x', v: 'codex', metered: true, i: 0, o: 0, cr: 0, cw: 0 }], [{ vendor: 'openai', inPeriod: 5 }], { from: t - 1000, to: t });
     assert.equal(mixed.providers[0].paidAs, 'mixed');
     assert.equal(u.providerOfRow({ m: 'claude-opus-5-5' }), 'claude');
@@ -339,4 +340,64 @@ test('actual cost allocates recorded subscription fees by account or owner and k
   const total = (rows: { cost: number }[]) => rows.reduce((sum, { cost }) => sum + cost, 0);
   assert.equal(total(costs.providers), total(costs.actual.perDay));
   assert.equal(total(costs.actual.perPerson), total(costs.actual.perTask));
+});
+
+test('Antigravity list prices include historical turns and leave actual fees token-weighted', async () => {
+  const { setPriceList, parseOpenRouter } = await import('./prices.ts');
+  setPriceList(parseOpenRouter({ data: [
+    { id: 'google/gemini-4-neon', pricing: { prompt: '0.000003', completion: '0.000015', input_cache_read: '0.00000015' } },
+    { id: 'google/gemini-4-carbon', pricing: { prompt: '0.000004', completion: '0.000020', input_cache_read: '0.0000002' } },
+  ] }, 5));
+  try {
+    assert.equal(u.agyListModel('gemini-4-neon-high'), 'gemini-4-neon');
+    assert.equal(u.agyListModel('gemini-pro-orchestrator'), 'gemini-4-carbon');
+    assert.equal(u.agyListModel('gemini-pro-orchestrator-argon'), 'gemini-4-argon');
+    const t = Date.parse('2026-12-01T10:00:00Z');
+    const antigravity = [
+      { t, p: 'alice', task: 'x', antigravityTokens: 1e6 },
+      { t, p: 'alice', task: 'y', antigravityTokens: 1e6, am: 'gemini-4-carbon-low' },
+    ];
+    const s = u.costSplit([], [{ vendor: 'google', owner: 'alice', inPeriod: 10 }], { from: t - 1000, to: t + 1000, antigravity });
+    const expected = 0.2835 + 0.378;
+    for (const value of [s.work, s.providers[0].value, s.perDay.at(-1)!.byProvider.antigravity, s.perPerson[0].cost]) {
+      assert.ok(Math.abs(value - expected) < 1e-9, String(value));
+    }
+    assert.equal(s.providers[0].perUse, 0);
+    assert.equal(s.actual.work, 10);
+    assert.deepEqual(s.actual.perTask.map((x) => x.cost), [5, 5]);
+  } finally {
+    setPriceList(null);
+  }
+});
+
+test('list price uses each call’s context tier across midnight and reloads changed rates', async () => {
+  const { setPriceList, parseOpenRouter } = await import('./prices.ts');
+  const from = Date.parse('2026-12-01T23:59:59Z');
+  const to = from + 1000;
+  const row = { t: from, k: 'task' as const, m: 'vendor/model', i: 500_000, o: 0, cr: 0, cw: 0 };
+  const split = () => u.costSplit([row, { ...row, t: to, i: 1e6 }], [], { from, to });
+  try {
+    setPriceList(parseOpenRouter({ data: [{ id: row.m, pricing: { prompt: '0.000002', overrides: [{ min_prompt_tokens: 1e6, prompt: '0.000004' }] } }] }));
+    assert.deepEqual(split().perDay.map((d) => d.cost), [1, 4]);
+    setPriceList(parseOpenRouter({ data: [{ id: row.m, pricing: { prompt: '0.000006' } }] }));
+    assert.deepEqual(split().actual.perDay.map((d) => d.cost), [3, 6]);
+  } finally {
+    setPriceList(null);
+  }
+});
+
+test('cold Bots usage yields between days and picks up changes during the read', async () => {
+  const day = Date.parse('2025-03-01T00:00:00Z');
+  const next = day + 86_400_000;
+  const file = (t: number) => path.join(u.usageDir(), new Date(t).toISOString().slice(0, 10) + '.jsonl');
+  const row = (t: number) => JSON.stringify({ t, task: 'cold', k: 'task', m: 'test', i: 1, o: 1, cr: 0, cw: 0 }) + '\n';
+  fs.mkdirSync(u.usageDir(), { recursive: true });
+  for (const t of [day, next]) fs.writeFileSync(file(t), row(t));
+  let finished = false;
+  const warming = u.warmLedger(day, next).then(() => { finished = true; });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(finished, false);
+  fs.appendFileSync(file(day), row(day + 1));
+  await warming;
+  assert.deepEqual(u.loadLedgerRows(day, next).map((r) => r.t), [day, day + 1, next]);
 });

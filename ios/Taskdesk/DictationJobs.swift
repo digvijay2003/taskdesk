@@ -6,8 +6,8 @@ private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "dictation"
 /// Dictation into a box (the reply box, New task), as on the web (web/voicetext.ts): the mic records, ■ stops it and
 /// the text comes into the box to edit; Send while it is still being written down sends the text once it is ready
 /// (VoiceOutbox with `asText`: the chat shows a plain message, no audio).
-/// The speech goes the way the person picked (Settings › Voice › Speech service): Taskdesk transcribes the uploaded
-/// recording and cleans it up (server voice.ts), or Apple's speech to text on this phone with Taskdesk's clean-up.
+/// The speech goes the way the person picked (Settings › Voice › Speech service): Dreamshift transcribes the uploaded
+/// recording and cleans it up (server voice.ts), or Apple's speech to text on this phone with Dreamshift's clean-up.
 /// The jobs live here, not in a screen: leaving the task keeps them. A text no screen shows goes into the box's saved
 /// draft.
 @MainActor
@@ -26,7 +26,7 @@ final class DictationJobs: ObservableObject {
         /// The box's text before the new text (it goes in at the end): the clean-up reads it to write names and terms
         /// the way the box does.
         let before: String
-        /// Taskdesk's recording once uploaded (Taskdesk transcribes).
+        /// Dreamshift's recording once uploaded (Dreamshift transcribes).
         var voiceId: String?
         /// Send took it: its text goes nowhere else.
         var taken = false
@@ -115,7 +115,7 @@ final class DictationJobs: ObservableObject {
         throw APIError.http(0, tr("The transcription takes too long."))
     }
 
-    /// Apple's speech to text on this phone, then Taskdesk's clean-up (the raw text when that fails).
+    /// Apple's speech to text on this phone, then Dreamshift's clean-up (the raw text when that fails).
     static func deviceText(file: URL, heard: String, before: String = "", api: API?) async throws -> String {
         await LiveText.shared.refreshLanguages(api)
         let raw = try await AppleSpeech.transcribeAuto(file: file, chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages) { _ in }
@@ -168,7 +168,7 @@ struct DictationJobStatus: View {
     var body: some View {
         if jobs.working(box) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.live)
+                Image(systemName: "waveform").font(.footnote.weight(.semibold)).foregroundStyle(Palette.live)
                     .symbolEffect(.variableColor.iterative, isActive: true)
                 Text(tr("Transcribing…")).font(.footnote.weight(.medium)).foregroundStyle(Palette.live).shimmer()
                 // The key keeps its arrow (shared with the web); the arrow shows as the send button's symbol.
@@ -176,11 +176,8 @@ struct DictationJobStatus: View {
                 (Text(Image(systemName: "arrow.up")) + Text(" " + (sends.hasPrefix("↑ ") ? String(sends.dropFirst(2)) : sends)))
                     .font(.footnote).foregroundStyle(Palette.inkFaint).lineLimit(1)
                 Spacer(minLength: 4)
-                Button { withAnimation { jobs.drop(box) } } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.inkFaint)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
+                Button { withAnimation { jobs.drop(box) } } label: { Image(systemName: "xmark") }
+                .buttonStyle(IconButtonStyle(tint: Palette.inkFaint))
                 .accessibilityLabel(tr("Drop the dictated text"))
             }
             .padding(.horizontal, 8)
@@ -192,10 +189,8 @@ struct DictationJobStatus: View {
                 if jobs.canRetry(box) {
                     Button(tr("Try again")) { jobs.retry(box) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless)
                 }
-                Button { jobs.clearError(box) } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.inkFaint).frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
+                Button { jobs.clearError(box) } label: { Image(systemName: "xmark") }
+                .buttonStyle(IconButtonStyle(tint: Palette.inkFaint))
                 .accessibilityLabel(tr("Close"))
             }
             .padding(.horizontal, 8)

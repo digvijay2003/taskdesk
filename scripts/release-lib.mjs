@@ -4,7 +4,8 @@
 // Tested in release-lib.test.mjs.
 
 /** The checks a commit on master needs (the required checks of master's branch protection). */
-export const REQUIRED_CHECKS = ['Typecheck, test, build', 'Server mode (Linux)', 'Private data scan']
+export const REQUIRED_CHECKS = ['CI passed', 'Private data scan']
+const LEGACY_REQUIRED_CHECKS = ['Typecheck, test, build', 'Server mode (Linux)', 'Private data scan']
 
 /** "v0.3.1-beta.2" or "0.3.1" → { major, minor, patch, beta } (beta: null for a stable version); null when not a version. */
 export function parseVersion(text) {
@@ -175,11 +176,18 @@ export async function pickBuild(builds, contains) {
  * branch protection let it merge), 'pending' (still running, nothing else to go by) or 'unknown'.
  */
 export function ciState(own, pr = null, required = REQUIRED_CHECKS) {
+  // Older commits before the aggregate `CI passed` job used the individual CI job names.
+  let checks = required
+  if (required === REQUIRED_CHECKS) {
+    const hasAggregate = [...(own ?? []), ...(pr ?? [])].some((r) => r.name === 'CI passed' && r.conclusion !== 'skipped')
+    const hasLegacy = [...(own ?? []), ...(pr ?? [])].some((r) => r.name === 'Typecheck, test, build' || r.name === 'Server mode (Linux)')
+    if (!hasAggregate && hasLegacy) checks = LEGACY_REQUIRED_CHECKS
+  }
   // A check can have several runs (re-runs): the newest one counts.
   const pick = (runs) => {
     const m = new Map()
     for (const r of runs ?? []) {
-      if (!required.includes(r.name) || r.conclusion === 'skipped') continue
+      if (!checks.includes(r.name) || r.conclusion === 'skipped') continue
       const had = m.get(r.name)
       if (!had || (r.started_at ?? '') > (had.started_at ?? '')) m.set(r.name, r)
     }
@@ -188,10 +196,10 @@ export function ciState(own, pr = null, required = REQUIRED_CHECKS) {
   const mine = pick(own)
   const bad = ['failure', 'timed_out', 'action_required', 'startup_failure']
   if ([...mine.values()].some((r) => bad.includes(r.conclusion))) return 'red'
-  if (required.every((n) => mine.get(n)?.conclusion === 'success')) return 'green'
+  if (checks.every((n) => mine.get(n)?.conclusion === 'success')) return 'green'
   if (pr) {
     const theirs = pick(pr)
-    if (required.every((n) => theirs.get(n)?.conclusion === 'success')) return 'green-pr'
+    if (checks.every((n) => theirs.get(n)?.conclusion === 'success')) return 'green-pr'
     if ([...theirs.values()].some((r) => bad.includes(r.conclusion))) return 'red'
   }
   if ([...mine.values()].some((r) => r.status !== 'completed')) return 'pending'
@@ -240,7 +248,7 @@ export function releaseChangelog(md, released, version, date) {
 }
 
 /**
- * How every app shows its version to a person: the Taskdesk version (package.json, the same on the server, the
+ * How every app shows its version to a person: the Dreamshift version (package.json, the same on the server, the
  * desktop app, the iPhone and Android) and the build that counts up per platform: "0.3.3 (build 195)". Without a
  * build only the version. The phone apps word it the same way (tr "{version} (build {build})").
  */
@@ -319,7 +327,7 @@ export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s)
 export const thanksLines = (logins) => {
   const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
   const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
-  return [thanks, 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
+  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
 /** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */
@@ -363,9 +371,103 @@ export function statusText(s) {
   out.push(`open bugs since the last beta: ${s.bugs?.length ?? 0}`)
   for (const b of s.bugs ?? []) out.push(`  - #${b.number} ${b.title}`)
   if (s.versionBump) out.push(`version bump missing: ${s.versionBump.reason}${s.versionBump.pr ? ` Open pull request: #${s.versionBump.pr.number} ${s.versionBump.pr.url}` : ' No pull request is open for it yet.'}`)
+  if (s.canary) out.push(`chat canary: ${canarySummary(s.canary)}`)
   out.push(`open regressions (block the train): ${s.regressions?.length ?? 0}`)
   for (const b of s.regressions ?? []) out.push(`  - #${b.number} ${b.title}`)
   return out.join('\n')
+}
+
+/**
+ * Whether the nightly chat canary allows a beta or stable promotion (docs/RELEASING.md, "Release test strategy"):
+ * needs a green run with at least one passing scenario within `maxAgeHours` (default 24 h) and no open `chat-canary`
+ * issue. Compares the local report (`~/.taskdesk/chat-canary/latest/result.json`) and GitHub's `chat-canary` commit
+ * status on recent commits of the branch, taking whichever is newer.
+ */
+export function canaryGate({ report = null, commitStatus = null, openIssues = [], now = Date.now(), maxAgeHours = 24 } = {}) {
+  const obs = []
+  if (report && typeof report === 'object') {
+    const ts = Number(report.ended ?? report.started ?? 0)
+    if (Number.isFinite(ts) && ts > 0) {
+      const v = report.verdict ?? {}
+      const pass = Number(v.pass ?? 0)
+      const fail = Number(v.fail ?? 0)
+      const skip = Number(v.skip ?? 0)
+      obs.push({
+        source: 'local',
+        ts,
+        date: new Date(ts).toISOString(),
+        commit: report.fullCommit || report.commit || null,
+        ok: Boolean(v.ok) && pass > 0,
+        empty: Boolean(v.ok) && pass === 0 && fail === 0,
+        description: `${v.ok ? 'Green' : 'Red'}: ${pass} passed, ${fail} failed, ${skip} skipped`,
+      })
+    }
+  }
+  if (commitStatus && typeof commitStatus === 'object') {
+    const ts = Date.parse(commitStatus.updated_at || commitStatus.created_at || '')
+    if (Number.isFinite(ts) && ts > 0) {
+      obs.push({
+        source: 'github',
+        ts,
+        date: new Date(ts).toISOString(),
+        commit: commitStatus.sha || null,
+        ok: commitStatus.state === 'success',
+        empty: false,
+        description: String(commitStatus.description || ''),
+      })
+    }
+  }
+  obs.sort((a, b) => b.ts - a.ts || (a.source === 'local' ? -1 : 1))
+  const latest = obs[0] ?? null
+  const issues = (openIssues ?? []).map((i) => ({ number: i.number, title: i.title, url: i.url }))
+  const issueList = issues.map((i) => `#${i.number}`).join(', ')
+
+  if (!latest) {
+    if (issues.length) {
+      return { ok: false, state: 'issue', source: null, commit: null, date: null, ageHours: null, description: '', issues, reason: `Open chat-canary issue(s) block the release: ${issueList}.` }
+    }
+    return {
+      ok: false,
+      state: 'missing',
+      source: null,
+      commit: null,
+      date: null,
+      ageHours: null,
+      description: '',
+      issues: [],
+      reason: `No chat canary run found within the last ${maxAgeHours} h (no GitHub chat-canary status and no local ~/.taskdesk/chat-canary/latest/result.json).`,
+    }
+  }
+
+  const ageHours = Math.max(0, Math.round((now - latest.ts) / 36e5))
+  const stale = now - latest.ts > maxAgeHours * 36e5
+  const shortSha = latest.commit ? latest.commit.slice(0, 8) : 'unknown'
+  const desc = latest.description ? ` (${latest.description})` : ''
+  const base = { source: latest.source, commit: latest.commit, date: latest.date, ageHours, description: latest.description, issues }
+
+  if (latest.empty) {
+    return { ok: false, state: 'skipped', ...base, reason: `Latest chat canary (${shortSha}, ${ageHours} h ago) skipped every scenario (0 passed): no live model was verified.` }
+  }
+  if (!latest.ok) {
+    return { ok: false, state: 'red', ...base, reason: `Latest chat canary (${shortSha}, ${ageHours} h ago) failed${desc}${issues.length ? `; open issue(s): ${issueList}` : ''}.` }
+  }
+  if (stale) {
+    return { ok: false, state: 'stale', ...base, reason: `Latest chat canary (${shortSha}) is ${ageHours} h old (must be within ${maxAgeHours} h).` }
+  }
+  if (issues.length) {
+    return { ok: false, state: 'issue', ...base, reason: `Open chat-canary issue(s) block the release: ${issueList}.` }
+  }
+  return { ok: true, state: 'green', ...base, reason: null }
+}
+
+/** One-line summary of `canaryGate()` for statusText and planText. */
+export function canarySummary(c) {
+  if (!c) return 'unknown'
+  if (c.ok) {
+    const shortSha = c.commit ? c.commit.slice(0, 8) : 'unknown'
+    return `green (${shortSha}, ${c.ageHours} h ago${c.description ? `, ${c.description}` : ''}, via ${c.source})`
+  }
+  return `${c.state} — ${c.reason}`
 }
 
 /**
@@ -437,10 +539,10 @@ export function reviewOutcome(status, body = '') {
 }
 
 /** The lines at the end of a beta's release notes: the Stable and Beta downloads, and how to get edge. */
-export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
+export function betaDownloadNotes(repo, site = 'https://dreamshift.dev') {
   return [
     '**Downloads**',
-    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
+    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.dreamshift.mobile (open testing).`,
     `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
     '- Edge (every merge): no download; switch an install in Settings › Maintenance › Channel.',
   ].join('\n')
@@ -448,15 +550,15 @@ export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
 
 /**
  * The Chrome extension (chrome-extension/extension, docs/RELEASING.md "The Chrome extension") rides on the release
- * train and carries Taskdesk's version: people see it as is (version_name "0.5.1-beta.2"), the store gets four numbers
- * that only grow (chromeStoreVersion). Two store items: "Taskdesk" (stable, CHROME_STORE_ID in server/chromestore.ts)
- * and "Taskdesk Beta" (unlisted, CHROME_BETA_ID). A promotion sends a new package to an item only when the extension's
+ * train and carries Dreamshift's version: people see it as is (version_name "0.5.1-beta.2"), the store gets four numbers
+ * that only grow (chromeStoreVersion). Two store items: "Dreamshift" (stable, CHROME_STORE_ID in server/chromestore.ts)
+ * and "Dreamshift Beta" (unlisted, CHROME_BETA_ID). A promotion sends a new package to an item only when the extension's
  * files changed since the one it has (the tag chrome-<item>-v<store version> on the commit it came from).
  */
 export function chromeStoreVersion(v) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v ?? '')
-  if (!m) throw new Error(`Taskdesk version ${v}: X.Y.Z or X.Y.Z-beta.N`)
-  if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 998)) throw new Error(`Taskdesk version ${v}: beta 1 to 998`)
+  if (!m) throw new Error(`Dreamshift version ${v}: X.Y.Z or X.Y.Z-beta.N`)
+  if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 998)) throw new Error(`Dreamshift version ${v}: beta 1 to 998`)
   return `${m[1]}.${m[2]}.${m[3]}.${m[4] ?? 999}`
 }
 
@@ -500,7 +602,7 @@ export function chromeItems({ to, taskdeskVersion, tags, changedSince, betaItem 
 export function chromeStoreSteps({ item, version, status }) {
   const sub = status.submitted
   const subActive = sub && ['PENDING_REVIEW', 'STAGED'].includes(sub.state)
-  const name = item === 'beta' ? 'Taskdesk Beta' : 'Taskdesk'
+  const name = item === 'beta' ? 'Dreamshift Beta' : 'Dreamshift'
   if (status.published === version) return { steps: [], note: `${name}: ${version} is live already.` }
   if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version} of ${name}: see its Status in the developer dashboard, fix it and make a new release.`)
   if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${name}: ${version} was approved: it goes live now.` }

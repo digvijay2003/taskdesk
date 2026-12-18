@@ -2,7 +2,7 @@
 // one sample a minute for 35 days in `<data>/load/YYYY-MM-DD.jsonl` (UTC days) and reads them back as a chart and an
 // upgrade verdict (Settings › Load, `GET /api/system/history`). The rules are pure (`summarize`, `advise`) and tested;
 // the sampler only adds the numbers of the moment. `TASKDESK_LOAD_HISTORY=off` turns the sampler off.
-// Server mode also keeps each person's paired computer (the numbers its Taskdesk sends every minute over the computer
+// Server mode also keeps each person's paired computer (the numbers its Dreamshift sends every minute over the computer
 // channel) in `<data>/load/computer/<person>/`, so Settings › Load shows how busy the computer is that tasks move to.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -175,7 +175,7 @@ export const computerDir = (person: string | null, dir = DIR) => path.join(dir, 
 export type ComputerStats = { cpuPct?: number; load?: number; cpus?: number; memTotalMb?: number; memAvailableMb?: number; diskFree?: number; diskTotal?: number };
 
 /** A computer's minute from its stats; null before it sent any. CPU is the computer's own number (else its load per
- *  core), memory from what it has free; it has no PSI. `tasks`: Taskdesk tasks working there. */
+ *  core), memory from what it has free; it has no PSI. `tasks`: Dreamshift tasks working there. */
 export function computerSample(i: ComputerStats, tasks: number, at = Date.now()): LoadSample | null {
   if (!i.cpus || !i.memTotalMb) return null;
   const load = i.load ?? 0;

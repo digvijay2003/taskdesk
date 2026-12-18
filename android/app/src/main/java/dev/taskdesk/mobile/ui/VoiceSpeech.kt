@@ -41,7 +41,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.LanguageAdd
-import dev.taskdesk.mobile.Lang
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.SearchMatch
 import dev.taskdesk.mobile.SpeechRules
@@ -62,8 +61,8 @@ import kotlinx.coroutines.launch
 internal fun SpeechServiceRow(s: SpeechSettings, isServer: Boolean, offline: Boolean, open: () -> Unit, useGemini: () -> Unit) {
     val st = s.status
     if (st == null) {
-        // Android has one engine: Taskdesk makes the final text (on the server or your computer).
-        InfoRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)"))
+        // Android has one engine: Dreamshift makes the final text (on the server or your computer).
+        InfoRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), if (isServer) tr("Dreamshift (server)") else tr("Dreamshift (your computer)"))
         return
     }
     SettingsRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), value = SpeechRules.summary(st, s.prefs), enabled = !offline, onClick = open)
@@ -114,7 +113,7 @@ internal fun SpeechServicePage(s: SpeechSettings, isServer: Boolean, offline: Bo
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (st == null) return@LazyColumn
             val value = SpeechRules.value(prefs)
-            item { Head(if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
+            item { Head(if (isServer) tr("Dreamshift (server)") else tr("Dreamshift (your computer)")) }
             if ((prefs.engine ?: "auto") == "auto") item { OptionRow(tr("Automatic"), SpeechRules.autoName(st), value == "auto", !offline) { pick("auto") } }
             item { OptionRow(tr("Off"), null, value == "off", !offline) { pick("off") } }
             if (st.apple?.available == true) item { OptionRow(SpeechRules.APPLE, tr("On this Mac"), value == "apple", !offline) { pick("apple") } }
@@ -184,7 +183,7 @@ private fun OptionRow(title: String, sub: String?, selected: Boolean, enabled: B
             Text(title, color = if (enabled) p.ink else p.inkFaint, fontWeight = if (selected) FontWeight.SemiBold else null)
             if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
-        if (selected) Icon(Icons.Filled.Check, null, tint = p.live, modifier = Modifier.size(20.dp))
+        if (selected) Icon(Icons.Filled.Check, null, tint = p.live, modifier = Modifier.size(IconSize.row))
     }
 }
 
@@ -226,8 +225,8 @@ internal fun SpeechKeyDialog(s: SpeechSettings, cloud: SpeechStatus.Cloud, url: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (picking) tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", "name" to cloud.label)
-                    else tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", "name" to cloud.label),
+                    if (picking) tr("{name} needs your API key. Dreamshift tries it with one second of quiet audio and switches to {name} only when {name} takes it.", "name" to cloud.label)
+                    else tr("Dreamshift tries the key with one second of quiet audio and saves it only when {name} takes it.", "name" to cloud.label),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 )
                 SpeechRules.KEY_PAGES[cloud.id]?.let { page ->
@@ -324,7 +323,7 @@ internal fun LanguagesPage(s: SpeechSettings, offline: Boolean, onBack: () -> Un
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    val app = s.state?.appLanguage ?: if (I18n.lang == Lang.DE) "de" else "en"
+    val app = s.state?.appLanguage ?: I18n.lang.code
     val mine = s.prefs.languages.ifEmpty { listOf(app) }
     val offered = SpeechRules.offered(s.status, mine)
     val rows = (offered + mine.filter { it !in offered }).map { LanguageAdd.Row(it, LanguageAdd.nameOf(it), LanguageAdd.native(it)) }
@@ -345,14 +344,14 @@ internal fun LanguagesPage(s: SpeechSettings, offline: Boolean, onBack: () -> Un
                             Text(LanguageAdd.nameOf(code), color = p.ink, modifier = Modifier.weight(1f))
                             // The last language stays: dictation needs one.
                             if (mine.size > 1) IconButton(onClick = { set(mine - code) }, enabled = s.ready && !offline) {
-                                Icon(Icons.Filled.Close, tr("Remove {name}", "name" to LanguageAdd.nameOf(code)), tint = p.inkFaint, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Close, tr("Remove {name}", "name" to LanguageAdd.nameOf(code)), tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                             }
                         }
                     }
                     item {
                         SetFoot(
                             if (mine.size == 1) tr("Always transcribed as {lang}. Add a language if you also speak another one.", "lang" to LanguageAdd.nameOf(mine[0]))
-                            else tr("Taskdesk detects which of these languages you speak."),
+                            else tr("Dreamshift detects which of these languages you speak."),
                         )
                     }
                 }
@@ -377,7 +376,7 @@ private fun LanguageRow(r: LanguageAdd.Row, added: Boolean, enabled: Boolean, qu
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled && !added, onClick = add).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(highlighted(r.name, query, searchHitColor()), color = p.ink, modifier = Modifier.weight(1f))
         if (added) {
-            Icon(Icons.Filled.Check, null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+            Icon(Icons.Filled.Check, null, tint = p.inkFaint, modifier = Modifier.size(IconSize.inline))
             Text(tr("Added"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 4.dp))
         } else if (r.native.isNotEmpty() && !r.native.equals(r.name, ignoreCase = true)) {
             Text(highlighted(r.native, query, searchHitColor()), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)

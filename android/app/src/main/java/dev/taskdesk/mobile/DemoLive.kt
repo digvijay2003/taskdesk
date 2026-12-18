@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * The demo's server browser (Demo.kt): two sample tabs (and the bank's ID page, opened from its card) with pictures from the app's assets (`demo/live-*.jpg`), so the
- * live view can be tried and reviewed without a Taskdesk. Tabs, the address bar, Back and Reload answer as on a real
+ * live view can be tried and reviewed without a Dreamshift. Tabs, the address bar, Back and Reload answer as on a real
  * one; taps on the sign-in page's fields bring up the keyboard. Nothing leaves the phone.
  */
 class DemoLive(startUrl: String?, private val emit: (LiveMsg) -> Unit, private val picture: (String) -> Unit = {}) {
@@ -60,7 +60,7 @@ class DemoLive(startUrl: String?, private val emit: (LiveMsg) -> Unit, private v
             "touch" -> if (m["type"] == "touchStart") {
                 @Suppress("UNCHECKED_CAST")
                 val y = ((m["points"] as? List<Map<String, Any?>>)?.firstOrNull()?.get("y") as? Number)?.toFloat() ?: 0f
-                // The sign-in picture's two fields lie between 225 and 355 CSS px from the top.
+                // The demo sign-in page's two fields (email, password) lie between 225 and 355 CSS px from the top.
                 val field = tab.page.picture == "signin" && y in 225f..355f
                 emit(LiveMsg.Focus(field, if (y < 290f) "email" else "password", false))
             }

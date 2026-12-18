@@ -13,7 +13,7 @@ test('infoSource: the version the starter compares, and the exe version info', (
   const s = infoSource('0.4.130');
   assert.match(s, /SetupInfo \{ public const string Version = "0\.4\.130"; \}/);
   assert.match(s, /AssemblyFileVersion\("0\.4\.130\.0"\)/);
-  assert.match(s, /AssemblyProduct\("Taskdesk"\)/);
+  assert.match(s, /AssemblyProduct\("Dreamshift"\)/);
 });
 
 test('cscArgs: a windowed exe with our icon and Squirrel setup embedded under the name the starter reads', () => {
@@ -43,10 +43,10 @@ test('the starter: one setup at a time, --update-now for an installed app, silen
 
 test('the starter over an installed app: asks to install anew, else starts it; leftovers of an uninstall are no install', () => {
   const cs = fs.readFileSync(SOURCE, 'utf8');
-  assert.match(cs, /Taskdesk ist schon installiert \(Version/);
+  assert.match(cs, /Dreamshift ist schon installiert \(Version/);
   assert.match(cs, /Neu installieren\? Das repariert die Installation/);
   assert.match(cs, /started = WaitForApp\(root, 20\);/);
-  assert.match(cs, /Taskdesk startet nicht\. Jetzt neu installieren\?/);
+  assert.match(cs, /Dreamshift startet nicht\. Jetzt neu installieren\?/);
   assert.match(cs, /File\.Exists\(Path\.Combine\(root, "\.dead"\)\) \|\| !Registered\(\)/);
   assert.match(cs, /CurrentVersion\\Uninstall\\" \+ AppFolder/);
 });

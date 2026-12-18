@@ -10,18 +10,18 @@
 //   connectors  the kit's connectors and their API keys, into the person's own key store (kit `setSecrets`); what the
 //               server has already stays. Connector logins (OAuth) and Google login files are NOT copied: a refresh
 //               token belongs to one machine (two machines that refresh one login log each other out). Those
-//               connectors are listed to sign in again here. Mac and Linux: Taskdesk's command line there. A Windows
+//               connectors are listed to sign in again here. Mac and Linux: Dreamshift's command line there. A Windows
 //               PC has none: PowerShell reads Claude Code's ~/.claude.json and Claude's desktop config (server/ps/),
 //               and kit/lib/wincomputer.mjs here turns their MCP servers into connectors and keys (a server that runs
 //               a file of that PC, or drives it, stays there).
-//   memory      Taskdesk's memory of the computer (with Claude Code's own memory imported into it first), merged one
+//   memory      Dreamshift's memory of the computer (with Claude Code's own memory imported into it first), merged one
 //               way into the server's store (the newer note wins, MEMORY.md merged). Windows: Claude Code's memory
 //               files, which the kit here imports the same way (`memory.claudeFiles`).
 //   claudeMd    ~/.claude/CLAUDE.md: merged, never replaced (kit `mergeClaudeMd`); the file before is kept.
 //   git         git's user.name and user.email, only where the server has none.
 //   passwords   a password manager's export file found in Downloads, Desktop or Documents, into a vault the person
 //               picks (the same import as Settings › Passwords and keys). Mac and Linux (as there). On a Mac these three folders
-//               are protected: a look into each makes macOS ask ("Taskdesk would like to access files in your Downloads
+//               are protected: a look into each makes macOS ask ("Dreamshift would like to access files in your Downloads
 //               folder"), so the scan leaves them out until the person presses "Look for an export file", whose line
 //               says first which prompts come and what to click (PW_SH). A folder macOS did not allow is told apart from
 //               "no export file" (pwDenied). Linux and Windows have no such prompts: there the scan looks at once.
@@ -59,7 +59,7 @@ export type RawScan = {
   /** `gh` is installed there; its login name when signed in. */
   gh: { installed: boolean; login: string | null };
   claude: { installed: boolean; loggedIn: boolean | null; email: string | null };
-  /** 'none': no Taskdesk command line there; 'old': one that does not know `_export-bundle` yet. */
+  /** 'none': no Dreamshift command line there; 'old': one that does not know `_export-bundle` yet. */
   kit: KitNames | 'none' | 'old';
   pwFiles: { path: string; name: string; size: number }[];
   /** The scan looked into Downloads, Desktop and Documents (on a Mac only after the person's click). */
@@ -81,7 +81,7 @@ const MAX_PW_FILE = 30 * 1024 * 1024;
 
 /** git's global user.name / user.email (`gitcfg name`), without ever opening Apple's "install the command line developer
  *  tools" dialog: on a Mac without the Command Line Tools /usr/bin/git is only a stub that opens it (the login shell's
- *  PATH puts /usr/bin before Taskdesk's shims, kit/lib/cltshim.mjs). Then the file is read with awk (part of macOS):
+ *  PATH puts /usr/bin before Dreamshift's shims, kit/lib/cltshim.mjs). Then the file is read with awk (part of macOS):
  *  the [user] section of ~/.gitconfig (else git's XDG config), the last value wins as in git. A git of the person's own
  *  (Homebrew) or a Mac with the tools: git itself. */
 export const GITCFG_SH = `gitcfg() {
@@ -107,7 +107,7 @@ p gitname "$(gitcfg name)"
 p gitemail "$(gitcfg email)"
 if command -v gh >/dev/null 2>&1; then p gh "$(gh auth status --hostname github.com 2>&1 | tr '\\n\\t' '  ' | head -c 600)"; fi
 if command -v claude >/dev/null 2>&1; then p claude "$(claude auth status 2>/dev/null | tr '\\n\\t' '  ' | head -c 2000)"; fi
-T=$(command -v taskdesk 2>/dev/null); [ -z "$T" ] && [ -x "$HOME/.local/bin/taskdesk" ] && T="$HOME/.local/bin/taskdesk"
+T=$(command -v dreamshift 2>/dev/null || command -v taskdesk 2>/dev/null); for n in dreamshift taskdesk; do [ -z "$T" ] && [ -x "$HOME/.local/bin/$n" ] && T="$HOME/.local/bin/$n"; done
 if [ -n "$T" ]; then p kit "$("$T" _export-bundle --names --json --parts connectors,memory 2>/dev/null | tr -d '\\n' | head -c 200000)"; else p kit none; fi
 `;
 
@@ -141,7 +141,7 @@ export const looksForPasswords = (platform: ComputerPlatform, asked: boolean) =>
 export const PS_PATH = `if ($env:OS -eq 'Windows_NT') { $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $HOME '.local\\bin'), $env:Path) | Where-Object { $_ }) -join ';' }
 `;
 
-// Windows (PowerShell 5.1 or 7, through the desktop app's `run`): no Taskdesk command line there, so the PC only reads
+// Windows (PowerShell 5.1 or 7, through the desktop app's `run`): no Dreamshift command line there, so the PC only reads
 // files (server/ps/*.ps1) and this server turns them into the kit's shape (kit/lib/wincomputer.mjs).
 const psFile = (name: string) => fs.readFileSync(path.join(import.meta.dirname, 'ps', name), 'utf8');
 const PS_COMMON = psFile('import-common.ps1');
@@ -335,9 +335,9 @@ export type HereState = {
   model: { ready: boolean; which: string[] };
   /** The person's GitHub login on this server (the setup check). */
   github: string | null;
-  /** The person's Taskdesk vaults here (Settings › Passwords and keys), when passwords are on. */
+  /** The person's Dreamshift vaults here (Settings › Passwords and keys), when passwords are on. */
   vaults: { slug: string; name: string }[] | null;
-  /** Memory is on (Taskdesk's store) for this person. */
+  /** Memory is on (Dreamshift's store) for this person. */
   memory: boolean;
 };
 
@@ -374,7 +374,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round
 /** The list the person sees, from the scan and this server's state. Pure. */
 export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
   const win = here.platform === 'windows';
-  const kitWhy = raw.kit === 'none' ? (win ? 'Could not read Claude’s settings on your computer: scan again' : 'Taskdesk’s command line is not on this computer') : raw.kit === 'old' ? 'Update Taskdesk on your computer first, then scan again' : null;
+  const kitWhy = raw.kit === 'none' ? (win ? 'Could not read Claude’s settings on your computer: scan again' : 'Dreamshift’s command line is not on this computer') : raw.kit === 'old' ? 'Update Dreamshift on your computer first, then scan again' : null;
   const kit = typeof raw.kit === 'object' ? raw.kit : null;
   const out: FoundPart[] = [];
 
@@ -425,11 +425,11 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
 
   if (here.vaults !== null) {
     const mac = here.platform === 'mac';
-    const allowHow = mac ? { why: 'Allow Taskdesk in System Settings › Privacy & Security › Files and Folders, then look again' } : {};
+    const allowHow = mac ? { why: 'Allow Dreamshift in System Settings › Privacy & Security › Files and Folders, then look again' } : {};
     // A Mac: not looked yet. The line says first which prompts come and what to click; the button starts the look.
     if (!raw.pwLooked) out.push({ id: 'passwords', title: 'Password export', detail: 'A password manager’s export file in Downloads, Desktop or Documents. To look, macOS asks once for each folder: click Allow.', importable: false, tick: false, look: 'first' });
     else if (!raw.pwFiles.length && raw.pwDenied.length && !raw.pwRead.length) out.push({ id: 'passwords', title: 'Password export', detail: 'Not allowed to look in Downloads, Desktop or Documents', importable: false, tick: false, look: 'again', ...allowHow });
-    else if (!raw.pwFiles.length && raw.pwDenied.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file in the folders Taskdesk was allowed to look in', importable: false, tick: false, look: 'again', ...allowHow });
+    else if (!raw.pwFiles.length && raw.pwDenied.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file in the folders Dreamshift was allowed to look in', importable: false, tick: false, look: 'again', ...allowHow });
     else if (!raw.pwFiles.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file of a password manager in Downloads, Desktop or Documents', importable: false, tick: false, none: true, ...(mac ? { look: 'again' as const } : {}) });
     else if (!here.vaults.length) out.push({ id: 'passwords', title: 'Password export', detail: few(raw.pwFiles.map((f) => f.name), 3), importable: false, tick: false, why: 'Make a vault first', guide: { label: 'Open passwords', open: 'passwords' }, files: raw.pwFiles });
     else out.push({ id: 'passwords', title: 'Password export', detail: `${raw.pwFiles.length === 1 ? raw.pwFiles[0].name : plural(raw.pwFiles.length, 'file')}: into a vault you pick. Delete the file on your computer afterwards.`, importable: true, tick: false, files: raw.pwFiles, vaults: here.vaults });
@@ -441,7 +441,7 @@ export type PartResult = { id: PartId; state: 'done' | 'skipped' | 'failed'; det
 
 /** The read for an import: the kit's bundle of the ticked kit parts, and CLAUDE.md as base64. Mac and Linux. */
 export function collectScript(kitParts: string[], claudeMd: boolean): string {
-  const lines = ['T=$(command -v taskdesk 2>/dev/null); [ -z "$T" ] && [ -x "$HOME/.local/bin/taskdesk" ] && T="$HOME/.local/bin/taskdesk"'];
+  const lines = ['T=$(command -v dreamshift 2>/dev/null || command -v taskdesk 2>/dev/null); for n in dreamshift taskdesk; do [ -z "$T" ] && [ -x "$HOME/.local/bin/$n" ] && T="$HOME/.local/bin/$n"; done'];
   if (kitParts.length) lines.push(`if [ -n "$T" ]; then printf 'bundle\\t'; "$T" _export-bundle --json --parts ${kitParts.filter((p) => /^[a-zA-Z]+$/.test(p)).join(',')} || exit 3; echo; fi`);
   if (claudeMd) lines.push(`f="$HOME/.claude/CLAUDE.md"; if [ -f "$f" ]; then printf 'claudemd\\t'; base64 < "$f" | tr -d '\\n'; echo; fi`);
   lines.push('exit 0');
@@ -513,7 +513,7 @@ type KitRunner = (person: string | null, args: string[], stdin: string) => Promi
 /** Single user: this service's own user is the person; the kit of this checkout. */
 const localKit: KitRunner = (_person, args, stdin) =>
   new Promise((resolve, reject) => {
-    const bin = path.resolve(import.meta.dirname, '..', 'kit', 'bin', 'taskdesk');
+    const bin = path.resolve(import.meta.dirname, '..', 'kit', 'bin', 'dreamshift');
     const child = spawn(process.execPath, [bin, ...args, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], env: cleanEnv() });
     let out = '';
     let err = '';

@@ -2,7 +2,7 @@
 //   GET  /api/logins            the page: connectors, keys (names only), what is broken, `catalog` (Connect a service)
 //   GET  /api/logins/summary    { broken } for a badge (the last state; read once if there is none)
 //   POST /api/logins/login      { name, app?, redirect? } → { url }: the provider's sign-in; app: it ends in the iPhone app (a
-//                               Google account: Taskdesk's own page /oauth/google/<name>, googlesignin.ts); redirect: the
+//                               Google account: Dreamshift's own page /oauth/google/<name>, googlesignin.ts); redirect: the
 //                               desktop app's loopback listener (http://127.0.0.1:<port>/oauth/cb), used only when the
 //                               server has no public name (then the answer has loopback: true)
 //   POST /api/logins/finish     { name, url } → { ok, error? }: the desktop app hands over what its listener got
@@ -12,14 +12,14 @@
 //                               server as the person (`taskdesk login <name>` in a terminal no app needs to show)
 //   GET  /api/logins/device/<id>  { code, url, done, ok, error? }: that sign-in's code and Microsoft's page, read from its
 //                               output (msdevice.ts); every app shows them and polls until done (the phones too)
-//   A Google or Microsoft account whose sign-in an older Taskdesk kept on the phone (until PHONE_ACCOUNTS_UNTIL in
+//   A Google or Microsoft account whose sign-in an older Dreamshift kept on the phone (until PHONE_ACCOUNTS_UNTIL in
 //   vault.ts): its login (Google) or device (Microsoft) first moves it to the server's own connector under the same
 //   name and address, at "Asks you" (`moveToServer`), then signs that one in. The person only, never an agent.
 //   POST /api/logins/level        { name, level } → a connector's level (free, approval, never; levelOf in logins.ts says
 //                               which it can have: every connector all three, one whose sign-in is on the phone not
 //                               free); the person only, never an agent: an agent must not turn a connector back on or
 //                               lower its level
-// Single-user Taskdesk has no per-person kit: { available: false }.
+// Single-user Dreamshift has no per-person kit: { available: false }.
 import { actingPerson, personHome, trackTerminal } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
@@ -27,6 +27,7 @@ import { json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { KitError, checkConnector, checkSecretItem, kitText, loginFinish, loginStart, setSecretItem } from '../kit.ts';
+import { kitCommandLine } from '../kitcmd.ts';
 import { loopbackCallback, takeSignin } from '../oauthcallback.ts';
 import { lastLogins, markAppLogin, refreshLogins } from '../logins.ts';
 import { forgetPersonServers } from '../mcp.ts';
@@ -154,7 +155,7 @@ export function register(router: Router) {
         const body = await readBody(req);
         const name = String(body.name ?? '');
         const cb = loopbackCallback(String(body.url ?? ''));
-        if (!cb || !takeSignin(cb, p.id, name)) return json(res, 403, { error: 'This sign-in is not yours or has expired. Start it again in Taskdesk.' });
+        if (!cb || !takeSignin(cb, p.id, name)) return json(res, 403, { error: 'This sign-in is not yours or has expired. Start it again in Dreamshift.' });
         const r = await loginFinish(p, name, cb);
         forgetPersonServers(p.id);
         void refreshLogins(p, { notify: false }).catch(() => {});
@@ -188,7 +189,7 @@ export function register(router: Router) {
         if (!row) return json(res, 404, { error: 'No such connector.' });
         // "Asks you" seals the sign-in to the person's devices (connseal.ts): not without one.
         if (level === 'approval' && row.group !== 'protected' && row.level !== 'approval' && !hasDevice(p.id)) return json(res, 400, { error: NO_DEVICE, devices: true });
-        if (!(row.levels as string[]).includes(level)) return json(res, 400, { error: row.group === 'protected' ? 'Its sign-in stays on your phone: “Asks you” or “Never for agents”.' : level === 'approval' ? '“Asks you” needs Taskdesk on a shared server and a connector name of lowercase letters, digits and dashes (2 to 40).' : 'A level is free, approval or never.' });
+        if (!(row.levels as string[]).includes(level)) return json(res, 400, { error: row.group === 'protected' ? 'Its sign-in stays on your phone: “Asks you” or “Never for agents”.' : level === 'approval' ? '“Asks you” needs Dreamshift on a shared server and a connector name of lowercase letters, digits and dashes (2 to 40).' : 'A level is free, approval or never.' });
         if (row.group === 'protected') setAccountLevel(p.id, name, level as 'approval' | 'never');
         else if (level === 'free' && sealOf(p.id, name) === 'sealed') {
           // Its sign-in is sealed to the person's devices: only one of them opens it again (Face ID / Touch ID); the
@@ -197,7 +198,7 @@ export function register(router: Router) {
           return json(res, 202, { ok: true, pending: true, ...(await page(p, ctx)) });
         } else {
           await kitText(p, ['level', name, level]);
-          // "Asks you": tasks get it through Taskdesk's approval endpoint from their next turn (vaultmcp.ts); another
+          // "Asks you": tasks get it through Dreamshift's approval endpoint from their next turn (vaultmcp.ts); another
           // level ends its open requests and accesses now.
           setKitAsk(p.id, name, level === 'approval');
           // Sealed to no linked device and back to "Fills at once": that seal is gone for good (Sign in again).
@@ -229,7 +230,7 @@ export function register(router: Router) {
           row = await moveToServer(p, name);
         }
         if (!row || row.group !== 'account' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(name)) return json(res, 404, { error: 'No such account connector.' });
-        const id = openTerminal({ cwd: personHome(p), command: `taskdesk login ${name}`, person: !byAgent(ctx), onExit: () => void refreshLogins(p, { notify: false }).catch(() => {}) });
+        const id = openTerminal({ cwd: personHome(p), command: kitCommandLine(`login ${name}`), person: !byAgent(ctx), onExit: () => void refreshLogins(p, { notify: false }).catch(() => {}) });
         trackTerminal(id, ctx.person);
         deviceLogins.set(id, p.id);
         // Long past any sign-in (Microsoft's code lasts 15 minutes); the terminal itself goes by itself (terminal.ts).

@@ -2,6 +2,9 @@ import { plainText, signInFrom, type SignIn } from './termlinks.ts';
 
 export type BrowserProvider = 'claude' | 'codex' | 'antigravity' | 'github';
 
+/** Antigravity / Gemini Code Assist asks for Google account verification in the browser and exits non-zero. */
+export const GOOGLE_VERIFICATION = /\bVALIDATION_REQUIRED\b|verify your (?:google )?account|reauth required by Google Workspace/i;
+
 const AUTH_HOSTS: Record<BrowserProvider, readonly string[]> = {
   claude: ['claude.ai', 'claude.com', 'platform.claude.com', 'console.anthropic.com'],
   codex: ['auth.openai.com', 'chatgpt.com'],
@@ -9,8 +12,14 @@ const AUTH_HOSTS: Record<BrowserProvider, readonly string[]> = {
   github: ['github.com'],
 };
 
+const lastMatchIndex = (text: string, re: RegExp) => {
+  let last = -1;
+  for (const m of text.matchAll(re)) last = m.index ?? -1;
+  return last;
+};
+
 /** CLI output may be split across frames. Wait for the full URL and only open the selected provider's sign-in. */
-export function tourSignIn(output: string, provider: BrowserProvider): (SignIn & { pasteCode: boolean; startDevicePrompt?: boolean }) | null {
+export function tourSignIn(output: string, provider: BrowserProvider): (SignIn & { pasteCode: boolean; verify?: boolean; startDevicePrompt?: boolean }) | null {
   const end = Math.max(output.lastIndexOf('\n'), output.lastIndexOf('\r'));
   if (end < 0) return null;
   const terminal = plainText(output);
@@ -30,9 +39,14 @@ export function tourSignIn(output: string, provider: BrowserProvider): (SignIn &
       return false;
     }
   });
-  return found && {
+  if (!found) return null;
+  const pasteAt = lastMatchIndex(terminal, /paste (?:the )?(?:authorization )?code here/gi);
+  const verifyAt = provider === 'antigravity' ? lastMatchIndex(terminal, new RegExp(GOOGLE_VERIFICATION.source, 'gi')) : -1;
+  const verify = verifyAt >= 0 && verifyAt >= pasteAt;
+  return {
     ...found,
-    pasteCode: /paste (?:the )?(?:authorization )?code here/i.test(terminal),
+    pasteCode: pasteAt >= 0 && !verify,
+    ...(verify ? { verify: true } : {}),
     ...(provider === 'github' && /press enter to open/i.test(terminal) && { startDevicePrompt: true }),
   };
 }
@@ -42,7 +56,7 @@ export const CLAUDE_CODE_FALLBACK_MS = 15_000;
 
 /**
  * Milliseconds to wait before showing the manual code fallback (`null`: never show, `0`: show immediately). `manual`:
- * the printed link was opened (by Taskdesk or the person); for Claude that is the page that ends with a code to paste.
+ * the printed link was opened (by Dreamshift or the person); for Claude that is the page that ends with a code to paste.
  */
 export function pasteCodeDelayMs(provider: BrowserProvider, pasteCode: boolean, manual = false): number | null {
   if (!pasteCode) return null;

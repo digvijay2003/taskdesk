@@ -1,6 +1,8 @@
 // "[image #2]" in a message's text names the second image attached to it, like Conductor's image chips. The composer
 // puts the label in at the cursor when an image is added; the file list after the text says which file it is
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
+import { splitPicks } from './picker.ts';
+import { splitQuote } from './quote.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
 // not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
@@ -87,6 +89,49 @@ export function splitAttachments(text: string): { body: string; files: string[];
     .filter((l) => l.path);
   const refs = new Map(lines.filter((l) => l.n).map((l) => [l.n!, l.path] as [number, string]));
   return { body: text.slice(0, i).trim(), files: lines.map((l) => l.path), refs };
+}
+
+function splitKept(raw: string) {
+  const { body: typed, files, refs } = splitAttachments(raw);
+  const { quote, body } = splitQuote(splitPicks(typed).body || typed);
+  const images = new Set(refs.values());
+  const kept = files.map((path) => {
+    const name = path.split('/').pop() || path;
+    return { name, size: 0, image: images.has(path), upload: { path, name, size: 0 } };
+  });
+  return { body: body.trim(), quote, kept };
+}
+
+/** Puts a sent message into the reply box of a chat that is not open yet (a fork): its text, its quote and its files as
+ *  tiles, stored where the box looks when it opens (`readKept` in Attach.tsx). Picked elements stay out, as after Rewind. */
+export function keepMessage(taskId: string, raw: string) {
+  const { body, quote, kept } = splitKept(raw);
+  try {
+    localStorage.setItem(`draft:${taskId}`, body.replace(REF, (_, n: string) => imageRef(Number(n))));
+    // No id: the fork's copy of the quoted message gets a new one.
+    if (quote) localStorage.setItem(`quote:${taskId}`, JSON.stringify({ ...quote, id: '' }));
+    if (kept.length) localStorage.setItem(`files:${taskId}`, JSON.stringify(kept));
+  } catch {
+    // storage blocked
+  }
+}
+
+/** Takes a sent message back into the reply box (Undo / Z): puts its text in front of any stored draft, keeps its quote,
+ *  and appends its files to `files:<task>` with image labels numbered after the images already kept. */
+export function takeBackSent(taskId: string, raw: string) {
+  const { body, quote, kept } = splitKept(raw);
+  try {
+    const prevFiles = JSON.parse(localStorage.getItem(`files:${taskId}`) ?? '[]') as Array<{ image?: boolean }>;
+    const before = kept.length ? prevFiles.filter((f) => f.image).length : 0;
+    const text = body.replace(REF, (_, n: string) => imageRef(Number(n) + before));
+    const k = `draft:${taskId}`;
+    const now = localStorage.getItem(k)?.trim();
+    if (text && !now?.includes(text)) localStorage.setItem(k, now ? `${text}\n\n${now}` : text);
+    if (quote) localStorage.setItem(`quote:${taskId}`, JSON.stringify({ ...quote, id: '' }));
+    if (kept.length) localStorage.setItem(`files:${taskId}`, JSON.stringify([...prevFiles, ...kept]));
+  } catch {
+    // storage blocked
+  }
 }
 
 /** The text split into plain parts and image labels, for showing the labels as chips. */

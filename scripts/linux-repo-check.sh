@@ -33,7 +33,7 @@ UBUNTU=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1
 FEDORA=fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d
 REPO="${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}"
 # The website that serves /linux/ and /rpm/ (repository taskdeskdev/website; a fork: its own).
-SITE="${SITE_URL:-https://taskdesk.dev}"
+SITE="${SITE_URL:-https://dreamshift.dev}"
 case "$(uname -m)" in aarch64|arm64) DEBARCH=arm64 RPMARCH=aarch64 ;; *) DEBARCH=amd64 RPMARCH=x86_64 ;; esac
 ok() { echo "ok: $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -79,7 +79,7 @@ if [ "$MODE" = local ]; then
   [ -n "$A" ] && [ -n "$VA" ] && [ -n "$B" ] && [ -n "$VB" ] || fail "local needs -A, -VersionA, -B, -VersionB"
   export GNUPGHOME="$WORK/gnupg"
   mkdir -m 700 "$GNUPGHOME"
-  gpg -q --batch --passphrase '' --quick-gen-key "Taskdesk repository check" rsa3072 sign never 2>/dev/null
+  gpg -q --batch --passphrase '' --quick-gen-key "Dreamshift repository check" rsa3072 sign never 2>/dev/null
   KEY="$(gpg --with-colons --list-keys | awk -F: '/^fpr/{print $10; exit}')"
   gpg --armor --export "$KEY" > "$WORK/key.asc"
   chmod 644 "$WORK/key.asc"
@@ -128,7 +128,7 @@ if [ "$MODE" = local ]; then
 
   # A wrong signature is refused.
   cp "$srv/download/desktop/InRelease" "$WORK/InRelease.good"
-  sed -i 's/^Origin: Taskdesk$/Origin: Taskdeks/' "$srv/download/desktop/InRelease"
+  sed -i 's/^Origin: Dreamshift$/Origin: Taskdeks/' "$srv/download/desktop/InRelease"
   if in_ td-apt "apt-get $APT update -qq 2>&1 | grep -q 'not signed\|BADSIG\|signature'" ; then ok "apt refuses a changed index"; else fail "apt took a changed index"; fi
   cp "$WORK/InRelease.good" "$srv/download/desktop/InRelease"
 

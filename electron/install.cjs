@@ -1,5 +1,5 @@
-// "Install Taskdesk" (macOS): the app started outside /Applications (from the disk image, Downloads, or translocated by
-// Gatekeeper) shows one calm window instead of a system dialog: the logo, "Install Taskdesk", what it does, the button
+// "Install Dreamshift" (macOS): the app started outside /Applications (from the disk image, Downloads, or translocated by
+// Gatekeeper) shows one calm window instead of a system dialog: the logo, "Install Dreamshift", what it does, the button
 // "Install and open" (↵). The button moves the app into /Applications (Electron's moveToApplicationsFolder), which
 // relaunches it from there; the new app then ejects the disk image it came from. A person who drags the app into
 // Applications by hand never sees it. Pure parts here (no Electron), tested in install.test.cjs; main.cjs runs them.
@@ -52,13 +52,13 @@ const OUR_IMAGE = /(^|\/)Taskdesk(-[a-z0-9]+)?( \(\d+\))?\.dmg$/i;
 
 /**
  * The volume to eject after the move, or null. The app ran from /Volumes/<name>/Taskdesk.app: that volume, when it is a
- * mounted Taskdesk image (never a real disk or a share). Translocated
- * (Gatekeeper runs it from a random folder and the path says nothing of the image): the one mounted Taskdesk image that
+ * mounted Dreamshift image (never a real disk or a share). Translocated
+ * (Gatekeeper runs it from a random folder and the path says nothing of the image): the one mounted Dreamshift image that
  * holds a Taskdesk.app (`hasApp(mount)`), only when exactly one does. Never anything outside /Volumes.
  */
 function volumeToEject({ bundle, images = [], hasApp = () => false }) {
   const direct = String(bundle || '').match(/^(\/Volumes\/[^/]+)\/[^/]+\.app$/);
-  // Only a mounted Taskdesk disk image: never an external disk or a network share under /Volumes.
+  // Only a mounted Dreamshift disk image: never an external disk or a network share under /Volumes.
   if (direct) return images.some((i) => OUR_IMAGE.test(i.image) && i.mounts.includes(direct[1])) ? direct[1] : null;
   if (!/\/AppTranslocation\//.test(String(bundle || ''))) return null;
   const ours = images.filter((i) => OUR_IMAGE.test(i.image)).flatMap((i) => i.mounts).filter((m) => /^\/Volumes\/[^/]+$/.test(m) && hasApp(m));
@@ -81,11 +81,11 @@ function safeVolume(v) {
   return typeof v === 'string' && /^\/Volumes\/[^/]+$/.test(v) && !v.includes('..') ? v : null;
 }
 
-/** What to ask when a Taskdesk is already in /Applications (Electron's conflict types). True: go on without asking. */
+/** What to ask when a Dreamshift is already in /Applications (Electron's conflict types). True: go on without asking. */
 function conflictQuestion(type) {
   if (type === 'existsAndRunning')
     return {
-      message: L('Taskdesk is already open'),
+      message: L('Dreamshift is already open'),
       detail: L('Quit it and install the new one?'),
       buttons: [L('Quit and install'), L('Cancel')],
     };
@@ -94,22 +94,22 @@ function conflictQuestion(type) {
 
 /** The window's state as the page shows it. `phase`: ask, installing, failed. */
 function installState({ phase = 'ask', error = '' } = {}) {
-  if (phase === 'installing') return { phase, title: L('Installing Taskdesk…'), body: L('Taskdesk opens again from your Applications folder in a moment.'), button: null };
+  if (phase === 'installing') return { phase, title: L('Installing Dreamshift…'), body: L('Dreamshift opens again from your Applications folder in a moment.'), button: null };
   if (phase === 'failed')
     return {
       phase,
-      title: L('Taskdesk could not be installed'),
-      body: `${error ? `${L(error)} ` : ''}${L('Drag Taskdesk into your Applications folder instead, then open it from there.')}`,
+      title: L('Dreamshift could not be installed'),
+      body: `${error ? `${L(error)} ` : ''}${L('Drag Dreamshift into your Applications folder instead, then open it from there.')}`,
       button: L('Try again'),
     };
-  return { phase: 'ask', title: L('Install Taskdesk'), body: L('Taskdesk goes into your Applications folder, starts at login and updates itself.'), button: L('Install and open') };
+  return { phase: 'ask', title: L('Install Dreamshift'), body: L('Dreamshift goes into your Applications folder, starts at login and updates itself.'), button: L('Install and open') };
 }
 
 /** The install page as a data: URL, in the look of the start page (connect.cjs). It updates through window.tdState. */
 function installPage(state) {
   const h = (key) => esc(L(key));
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Install Taskdesk')}</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Install Dreamshift')}</title><style>
   :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
   @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
@@ -137,7 +137,7 @@ function installPage(state) {
   .later { -webkit-app-region:no-drag; margin-top:18px; font-size:12px; color:var(--muted); background:none; border:0; padding:2px 6px; font-weight:400 }
   .later:hover { color:var(--ink); opacity:1 }
   .later kbd { font-size:10.5px }
-  /* Waiting text shimmers, as everywhere in Taskdesk (docs/ui.md, "Loading and motion"): no spinner. */
+  /* Waiting text shimmers, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
   .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
   @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
   .busy { margin-top:20px; font-size:12.5px; color:var(--muted) }
@@ -149,7 +149,7 @@ function installPage(state) {
   <button id="go" type="button"><span id="gl"></span><kbd>↵</kbd></button>
   <p class="note" id="n">${h('Your Mac may ask for your password.')}</p>
   <div class="busy" id="w" hidden><span class="shim">${h('Moving to Applications…')}</span></div>
-  <div><button id="l" class="later" type="button" title="${h('Open Taskdesk from here this time')}">${h('Not now')}<kbd>esc</kbd></button></div>
+  <div><button id="l" class="later" type="button" title="${h('Open Dreamshift from here this time')}">${h('Not now')}<kbd>esc</kbd></button></div>
 </div>
 <script>
   let s = ${json};

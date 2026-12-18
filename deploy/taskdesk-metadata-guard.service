@@ -1,7 +1,7 @@
 # Only root may ask the cloud's metadata service (deploy/taskdesk-metadata-guard.nft says why). Installed by
 # scripts/server/lib.sh metadata_guard (harden.sh, and mesh-first.sh for a setup without SSH).
 [Unit]
-Description=Taskdesk: the cloud metadata service for root only
+Description=Dreamshift: the cloud metadata service for root only
 DefaultDependencies=no
 Wants=network-pre.target
 Before=network-pre.target taskdesk.service

@@ -3,7 +3,7 @@ package dev.taskdesk.mobile
 import java.text.Normalizer
 
 /**
- * One search rule for every list in Taskdesk (docs/search.md), the port of web/search.ts: fold, terms, matches, score
+ * One search rule for every list in Dreamshift (docs/search.md), the port of web/search.ts: fold, terms, matches, score
  * and highlight. SearchMatchTest runs every case of web/search.cases.json, the same cases the web and the iPhone run;
  * change the three together. Offsets are UTF-16 units (Kotlin strings), like the web's and the iPhone's.
  */

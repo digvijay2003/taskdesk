@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Verification codes (docs/passwords.md "Verification codes"): Taskdesk as the phone's app for them. iOS hands it an
+/// Verification codes (docs/passwords.md "Verification codes"): Dreamshift as the phone's app for them. iOS hands it an
 /// otpauth://totp/… link: a site's "set up an authenticator" QR code scanned with the camera, a link tapped in Safari,
-/// or iOS Settings › General › AutoFill & Passwords › Set Up Verification Codes Using › Taskdesk. The sheet opens the
+/// or iOS Settings › General › AutoFill & Passwords › Set Up Verification Codes Using › Dreamshift. The sheet opens the
 /// vaults with Face ID, offers the login the code belongs to (issuer and account, PwOtpLink.ranks) or a new login,
 /// and saves the link as that login's `otp` field, sealed here to the vault's key like every other field (PwSession.save).
 /// AutoFill then fills the code (TaskdeskAutoFill, `ProvidesOneTimeCodes`).
@@ -30,7 +30,7 @@ struct AddCodeSheet: View {
                     TimelineView(.periodic(from: .now, by: 1)) { t in
                         LabeledContent(tr("Code now"), value: PwTotp.code(link.spec, at: t.date)).font(.body.monospaced())
                     }
-                } footer: { Text(tr("Saved into your vault, sealed on this phone. Taskdesk fills it like a password.")) }
+                } footer: { Text(tr("Saved into your vault, sealed on this phone. Dreamshift fills it like a password.")) }
                 if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
                 if s.page == nil, s.error == nil {
                     Section { SkeletonRows(count: 3) }

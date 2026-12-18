@@ -1,4 +1,4 @@
-// Microsoft's Taskdesk Cloud app (kit/lib/cloudclients.mjs, docs/cloud-clients.md): the operator's
+// Microsoft's Dreamshift Cloud app (kit/lib/cloudclients.mjs, docs/cloud-clients.md): the operator's
 // /etc/taskdesk/oauth/microsoft.json, never in the repository (an app registration belongs to its publisher), shaped
 //   { "phone": "<application id>", "desktop": "<application id>" }
 //   - `phone`: the public client of the phone apps' protected Microsoft connectors (server/vault.ts, redirect
@@ -17,7 +17,7 @@ export const PACKAGE_CLIENT = '084a3e9f-a9f4-43f7-89f9-d229cf97853e'
 
 const id = (v) => (typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v.trim()) ? v.trim() : null)
 
-/** Microsoft's Taskdesk Cloud apps ({phone, desktop}, each an application id or null), or null (not Taskdesk Cloud, or off). */
+/** Microsoft's Dreamshift Cloud apps ({phone, desktop}, each an application id or null), or null (not Dreamshift Cloud, or off). */
 export function microsoftClient(env = process.env) {
   const c = cloudClient('microsoft', env)
   if (!c) return null

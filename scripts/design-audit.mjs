@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // design-audit: the running app checked against the design system, page by page (docs/design-system.md).
 //
-// It starts a throwaway Taskdesk (its own data folder and port, never the service's sockets, with a few demo tasks
+// It starts a throwaway Dreamshift (its own data folder and port, never the service's sockets, with a few demo tasks
 // whose cards are open: DEMO_TASKS) on the built web UI
 // (`pnpm build` first), opens every page and state (STATES) in five views (desktop and phone width, light and dark, and a 760 px window) in headless Chrome
 // (scripts/headless.mjs) and reports per page and view:
@@ -11,6 +11,8 @@
 //   off-token-radius  a corner radius outside the --radius-* scale (0, circles and pills are fine)
 //   overflow-x        the page scrolls sideways, or an element sticks out of the window
 //   control-overflow  a button, badge or chip whose text visibly spills out of its box (or clips without ellipsis)
+//   count-shape      a single digit in a non-square count
+//   count-alignment  a clipped or off-centre digit box
 //   mixed-height      controls with a box (button, field, search, segmented, chip) side by side differ in height
 //   js-error          an uncaught error on the page
 //   state-missing     a state's click found nothing (the state no longer opens: fix STATES)
@@ -124,6 +126,19 @@ function pageChecks(tokens) {
     if (r.width === 0 || r.height === 0) continue
     const cs = getComputedStyle(el)
     if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue
+    // A one-digit Count is square. The cap-height box must stay centred even
+    // inside a tracked heading or a narrow tab. Allow subpixel optical spacing.
+    if (el.classList.contains('count')) {
+      const value = el.querySelector(':scope > .count-value')
+      if (value) {
+        const d = value.getBoundingClientRect()
+        const dx = (d.left + d.right - r.left - r.right) / 2
+        const dy = (d.top + d.bottom - r.top - r.bottom) / 2
+        if (/^\d$/.test(value.textContent) && Math.abs(r.width - r.height) > 0.5) add('count-shape', el, 'one digit must be round')
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || d.width > r.width || d.height > r.height)
+          add('count-alignment', el, 'digit box off centre or clipped')
+      }
+    }
     const hasText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
     const checks = [['color', hasText], ['backgroundColor', true], ['borderTopColor', parseFloat(cs.borderTopWidth) > 0]]
     for (const [prop, on] of checks) {
@@ -263,7 +278,7 @@ export function seedDemoTasks(data, now = Date.now()) {
 
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 
-/** A throwaway Taskdesk on the built UI. Returns { url, stop }. */
+/** A throwaway Dreamshift on the built UI. Returns { url, stop }. */
 export async function startTaskdesk() {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('No built UI: run pnpm build first.')
   const port = await freePort()
@@ -285,7 +300,7 @@ export async function startTaskdesk() {
   const call = (p, body) => fetch(url + p, { method: body ? 'POST' : 'GET', headers: { 'x-taskdesk': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
   for (let i = 0; ; i++) {
     try { if ((await call('/api/settings')).ok) break } catch {}
-    if (i > 80 || proc.exitCode !== null) throw new Error('Taskdesk did not start:\n' + log.slice(-2000))
+    if (i > 80 || proc.exitCode !== null) throw new Error('Dreamshift did not start:\n' + log.slice(-2000))
     await new Promise(r => setTimeout(r, 250))
   }
   // A person who finished the tour (demo name only), so pages open without the welcome screens.

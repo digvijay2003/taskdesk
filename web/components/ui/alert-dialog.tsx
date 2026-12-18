@@ -1,4 +1,4 @@
-// shadcn's AlertDialog (ui.shadcn.com/docs/components/alert-dialog) on Taskdesk's tokens: a small dialog that asks
+// shadcn's AlertDialog (ui.shadcn.com/docs/components/alert-dialog) on Dreamshift's tokens: a small dialog that asks
 // before a step that cannot be undone. Focus starts on Cancel; Esc cancels; a click on the scrim does nothing. Built on
 // Radix's Dialog, not modal for the browser (Radix's AlertDialog always is; web/surface.tsx says why that is slow):
 // the scrim takes the clicks, Tab stays inside (focustrap.ts), `aria-modal` tells screen readers.

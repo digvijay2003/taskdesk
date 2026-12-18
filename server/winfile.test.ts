@@ -1,5 +1,5 @@
 // A Windows PC's file over the computer channel (server/winfile.ts): the scripts take the path only as base64 and
-// refuse Taskdesk's own files and a bad token. The real PowerShell run is in computerimport-ps.test.ts.
+// refuse Dreamshift's own files and a bad token. The real PowerShell run is in computerimport-ps.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWN_FILES, WIN_FILE, readFilePs, recyclePs } from './winfileps.ts';

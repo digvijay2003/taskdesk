@@ -76,7 +76,7 @@ struct AddAccountsView: View {
                         Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
-                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
+                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Dreamshift there to add them from the phone too."))
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
                         // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
@@ -188,6 +188,7 @@ struct AddClaudeCard: View {
     @EnvironmentObject var store: Store
     @Environment(\.openURL) private var openURL
     var mode: Mode = .add
+    var connectorsByDefault = false
     let onDone: (Done) -> Void
     @State private var email = ""
     /// "Bring my claude.ai connectors" of the add form (a shared server); nil: not touched, then on for everyone but an
@@ -204,7 +205,7 @@ struct AddClaudeCard: View {
     private var adding: Bool { if case .add = mode { return true }; return false }
     private var connectors: Bool {
         switch mode {
-        case .add: return store.multiplayer && (connectorsPick ?? (store.me?.admin != true))
+        case .add: return store.multiplayer && (connectorsPick ?? (connectorsByDefault || store.me?.admin != true))
         case .again: return false
         case .upgrade: return true
         }
@@ -223,7 +224,7 @@ struct AddClaudeCard: View {
             if !adding && (flow == nil || flow?.state == "cancelled") {
                 if busy { Busy(tr("Getting the sign-in link from Claude…")) }
                 else {
-                    Button(action: begin) { Pill(text: tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
+                    Button(action: begin) { CapsuleLabel(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
                 }
             } else if flow == nil || flow?.state == "cancelled" {
                 TextField(tr("Email of the Claude account"), text: $email)
@@ -239,7 +240,7 @@ struct AddClaudeCard: View {
                     Text(tr("A full sign-in of your own account. Your chats then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone."))
                         .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                 }
-                Button(action: start) { Pill(text: busy ? tr("Starting…") : tr("Next##step"), primary: true) }
+                Button(action: start) { CapsuleLabel(busy ? tr("Starting…") : tr("Next##step"), primary: true) }
                     .buttonStyle(PressableStyle()).disabled(busy || !isEmail).shimmer(busy)
             } else if let f = flow {
                 switch f.state {
@@ -247,7 +248,7 @@ struct AddClaudeCard: View {
                     Busy(tr("Getting the sign-in link from Claude…"))
                 case "url":
                     Step(n: 1, text: tr("Open Claude's sign-in page and allow access with the account you want to add."))
-                    Button { if let s = f.url, let u = URL(string: s) { openURL(u) } } label: { Pill(text: tr("Open sign-in page"), primary: true) }
+                    Button { if let s = f.url, let u = URL(string: s) { openURL(u) } } label: { CapsuleLabel(tr("Open sign-in page"), primary: true) }
                         .buttonStyle(PressableStyle())
                     Step(n: 2, text: tr("Paste the code it shows:"))
                     TextField(tr("Code from the sign-in page"), text: $code)
@@ -255,15 +256,15 @@ struct AddClaudeCard: View {
                         .submitLabel(.done).onSubmit(sendCode)
                         .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
                     HStack(spacing: 10) {
-                        Button(action: sendCode) { Pill(text: busy ? tr("Checking…") : tr("Finish"), primary: true) }
+                        Button(action: sendCode) { CapsuleLabel(busy ? tr("Checking…") : tr("Finish"), primary: true) }
                             .buttonStyle(PressableStyle()).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty).shimmer(busy)
-                        Button(action: cancel) { Pill(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
+                        Button(action: cancel) { CapsuleLabel(tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
                     }
                 case "code-sent":
                     Busy(tr("Checking the code…"))
                 case "failed":
                     Text(f.message?.isEmpty == false ? f.message! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
-                    Button { flow = nil; code = ""; if !adding { begin() } } label: { Pill(text: tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
+                    Button { flow = nil; code = ""; if !adding { begin() } } label: { CapsuleLabel(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
                 default:
                     EmptyView()
                 }
@@ -374,7 +375,7 @@ private struct KeyCard: View {
                 }
                 Spacer()
                 if !open {
-                    Button { open = true } label: { Pill(text: provider.ready ? tr("Replace key") : tr("Add key"), primary: !provider.ready) }
+                    Button { open = true } label: { CapsuleLabel(provider.ready ? tr("Replace key") : tr("Add key"), primary: !provider.ready) }
                         .buttonStyle(PressableStyle())
                 }
             }
@@ -384,9 +385,9 @@ private struct KeyCard: View {
                     .submitLabel(.done).onSubmit(save)
                     .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
                 HStack(spacing: 10) {
-                    Button(action: save) { Pill(text: busy ? tr("Checking…") : tr("Save"), primary: true) }
+                    Button(action: save) { CapsuleLabel(busy ? tr("Checking…") : tr("Save"), primary: true) }
                         .buttonStyle(PressableStyle()).disabled(busy || value.trimmingCharacters(in: .whitespaces).isEmpty).shimmer(busy)
-                    Button { open = false; value = "" } label: { Pill(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
+                    Button { open = false; value = "" } label: { CapsuleLabel(tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
                 }
                 Text(shared ? tr("Your own key, kept on the server for your chats only and never shown again.") : tr("Kept on the computer for your chats and never shown again.")).font(.caption).foregroundStyle(Palette.inkFaint)
             }
@@ -420,8 +421,7 @@ private struct Step: View {
     let text: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(Palette.inkMuted)
-                .frame(width: 18, height: 18).overlay(Circle().strokeBorder(Palette.line))
+            Count(n, size: .step).firstLineCentered(.footnote)
             Text(text).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -432,17 +432,5 @@ private struct Busy: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         ShimmerText(text, font: .footnote)
-    }
-}
-
-private struct Pill: View {
-    let text: String
-    let primary: Bool
-    var body: some View {
-        Text(text).font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 14).frame(height: 34)
-            .background(primary ? Palette.ink : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(primary ? Color.clear : Palette.line, lineWidth: 1))
-            .foregroundStyle(primary ? Palette.onInk : Palette.ink)
     }
 }

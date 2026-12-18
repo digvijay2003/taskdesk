@@ -3,7 +3,7 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.NotePart
 
-/** Taskdesk's own lines in the chat (web/noteitem.ts): a status line, an error, and the message Taskdesk sent the agent
+/** Dreamshift's own lines in the chat (web/noteitem.ts): a status line, an error, and the message Dreamshift sent the agent
  *  in the person's place. The server sets `labelKey` + `labelVars` (+ `labelSubs`), `icon` and `tone`; the app only
  *  translates (ui/NoteRow.kt draws). A text without a key (an engine's own words) shows as it came. All three apps run
  *  shared/items/noteitem.cases.json. */
@@ -23,6 +23,6 @@ object Notes {
     /** The tone of a row: the server's, else by its kind (an older server). */
     fun tone(e: ChatEvent): String = e.tone ?: if (e.kind == "error") "danger" else "info"
 
-    /** Whether the row is a note: a status line, an error, or a message Taskdesk sent in the person's place. */
+    /** Whether the row is a note: a status line, an error, or a message Dreamshift sent in the person's place. */
     fun isNote(e: ChatEvent) = e.kind == "status" || e.kind == "error" || (e.kind == "user" && e.by == "system")
 }

@@ -34,7 +34,7 @@ function makeCert(name: string, host = HOST): { file: string; cert: string } {
   return { file, cert };
 }
 
-test('settings: only a server with the Taskdesk network and a port mesh.sh set', () => {
+test('settings: only a server with the Dreamshift network and a port mesh.sh set', () => {
   const env = { TASKDESK_MESH_CONTROL: `https://${HOST}`, TASKDESK_SIGNIN_PORT: '8444' };
   assert.deepEqual(S.signinConfig(env, true).config, { host: HOST, port: 8444, addr: '0.0.0.0', cert: S.DEFAULT_SIGNIN_CERT });
   assert.deepEqual(S.signinConfig({ ...env, TASKDESK_SIGNIN_ADDR: '192.0.2.10', TASKDESK_SIGNIN_CERT: '/tmp/x.pem' }, true).config, { host: HOST, port: 8444, addr: '192.0.2.10', cert: '/tmp/x.pem' });
@@ -398,7 +398,7 @@ test("Google's sign-in again on the own address ends in the phone app, the web a
   assert.deepEqual(ownAddressEnd({ state: 'running' }), {});
   assert.deepEqual(ownAddressEnd({ state: 'ok', app: true, to: 'taskdesk://logins?connectorLogin=gmail&ok=1', back: 'connectorLogin=gmail&ok=1' }), { to: 'taskdesk://logins?connectorLogin=gmail&ok=1' });
   assert.deepEqual(ownAddressEnd({ state: 'ok', app: false, to: '/?x', back: 'connectorLogin=gmail&ok=1', web: 'td.example.com' }), { to: 'https://td.example.com/?connectorLogin=gmail&ok=1' });
-  assert.match(ownAddressEnd({ state: 'ok', to: '/?x', back: 'b', web: null }).message ?? '', /go back to Taskdesk/);
+  assert.match(ownAddressEnd({ state: 'ok', to: '/?x', back: 'b', web: null }).message ?? '', /go back to Dreamshift/);
   assert.match(ownAddressEnd({ state: 'error', error: 'Google said no.', to: '/?x', back: 'b' }).message ?? '', /Google said no\. Start it again/);
 });
 

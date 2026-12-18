@@ -16,8 +16,12 @@ Memory (docs/memory.md is the spec): one memory per person that every engine sha
 
 The nightly curator reads up to 400 of the person's newest messages across all eligible tasks, grouped by task with each message's preceding agent text (`dayMessages`, tested in `server/memory.test.ts`).
 
-On the Taskdesk network the sync host is the server's network name and ssh goes through the desktop app's loopback forward (`kit/lib/meshlive.mjs`, read at every run and only while the app that wrote it runs, server host keys pinned, the person's own ssh config for that name wins; skipped quietly while the app is closed).
+On the Dreamshift network the sync host is the server's network name and ssh goes through the desktop app's loopback forward (`kit/lib/meshlive.mjs`, read at every run and only while the app that wrote it runs, server host keys pinned, the person's own ssh config for that name wins; skipped quietly while the app is closed).
 
 See also (notes that name the same files; read them before you change shared rules): `nightly-care-retro`, `taskdesk-network-mesh`.
 
 The Settings › Memory list shows a note's `updated` day (YYYY-MM-DD) as that calendar day in the person's own time zone (`parseDay` in `web/calendar.ts`), never as midnight UTC, which showed the day before west of UTC (tested in `web/calendar.test.ts`). The day is written the same way: a save or an import of a Claude Code note without one writes the day where the person is (their Settings `timeZone`, passed by `memoryOp`; else this computer's own day), never the UTC day, which was tomorrow every evening west of UTC (tested in `server/memory.test.ts`).
+
+An import that updates a note (`importClaude` or `importOthers`) also updates its index line in `MEMORY.md`, keeping the line's title and taking the note's new description (leaving hand-written lines without `[title](file.md)` as they are, like `Store.save`).
+
+A note read from disk loses a leading byte order mark first (`parseNote`), so an editor that writes one (some on Windows) does not hide the frontmatter: the note keeps its name, description and type.

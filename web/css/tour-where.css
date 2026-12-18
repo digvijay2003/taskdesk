@@ -2,12 +2,12 @@
    the install live; the three short cards after a server's setup (web/Onboarding.tsx). */
 .tour-card.tw-wide { width: min(820px, 100%); }
 
-/* Self-hosted and Taskdesk Cloud side by side; one under the other on a narrow window. */
+/* Self-hosted and Dreamshift Cloud side by side; one under the other on a narrow window. */
 .tw-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px 0 4px; }
 @media (max-width: 640px) { .tw-cards { grid-template-columns: 1fr; } }
 .tw-cards .tour-use { padding: 20px 20px 22px; gap: 8px; }
 .tour-use-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--surface-strong); color: var(--ink); }
-.tour-use-icon svg { width: 18px; height: 18px; }
+.tour-use-icon svg { width: 20px; height: 20px; }
 .tour-use.on .tour-use-icon { background: color-mix(in srgb, var(--action) 14%, transparent); color: var(--action); }
 .tour-use.off { opacity: .62; }
 .tour-use.off:hover { opacity: .8; }
@@ -31,12 +31,12 @@
 .tw-flash { color: var(--add); }
 .tw-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
 .tw-agent b { color: var(--ink); }
-/* The provider list's two groups: the ones Taskdesk creates with an API key ("Automatic"), then the ones with steps. */
+/* The provider list's two groups: the ones Dreamshift creates with an API key ("Automatic"), then the ones with steps. */
 .tw-prov-group { margin: 6px 0 0; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
 .tw-prov-group:first-child { margin-top: 0; }
 /* One quiet line under the providers: the prompt for a coding agent (a server the person has, or any provider). */
 .tw-agent-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tw-agent-line svg { width: 14px; height: 14px; color: var(--ink-faint); }
+.tw-agent-line svg { width: 16px; height: 16px; color: var(--ink-faint); }
 /* Provider logos (web/providerlogos.tsx): white marks on the brand's color, in the list and the chosen one's head. */
 .pv-logo { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); color: #fff; } /* design-lint: allow white on the brand's color */
 .pv-logo svg { width: 16px; height: 16px; }
@@ -48,10 +48,10 @@
 .tw-prov-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tw-prov-head b { font-size: var(--fs-lg); color: var(--ink); margin-right: auto; }
 /* What to paste: its name, a Copy that says Copied, and the first lines so the person sees what they copy. */
-.tw-paste { min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
+.tw-paste { min-width: 0; max-width: 100%; display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
 .tw-paste-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 14px; font-size: var(--fs-sm); }
 .tw-paste-head b { color: var(--ink); }
-.tw-paste-code { margin: 0; padding: 10px 14px; max-height: 86px; overflow: hidden; border-top: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--ink-muted); white-space: pre; mask-image: linear-gradient(to bottom, #000 55%, transparent); } /* design-lint: allow a mask, not a color */
+.tw-paste-code { margin: 0; padding: 10px 14px; min-width: 0; max-width: 100%; max-height: 86px; overflow: hidden; border-top: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--ink-muted); white-space: pre; mask-image: linear-gradient(to bottom, #000 55%, transparent); } /* design-lint: allow a mask, not a color */
 .tw-box-err { color: var(--danger); }
 
 /* The install live. */
@@ -75,5 +75,5 @@
 /* The three short cards. */
 .tw-intro { display: flex; flex-direction: column; gap: 12px; animation: tour-step 220ms ease-out; }
 .tw-intro-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--surface-strong); color: var(--ink); }
-.tw-intro-icon svg { width: 22px; height: 22px; }
+.tw-intro-icon svg { width: 20px; height: 20px; }
 @media (prefers-reduced-motion: reduce) { .tw-intro { animation: none; } }

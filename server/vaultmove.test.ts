@@ -100,7 +100,7 @@ test('the row of a phone-held account says to sign in again on the server; Googl
   assert.equal(ms.provider, 'microsoft');
 });
 
-test('a move the kit made but Taskdesk did not note is settled from the kit\'s list; "Never for agents" stays off', () => {
+test('a move the kit made but Dreamshift did not note is settled from the kit\'s list; "Never for agents" stays off', () => {
   v._reset();
   const acc = v._addAccount('alice', 'google', 'me@acme.example');
   const off = v._addAccount('alice', 'microsoft', 'me@home.example');

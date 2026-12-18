@@ -1,5 +1,5 @@
 {
-  "about": "The saved servers of one device (the desktop app, the browser, the phone apps): one list, one current entry. Run by web/servers.test.ts, ios/TaskdeskTests/ServersTests.swift and android .../ServersTest.kt. An entry is {id, name, host}; id is the device's own key of the server (servers.ts key() for an address, \"net:<control host>\" for one on the Taskdesk network).",
+  "about": "The saved servers of one device (the desktop app, the browser, the phone apps): one list, one current entry. Run by web/servers.test.ts, ios/TaskdeskTests/ServersTests.swift and android .../ServersTest.kt. An entry is {id, name, host}; id is the device's own key of the server (servers.ts key() for an address, \"net:<control host>\" for one on the Dreamshift network).",
   "key": [
     {
       "name": "plain https",
@@ -38,8 +38,8 @@
     },
     {
       "name": "phone host and port",
-      "in": "phone://tailXXXX.ts.net:5271",
-      "out": "phone://tailxxxx.ts.net:5271"
+      "in": "phone://Box.Example.com:5271",
+      "out": "phone://box.example.com:5271"
     }
   ],
   "upsert": [
@@ -260,12 +260,12 @@
       "list": [
         {
           "id": "a",
-          "name": "Taskdesk",
+          "name": "Dreamshift",
           "host": "a.example.com"
         },
         {
           "id": "b",
-          "name": "Taskdesk",
+          "name": "Dreamshift",
           "host": "b.example.com"
         },
         {
@@ -275,8 +275,8 @@
         }
       ],
       "out": [
-        "Taskdesk (a.example.com)",
-        "Taskdesk (b.example.com)",
+        "Dreamshift (a.example.com)",
+        "Dreamshift (b.example.com)",
         "Other"
       ]
     }

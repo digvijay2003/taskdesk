@@ -1,7 +1,12 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +76,20 @@ object ChatMenu {
     data class Tile(val label: String, val value: String, val warn: Boolean = false)
 
     fun tiles(b: BotStats, now: Long = System.currentTimeMillis()): List<Tile> {
+        if (b.channel == "inbox") {
+            val ib = b.ib
+            val state = when {
+                ib?.on == false -> "Off"
+                b.working -> "Working now"
+                else -> "On"
+            }
+            return listOf(
+                Tile("Inbox manager", state, warn = b.stuck != null), // i18n-ignore
+                Tile("Looked at", "${ib?.looked ?: 0}"), // i18n-ignore
+                Tile("Drafts ready", "${ib?.drafts ?: 0}"), // i18n-ignore
+                Tile("AI use", money(b.aiCost ?: 0.0)), // i18n-ignore
+            )
+        }
         val outcome = b.bot.metric?.text?.takeIf { it.isNotBlank() } ?: Bots.state(b)
         val shipped = if (b.shipped == 1) "1 PR" else "${b.shipped} PRs"
         val budget = if (b.budget > 0) b.budget else b.bot.budget
@@ -93,6 +112,11 @@ object ChatMenu {
 
 /** A tile's value in the app's language (ChatMenu.tiles stays English: its tests run on it). */
 private fun shownTile(t: ChatMenu.Tile, b: BotStats): String = when (t.label) {
+    "Inbox manager" -> when { // i18n-ignore
+        b.ib?.on == false -> tr("Off")
+        b.working -> tr("Working now")
+        else -> tr("On")
+    }
     "Outcome" -> b.bot.metric?.text?.takeIf { it.isNotBlank() } ?: botState(b) // i18n-ignore
     "Shipped" -> if (b.shipped == 1) tr("{n} PR", "n" to 1) else tr("{n} PRs", "n" to b.shipped) // i18n-ignore
     "Next" -> when { // i18n-ignore
@@ -106,7 +130,7 @@ private fun shownTile(t: ChatMenu.Tile, b: BotStats): String = when (t.label) {
 /** Bots.state in the app's language. */
 private fun botState(b: BotStats, now: Double = System.currentTimeMillis().toDouble()): String = when {
     b.needsYou -> tr("Needs you")
-    b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+    b.stuck != null -> tr("Stuck: {why}", "why" to tr(b.stuck.why))
     b.working -> tr("Working")
     b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to shownWhen(b.nextWake.toLong()))
     else -> tr("Idle")
@@ -124,7 +148,7 @@ private fun shownWhen(at: Long, now: Long = System.currentTimeMillis(), zone: Zo
         days == 0L -> time
         days == 1L -> tr("tomorrow {time}", "time" to time)
         days in 2..6 -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
-        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("d. MMM", loc)) + " $time"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern(if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE) "d. MMM" else "d MMM", loc)) + " $time"
     }
 }
 
@@ -148,19 +172,40 @@ fun BotTiles(b: BotStats, onOpen: () -> Unit) {
     }
 }
 
-/** Under a queued message (the agent has not read it yet): when the engine reads it, Send now (stop the turn and send it) and Cancel. */
+/** Under a queued message (the agent has not read it yet): Send now (stop the turn and send it), Edit (back into the
+ *  reply box), and Cancel. Only shows a status line when the chat is idle or the engine cannot read mid-turn. */
 @Composable
-fun QueuedBar(sendingNow: Boolean, liveQueue: Boolean = true, enabled: Boolean, onSendNow: () -> Unit, onCancel: () -> Unit) {
+fun QueuedBar(
+    sendingNow: Boolean,
+    liveQueue: Boolean = true,
+    busy: Boolean = true,
+    enabled: Boolean,
+    onSendNow: () -> Unit,
+    onCancel: () -> Unit,
+    editing: Boolean = false,
+    onEdit: (() -> Unit)? = null,
+) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (sendingNow) ShimmerText(tr("Sending now…"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
-        else {
-            Text(
-                tr(if (liveQueue) "Reads this at the next step." else "Starts when this turn ends."),
-                style = MaterialTheme.typography.labelSmall,
-                color = p.inkMuted,
-            )
+    AnimatedVisibility(
+        visible = !sendingNow,
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!busy || !liveQueue) {
+                Text(
+                    tr(if (!busy) "Waiting for the next turn." else "Starts when this turn ends."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = p.inkMuted,
+                )
+            }
             TextButton(onClick = onSendNow, enabled = enabled) { Text(tr("Send now"), style = MaterialTheme.typography.labelMedium) }
+            if (onEdit != null) {
+                TextButton(
+                    onClick = onEdit,
+                    enabled = enabled && !editing,
+                    modifier = Modifier.semantics { contentDescription = tr("Edit: back into the reply box, out of the queue") },
+                ) { Text(tr("Edit"), style = MaterialTheme.typography.labelMedium) }
+            }
             TextButton(onClick = onCancel, enabled = enabled) { Text(tr("Cancel"), style = MaterialTheme.typography.labelMedium) }
         }
     }

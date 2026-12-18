@@ -175,8 +175,9 @@ class IssueRulesTest {
         }
         for (c in mg["cases"]!!.jsonArray.map { it.jsonObject }) {
             val window = (c["windowDays"] as? JsonPrimitive)?.doubleOrNull?.let { it * 86_400_000 } ?: Double.POSITIVE_INFINITY
+            val made = (c["made"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
             val ids = IssueRules.mineGroupIds(mgRows, IssueRules.Who.of(c["who"].str()!!.uppercase()), mg["me"].str()!!, c["team"]!!.jsonPrimitive.boolean,
-                c["simple"]!!.jsonPrimitive.boolean, mgNow, window)
+                c["simple"]!!.jsonPrimitive.boolean, mgNow, window, made)
             val expect = (c["expect"] as? JsonArray)?.map { it.jsonPrimitive.content }
             assertEquals("group chips $c", expect, ids?.sorted())
         }
@@ -271,7 +272,7 @@ class IssueRulesTest {
         // GET /api/issues with fields the app does not read (activity, ext, aliases).
         val text = """{"issues":[{"id":"a1","key":"TD-1","aliases":["I-1"],"text":"Ship","status":"progress","priority":2,"labels":["ui"],"group":"g1",
             "assignee":"agent","creator":"me","agentTask":"deadbeef","order":-1,"activity":[{"at":1,"by":"me","what":"made"}],"ext":{"linear":"LIN-1"},"at":5,"updatedAt":6}],
-            "groups":[{"id":"g1","name":"Taskdesk","color":"#2b6cb0","key":"TD","owner":"me","shared":true}],"labels":[{"name":"ui","color":"#8b5cf6"}],
+            "groups":[{"id":"g1","name":"Dreamshift","color":"#2b6cb0","key":"TD","owner":"me","shared":true}],"labels":[{"name":"ui","color":"#8b5cf6"}],
             "people":[{"id":"me","name":"You"}],"me":"me"}"""
         val l = json.decodeFromString(IssueList.serializer(), text)
         assertEquals("TD-1", l.issues[0].key)

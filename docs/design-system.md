@@ -1,6 +1,6 @@
 # Design system
 
-How Taskdesk keeps one look on the web, the desktop app and the phone apps, and how to build new UI that fits in
+How Dreamshift keeps one look on the web, the desktop app and the phone apps, and how to build new UI that fits in
 by itself. The rules for what a screen looks like are in [ui.md](ui.md); this page is about where the parts are and
 what checks them.
 

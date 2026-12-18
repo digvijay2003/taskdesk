@@ -35,7 +35,7 @@ process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.env.SHELL = '/bin/sh';
 delete process.env.TASKDESK_KIT_HOME;
 delete process.env.TASKDESK_MEMORY_DIR;
-// The computer's Taskdesk command line: the kit of this checkout.
+// The computer's Dreamshift command line: the kit of this checkout.
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'bin', 'taskdesk');
 // In ~/.local/bin, which the desktop app's agent puts first on the PATH (before a kit in /usr/local/bin).
 const bin = path.join(home, '.local', 'bin');
@@ -77,7 +77,7 @@ const mc = await import('./macchannel.ts');
 const { callApi } = await import('./tools.ts');
 const computer = createRequire(import.meta.url)('../electron/computeragent.cjs');
 const sock = path.join(dir, 'serve.sock');
-mc.setWhois(async (ip) => (ip === '100.64.0.212' ? { node: { id: 'nLinux', name: 'anns-linux' }, os: 'linux', login: 'ann@example.com' } : null));
+mc.setWhois(async (ip) => (ip === '100.64.0.212' ? { node: { id: 'nLinux', name: 'anns-linux' }, os: 'linux', login: 'ann@taskdesk.invalid' } : null));
 mc.setSelfNode(async () => 'nBox');
 const { markSocketConn } = await import('./routes/router.ts');
 const server = http.createServer((_q, r) => r.end());
@@ -162,7 +162,7 @@ test('the list: Claude and GitHub are guides, never copied; parts without the co
   assert.equal(partsOf(pw, here({ vaults: null })).find((x) => x.id === 'passwords'), undefined);
   assert.equal(partsOf(base, here({ memory: false })).find((x) => x.id === 'memory')?.importable, false);
   // A command line from before `_export-bundle`.
-  assert.match(partsOf(parseScan('kit\tUsage\n'), here()).find((x) => x.id === 'memory')?.why ?? '', /Update Taskdesk/);
+  assert.match(partsOf(parseScan('kit\tUsage\n'), here()).find((x) => x.id === 'memory')?.why ?? '', /Update Dreamshift/);
 });
 
 test('the read and what the kit gets: only the ticked parts; one result per part', () => {
@@ -284,7 +284,7 @@ test('a password export: a Mac looks only after the click and says first that ma
   assert.equal(denied.look, 'again');
   // Some allowed, nothing there.
   const some = pwOf('pwlook\t1\npwread\tDownloads\npwdenied\tDesktop\n');
-  assert.equal(some.detail, 'No export file in the folders Taskdesk was allowed to look in');
+  assert.equal(some.detail, 'No export file in the folders Dreamshift was allowed to look in');
   // All allowed, nothing there: the old line, with Look again on a Mac only.
   const none = pwOf('pwlook\t1\npwread\tDownloads\npwread\tDesktop\npwread\tDocuments\n');
   assert.match(none.detail, /^No export file of a password manager/);

@@ -353,7 +353,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const app = path.join(home, '.taskdesk/app')
   const env = { TASKDESK_UPDATE_CHANNEL: 'edge' }
   assert.equal(updateMac(origin, home, env).code, 0)
-  // This copy serves, and an agent session runs under the service: an update that restarts it waits.
+  // This copy serves, and a chat's agent works: an update that restarts it waits.
   const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
   fs.writeFileSync(plist, `<string>${app}/server/index.ts</string>\n`)
@@ -361,7 +361,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const local = path.join(home, '.local/bin')
   fs.mkdirSync(local, { recursive: true })
   fs.writeFileSync(path.join(local, 'launchctl'), '#!/bin/sh\n[ "$1" = list ] && printf "42\\t0\\tdev.taskdesk.service\\n"\nexit 0\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(local, 'pgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(home, '.taskdesk/tasks.json'), JSON.stringify([{ id: 'a', status: 'working' }]))
 
   write('web/when.ts', 'export const parseWhen = 2;\n')
   commit()
@@ -407,4 +407,25 @@ test('td_service_same: a web/ file the service imports counts as server code, a 
   assert.notEqual(same(deep, ui, { NODE: '/bin/false' }), 0, 'node fails: restart')
   git(dir, 'checkout', '-q', old)
   assert.notEqual(same(old, old), 0, 'a checkout without service-files.mjs (the first update to it): restart')
+})
+
+test('update-mac.sh: an update whose install stopped halfway is installed again', () => {
+  const { dir: origin } = repo()
+  git(origin, 'tag', 'v0.1.0')
+  const home = tmp()
+  assert.equal(updateMac(origin, home).code, 0)
+  const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
+  fs.mkdirSync(path.dirname(plist), { recursive: true })
+  fs.writeFileSync(plist, `<string>${home}/.taskdesk/app/server/index.ts</string>\n`)
+
+  // The next release; its install stops while ~/offline is there.
+  fs.writeFileSync(path.join(origin, 'scripts/install.sh'), '#!/bin/bash\n[ ! -e "$HOME/offline" ] || exit 1\necho "installed d" >> "$HOME/installed.log"\n', { mode: 0o755 })
+  git(origin, 'commit', '-q', '-a', '-m', 'd')
+  git(origin, 'tag', 'v0.2.0')
+  fs.writeFileSync(path.join(home, 'offline'), '')
+  assert.equal(updateMac(origin, home).code, 1)
+
+  fs.rmSync(path.join(home, 'offline'))
+  const r = updateMac(origin, home)
+  assert.deepEqual(r.installed, ['installed c', 'installed d'], r.out)
 })

@@ -30,7 +30,7 @@ class TaskdeskApp : Application() {
                     .build(),
             )
         }
-        // The Taskdesk network's node (MeshNode) runs while the app is in front: it starts when the app comes to the
+        // The Dreamshift network's node (MeshNode) runs while the app is in front: it starts when the app comes to the
         // front and stops when it goes to the background.
         MeshNode.init(this)
         // A server setup the phone started (Create my server) goes on: its watch runs again (docs/phone-setup.md).
@@ -40,6 +40,7 @@ class TaskdeskApp : Application() {
         LinkOpening.load(this)
         LiveText.load(this)
         Haptics.load(this)
+        AppTheme.load(this)
         SideHide.load(this)
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {

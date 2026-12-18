@@ -30,7 +30,7 @@
   const val = (f) => (f && typeof f.value === 'string' && f.value.trim() ? f.value : undefined);
   const label = (f) => `${f.id || ''} ${f.title || ''}`;
 
-  /** The vault this token reads: a service account of Taskdesk sees exactly one vault. */
+  /** The vault this token reads: a service account of Dreamshift sees exactly one vault. */
   async function vaultOf(client, name) {
     const all = await client.vaults.list();
     const v = name ? all.find((x) => x.title === name) || (all.length === 1 ? all[0] : null) : all[0];

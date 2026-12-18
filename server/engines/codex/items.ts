@@ -220,7 +220,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
         }
 
         case 'error': {
-          // Codex's warning about the hook-trust flag Taskdesk sets: no row (shared/items/hiddenrows.ts).
+          // Codex's warning about the hook-trust flag Dreamshift sets: no row (shared/items/hiddenrows.ts).
           if (!done || isOwnFlagNotice(item.message)) return;
           const chatItem = toItem({ id, at: startedAt, kind: 'error', text: item.message.slice(0, 500) });
           if (chatItem) emitUpsert(out, chatItem);

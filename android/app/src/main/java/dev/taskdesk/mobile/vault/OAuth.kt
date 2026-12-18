@@ -26,7 +26,7 @@ import java.util.Base64
 /**
  * The access of a Google or Microsoft account an older version signed in on this phone (ios VaultOAuth): its refresh
  * token (SecretStore) makes an access token at the provider's token endpoint on each approval. New accounts are signed
- * in on the server (Taskdesk › Connectors); this goes with PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30).
+ * in on the server (Dreamshift › Connectors); this goes with PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30).
  */
 object OAuth {
     @Serializable
@@ -78,9 +78,9 @@ object OAuth {
      *  connector with writing), and the provider puts every scope the account granted into each token. */
     fun moreThanRead(p: VaultProvider): String = p.name.substringBefore(" (").let { name ->
         when (p.id) {
-            "microsoft" -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account (account.live.com/consent/Manage, or myapps.microsoft.com for a work account) and add it again.", "name" to name)
-            "google" -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account (myaccount.google.com/connections) and add it again.", "name" to name)
-            else -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account and add it again.", "name" to name)
+            "microsoft" -> tr("{name} gave more than read access: this account once allowed Dreamshift to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Dreamshift's access in your {name} account (account.live.com/consent/Manage, or myapps.microsoft.com for a work account) and add it again.", "name" to name)
+            "google" -> tr("{name} gave more than read access: this account once allowed Dreamshift to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Dreamshift's access in your {name} account (myaccount.google.com/connections) and add it again.", "name" to name)
+            else -> tr("{name} gave more than read access: this account once allowed Dreamshift to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Dreamshift's access in your {name} account and add it again.", "name" to name)
         }
     }
 

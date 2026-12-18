@@ -29,7 +29,8 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr.
+// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr. <unit>.<k>.hold: session k
+// (Codex: <unit>.codex.<k>) gets its first message and never reads it.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fakeClaude,
@@ -51,6 +52,12 @@ const startTurn = (m) => {
   ev('tool-start');
   const timer = setInterval(() => {
     if (fs.existsSync(L + '/' + unit + '.fail')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.fail', 'utf8') + '\\n'); process.exit(1); }
+    if (fs.existsSync(L + '/' + unit + '.limit')) {
+      clearInterval(timer);
+      out({ ...msg('assistant', [{ type: 'text', text: "You've hit your session limit" }]), error: 'rate_limit' });
+      out({ type: 'result', subtype: 'success', is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+      return;
+    }
     if (!fs.existsSync(L + '/' + unit + '.release')) return;
     clearInterval(timer);
     out(msg('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }]));
@@ -72,6 +79,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
+    else if (fs.existsSync(L + '/' + unit + '.hold')) ev('held:' + m.message.content);
     else startTurn(m);
   }
 });
@@ -96,8 +104,10 @@ process.stdin.on('end', () => {
   // Written whole in one rename: the test polls for the file and must never read it half written (empty).
   fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
   fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
+  if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
   out({ type: 'turn.started' });
+  out({ type: 'item.started', item: { type: 'command_execution', id: 'c1', command: 'sleep', aggregated_output: '', status: 'in_progress' } });
   if (first) {
     process.on('SIGTERM', () => setTimeout(() => process.exit(fs.existsSync(task + '.fail-on-stop') ? 1 : 0), 2000));
     setInterval(() => {
@@ -134,7 +144,7 @@ user=$1 mode=$2 unit=$3; shift 3
 # The orchestrator's judge starts as a turn ends: it must write nothing.
 case "$unit" in td-judge-*) exit 0 ;; esac
 if [ "$mode" = codex ]; then
-  case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; *"mcp list --json") echo '[]'; exit 0;; *app-server*) exit 1;; esac
+  case "$*" in *"login status") if [ -e "$L/hold-login" ]; then touch "$L/login-started"; while [ -e "$L/hold-login" ]; do sleep 0.05; done; touch "$L/login-done"; fi; echo "Logged in using ChatGPT"; exit 0;; *"mcp list --json") echo '[]'; exit 0;; *app-server*) exit 1;; esac
 fi
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
@@ -166,7 +176,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -178,8 +188,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
+    // Without the step list's rule Dreamshift puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Dreamshift: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];
@@ -300,6 +310,33 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    test(`${engine}: a second Stop before the agent read anything keeps what waited (#3916)`, async () => {
+      // Given: "keep the old logo" waits after a Stop; the next session gets its message and reads nothing.
+      const { id, unit } = await working(engine);
+      const waiting = () => (store.getTask(id)?.unread ?? []).map((u) => u.text);
+      const second = path.join(log, engine === 'codex' ? `${unit}.codex.1` : `${unit}.1`);
+      fs.writeFileSync(`${second}.hold`, '');
+      await send(id, 'keep the old logo', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the first turn ended', () => !isRunning(id));
+      void send(id, 'what is the weather', 'continue', 'person', undefined, SAM);
+      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
+      await send(id, 'and in Rome', 'continue', 'person', undefined, SAM);
+      // When
+      stop(id);
+      await until('the second turn ended', () => !isRunning(id));
+      // Then: both wait, in order; the turn's own message does not. The next turn reads each once.
+      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
+      void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+      await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
+      assert.match(reads(engine, unit, 2).join(' '), /^keep the old logo\s+and in Rome\s+Continue\.$/);
+      // Once read, a Stop does not queue them again.
+      await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
+      stop(id);
+      await until('the third turn ended', () => !isRunning(id));
+      assert.deepEqual(waiting(), []);
+    });
+
     // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
     test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
       const { id, unit } = await working(engine);
@@ -358,9 +395,9 @@ describe('a message after Stop', { concurrency: true }, () => {
     });
 
     test(`${engine}: a slash command sent after Stop goes alone into the next turn`, async () => {
-      // Given: the task works; the session has a /review command and Taskdesk kept a note for the next turn.
+      // Given: the task works; the session has a /review command and Dreamshift kept a note for the next turn.
       const { id, unit } = await working(engine);
-      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Taskdesk: a kept note]'] });
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Dreamshift: a kept note]'] });
       // When
       stop(id);
       await send(id, '/review', 'continue', 'person', undefined, SAM);
@@ -409,8 +446,8 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     // Then
     const read = reads('claude', unit, 1)[0];
     assert.deepEqual(
-      { queued, reads: reads('claude', unit, 1).length, after: after(read), held: times(read, 'and check the logs'), first: times(read, 'start the long job') },
-      { queued: true, reads: 1, after: 'and check the logs  Continue where you stopped.', held: 1, first: 1 },
+      { queued, reads: reads('claude', unit, 1).length, after: after(read), held: times(read, 'and check the logs'), firstInHandover: times(read, 'start the long job') >= 1, firstResent: times(after(read), 'start the long job') },
+      { queued: true, reads: 1, after: 'and check the logs  Continue where you stopped.', held: 1, firstInHandover: true, firstResent: 0 },
     );
     await finish('claude', id, unit);
   });
@@ -426,8 +463,8 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     // Then
     const read = reads('claude', unit, 0)[0];
     assert.deepEqual(
-      { after: after(read), held: times(read, 'and check the logs'), first: times(read, 'start the long job') },
-      { after: 'and check the logs  OpenAI Codex could not finish the turn. Continue where you stopped and check which actions already completed.', held: 1, first: 1 },
+      { after: after(read), held: times(read, 'and check the logs'), firstInHandover: times(read, 'start the long job') >= 1, firstResent: times(after(read), 'start the long job') },
+      { after: 'and check the logs  OpenAI Codex could not finish the turn. Continue where you stopped and check which actions already completed.', held: 1, firstInHandover: true, firstResent: 0 },
     );
     stop(id);
     await until('no turn runs', () => !isRunning(id));
@@ -469,6 +506,26 @@ describe('no usable account after Stop', () => {
   }
 });
 
+test('codex: the answer to an older card waits for the scheduled run at work, also when that run has to start again', async () => {
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(id);
+  accounts.serverLimitHit('test', Date.now() + 60_000); // the run that fails stays on Codex
+  const card = store.addEvent(id, { kind: 'ask', question: 'Keep it or archive it?', options: [{ label: 'Keep' }, { label: 'Archive' }], links: [], commands: [] });
+  store.patchEvent(id, card.id, { at: 1 });
+  store.updateTask(id, { status: 'input', pending: 'ask', workflow: { jobs: [{ id: 'a', cron: '0 7 * * *', prompt: 'check the deploy', nextRunAt: Date.now() + 86_400_000, fresh: true }] } });
+  assert.equal(runJobNow(id, 'a'), null);
+  await until('the run works', () => reads('codex', unit, 0).length > 0);
+  await send(id, 'Archive, please', 'continue', 'person', card.id, SAM);
+  assert.equal(userEv(id, 'Archive, please')?.queued, true, 'the run goes on');
+  // The run fails, and Dreamshift starts it again (its own retry says this after 30 s).
+  fs.writeFileSync(path.join(log, `${unit}.codex.0.fail`), '');
+  await until('the run failed', () => !isRunning(id));
+  void send(id, 'Continue where you stopped.', 'continue', 'system');
+  fs.writeFileSync(path.join(log, `${unit}.codex.1.release`), '');
+  await until('the turn after the run reads the answer', () => reads('codex', unit, 2).some((r) => r.includes('Archive, please')));
+  await finish('codex', id, unit);
+});
+
 test('Codex keeps replies sent during Send now shutdown behind the selected message', async () => {
   const { id, unit } = await working('codex');
   try {
@@ -485,4 +542,39 @@ test('Codex keeps replies sent during Send now shutdown behind the selected mess
   } finally {
     await finish('codex', id, unit);
   }
+});
+
+// #3911: Stop while Dreamshift looks for another subscription after a failed turn or usage limit.
+describe('Stop while Dreamshift looks for another subscription', () => {
+  for (const [name, file, text] of [['a failed turn', 'fail', 'some engine failure'], ['a usage limit', 'limit', '']] as const)
+    test(`after ${name}: the task stays Stopped, no turn starts`, async () => {
+      const prevSecrets = process.env.TASKDESK_SECRETS_DIR;
+      const prevProviders = fs.readFileSync(path.join(data, 'providers.json'), 'utf8');
+      fs.rmSync(path.join(data, 'accounts.json'), { force: true });
+      accounts._resetRegistry();
+      // No API key: Codex is treated as a subscription, so fallback checks its login status.
+      process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+      fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-plan', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+      const hold = path.join(log, 'hold-login'), started = path.join(log, 'login-started'), done = path.join(log, 'login-done');
+      for (const f of [started, done]) fs.rmSync(f, { force: true });
+      fs.writeFileSync(hold, '');
+      try {
+        const { id, unit } = await working('claude');
+        fs.writeFileSync(path.join(log, `${unit}.0.${file}`), text);
+        await until('the search started', () => !isRunning(id) && fs.existsSync(started));
+        assert.equal(taskState(id).status, 'working');
+        stop(id);
+        fs.rmSync(hold, { force: true });
+        await until('the search finished', () => fs.existsSync(done));
+        await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
+        const got = { ...taskState(id), stopped: stoppedRows(id), codex: sessions('codex', unit) };
+        stop(id);
+        await until('no turn runs', () => !isRunning(id));
+        assert.deepEqual(got, { status: 'input', pending: 'stopped', stopped: 1, codex: 0 });
+      } finally {
+        fs.rmSync(hold, { force: true });
+        process.env.TASKDESK_SECRETS_DIR = prevSecrets;
+        fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
+      }
+    });
 });

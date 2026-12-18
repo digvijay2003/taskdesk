@@ -1,10 +1,10 @@
 # One browser exit through an upstream HTTP proxy with a login (for example a residential or ISP proxy for the
-# "careful" exit): /usr/local/lib/taskdesk/proxy-forward.mjs listens on 127.0.0.1 and adds the login, so Taskdesk's
+# "careful" exit): /usr/local/lib/taskdesk/proxy-forward.mjs listens on 127.0.0.1 and adds the login, so Dreamshift's
 # exit URL carries no password. Installed by scripts/server/browser-exit.sh.
 # Instance = the exit's name. /etc/taskdesk/exits/<name>.env has LISTEN=127.0.0.1:<port>; the upstream with its
 # login is /etc/taskdesk/exits/<name>.upstream (root 0600), handed over as a systemd credential.
 [Unit]
-Description=Browser exit %i (local HTTP proxy to an upstream proxy for Taskdesk's server browser)
+Description=Browser exit %i (local HTTP proxy to an upstream proxy for Dreamshift's server browser)
 After=network-online.target
 Wants=network-online.target
 

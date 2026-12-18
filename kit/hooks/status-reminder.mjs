@@ -42,7 +42,7 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() ==
 const titleOf = it => (typeof it === 'string' ? it : (it?.title ?? it?.what ?? ''))
 
 /** Whether this session acts as coordinator: it ran `taskdesk status` or the subagents skill. */
-export const isCoordinatorText = t => t.includes('taskdesk status') || /"skill"\s*:\s*"subagents"|<command-name>\/subagents</.test(t)
+export const isCoordinatorText = t => t.includes('taskdesk status') || t.includes('dreamshift status') || /"skill"\s*:\s*"subagents"|<command-name>\/subagents</.test(t)
 
 /** The 10% step reached at or above the threshold (50, 60, …), or null below it. */
 export function contextStep(tokens, window, threshold = DEFAULT_THRESHOLD) {

@@ -12,6 +12,7 @@ import '@fontsource/geist-mono/500.css';
 import './tailwind.css';
 import './tokens.css';
 import './styles.css';
+import './theme.ts';
 import './featurestyles.ts';
 import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
@@ -73,7 +74,7 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
     return (
       <div className="crashed" role="alert">
         <div className="crashed-box">
-          <b>{t('Taskdesk hit an error')}</b>
+          <b>{t('Dreamshift hit an error')}</b>
           <code>{error.message}</code>
           <Button onClick={() => location.reload()} data-tip={t('Load again · R')}>
             {t('Load again')}

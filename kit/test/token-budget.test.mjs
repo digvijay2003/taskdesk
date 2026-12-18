@@ -193,7 +193,7 @@ test('taskdesk handoff --brief / --command / --open', t => {
   fs.writeFileSync(path.join(coord, 'STATUS.json'), JSON.stringify({ handoff: path.join(coord, 'HANDOFF.md'), repos: ['owner/app'] }))
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(root, 'osa.log')}'\n`, { mode: 0o755 })
   const env = { ...process.env, HOME: root, USERPROFILE: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}${path.delimiter}${process.env.PATH}` }
-  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { cwd: root, env, encoding: 'utf8' })
+  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'dreamshift'), ...a], { cwd: root, env, encoding: 'utf8' })
   let r = kit('handoff', '--brief')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, new RegExp(`handoff file ${path.join(coord, 'HANDOFF.md').replace(/[.\\/]/g, '\\$&')}`))
@@ -364,7 +364,7 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  // Not the compact window of the shell that runs the tests (a Claude Code or Taskdesk session sets it).
+  // Not the compact window of the shell that runs the tests (a Claude Code or Dreamshift session sets it).
   const { CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, ...env } = process.env
   const r = spawnSync(process.execPath, ['-e', code], { env: { ...env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
@@ -374,4 +374,14 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   assert.match(r.stdout, /CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=55/)
   assert.match(r.stdout, /abcdef12 reached 85% of 400k without compacting \(expected by 65%\)/)
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('doctor budget skips directory imports without losing later files', (t) => {
+  const home = tmp()
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const config = path.join(home, '.claude')
+  fs.mkdirSync(path.join(config, 'notes'), { recursive: true })
+  fs.writeFileSync(path.join(config, 'CLAUDE.md'), '@notes\n@guide.md\n')
+  fs.writeFileSync(path.join(config, 'guide.md'), '# Project guide\n')
+  assert.deepEqual(claudeMdFiles(home).map(f => path.basename(f.file)), ['CLAUDE.md', 'guide.md'])
 })

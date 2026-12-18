@@ -134,6 +134,32 @@ test('cardBeforeAnswer: a card right after the person’s question, without an a
   assert.equal(cardBeforeAnswer([tool], ['u1']), false);
 });
 
+test('cardBeforeAnswer: a later message of the person in the same turn closes the window for the answer', () => {
+  const user = (text: string, id: string, by = 'person') => ({ id, at: 1, kind: 'user', text, by, mode: 'continue' }) as ChatEvent;
+  const tool = (id: string) => ({ id, at: 2, kind: 'tool', name: 'Bash', summary: 'uptime', input: '{}' }) as ChatEvent;
+  const said = (text: string, id: string) => ({ id, at: 3, kind: 'assistant', text }) as ChatEvent;
+  const q = user('What did you send Alex?', 'u1');
+  // Seen 2026-12-16: answered, then "something is broken" (no question), work on it, then the card: no refusal.
+  assert.equal(cardBeforeAnswer([q, said('I sent Alex three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), tool('t2')], ['u1']), false);
+  // The follow-up came before any answer: the question is still open.
+  assert.equal(cardBeforeAnswer([q, tool('t1'), user('And quickly please.', 'u2'), tool('t2')], ['u1']), true);
+  // The follow-up asks something itself: that one needs its answer now.
+  assert.equal(cardBeforeAnswer([q, said('Three messages …', 's1'), user('And why to Alex?', 'u2'), tool('t1')], ['u1']), true);
+  assert.equal(cardBeforeAnswer([q, said('Three messages …', 's1'), user('And why to Alex?', 'u2'), tool('t1'), said('Because …', 's2')], ['u1']), false);
+  // Answered, then a non-question message, later work and then a new question: that later question is still unanswered.
+  assert.equal(
+    cardBeforeAnswer([q, said('Three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), user('And why to Alex?', 'u3'), tool('t2')], ['u1']),
+    true,
+  );
+  assert.equal(
+    cardBeforeAnswer([q, said('Three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), user('And why to Alex?', 'u3'), tool('t2'), said('Because …', 's2')], ['u1']),
+    false,
+  );
+  // A message Dreamshift sends (a decision stack's picks) neither answers nor closes the window.
+  assert.equal(cardBeforeAnswer([q, user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system'), tool('t1')], ['u1']), true);
+  assert.equal(cardBeforeAnswer([q, tool('t1'), said('The answer …', 's1'), user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system')], ['u1']), false);
+});
+
 test('asksQuestion: a "?" or a question word without one', () => {
   assert.equal(asksQuestion('Ich sehe den Befehl nicht, warum'), true, 'the 2026-12-10 case');
   assert.equal(asksQuestion('Why not tomorrow?'), true);
@@ -170,7 +196,7 @@ test('replacedUnseen: a card the agent replaces before the person wrote anything
   // Three drafts in one turn: the first two go.
   const turn = [user('u1', 1), ask('a1', 2), tool('t1', 3), ask('a2', 4)];
   assert.equal(replacedUnseen(turn, { id: 'a1' }), true);
-  // Taskdesk's own notes and the orchestrator's answers are not the person.
+  // Dreamshift's own notes and the orchestrator's answers are not the person.
   assert.equal(replacedUnseen([...turn, user('s1', 5, 'system'), user('o1', 6, 'orchestrator')], { id: 'a1' }), true);
   // The person wrote after it: it stays folded in the chat.
   assert.equal(replacedUnseen([ask('a1', 2), user('u2', 3), ask('a2', 4)], { id: 'a1' }), false);

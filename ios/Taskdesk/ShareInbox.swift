@@ -1,7 +1,7 @@
 import Foundation
 
 /// The share target (as Android's share sheet, docs/maintainers/android.md "Attachments"): text, links and files another app shares
-/// to Taskdesk go into a new task or one of the person's tasks ("Share to…", SharePicker.swift). The share extension (TaskdeskShare) cannot reach the app's own files, so it
+/// to Dreamshift go into a new task or one of the person's tasks ("Share to…", SharePicker.swift). The share extension (TaskdeskShare) cannot reach the app's own files, so it
 /// leaves each share in a folder of the App Group the two share (`TDShareGroup` in Info.plist, the entitlement
 /// `com.apple.security.application-groups`); the app takes it when it opens (taskdesk://share, or the next time it comes
 /// to the front) and opens "Share to…" with it. This file is in both targets.

@@ -146,16 +146,18 @@ data class MacPage(
         val primary: Boolean? = null,
         /** Its caps and its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */
         val info: Info? = null,
+        /** Connected since (ms), while it is online. */
+        val since: Double? = null,
         /** Its display name (`label` on the wire): the only name shown. */
         @SerialName("label") val displayName: String? = null,
     ) {
         /** `update`: the step of an update of its own install that runs there (server/computerupdate.ts); `available`: a
          *  newer version of its channel is out (null: it cannot say). */
-        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null)
+        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null, val cpuPct: Double? = null)
         val label: String get() = dev.taskdesk.mobile.ComputerName.label(displayName, host, hostName, name)
-        /** Update settings › Your computers: only a connected computer whose Taskdesk knows the call. */
+        /** Update settings › Your computers: only a connected computer whose Dreamshift knows the call. */
         val canSwitchChannel: Boolean get() = online == true && info?.caps?.contains("update-channel") == true
-        /** Your computers › Update now: a connected computer whose Taskdesk updates itself from here. */
+        /** Your computers › Update now: a connected computer whose Dreamshift updates itself from here. */
         val canUpdate: Boolean get() = online == true && info?.caps?.contains("update-now") == true
     }
     @Serializable data class Node(val name: String = "", val label: String? = null)
@@ -299,7 +301,7 @@ data class LoginsPage(
     /** A computer to link again after its security switch (server sitelogins.ts relinkOf): Your computer asks by itself. */
     val relink: LoginRelink? = null,
     val macSeal: Map<String, Sealed?>? = null,
-    /** This phone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+    /** This phone's keep copy of each Dreamshift vault the linked computer has none of yet: sealed to the computer here,
      *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */
     val macKeep: Map<String, Sealed?>? = null,
     val vaults: List<LoginVaultInfo> = emptyList(),

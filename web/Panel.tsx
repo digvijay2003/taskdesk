@@ -1,102 +1,147 @@
-// Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
-// session made (artifacts, links, media, files), the context and the environment (place, folder, branch, model). The
-// lower sections fold and move (panelorder.ts).
-import { perEvent } from './evcache.ts';
-import { keyText } from './keys.ts';
-import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { record } from './undo.ts';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
+import { collectOutputs, OutputsList, type OutputFilter } from './Artifacts.tsx';
+import { BentoSpendRing } from './BentoCharts.tsx';
+import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
+import { duration, kTok, Md, tildify } from './md.tsx';
 import { ModelLabel } from './Models.tsx';
+import { contextPct } from './panelorder.ts';
 import { placeName, usePlaces } from './Places.tsx';
-import { isArtifact, viewArtifact } from './Artifact.tsx';
-import { safeHref } from './links.ts';
-import { duration, kTok, tildify } from './md.tsx';
-import { isServerMode } from './mode.ts';
-import { isMine } from './team.ts';
-import { JobButtons, pausedTip } from './jobs.tsx';
-import { ArtifactsPanel } from './Artifacts.tsx';
-import { showPlan } from './plan.ts';
-import { StepsPanel } from './Steps.tsx';
-import { t, uiLocale, useT } from './i18n.ts';
-import { cronText } from './cron.ts';
-export { cronText };
-import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
+import { Button, Count, Dialog, Dot, IconButton } from './ui.tsx';
 
-const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
-const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
-const PR_RE = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/;
-const LOCAL_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+export { cronText, nextRunText } from './cron.ts';
 
-const safeDecode = (s: string) => {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-};
+type Icon = typeof I.server;
+type Detail = 'summary' | 'context' | 'subagents' | 'outputs';
+type Origin = { rect: { t: number; l: number; r: number; b: number }; radius: number };
 
-function linkLabel(l: Link) {
-  if (l.label) return l.label;
-  const pr = l.url.match(PR_RE);
-  if (pr) return `${pr[1].split('/')[1]} #${pr[2]}`;
-  return l.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+const FULL_CLIP = 'inset(0px round 0px)';
+const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clipOf = (r: Origin['rect'], radius: number) =>
+  `inset(${Math.max(0, r.t)}px ${Math.max(0, r.r)}px ${Math.max(0, r.b)}px ${Math.max(0, r.l)}px round ${radius}px)`;
+
+function shortFolder(raw: string) {
+  const path = tildify(raw).replace(/\/+$/, '');
+  if (path.length <= 20) return path;
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length <= 1) return path;
+  const last = parts[parts.length - 1];
+  const prev = parts[parts.length - 2];
+  const two = `…/${prev}/${last}`;
+  return two.length <= 22 ? two : `…/${last}`;
 }
 
-/** Ticks once a second while something runs, so elapsed times stay current. */
-function useNow(active: boolean) {
-  const [now, setNow] = useState(Date.now());
+function TileLabel({ title, icon: Icon, tone }: { title: string; icon: Icon; tone: string }) {
+  return (
+    <span className="bento-t-label">
+      <span className={`bento-ico bento-ico-xs ${tone}`} aria-hidden="true"><Icon /></span>
+      {title}
+    </span>
+  );
+}
+
+function TileArrow({ inline }: { inline?: boolean }) {
+  return (
+    <span className={`bento-go${inline ? ' bento-go-inline' : ''}`} aria-hidden="true">
+      <span className="bento-go-c"><I.chevron /></span>
+      <span className="bento-go-a"><I.arrowUpRight /></span>
+    </span>
+  );
+}
+
+function AgentMark({ status }: { status: Subagent['status'] }) {
+  return (
+    <span className={`chat-detail-agent-mark ${status}`} aria-hidden="true">
+      {status === 'running' ? <Dot tone="ok" pulse /> : status === 'completed' ? <I.check /> : status === 'failed' ? <I.close /> : <I.stop />}
+    </span>
+  );
+}
+
+function useAgentStatus() {
+  const tr = useT();
+  return { running: tr('Running'), completed: tr('Completed'), failed: tr('Failed'), stopped: tr('Stopped') };
+}
+
+function AgentDetails({ agents }: { agents: Subagent[] }) {
+  const tr = useT();
+  const statusText = useAgentStatus();
+  const active = agents.some((agent) => agent.status === 'running');
+  const [now, setNow] = useState(Date.now);
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (!active) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
   }, [active]);
-  return now;
-}
-
-function SubagentRow({ a, now }: { a: Subagent; now: number }) {
-  const tr = useT();
-  const running = a.status === 'running';
-  const time = duration((a.endedAt ?? now) - a.startedAt);
-  const facts = [a.type && a.type !== 'general-purpose' ? a.type : null, time, a.toolUses ? tr('{n} tools', { n: a.toolUses }) : null].filter(Boolean).join(' · ');
-  const line = running ? a.summary || (a.lastTool ? tr('Using {tool}', { tool: a.lastTool }) : tr('Starting…')) : a.summary;
+  const toggle = (id: string) => {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   return (
-    <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
-      <span className="subagent-mark">
-        {running ? <Skeleton shape="circle" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
-      </span>
-      <div className="subagent-body">
-        <div className="subagent-title">{a.description}</div>
-        <div className="subagent-facts">
-          {facts}
-          {a.status === 'failed' && <span className="del"> · {tr('failed')}</span>}
-          {a.status === 'stopped' && <span> · {tr('stopped')}</span>}
-        </div>
-        {line && <div className="subagent-line">{line}</div>}
-      </div>
+    <div className="bento-dv">
+      {agents.map((agent) => {
+        const elapsed = duration(Math.max(0, (agent.endedAt ?? now) - agent.startedAt));
+        const summary = agent.summary?.trim() || (agent.status === 'running' && agent.lastTool ? tr('Using {tool}', { tool: agent.lastTool }) : '');
+        const facts = [
+          elapsed,
+          agent.type && agent.type !== 'general-purpose' ? agent.type : null,
+          agent.toolUses ? tr('{n} tools', { n: agent.toolUses }) : null,
+          agent.tokens ? tr('{n} tokens', { n: kTok(agent.tokens) }) : null,
+        ].filter(Boolean);
+        const badgeTone = agent.status === 'running' || agent.status === 'completed' ? 'ok' : agent.status === 'failed' ? 'off' : '';
+        const isOpen = !!summary && openIds.has(agent.id);
+        const header = (
+          <>
+            <span className="chat-detail-agent-top">
+              <AgentMark status={agent.status} />
+              <strong title={agent.description}>{agent.description}</strong>
+              <span className={`bento-badge sm ${badgeTone}`}>
+                {agent.status === 'running' && <span className="bento-dot ok pulse" />}
+                {statusText[agent.status]}
+              </span>
+              {summary && (
+                <span className="chat-detail-agent-chev" aria-hidden="true">
+                  <I.chevron />
+                </span>
+              )}
+            </span>
+            {facts.length > 0 && <span className="chat-detail-meta">{facts.join(' · ')}</span>}
+          </>
+        );
+        return (
+          <article key={agent.id} className={`bento-tile bento-static chat-detail-agent-card${summary ? ' is-collapsible' : ''}${isOpen ? ' is-open' : ''}`}>
+            {summary ? (
+              <Button
+                variant="ghost"
+                className="chat-detail-agent-head"
+                aria-expanded={isOpen}
+                onClick={() => toggle(agent.id)}
+              >
+                {header}
+              </Button>
+            ) : (
+              <div className="chat-detail-agent-head is-static">{header}</div>
+            )}
+            {summary && (
+              <div className="chat-detail-agent-body" aria-hidden={!isOpen || undefined} inert={!isOpen || undefined}>
+                <div className="chat-detail-agent-body-inner">
+                  <Md text={summary} className="chat-detail-agent-summary" />
+                </div>
+              </div>
+            )}
+          </article>
+        );
+      })}
     </div>
   );
 }
 
-const LIMIT = 5;
-
-/** Shows the first `limit` items; a "Show N more" button opens the rest. */
-function useMore<T>(items: T[], limit = LIMIT) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  const shown = open ? items : items.slice(0, limit);
-  const more =
-    items.length > limit ? (
-      <Button variant="ghost" size="sm" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
-        {open ? tr('Show less') : tr('Show {n} more', { n: items.length - limit })}
-      </Button>
-    ) : null;
-  return [shown, more] as const;
-}
-
-/** Linear issues the session names, with their live status. Reloads when the chat grows and once a minute. */
 function useLinear(taskId: string, eventCount: number) {
   const [issues, setIssues] = useState<LinearIssue[]>([]);
   useEffect(() => setIssues([]), [taskId]);
@@ -107,11 +152,11 @@ function useLinear(taskId: string, eventCount: number) {
         .linear(taskId)
         .then((r) => live && setIssues(r.issues))
         .catch(() => {});
-    const t = setTimeout(load, 300);
+    const timer = setTimeout(load, 300);
     const id = setInterval(load, 60_000);
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
       clearInterval(id);
     };
   }, [taskId, eventCount]);
@@ -119,16 +164,19 @@ function useLinear(taskId: string, eventCount: number) {
 }
 
 function LinearRows({ issues }: { issues: LinearIssue[] }) {
-  const [shown, more] = useMore(issues);
+  const tr = useT();
+  const [open, setOpen] = useState(false);
   if (!issues.length) return null;
+  const shown = open ? issues : issues.slice(0, 4);
   return (
-    <section className="plinear">
-      <h3>
-        Linear <span className="pcount">{issues.length}</span>
-      </h3>
+    <section className="bento-tile bento-static bento-span2 plinear" aria-label="Linear">
+      <span className="bento-t-label">
+        <span className="bento-ico bento-ico-xs blue" aria-hidden="true"><I.link /></span>
+        Linear <Count>{issues.length}</Count>
+      </span>
       {shown.map((i) => (
         <a key={i.identifier} className="lin-row" href={i.url} target="_blank" rel="noreferrer" title={`${i.identifier} ${i.title}${i.assignee ? ` · ${i.assignee}` : ''}`}>
-          <span className="lin-dot" style={{ background: i.state.color }} />
+          <Dot color={i.state.color} />
           <span className="lin-id">{i.identifier}</span>
           <span className="lin-title">{i.title}</span>
           <span className={`lin-state ${i.state.type}`} style={{ color: i.state.color, borderColor: i.state.color }}>
@@ -136,541 +184,422 @@ function LinearRows({ issues }: { issues: LinearIssue[] }) {
           </span>
         </a>
       ))}
-      {more}
-    </section>
-  );
-}
-
-/** The connectors (MCP servers) the session has: their count (a click opens ⇧M, the tip says which folder rule chose
- *  them) and, below, only the ones that failed. */
-function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
-  const tr = useT();
-  const mcp = task.mcp;
-  if (mcp === undefined) return null;
-  const list = (mcp?.servers ?? []).filter((s) => s.name !== 'claude-in-chrome');
-  const broken = list.filter((s) => s.status !== 'connected' && s.status !== 'pending');
-  const why = !mcp
-    ? tr('Codex: its own connector list')
-    : mcp.rule
-      ? tr('Rule: {folder}', { folder: tildify(mcp.rule) })
-      : mcp.limited
-        ? tr('Rule: every other folder')
-        : tr('Rule: every other folder (all connectors)');
-  if (!broken.length) return null;
-  return (
-    <>
-      <dt>{tr('Connectors')}</dt>
-      <dd>
-        <Button variant="ghost" size="sm" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
-          <span className="model-text">{broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}</span>
+      {issues.length > 4 && (
+        <Button variant="ghost" size="sm" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
+          {open ? tr('Show less') : tr('Show {n} more', { n: issues.length - 4 })}
         </Button>
-      </dd>
-    </>
-  );
-}
-
-/** Until the one-sentence summary exists: the first sentence of the task text, cut short. */
-function firstSentence(text: string) {
-  const s = text.trim().split(/(?<=[.!?])\s/)[0] ?? '';
-  return s.length > 160 ? `${s.slice(0, 157)}…` : s;
-}
-
-type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void;
-  /** The person's own default (Settings › AI providers › Compact long chats at): 1M instead of 400k. */
-  fullContext?: boolean };
-
-type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
-/** One thing the session made or showed, at the time it first came up. */
-type Output = { key: string; kind: OutKind; label: string; url?: string; path?: string; at: number; added?: number; removed?: number };
-
-const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
-
-/** What one event adds to the outputs (`label`: a label for an output that came up without one). Cached per event: the
- *  URL scan of every message is the costly part, and a long chat has thousands. */
-type Found = { o: Output; label?: string } | { edit: string; at: number; added: number; removed: number };
-const foundIn = perEvent((ev: ChatEvent): Found[] => {
-  const found: Found[] = [];
-  const addUrl = (url: string, label: string, at: number) => {
-    let clean = url.replace(/[.,;:]+$/, '');
-    const pr = clean.match(PR_RE);
-    if (pr) clean = pr[0];
-    if (clean.startsWith('file://')) {
-      const path = safeDecode(clean.slice(7));
-      const name = path.split('/').pop() ?? path;
-      found.push({ o: { key: `f:${path}`, kind: MEDIA_RE.test(path) ? 'media' : 'doc', label: label || name, path, at }, label });
-      return;
-    }
-    if (LOCAL_RE.test(clean) && clean.includes('/media?path=')) return;
-    const kind: OutKind = isArtifact(clean) ? 'artifact' : PR_RE.test(clean) ? 'pr' : LOCAL_RE.test(clean) ? 'local' : 'link';
-    found.push({ o: { key: clean, kind, label, url: clean, at }, label });
-  };
-  const scan = (text: string | undefined, at: number) => {
-    for (const m of (text ?? '').matchAll(URL_RE)) addUrl(m[2] ?? m[3], m[1] ?? '', at);
-  };
-  if (ev.kind === 'ask' || ev.kind === 'done') {
-    for (const l of ev.links) addUrl(l.url, l.label, ev.at);
-    for (const path of ev.media ?? []) found.push({ o: { key: `f:${path}`, kind: 'media', label: path.split('/').pop() ?? path, path, at: ev.at } });
-    scan(ev.kind === 'ask' ? `${ev.question}\n${ev.context ?? ''}` : ev.summary, ev.at);
-  } else if (ev.kind === 'assistant' || ev.kind === 'user') scan(ev.text, ev.at);
-  else if (ev.kind === 'tool' && ev.file && EDIT_TOOLS.includes(ev.name)) found.push({ edit: ev.file, at: ev.at, added: ev.added ?? 0, removed: ev.removed ?? 0 });
-  return found;
-});
-
-/** Every artifact, link, media file and changed file of the session, in the order they first came up. */
-function collectOutputs(events: ChatEvent[]): Output[] {
-  const out = new Map<string, Output>();
-  for (const ev of events) {
-    for (const f of foundIn(ev)) {
-      if ('edit' in f) {
-        const key = `e:${f.edit}`;
-        const old = out.get(key);
-        out.set(key, { key, kind: 'file', label: old?.label ?? f.edit.split('/').pop() ?? f.edit, path: f.edit, at: old?.at ?? f.at, added: (old?.added ?? 0) + f.added, removed: (old?.removed ?? 0) + f.removed });
-        continue;
-      }
-      const old = out.get(f.o.key);
-      if (!old) out.set(f.o.key, { ...f.o });
-      else if (f.label && !old.label) old.label = f.label;
-    }
-  }
-  return [...out.values()].sort((a, b) => a.at - b.at);
-}
-
-const KIND_ICON: Record<OutKind, () => ReactElement> = {
-  artifact: I.artifact,
-  pr: I.branch,
-  local: I.globe,
-  link: I.external,
-  media: I.play,
-  doc: I.copy,
-  file: I.code,
-};
-const KIND_NAME: Record<OutKind, string> = { artifact: 'Artifact', pr: 'Pull request', local: 'Local page', link: 'Link', media: 'Media', doc: 'File', file: 'Changed file' }; // i18n-ignore: translated where shown
-
-const clock = (ts: number) => new Date(ts).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
-
-function OutputRow({ o }: { o: Output }) {
-  const tr = useT();
-  const Icon = KIND_ICON[o.kind];
-  const label = o.url ? linkLabel({ label: o.label, url: o.url }) : o.label;
-  const meta =
-    o.kind === 'file' ? (
-      <span className="diffstat">
-        {(o.added ?? 0) > 0 && <span className="add">+{o.added}</span>}
-        {(o.removed ?? 0) > 0 && <span className="del">−{o.removed}</span>}
-      </span>
-    ) : (
-      <span className="out-time">{clock(o.at)}</span>
-    );
-  const body = (
-    <>
-      <span className={`out-icon k-${o.kind}`}>
-        <Icon />
-      </span>
-      <span className={`out-label ${o.kind === 'file' ? 'mono' : ''}`}>{label}</span>
-      {meta}
-    </>
-  );
-  const media = o.kind === 'media' && o.path ? `/media?path=${encodeURIComponent(o.path)}` : null;
-  if (o.kind === 'artifact' && o.url)
-    return (
-      <button type="button" className="out-row" onClick={() => viewArtifact({ label: o.label, url: o.url ?? '' })} title={`${tr(KIND_NAME[o.kind])} · ${o.url}`}>
-        {body}
-      </button>
-    );
-  const href = safeHref(o.url) ?? (media ? `${location.origin}${media}` : null);
-  if (href)
-    return (
-      <a className="out-row" href={href} target="_blank" rel="noreferrer" title={`${tr(KIND_NAME[o.kind])} · ${o.url ?? o.path}`}>
-        {body}
-      </a>
-    );
-  return (
-    <div className="out-row" title={`${tr(KIND_NAME[o.kind])} · ${o.path}`}>
-      {body}
-    </div>
-  );
-}
-
-const Fact = ({ icon: Icon, label }: { icon: () => ReactElement; label: string }) => (
-  <dt>
-    <span className="fact-ic">
-      <Icon />
-    </span>
-    {label}
-  </dt>
-);
-
-/** Where the agent works: place, folder, branch, model and broken connectors, one list of facts. */
-function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
-  const tr = useT();
-  const branch = !task.incognito && info?.branch;
-  return (
-    <section className="dev-only">
-      <h3>{tr('Environment')}</h3>
-      <dl className="facts">
-        <Fact icon={I.server} label={tr('Runs on')} />
-        <dd>{task.incognito ? tr('Its own box on this server') : <PlaceLabel task={task} />}</dd>
-        <Fact icon={I.folder} label={tr('Folder')} />
-        <dd>
-          {task.incognito ? (
-            <span title={tr('The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.')}>{tr('Incognito box')}</span>
-          ) : (
-            <span className="pval" title={task.cwd}>
-              {tildify(task.cwd)}
-            </span>
-          )}
-        </dd>
-        {branch && (
-          <>
-            <Fact icon={I.branch} label={tr('Branch')} />
-            <dd>
-              <span className="pval" title={info.branch ?? ''}>
-                {branch}
-              </span>
-              {(info.changed > 0 || info.ahead > 0) && (
-                <span className="env-git">{[info.changed > 0 && tr('{n} changed', { n: info.changed }), info.ahead > 0 && tr('{n} ahead', { n: info.ahead })].filter(Boolean).join(' · ')}</span>
-              )}
-            </dd>
-          </>
-        )}
-        <Fact icon={I.cpu} label={tr('Model')} />
-        <dd>
-          <ModelLabel task={task} button />
-        </dd>
-        {!task.incognito && <Connectors task={task} onEdit={onConnectors} />}
-      </dl>
+      )}
     </section>
   );
 }
 
-/** How full the session's context is. Where it compacts is a setting (Settings › AI providers › Compact long chats at; ⇧K for one
- *  task), not a control here. Other engines can report their own capacity. */
-function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
+function EnvironmentTiles({ task, info }: { task: Task; info: GitInfo | null }) {
   const tr = useT();
+  const { places } = usePlaces();
+  const device = task.incognito ? tr('Incognito box') : placeName(places, task.place);
+  const branch = task.incognito ? null : info?.branch;
+  const fullFolder = task.incognito ? null : tildify(task.cwd);
+  const displayFolder = task.incognito ? null : shortFolder(task.cwd);
+  return (
+    <>
+      <div className="bento-sec">
+        <span>{tr('Environment')}</span>
+      </div>
+      <section className="bento-tile bento-static chat-env-tile" aria-label={tr('Runs on')}>
+        <TileLabel title={tr('Runs on')} icon={I.server} tone="blue" />
+        <span className="chat-env-val" title={device}>{device}</span>
+      </section>
+      <section className="bento-tile bento-static chat-env-tile" aria-label={tr('Model')}>
+        <TileLabel title={tr('Model')} icon={I.cpu} tone="purple" />
+        <span className="chat-env-val"><ModelLabel task={task} /></span>
+      </section>
+      {branch && (
+        <section className="bento-tile bento-static chat-env-tile" aria-label={tr('Branch')}>
+          <TileLabel title={tr('Branch')} icon={I.branch} tone="green" />
+          <span className="chat-env-val mono" title={branch}>{branch}</span>
+        </section>
+      )}
+      {fullFolder && displayFolder && (
+        <section className={`bento-tile bento-static chat-env-tile${branch ? '' : ' bento-span2'}`} aria-label={tr('Folder')}>
+          <TileLabel title={tr('Folder')} icon={I.folder} tone="orange" />
+          <span className="chat-env-val mono" title={fullFolder}>{displayFolder}</span>
+        </section>
+      )}
+    </>
+  );
+}
+
+function contextOf(task: Task, fullContext: boolean) {
   const provider = task.provider ?? 'claude';
   const reported = task.reportedContext?.provider === provider ? task.reportedContext : undefined;
   if (task.incognito || (provider !== 'claude' && !reported)) return null;
-  const win = reported?.capacity ?? task.contextWindow ?? (fullContext ? 1_000_000 : 400_000);
+  const capacity = reported?.capacity ?? task.contextWindow ?? (fullContext ? 1_000_000 : 400_000);
   const used = reported?.used ?? task.contextUsed;
-  const pct = contextPct(used, win);
-  return (
-    <section className="ctx dev-only">
-      <h3>
-        {tr('Context')} {pct !== null && <span className="pcount">{pct}%</span>}
-      </h3>
-      <Progress meter label={tr('Context used')} value={pct ?? 0} tone={pct !== null && pct >= 80 ? 'warn' : 'muted'} />
-      <div className="ctx-line">{used !== undefined ? tr('{used} of {total} used', { used: kTok(used), total: reported ? kTok(win) : win >= 1_000_000 ? '1M' : `${Math.round(win / 1000)}k` }) : tr('Nothing used yet')}</div>
-    </section>
-  );
+  return { used, capacity, pct: contextPct(used, capacity) ?? (used === 0 && capacity > 0 ? 0 : null) };
 }
 
-function TaskBrief({ task }: { task: Task }) {
-  useEffect(() => {
-    if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
-  }, [task.id, task.brief, task.prompt]);
-  // A task can come without its prompt (an older or imported one): no brief then, never a crash.
-  const text = task.brief ?? (task.prompt ? firstSentence(task.prompt) : '');
-  // The header shows the title already: no second copy of it.
-  if (!text || text.trim().replace(/[.!?]$/, '') === task.title.trim()) return null;
-  return (
-    <section>
-      <div className="ptask">{text}</div>
-    </section>
-  );
-}
-
-/** The running subagents as a raised card; finished ones behind a toggle. */
-function RunningCard({ list }: { list: Subagent[] }) {
+function ContextDetail({ context, onCompact, busy, sheet }: {
+  context: NonNullable<ReturnType<typeof contextOf>>;
+  onCompact?: () => Promise<void>;
+  busy: boolean;
+  sheet: boolean;
+}) {
   const tr = useT();
-  const [showDone, setShowDone] = useState(false);
-  const live = list.filter((a) => a.status === 'running');
-  const done = list.filter((a) => a.status !== 'running').reverse();
-  const now = useNow(live.length > 0);
-  if (!list.length) return null;
+  const [requesting, setRequesting] = useState(false);
+  const requestPending = useRef(false);
+  const { used, capacity, pct } = context;
+  const remaining = used === undefined ? capacity : Math.max(0, capacity - used);
   return (
-    <section className={`run-card ${live.length ? 'live' : ''}`}>
-      <h3>
-        {live.length ? (
-          <>
-            <Dot tone="ok" pulse /> {live.length === 1 ? tr('{n} subagent running', { n: 1 }) : tr('{n} subagents running', { n: live.length })}
-          </>
-        ) : (
-          tr('No subagent running')
-        )}
-      </h3>
-      {live.map((a) => (
-        <SubagentRow key={a.id} a={a} now={now} />
-      ))}
-      {done.length > 0 && (
-        <Button variant="ghost" size="sm" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
-          {showDone ? tr('Hide {n} finished', { n: done.length }) : tr('Show {n} finished', { n: done.length })}
-        </Button>
-      )}
-      {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
-    </section>
-  );
-}
-
-const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
-  { id: 'all', label: 'All', kinds: ['artifact', 'pr', 'local', 'link', 'media', 'doc', 'file'] },
-  { id: 'links', label: 'Links', kinds: ['artifact', 'pr', 'local', 'link'] }, // i18n-ignore: translated where shown
-  { id: 'media', label: 'Media', kinds: ['media'] }, // i18n-ignore: translated where shown
-  { id: 'files', label: 'Files', kinds: ['doc', 'file'] }, // i18n-ignore: translated where shown
-];
-
-/**
- * The sections below the fixed top (previews, brief, subagents, steps): each folds with a click on its heading
- * (or Enter), moves by dragging its heading or with ⌥↑ ⌥↓, and the order and folds stay on this device.
- */
-function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
-  const tr = useT();
-  const [order, setOrder] = useState(loadOrder);
-  const [folded, setFolded] = useState(loadFolded);
-  const [dragging, setDragging] = useState<SectionId | null>(null);
-  const [over, setOver] = useState<SectionId | null>(null);
-  const refs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>({});
-  const shown = () => order.filter((id) => (refs.current[id]?.childElementCount ?? 0) > 0);
-  const reorder = (next: SectionId[]) => {
-    setOrder(next);
-    saveOrder(next);
-  };
-  const fold = (id: SectionId) => {
-    const next = toggleFold(folded, id);
-    setFolded(next);
-    saveFolded(next);
-  };
-  // The heading is the handle: focusable, says what it does, and tells screen readers whether it is open.
-  useLayoutEffect(() => {
-    for (const id of order) {
-      const h = refs.current[id]?.querySelector<HTMLElement>(':scope > section > h3');
-      if (!h) continue;
-      // Only what changed: this runs on every render (each live event), and every attribute written restyles the
-      // heading's siblings; outside the Mac the key observer (keys.ts) wrote the title back as "Alt+↑" each time too.
-      const set = (a: string, v: string) => {
-        if (h.getAttribute(a) !== v) h.setAttribute(a, v);
-      };
-      set('tabindex', '0');
-      set('role', 'button');
-      set('aria-expanded', String(!folded.includes(id)));
-      // A title, not data-tip: the tooltip would take the ::after the chevron uses.
-      set('title', keyText(folded.includes(id) ? tr('Open (↵) · drag or ⌥↑ ⌥↓ to move') : tr('Fold (↵) · drag or ⌥↑ ⌥↓ to move')));
-    }
-  });
-  // True when the event is on the section's own heading, not on a control inside it.
-  const onHead = (e: { target: EventTarget; currentTarget: EventTarget }) => {
-    const t = e.target as Element;
-    const h = t.closest('h3');
-    return !!h && h.parentElement?.parentElement === e.currentTarget && !t.closest('button, a, input, select, textarea, [role="tab"]');
-  };
-  return (
-    <>
-      {order.map((id) => (
-        <div
-          key={id}
-          ref={(el) => {
-            refs.current[id] = el;
-          }}
-          className={`psec${folded.includes(id) ? ' folded' : ''}${over === id && dragging !== id ? ' drop' : ''}${dragging === id ? ' dragging' : ''}`}
-          data-sec={id}
-          onMouseDown={(e) => {
-            // Only the heading starts a drag, so text in the section stays selectable.
-            e.currentTarget.draggable = onHead(e);
-          }}
-          onDragStart={(e) => {
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', id);
-            setDragging(id);
-          }}
-          onDragEnd={(e) => {
-            e.currentTarget.draggable = false;
-            setDragging(null);
-            setOver(null);
-          }}
-          onDragOver={(e) => {
-            if (!dragging || dragging === id) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            if (over !== id) setOver(id);
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null) && over === id) setOver(null);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (!dragging || dragging === id) return;
-            // From above: land below the target; from below: land above it.
-            const down = order.indexOf(dragging) < order.indexOf(id);
-            reorder(moveTo(order, dragging, down ? (order[order.indexOf(id) + 1] ?? null) : id));
-            setDragging(null);
-            setOver(null);
-          }}
-          onClick={(e) => {
-            if (onHead(e)) fold(id);
-          }}
-          onKeyDown={(e) => {
-            if (!onHead(e)) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              fold(id);
-            } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-              e.preventDefault();
-              reorder(moveBy(order, id, e.key === 'ArrowUp' ? -1 : 1, shown()));
-              // Keep the focus on the heading that moved.
-              requestAnimationFrame(() => refs.current[id]?.querySelector<HTMLElement>(':scope > section > h3')?.focus());
+    <div className="bento-dv">
+      <section className="bento-tile bento-static chat-context-hero" aria-label={tr('Context used')}>
+        <span className={`bento-ring chat-context-ring${pct !== null && pct >= 80 ? ' warn' : ''}`}>
+          <BentoSpendRing spent={used ?? 0} cap={capacity} size={112} stroke={10} />
+          <span className="bento-ring-center">
+            <b className="bento-ring-big">{pct === null ? '—' : `${pct}%`}</b>
+            <span>{used === undefined ? tr('None') : `${kTok(used)} / ${kTok(capacity)}`}</span>
+          </span>
+        </span>
+      </section>
+      <div className="bento-grid">
+        <div className="bento-tile bento-static chat-env-tile">
+          <TileLabel title={tr('Used')} icon={I.gauge} tone="blue" />
+          <span className="bento-big bento-big-sm">{used === undefined ? '—' : kTok(used)}</span>
+        </div>
+        <div className="bento-tile bento-static chat-env-tile">
+          <TileLabel title={tr('Available')} icon={I.check} tone="green" />
+          <span className="bento-big bento-big-sm">{kTok(remaining)}</span>
+        </div>
+      </div>
+      {onCompact && (
+        <Button
+          className="chat-context-compact"
+          icon={<I.shrink />}
+          kbd={sheet ? undefined : '⇧ C'}
+          tip={tr(busy ? 'The agent is working: compact it when it is done' : 'The agent summarizes the conversation and goes on from the summary')}
+          busy={requesting}
+          disabled={busy}
+          onClick={async () => {
+            if (requestPending.current) return;
+            requestPending.current = true;
+            setRequesting(true);
+            try {
+              await onCompact();
+            } finally {
+              requestPending.current = false;
+              setRequesting(false);
             }
           }}
         >
-          {sections[id]}
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** The right panel's Background jobs tab: the subagents this task runs (and the finished ones behind a toggle). The
- *  session's background shells are not in the task's data, so they are not listed here. */
-export function JobsPanel({ task }: { task: Task }) {
-  const tr = useT();
-  const list = task.subagents ?? [];
-  return (
-    <div className="rp-jobs">
-      {list.length ? <RunningCard key={`j${task.id}`} list={list} /> : <Empty size="sm" center icon={<I.orchestrator />} title={tr('No background jobs')}>{tr('Subagents the agent starts show here while they run.')}</Empty>}
+          {tr('Compact now')}
+        </Button>
+      )}
     </div>
   );
 }
 
-/** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
-export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
-  const tr = useT();
-  const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
-  // The step list as the server keeps it (Task.plan, server/store.ts syncPlan).
-  const steps = task.plan ?? null;
-  const linear = useLinear(task.id, events?.length ?? 0);
-  const [filter, setFilter] = useState('all');
-  const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
-  const list = outputs.filter((o) => kinds.includes(o.kind));
-  const [shown, more] = useMore(list, 12);
+function DetailSheet({ detail, closing, origin, children }: {
+  detail: Detail;
+  closing: boolean;
+  origin: Origin | null;
+  children: React.ReactNode;
+}) {
+  const layerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = layerRef.current;
+    if (!el || reducedMotion()) return;
+    if (origin) {
+      el.animate([{ clipPath: clipOf(origin.rect, origin.radius) }, { clipPath: FULL_CLIP }], {
+        duration: 420,
+        easing: EASE,
+      });
+    } else {
+      el.animate([{ opacity: 0, transform: 'translateX(20px)' }, { opacity: 1, transform: 'none' }], {
+        duration: 280,
+        easing: EASE,
+      });
+    }
+    const kids = Array.from(el.querySelectorAll<HTMLElement>('.bento-dv > *'));
+    kids.forEach((kid, i) => {
+      kid.animate(
+        [
+          { opacity: 0, transform: 'translateY(14px) scale(0.98)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 360, delay: 75 + i * 40, easing: EASE, fill: 'backwards' },
+      );
+    });
+  }, [detail]);
+
+  useLayoutEffect(() => {
+    const el = layerRef.current;
+    if (!el || !closing || reducedMotion()) return;
+    const kids = Array.from(el.querySelectorAll<HTMLElement>('.bento-dv > *'));
+    kids.forEach((kid) => {
+      kid.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(6px)' }], {
+        duration: 150,
+        easing: EASE,
+        fill: 'forwards',
+      });
+    });
+    if (origin) {
+      el.animate([{ clipPath: FULL_CLIP }, { clipPath: clipOf(origin.rect, origin.radius) }], {
+        duration: 320,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'forwards',
+      });
+    } else {
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
+    }
+  }, [closing]);
+
   return (
-    <aside className="panel">
-      <ArtifactsPanel task={task} events={events} onPreview={onPreview} />
-      <TaskBrief task={task} />
-      <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
-      {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
-      <Movable
-        sections={{
-          work: <Scheduled task={task} />,
-          linear: <LinearRows key={`i${task.id}`} issues={linear} />,
-          outputs: outputs.length > 0 && (
-            <section>
-              <h3>
-                {tr('Outputs')} <span className="pcount">{outputs.length}</span>
-              </h3>
-              {/* Filters only when they can split the list: two or more kinds have something. */}
-              {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <Segmented tabs className="out-filters" label={tr("Filter")} value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f.id, label: tr(f.label), count: outputs.filter((o) => f.kinds.includes(o.kind)).length })).filter((o) => o.count)} />}
-              {shown.length > 0 && (
-                <div className="out-list">
-                  {shown.map((o) => (
-                    <OutputRow key={o.key} o={o} />
-                  ))}
-                </div>
-              )}
-              {more}
-            </section>
-          ),
-          context: <ContextSection task={task} fullContext={fullContext} />,
-          env: <Env task={task} info={info} onConnectors={onConnectors} />,
-        }}
-      />
-    </aside>
+    <div ref={layerRef} className="bento-layer bento-detail chat-details-expanded">
+      {children}
+    </div>
   );
 }
 
-/** "in 5 min", "in 3h", "tomorrow 09:00": the next run of a scheduled job. */
-export function nextRunText(at: number, now = Date.now()) {
-  const left = at - now;
-  if (left <= 60_000) return t('now');
-  if (left < 3600_000) return t('in {n} min', { n: Math.round(left / 60_000) });
-  const d = new Date(at);
-  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (left < 12 * 3600_000) return t('at {time}', { time });
-  return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+export function Panel({ task, events, info, onPreview, onOpenFile, onCompact, onClose, sheet, fullContext = false }: {
+  task: Task;
+  events: ChatEvent[] | undefined;
+  info: GitInfo | null;
+  onPreview: (link: Link) => void;
+  onOpenFile?: (path: string) => void;
+  onCompact?: () => Promise<void>;
+  onClose: () => void;
+  sheet: boolean;
+  fullContext?: boolean;
+}) {
+  const tr = useT();
+  const statusText = useAgentStatus();
+  const fileAccess = !!onOpenFile;
+  const outputs = useMemo(() => collectOutputs(task, events ?? [], fileAccess), [task, events, fileAccess]);
+  const list = task.subagents ?? [];
+  const running = list.filter((agent) => agent.status === 'running');
+  const failed = list.filter((agent) => agent.status === 'failed');
+  const agents = [...running, ...list.filter((agent) => agent.status !== 'running').reverse()];
+  const context = contextOf(task, fullContext);
+  const linear = useLinear(task.id, events?.length ?? 0);
+
+  useEffect(() => {
+    if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
+  }, [task.id, task.brief, task.prompt]);
+  const summaryText = task.brief?.trim() || task.prompt?.trim() || task.title;
+  const summaryExpandable = summaryText.length > 165;
+
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [outputFilter, setOutputFilter] = useState<OutputFilter>('all');
+  const [closing, setClosing] = useState(false);
+  const [origin, setOrigin] = useState<Origin | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const originEl = useRef<HTMLElement | null>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const outputsButton = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
+
+  const title: Record<Detail, string> = {
+    summary: tr('Summary'),
+    context: tr('Context'),
+    subagents: tr('Subagents##panel'),
+    outputs: tr('Outputs'),
+  };
+
+  const measure = (target: HTMLElement | null): Origin | null => {
+    const vp = viewport.current;
+    const tile = target?.closest<HTMLElement>('.bento-tile') ?? target;
+    if (!tile || !vp) return null;
+    const a = tile.getBoundingClientRect();
+    const b = vp.getBoundingClientRect();
+    if (!a.width || !b.width) return null;
+    return {
+      rect: { t: a.top - b.top, l: a.left - b.left, r: b.right - a.right, b: b.bottom - a.bottom },
+      radius: parseFloat(getComputedStyle(tile).borderRadius) || 12,
+    };
+  };
+
+  const show = (next: Detail, target: HTMLElement) => {
+    if (closeTimer.current) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    originEl.current = target;
+    setOrigin(measure(target));
+    setClosing(false);
+    setDetail(next);
+    requestAnimationFrame(() => backButton.current?.focus({ preventScroll: true }));
+  };
+
+  const back = () => {
+    if (!detail || closing) return;
+    const focusTarget = originEl.current;
+    if (reducedMotion()) {
+      setDetail(null);
+      setClosing(false);
+      requestAnimationFrame(() => focusTarget?.focus({ preventScroll: true }));
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setDetail(null);
+      setClosing(false);
+      requestAnimationFrame(() => focusTarget?.focus({ preventScroll: true }));
+    }, 310);
+  };
+
+  const onEscape = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    if (detail) {
+      event.preventDefault();
+      event.stopPropagation();
+      back();
+    } else if (sheet) {
+      event.stopPropagation();
+      onClose();
+    }
+  };
+
+  const hasBack = !!detail && !closing;
+
+  const content = (
+    <aside className="panel bento-panel chat-details-panel" aria-label={tr('Chat details')} onKeyDown={onEscape}>
+      {sheet && (
+        <Button variant="ghost" className="bento-grabber chat-details-grabber" aria-label={tr('Close details')} onClick={onClose} />
+      )}
+      <header className={`bento-head${hasBack ? ' has-back' : ''}`}>
+        <IconButton ref={backButton} size="sm" className="bento-back" label={tr('Back')} aria-hidden={!hasBack} tabIndex={hasBack ? 0 : -1} onClick={back}><I.back /></IconButton>
+        <div className="bento-title"><span key={hasBack ? detail : 'overview'}>{hasBack && detail ? title[detail] : tr('Details')}</span></div>
+        <IconButton size="sm" label={tr('Close details')} onClick={onClose}><I.close /></IconButton>
+      </header>
+      <div className="bento-viewport" ref={viewport}>
+        <div className={`bento-layer chat-details-overview${hasBack ? ' bento-under' : ''}`} inert={hasBack}>
+          <div className="bento-grid chat-details-grid">
+            {summaryExpandable ? (
+              <Button variant="ghost" className="bento-tile bento-nav bento-span2 chat-detail-brief" aria-label={tr('Summary')} onClick={(event) => show('summary', event.currentTarget)}>
+                <span className="bento-tile-top"><TileLabel title={tr('Summary')} icon={I.textT} tone="purple" /></span>
+                <TileArrow />
+                <p className="is-clamped">{summaryText}</p>
+              </Button>
+            ) : (
+              <section className="bento-tile bento-static bento-span2 chat-detail-brief" aria-label={tr('Summary')}>
+                <TileLabel title={tr('Summary')} icon={I.textT} tone="purple" />
+                <p>{summaryText}</p>
+              </section>
+            )}
+
+            {context && (
+              <Button variant="ghost" className="bento-tile bento-nav chat-context-tile" onClick={(event) => show('context', event.currentTarget)}>
+                <span className="bento-tile-top"><TileLabel title={title.context} icon={I.gauge} tone="blue" /></span>
+                <TileArrow />
+                <span className={`chat-context-value${context.pct !== null && context.pct >= 80 ? ' warn' : ''}`}>
+                  <span className="bento-big">
+                    {context.pct === null ? '—' : <>{context.pct}<small>%</small></>}
+                  </span>
+                  <BentoSpendRing spent={context.used ?? 0} cap={context.capacity} size={42} stroke={4.5} />
+                </span>
+                <span className="chat-detail-meta chat-tile-foot">
+                  {context.used === undefined ? tr('None') : `${kTok(context.used)} / ${kTok(context.capacity)}`}
+                </span>
+              </Button>
+            )}
+
+            {agents.length ? (
+              <Button variant="ghost" className={`bento-tile bento-nav chat-agent-tile${context ? '' : ' bento-span2'}`} onClick={(event) => show('subagents', event.currentTarget)}>
+                <span className="bento-tile-top"><TileLabel title={title.subagents} icon={I.orchestrator} tone="green" /></span>
+                <TileArrow />
+                <span className="chat-agent-count">
+                  <span className="bento-big">{agents.length}</span>
+                  {running.length > 0 ? (
+                    <span className="bento-badge sm ok"><span className="bento-dot ok pulse" />{tr('{n} running', { n: running.length })}</span>
+                  ) : failed.length > 0 ? (
+                    <span className="bento-badge sm off">{failed.length} {tr('Failed').toLowerCase()}</span>
+                  ) : (
+                    <span className="bento-badge sm">{tr('Done')}</span>
+                  )}
+                </span>
+                <span className="chat-agent-peek chat-tile-foot">
+                  {agents.slice(0, 2).map((agent) => (
+                    <span key={agent.id} className="chat-agent-peek-item" title={`${agent.description} · ${statusText[agent.status]}`}>
+                      <AgentMark status={agent.status} />
+                      <span className="chat-agent-peek-name">{agent.description}<span className="sr-only"> · {statusText[agent.status]}</span></span>
+                    </span>
+                  ))}
+                  {agents.length > 2 && <span className="chat-detail-meta">{tr('+{n} more', { n: agents.length - 2 })}</span>}
+                </span>
+              </Button>
+            ) : (
+              <section className={`bento-tile bento-static chat-agent-tile${context ? '' : ' bento-span2'}`} aria-label={title.subagents}>
+                <TileLabel title={title.subagents} icon={I.orchestrator} tone="green" />
+                <span className="chat-agent-count"><span className="bento-big">0</span></span>
+                <span className="chat-detail-meta chat-tile-foot">{tr('None')}</span>
+              </section>
+            )}
+
+            <section className="bento-tile bento-static bento-span2 chat-outputs-tile" aria-label={title.outputs}>
+              {outputs.length ? (
+                <>
+                  <Button ref={outputsButton} variant="ghost" className="chat-detail-open" aria-label={tr('Expand outputs')} onClick={(event) => show('outputs', event.currentTarget)}>
+                    <TileLabel title={title.outputs} icon={I.artifact} tone="orange" />
+                    <TileArrow inline />
+                  </Button>
+                  <OutputsList taskId={task.id} outputs={outputs} filter={outputFilter} onFilter={setOutputFilter}
+                    onExpand={() => { if (outputsButton.current) show('outputs', outputsButton.current); }}
+                    onPreview={onPreview} onOpenFile={onOpenFile} />
+                </>
+              ) : (
+                <>
+                  <TileLabel title={title.outputs} icon={I.artifact} tone="orange" />
+                  {events ? (
+                    <span className="chat-detail-meta">{tr('No outputs yet')}</span>
+                  ) : (
+                    <span className="chat-detail-meta td-shimmer-text">{tr('Loading outputs…')}</span>
+                  )}
+                </>
+              )}
+            </section>
+
+            <LinearRows issues={linear} />
+
+            <EnvironmentTiles task={task} info={info} />
+          </div>
+        </div>
+        {detail && (
+          <DetailSheet detail={detail} closing={closing} origin={origin}>
+            {detail === 'summary' && (
+              <div className="bento-dv">
+                <section className="bento-tile bento-static chat-detail-brief" aria-label={title.summary}>
+                  <TileLabel title={title.summary} icon={I.textT} tone="purple" />
+                  <p>{summaryText}</p>
+                </section>
+              </div>
+            )}
+            {detail === 'context' && context && <ContextDetail context={context} onCompact={onCompact} busy={task.busy} sheet={sheet} />}
+            {detail === 'subagents' && <AgentDetails agents={agents} />}
+            {detail === 'outputs' && (
+              <div className="bento-dv">
+                <OutputsList taskId={task.id} outputs={outputs} filter={outputFilter} onFilter={setOutputFilter} expanded onPreview={onPreview} onOpenFile={onOpenFile} />
+              </div>
+            )}
+          </DetailSheet>
+        )}
+      </div>
+    </aside>
+  );
+
+  return sheet ? (
+    <Dialog className="chat-details-sheet bento-sheet" aria-label={tr('Chat details')} onClose={onClose} onKeyDown={onEscape}>
+      {content}
+    </Dialog>
+  ) : content;
 }
 
 /** A short name for a job: its prompt up to the first "run." or sentence end. */
 export function schedTitle(prompt: string) {
   const t = prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? prompt;
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
-}
-
-
-/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this schedule"). */
-function Scheduled({ task }: { task: Task }) {
-  const tr = useT();
-  const jobs = task.workflow?.jobs ?? [];
-  const [gone, setGone] = useState<string[]>([]);
-  const shown = jobs.filter((j) => !gone.includes(j.id));
-  if (!shown.length) return null;
-  return (
-    <section>
-      <h3>
-        {tr('Scheduled')} <span className="pcount">{shown.length}</span>
-      </h3>
-      {shown.map((j) => (
-        <div key={j.id} className="sched-row">
-          <div className="sched-main">
-            <div
-              className="sched-prompt"
-              onDoubleClick={() => {
-                if (!isMine(task)) return;
-                const t = window.prompt(tr('Name of this schedule'), j.title || schedTitle(j.prompt));
-                if (t !== null) (record(tr('Renamed the schedule “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
-              }}
-              title={[j.prompt, j.fresh ? tr('Each run is a short chat of its own') : '', j.model ? tr('Model: {model}', { model: j.model }) : '', j.gate ? (j.skips ? tr('Gate: {gate} ({n} skipped)', { gate: j.gate, n: j.skips }) : tr('Gate: {gate}', { gate: j.gate })) : '', j.connectors?.length ? tr('Connectors: {list}', { list: j.connectors.join(', ') }) : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(uiLocale()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : '', tr('Double-click to rename')].filter(Boolean).join('\n')}
-            >
-              {j.title || schedTitle(j.prompt)}
-            </div>
-            <div className="sched-meta">
-              <span className="sched-when" data-tip={tr('Cron: {cron}', { cron: j.cron })}>
-                <I.repeat />
-                {cronText(j.cron)}
-              </span>
-              <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : tr('Next run')}>
-                {j.paused ? tr('Paused') : tr('Next {when}', { when: nextRunText(j.nextRunAt) })}
-              </span>
-              {!j.paused && j.failures ? (
-                <Badge tone="warn" tip={tr('Runs in a row that ended with Failed:; at 3 the schedule pauses')}>{tr('{n} failed', { n: j.failures })}</Badge>
-              ) : null}
-            </div>
-            <JobButtons task={task} job={j} />
-          </div>
-          <IconButton
-            size="sm"
-            label={tr('Delete this scheduled run')}
-            disabled={!isMine(task)}
-            onClick={() => {
-              setGone((g) => [...g, j.id]);
-              api.unscheduleJob(task.id, j.id).catch((e: Error) => {
-                setGone((g) => g.filter((x) => x !== j.id));
-                window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: e.message }));
-              });
-            }}
-          >
-            <I.close />
-          </IconButton>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/** Where the task's agent runs; a click opens ⇧P. */
-function PlaceLabel({ task }: { task: Task }) {
-  const tr = useT();
-  const { places } = usePlaces();
-  const name = placeName(places, task.place);
-  return (
-    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${name} · ${tr('Where the agent runs · ⇧P')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
-      <span className="model-text">{name}</span>
-    </Button>
-  );
 }

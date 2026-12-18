@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// Where a link opens on a phone paired over the Taskdesk network: every case of web/netlinks.cases.json, the same
+/// Where a link opens on a phone paired over the Dreamshift network: every case of web/netlinks.cases.json, the same
 /// cases web/netlinks.test.ts and the Android app's NetLinksTest run.
 final class NetLinksTests: XCTestCase {
     struct Cases: Decodable {
@@ -30,6 +30,15 @@ final class NetLinksTests: XCTestCase {
             let want = try XCTUnwrap(Self.want(c.want), c.name)
             XCTAssertEqual(NetLinks.route(c.url, NetCtx(mesh: c.ctx.mesh, hosts: c.ctx.hosts)), want, c.name)
         }
+    }
+
+    /// A share link under the new name (DeepLink) opens like its `taskdesk://` form; the share extension's
+    /// `dreamshift://share?id=…` is no share link.
+    func testNewNameLinks() {
+        let id = "0123456789abcdef"
+        XCTAssertEqual(NetLinks.route("dreamshift://netshare/\(id)/app?x=1", .none), .share(id: id, path: "/app?x=1"))
+        XCTAssertEqual(NetLinks.route("DreamShift://share/\(id)", .none), .share(id: id, path: "/"))
+        XCTAssertEqual(NetLinks.route("dreamshift://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC", .none), .web)
     }
 
     /// The share loader asks only for `/s/<that id>/…`, never a path that climbs out of it.

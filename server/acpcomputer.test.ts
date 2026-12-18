@@ -1,6 +1,6 @@
 // An ACP agent (provider kind `acp`, here Kiro) on the person's own computer (the "my computer" place, macplace.ts):
 // the agent starts there through the channel (macagent.ts ↔ macchannel.ts, as in placementflow.test.ts), in the
-// folder there, and its Taskdesk tools go through that computer's service and the channel back to the server
+// folder there, and its Dreamshift tools go through that computer's service and the channel back to the server
 // (/servermcp/, macagent.ts serverMcp, macchannel.ts `mcp`), which checks the task's owner and token.
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -141,7 +141,7 @@ const calls: { task: string; connector: string; body: unknown }[] = [];
 mc.setWhois(async () => ({
   node: { id: "nMac", name: "anns-mac" },
   os: "macOS",
-  login: "ann@example.com",
+  login: "ann@taskdesk.invalid",
 }));
 const { markSocketConn } = await import("./routes/router.ts");
 const server = http.createServer((_q, r) => r.end());
@@ -183,7 +183,7 @@ test("pair the computer", async () => {
   );
 });
 
-test("an ACP agent on the computer runs there, with its Taskdesk tools through the channel (owner and token checked)", async () => {
+test("an ACP agent on the computer runs there, with its Dreamshift tools through the channel (owner and token checked)", async () => {
   const t = store.createTask({
     prompt: "fix it",
     cwd,

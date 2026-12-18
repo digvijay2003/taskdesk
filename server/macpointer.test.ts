@@ -42,7 +42,7 @@ test('nested steps and scripts are checked', () => {
 test('the refusal is a tool error that names the person', () => {
   const r = realPointerRefusal('x', 'Sam');
   assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /^Refused by Taskdesk: x would take Sam's real mouse/);
+  assert.match(r.content[0].text, /^Refused by Dreamshift: x would take Sam's real mouse/);
 });
 
 test('AXOpen -25205 gets the panel note; other results stay as they are', async () => {

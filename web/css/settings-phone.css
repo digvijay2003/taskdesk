@@ -13,7 +13,7 @@
   .settings.phone-list .settings-group + .settings-group { margin-top: 22px; }
   .settings.phone-list .settings-group-name { display: block; padding: 0 14px 6px; font-size: var(--fs-xs); }
   .settings.phone-list .settings-item { position: relative; width: 100%; height: 48px; gap: 12px; padding: 0 14px; border-radius: 0; background: var(--box); color: var(--ink); font-size: var(--fs-base); font-weight: 400; }
-  .settings.phone-list .settings-item.sel, .settings.phone-list .settings-item:hover { background: var(--box); color: var(--ink); font-weight: 400; }
+  .settings.phone-list .settings-item.sel, .settings.phone-list .settings-item:hover { background: var(--box); box-shadow: none; color: var(--ink); font-weight: 400; }
   .settings.phone-list .settings-item:active { background: var(--sidebar-hover); }
   .settings.phone-list .settings-group-name + .settings-item { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
   .settings.phone-list .settings-item:last-child { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
@@ -29,6 +29,6 @@
   /* The version is in the Updates row's ⓘ: the row keeps one line */
   .settings .set-upd-ver { display: none; }
 }
-@media (max-width: 700px) and (prefers-color-scheme: dark) {
-  .settings.phone-list .settings-nav { --box: var(--surface-hover); background: var(--bg); }
+@media (max-width: 700px) {
+  :where([data-theme="dark"]) .settings.phone-list .settings-nav { --box: var(--surface-hover); background: var(--bg); }
 }

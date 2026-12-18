@@ -10,7 +10,7 @@ final class DictationJobsTests: XCTestCase {
     override func setUp() {
         super.setUp()
         speechBefore = UserDefaults.standard.string(forKey: SpeechToText.key)
-        // Taskdesk transcribes (not Apple's speech on the phone): with no server the upload fails at once.
+        // Dreamshift transcribes (not Apple's speech on the phone): with no server the upload fails at once.
         UserDefaults.standard.set(SpeechToText.taskdesk, forKey: SpeechToText.key)
         file = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID().uuidString).wav")
         FileManager.default.createFile(atPath: file.path, contents: Data(repeating: 0, count: 44))

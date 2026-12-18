@@ -81,12 +81,12 @@ test("handoverTrust: only our own switch from a listed server; a known one merge
 });
 
 test("browserView and forget: this origin current, never forgotten", () => {
-  const list = [entryFor("https://a.example.com", "Taskdesk"), entryFor("https://b.example.com", "Taskdesk"), entryFor("https://c.example.com")];
+  const list = [entryFor("https://a.example.com", "Dreamshift"), entryFor("https://b.example.com", "Dreamshift"), entryFor("https://c.example.com")];
   assert.deepEqual(browserView(list, "https://b.example.com"), {
     current: "https://b.example.com",
     list: [
-      { id: "https://a.example.com", name: "Taskdesk (a.example.com)", host: "a.example.com", current: false },
-      { id: "https://b.example.com", name: "Taskdesk (b.example.com)", host: "b.example.com", current: true },
+      { id: "https://a.example.com", name: "Dreamshift (a.example.com)", host: "a.example.com", current: false },
+      { id: "https://b.example.com", name: "Dreamshift (b.example.com)", host: "b.example.com", current: true },
       { id: "https://c.example.com", name: "c.example.com", host: "c.example.com", current: false },
     ],
   });

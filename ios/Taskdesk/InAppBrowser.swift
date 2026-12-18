@@ -39,7 +39,7 @@ enum LinkOpening {
         return s == "https" || s == "http"
     }
 
-    /// The root's `openURL`: a link only the app can open (a share link, a task's files, on the Taskdesk network a page
+    /// The root's `openURL`: a link only the app can open (a share link, a task's files, on the Dreamshift network a page
     /// of the server; NetLinks) in the app's preview (`NetOpen`); else a web page the way the setting says, else the
     /// system's way.
     @MainActor static func handle(_ url: URL) -> OpenURLAction.Result {

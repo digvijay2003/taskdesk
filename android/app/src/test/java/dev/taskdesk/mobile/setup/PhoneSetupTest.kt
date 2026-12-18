@@ -58,7 +58,7 @@ class PhoneSetupTest {
         assertFalse(PhoneSetupRules.offersCopy(obj("""{"phase":"running","fix":null}""")))
         assertTrue(PhoneSetupRules.offersCopy(obj("""{"phase":"running","fix":{"name":"Hetzner","text":"Open them","ports":"443/tcp"}}""")))
         val text = PhoneSetupRules.agentCopy(failed, tail = 2)
-        assertTrue(text, text.startsWith("Taskdesk server setup (phone app): failed"))
+        assertTrue(text, text.startsWith("Dreamshift server setup (phone app): failed"))
         assertTrue(text, text.contains("Failed step: Install (10 to 15 minutes) (apt failed)"))
         assertTrue(text, text.contains("Server: 192.0.2.10 Hetzner"))
         assertTrue(text, text.endsWith("Log:\ntwo\nthree"))

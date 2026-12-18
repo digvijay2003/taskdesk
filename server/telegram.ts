@@ -1,5 +1,5 @@
-// Telegram: the person talks to their Taskdesk agent through a Telegram bot of their own (channels.ts is the chat).
-// The person makes a bot with @BotFather and pastes its token in Settings › Messenger apps › Telegram. Taskdesk reads the
+// Telegram: the person talks to their Dreamshift agent through a Telegram bot of their own (channels.ts is the chat).
+// The person makes a bot with @BotFather and pastes its token in Settings › Messenger apps › Telegram. Dreamshift reads the
 // bot's messages by long polling (getUpdates), so nothing needs a public address. Only Telegram users on the person's
 // allowlist reach the agent: a new user joins by opening the bot's link with a one-time code (t.me/<bot>?start=TD-…)
 // or by sending the code. Every other sender, group or channel is ignored without an answer.
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
 /** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
@@ -66,7 +66,7 @@ export function toTelegram(md: string): string {
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, '<b>$1</b>')
     .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, label: string, url: string) => `<a href="${url.replace(/"/g, '&quot;')}">${label}</a>`)
+    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<a href="${url.replace(/"/g, '&quot;')}">${label}</a>`)
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/__(.+?)__/g, '<b>$1</b>')
     .replace(/~~(.+?)~~/g, '<s>$1</s>')
@@ -131,6 +131,7 @@ export function telegramUnlink(person: string | null): TelegramStatus {
   files.setSecret(person, null);
   files.write(person, { bot: null, botId: null, offset: 0, allow: [], names: {}, chatId: null });
   conns.delete(keyOf(person));
+  dropCodes(person, 'telegram');
   return telegramStatus(person);
 }
 
@@ -205,7 +206,7 @@ async function connect(person: string | null) {
         return;
       }
       // 409: another program polls the same bot. Say so and keep trying.
-      if (err.status === 409) conn.error = 'Another program reads this bot (a webhook or a second Taskdesk). Stop it, or make a new bot.';
+      if (err.status === 409) conn.error = 'Another program reads this bot (a webhook or a second Dreamshift). Stop it, or make a new bot.';
       if (err.name !== 'TimeoutError' && err.name !== 'AbortError') {
         conn.state = 'connecting';
         tries++;
@@ -263,7 +264,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     return;
   }
   files.write(person, { chatId: String(m.chat.id) });
-  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Dreamshift agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
@@ -285,7 +286,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));
   }
-  if (lost) void say(person, ownWords(person, '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
+  if (lost) void say(person, ownWords(person, '⚠️ Dreamshift could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
   await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
 }

@@ -1,5 +1,5 @@
 // Health of this Mac: CPU, memory and free disk space. A full disk breaks the agents (Claude Code cannot save
-// its transcript) and Taskdesk's own saving; a full memory or a CPU that is busy for minutes makes every agent
+// its transcript) and Dreamshift's own saving; a full memory or a CPU that is busy for minutes makes every agent
 // slow. The app shows a small line with all three and warns when one is near its limit.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +10,7 @@ import { broadcast, writeProblem } from './store.ts';
 const run = promisify(execFile);
 
 export type SystemStatus = {
-  /** Disk: free and total bytes of the home volume; low = below 5% or 20 GB; saveError = Taskdesk cannot save. */
+  /** Disk: free and total bytes of the home volume; low = below 5% or 20 GB; saveError = Dreamshift cannot save. */
   free: number;
   total: number;
   low: boolean;

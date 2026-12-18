@@ -1,5 +1,5 @@
 // A phone code to type by hand (docs/phone-setup.md "Type the code"): when the phone cannot scan the QR code, the page
-// that shows it also shows the server's address and a short one-time code (Settings › Environments › Taskdesk network ›
+// that shows it also shows the server's address and a short one-time code (Settings › Environments › Dreamshift network ›
 // Add phone, ⇧I). The phone app asks the server's own public sign-in address (server/signinreturn.ts, GET /pair/<code>)
 // for the invite link behind the code (server/paircodes.ts) and pairs with it as if it had scanned it.
 // The rules here are shared: the server and the web make and show the code, the Android app (PairCode in Pairing.kt)

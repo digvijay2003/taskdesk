@@ -47,7 +47,11 @@ Preserve the original language, wording, word order, answers, numbers, and negat
 
 /** Words every person's dictionary has without listing them: the product's own name. Settings › Voice does not show
  *  them, and a saved copy is dropped (`prefsOf`). */
-export const BUILTIN_WORDS: SpeechWord[] = [{ term: 'Taskdesk', aliases: ['task desk', 'test desk', 'tasktesk'] }];
+// The product's name, and its former one (Taskdesk until 2026-12): people still say both.
+export const BUILTIN_WORDS: SpeechWord[] = [
+  { term: 'Dreamshift', aliases: ['dream shift', 'dream ship'] },
+  { term: 'Taskdesk', aliases: ['task desk', 'test desk', 'tasktesk'] },
+];
 const builtin = new Set(BUILTIN_WORDS.map((w) => w.term.toLowerCase()));
 
 /** The person's words plus the built-in ones: what every engine, the text fixes and the clean-up use. */

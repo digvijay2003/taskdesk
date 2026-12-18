@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Loads the Taskdesk service (launchd job dev.taskdesk.service) again from its plist: install.sh after it wrote it.
+# Loads the Dreamshift service (launchd job dev.taskdesk.service) again from its plist: install.sh after it wrote it.
 #
-#   restart-service.sh             now (from a terminal outside Taskdesk)
+#   restart-service.sh             now (from a terminal outside Dreamshift)
 #   restart-service.sh --detached  from inside the service (its Mac channel or its terminal). A bootout ends every
 #                                  process of the job, this script too, and then nobody loads it again: the Mac stays
 #                                  offline. So a one-shot launchd job of its own does it, a moment later.
@@ -36,7 +36,7 @@ PL
   # RunAtLoad alone is not enough on every Mac (electron/launchd.cjs): start the one-shot job explicitly. Without -k a
   # job that launchd already started is left alone, so it never runs twice.
   launchctl kickstart "$DOMAIN/$R" 2>/dev/null || true
-  echo "The Taskdesk service restarts in a few seconds (log ~/.taskdesk/restart.log)."
+  echo "The Dreamshift service restarts in a few seconds (log ~/.taskdesk/restart.log)."
   exit 0
 fi
 

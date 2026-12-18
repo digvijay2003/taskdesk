@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Update channel of a Taskdesk install, shared by update-mac.sh and update-server.sh (sourced, not run), and what counts
+# Update channel of a Dreamshift install, shared by update-mac.sh and update-server.sh (sourced, not run), and what counts
 # as a change of the service (td_service_same, td_service_files; install.sh and install-server.sh use them too).
 #
 #   stable  the newest release tag vX.Y.Z (the default for a new install from the public repository)

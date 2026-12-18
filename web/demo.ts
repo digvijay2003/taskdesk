@@ -1,4 +1,4 @@
-// The demo: Taskdesk with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
+// The demo: Dreamshift with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
 // web/demo.html). The app's calls are answered here, in the page: nothing leaves the device. A reply or a picked
 // next step makes a task work, and a few seconds later it comes back with a done card, like an agent would. The
 // sample tasks are web/demo.json, the same file the phone apps' demo (ios/Taskdesk/Demo.swift, Android's Demo.kt)
@@ -7,6 +7,7 @@
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
+import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = Record<string, any>;
@@ -79,14 +80,28 @@ function taskOf(raw: Obj, now: number, d: DemoData): Obj {
   return t;
 }
 
+/** How far apart two sample messages are whose `at` differs by one. */
+const STEP = 60_000;
+
+/** A sample chat with its times made absolute. In web/demo.json an event's `at` is only its place in the chat (1, 2,
+ *  5); shown as a time it would be 1970. The last event gets the task's own time (`end`), the ones before it are a
+ *  minute per step earlier, and events with the same number keep the same time. */
+function eventsOf(raw: Obj[], end: number): Obj[] {
+  const last = Math.max(...raw.map((e) => Number(e.at) || 0));
+  return raw.map((e) => ({ ...clone(e), at: end - (last - (Number(e.at) || 0)) * STEP }));
+}
+
 /** The demo as it starts: the sample tasks of web/demo.json, fresh each time it is opened. */
 export function seed(now: number, d: DemoData = data): DemoState {
   const issues = d.issues.map((i, k) => ({ creator: d.person.id, order: k, ...dated(i, now) }));
   const workUntil: Record<string, number> = {};
   for (const [id, ms] of Object.entries(d.working)) workUntil[id] = now + ms;
+  const tasks = d.tasks.map((t) => taskOf(t, now, d));
+  const events: Record<string, Obj[]> = {};
+  for (const [id, list] of Object.entries(d.events as Record<string, Obj[]>)) events[id] = eventsOf(list, tasks.find((t) => t.id === id)?.updatedAt ?? now);
   return {
-    tasks: d.tasks.map((t) => taskOf(t, now, d)),
-    events: clone(d.events) as Record<string, Obj[]>,
+    tasks,
+    events,
     todos: d.todos.map((t) => dated(t, now)),
     todoGroups: clone(d.todoGroups),
     issues,
@@ -96,6 +111,16 @@ export function seed(now: number, d: DemoData = data): DemoState {
     settings: { name: d.person.name, onboardedAt: now - 30 * DAY, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
   };
+}
+
+/** The guide shows a recurring Bot using the same sidebar and task model as the app. */
+export function seedPractice(s: DemoState, now: number) {
+  s.settings.bots = true;
+  s.still = true;
+  const example = s.tasks.find((t) => t.id === PRACTICE_BOT_ID);
+  const job = example?.workflow?.jobs[0];
+  if (!example || !job) return;
+  example.bot = { name: example.title, face: 'g:checklist:green', job: job.prompt, level: 0, budget: 0, since: now, dir: example.cwd };
 }
 
 /** The tasks whose demo work is over come back with the done card, as an agent would. Returns their ids. */
@@ -179,7 +204,11 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       case '/api/people':
         return ok([{ id: d.person.id, name: d.person.name }]);
       case '/api/bots':
-        return ok([]);
+        return ok(s.tasks.filter((t) => t.bot && t.status !== 'archived').map((t) => ({
+          id: t.id, title: t.title, bot: t.bot, spent: 0, budget: t.bot.budget, budgetState: 'ok', aiCost: 0,
+          shipped: 0, lastWake: t.updatedAt, nextWake: t.workflow?.jobs[0]?.nextRunAt ?? null,
+          needsYou: false, stuck: null, working: t.busy, status: t.status,
+        })));
       case '/api/version':
         return ok({ behind: 0 });
       // What the app reads once at start, as a fresh single-person install with a Claude account answers it.

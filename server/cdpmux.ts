@@ -1,5 +1,5 @@
 // One Chrome DevTools connection (Chrome's --remote-debugging-pipe), shared by many clients: agents (chrome-devtools-mcp),
-// the live view and Taskdesk itself. Chrome has no TCP debugging port at all; every client gets its own browser session
+// the live view and Dreamshift itself. Chrome has no TCP debugging port at all; every client gets its own browser session
 // (Target.attachToBrowserTarget), so to the client it looks like a connection of its own: its own targets, auto-attach
 // and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
@@ -86,10 +86,10 @@ export class SocketTransport extends EventEmitter {
 }
 
 /** Methods an agent may not call: closing or crashing the shared browser (the service owns its life). Extensions.* too:
- * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
+ * only Dreamshift loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
 const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol', 'Target.openDevTools']);
 /**
- * Where downloads go is Taskdesk's setting (browserdownloads.ts). Chrome runs as the service's user, so an agent's own
+ * Where downloads go is Dreamshift's setting (browserdownloads.ts). Chrome runs as the service's user, so an agent's own
  * `downloadPath` would let a page it opens write a file into any folder the service can write to. The call is answered
  * with success and never reaches Chrome, so a client that sets it while it connects (Playwright, Puppeteer) still works.
  */
@@ -170,7 +170,7 @@ const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.contin
  * Chrome takes none.
  */
 export function agentRule(method: string, params: Record<string, unknown> | undefined): { error: string } | { result: Record<string, never> } | null {
-  if (AGENT_BLOCKED.has(method) || method.startsWith('Extensions.')) return { error: `${method} is not allowed here: Taskdesk owns this browser.` };
+  if (AGENT_BLOCKED.has(method) || method.startsWith('Extensions.')) return { error: `${method} is not allowed here: Dreamshift owns this browser.` };
   // Flat sessions only: a non-flat one carries its calls inside Target.sendMessageToTarget, where none of these rules
   // look. Puppeteer, Playwright and chrome-devtools-mcp use flat sessions anyway.
   if (method === 'Target.sendMessageToTarget') return { error: `${method} is not allowed here: use flat sessions (flatten: true).` };
@@ -208,7 +208,7 @@ export const REDRAW_STEP_MS = 3_000;
 const REDRAW_POLL_MS = 20;
 /**
  * Calls Chrome answers at once on a frozen page (each tested on one): what an agent's client (chrome-devtools-mcp,
- * Puppeteer) and Taskdesk's watchers send to every tab when they attach. They neither thaw a tab nor count as its use,
+ * Puppeteer) and Dreamshift's watchers send to every tab when they attach. They neither thaw a tab nor count as its use,
  * so a new agent session does not wake every tab. Everything else thaws (also CSS.enable and screenshots, which hang
  * on a frozen page, and DOM reads, whose layout would be stale).
  */
@@ -249,7 +249,7 @@ export class MuxClient extends EventEmitter {
   }
 }
 
-/** Promise-style CDP calls for Taskdesk's own use (live view, cookie import). Events come as 'event' (method, params, sessionId). */
+/** Promise-style CDP calls for Dreamshift's own use (live view, cookie import). Events come as 'event' (method, params, sessionId). */
 export class CdpCaller extends EventEmitter {
   private next = 1;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
@@ -300,7 +300,7 @@ export class CdpCaller extends EventEmitter {
 }
 
 /**
- * Values Taskdesk filled into pages (website logins, loginfill.ts; cards, cardfill.ts), scrubbed from every message on
+ * Values Dreamshift filled into pages (website logins, loginfill.ts; cards, cardfill.ts), scrubbed from every message on
  * its way to an agent until their time runs out. One per browser: the server browser's mux (CdpMux) and the person's
  * own Chrome through the extension bridge (chromebridge.ts) each keep one. Pure, tested.
  */
@@ -313,7 +313,7 @@ export class Redactor {
   private dropBodiesUntil = 0;
 
   /**
-   * A password Taskdesk fills into a page: for `ms` every message to an agent has it replaced (raw, JSON- and
+   * A password Dreamshift fills into a page: for `ms` every message to an agent has it replaced (raw, JSON- and
    * URL-encoded), and posted form bodies as bytes (postDataEntries) are left out. So neither reading the field
    * (evaluate) nor the network panel (the sent form) hands it to the agent. Values under 6 characters are not scrubbed.
    */
@@ -331,7 +331,7 @@ export class Redactor {
 
   /**
    * Short values (a card's security code, a one-time code): scrubbed only where they are a whole JSON string ("123" →
-   * "[filled by Taskdesk]"), so other numbers in a message stay. The card's number goes through `redact` (long enough).
+   * "[filled by Dreamshift]"), so other numbers in a message stay. The card's number goes through `redact` (long enough).
    */
   redactShort(values: (string | undefined)[], ms: number) {
     const now = Date.now();
@@ -360,7 +360,7 @@ export class Redactor {
     try {
       return String(JSON.parse(this.scrub(JSON.stringify(v))));
     } catch {
-      return '[filled by Taskdesk]';
+      return '[filled by Dreamshift]';
     }
   }
 
@@ -380,9 +380,9 @@ export class Redactor {
         // not JSON: left as it is, the string scrub below still runs
       }
     }
-    for (const r of this.digitRedactions) out = out.replace(r.re, '[filled by Taskdesk]');
+    for (const r of this.digitRedactions) out = out.replace(r.re, '[filled by Dreamshift]');
     for (const r of this.redactions)
-      for (const [i, v] of r.variants.entries()) if (out.includes(v)) out = out.split(v).join(r.quoted ? (i === 0 ? '"[filled by Taskdesk]"' : '\\"[filled by Taskdesk]\\"') : '[filled by Taskdesk]');
+      for (const [i, v] of r.variants.entries()) if (out.includes(v)) out = out.split(v).join(r.quoted ? (i === 0 ? '"[filled by Dreamshift]"' : '\\"[filled by Dreamshift]\\"') : '[filled by Dreamshift]');
     return out;
   }
 }
@@ -402,7 +402,7 @@ export class CdpMux extends EventEmitter {
   /** sessionId of a page's frame or worker (attached under the page's session) → the page's targetId. */
   private readonly pageOf = new Map<string, string>();
   /** Frozen tabs (tabfreeze.ts): targetId → how to make it active again. Every client's message for such a tab waits
-   *  until it is (thaw), so nothing an agent, the live view or Taskdesk sends ever reaches a frozen page. */
+   *  until it is (thaw), so nothing an agent, the live view or Dreamshift sends ever reaches a frozen page. */
   private readonly frozen = new Map<string, () => Promise<void>>();
   private readonly thawing = new Map<string, Promise<void>>();
   /** Tabs thawed in the background and not shown since (redraw): the first time a client brings one to the front, the
@@ -423,7 +423,7 @@ export class CdpMux extends EventEmitter {
   private discovering = false;
   paused = false;
   dead = false;
-  /** Values Taskdesk filled into pages (website logins, loginfill.ts, cardfill.ts): scrubbed from everything agents get. */
+  /** Values Dreamshift filled into pages (website logins, loginfill.ts, cardfill.ts): scrubbed from everything agents get. */
   readonly redactor = new Redactor();
   /**
    * Real mouse input (realinput.ts): a mouse event of an agent or the live view on a tab, done as a real X11 event.
@@ -491,7 +491,7 @@ export class CdpMux extends EventEmitter {
     return c;
   }
 
-  /** A client for Taskdesk itself, with promise calls. */
+  /** A client for Dreamshift itself, with promise calls. */
   async caller(kind: ClientKind = 'internal'): Promise<{ client: MuxClient; cdp: CdpCaller }> {
     let cdp: CdpCaller | null = null;
     const client = await this.addClient(kind, (m) => cdp?.receive(m));

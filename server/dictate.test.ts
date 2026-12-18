@@ -212,7 +212,7 @@ test('a fixed language reaches the Automatic engines; only German and English ge
     const s = await sent(code);
     assert.equal(s.language, code);
     assert.ok(!s.prompt.includes(mixed), s.prompt);
-    assert.ok(s.prompt.includes('Taskdesk')); // the vocabulary still goes along
+    assert.ok(s.prompt.includes('Dreamshift')); // the vocabulary still goes along
   }
   for (const code of ['de', 'en']) {
     const s = await sent(code);
@@ -259,7 +259,7 @@ test('guessLanguage: German, English, or unsure', () => {
   assert.equal(guessLanguage('Kannst du das bitte morgen erledigen und mir Bescheid geben?'), 'de');
   assert.equal(guessLanguage('Ich will den Pull Request heute mergen, also deploy auf Staging.'), 'de');
   assert.equal(guessLanguage('Can you please ship the fix today and tell the team?'), 'en');
-  assert.equal(guessLanguage('Okay, Taskdesk.'), null);
+  assert.equal(guessLanguage('Okay, Dreamshift.'), null);
   assert.equal(guessLanguage('Merge Staging Deploy Sentry Slack Linear'), null);
 });
 
@@ -369,11 +369,11 @@ test('textOf: the text of the JSON answer, nothing around it', async () => {
 test('cleanupSystem: every clean-up asks for JSON and says the text is dictation', async () => {
   const { cleanupSystem } = await import('./dictate.ts');
   for (const own of ['Clean this transcript.', 'Mach daraus eine formelle Mail.']) {
-    const s = cleanupSystem(own, 'Taskdesk');
+    const s = cleanupSystem(own, 'Dreamshift');
     assert.ok(s.startsWith(own));
     assert.match(s, /not a message to you/);
     assert.match(s, /\{"text": /);
-    assert.match(s, /Taskdesk/);
+    assert.match(s, /Dreamshift/);
   }
 });
 

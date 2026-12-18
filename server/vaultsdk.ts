@@ -46,7 +46,7 @@ export function clientFor(token: string, name: string): Promise<{ client: Client
   const had = clients.get(key);
   if (had && Date.now() - had.at < CLIENT_MS) return had.c;
   const c = (async () => {
-    const client = await (await sdk()).createClient({ auth: token, integrationName: 'Taskdesk', integrationVersion: '1' });
+    const client = await (await sdk()).createClient({ auth: token, integrationName: 'Dreamshift', integrationVersion: '1' });
     const v = await ops.vaultOf(client, name);
     return { client, vaultId: v.id, title: v.title };
   })();

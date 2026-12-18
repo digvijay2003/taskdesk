@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A Bot's page on the phone (docs/bots.md; the web's Bot settings, web/Bots.tsx BotSettings): its state, its work list
-/// (read only: what it does now, what waits, Done folded), its routines (what each checks, the last run; pause, resume,
+/// (what it does now, what waits, Done folded), its routines (what each checks, the last run; pause, resume,
 /// run now), its name, face, job, company and team in the org, budget and level, and End Bot. On a shared server also
 /// its people (who works with it, who it asks), its owner (hand it over to someone on its team) and, for the person it
 /// is offered to, Take it over / No. Opens from the stat tiles over a Bot's chat. Every change is a task action (`bot`,
@@ -23,16 +23,31 @@ struct BotSheet: View {
     @State private var manager = ""
     @State private var notify = "manager"
     @State private var owner = ""
+    @State private var routeQuestions = "owner"
     @State private var loaded = false
     @State private var busy: String?
     @State private var confirmEnd = false
+    @AppStorage("botRunningOpen") private var runningOpen = true
+    @State private var trackingPrompt: TrackingPrompt?
+    @State private var trackingError: String?
+    @State private var workTitle = ""
+    @State private var removing: TaskItem.WorkItem?
 
     private var b: BotStats? { store.bot(taskId) }
     private var task: TaskItem? { store.task(taskId) }
     private var jobs: [TaskItem.Workflow.Job] { task?.workflow?.jobs ?? [] }
+    private var routines: [TaskItem.Workflow.Job] {
+        let goalIds = Set(b?.bot.goals.map(\.id) ?? [])
+        return jobs.filter { job in job.id.map { !goalIds.contains($0) } ?? true }
+    }
+    private var canManage: Bool { !store.multiplayer || iOwnIt }
+    private struct TrackingPrompt {
+        let goal: BotTrackedGoal
+        let preview: BotTrackingPreview
+    }
     /// The routines with a stable row id: their own id, else their place.
     private var jobRows: [(key: String, job: TaskItem.Workflow.Job)] {
-        jobs.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
+        routines.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
     }
     private var budgetValue: Double? { budget.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(budget.replacingOccurrences(of: ",", with: ".")) }
     private var changed: Bool {
@@ -59,8 +74,8 @@ struct BotSheet: View {
     private func people(_ keep: (String) -> Bool) -> [PersonItem] {
         store.people.values.filter { keep($0.id) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
-    /// The person's own Bots (not the assistant) for the suggestions.
-    private var ownBots: [BotStats] { store.bots.filter { !$0.isAssistant } }
+    /// The person's own Bots (not fixed Bots like the assistant or Inbox manager) for the suggestions.
+    private var ownBots: [BotStats] { store.bots.filter { !$0.isFixed } }
     private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && !job.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && budgetValue != nil }
 
     var body: some View {
@@ -75,24 +90,37 @@ struct BotSheet: View {
                     }
                     if offeredToMe { takeOverSection }
                     Section {
-                        let w = task?.workSorted ?? []
-                        let open = w.filter { $0.status != "done" }, done = w.filter { $0.status == "done" }
-                        if open.isEmpty { Text(tr("Nothing in progress or waiting.")).foregroundStyle(Palette.inkMuted) }
-                        ForEach(open) { workRow($0) }
-                        if !done.isEmpty {
-                            DisclosureGroup(tr("Done ({n})", ["n": done.count])) { ForEach(done) { workRow($0) } }.foregroundStyle(Palette.inkMuted)
+                        Button {
+                            withAnimation { runningOpen.toggle() }
+                        } label: {
+                            HStack {
+                                Text(tr("RUNNING"))
+                                Spacer()
+                                Image(systemName: runningOpen ? "chevron.down" : "chevron.right")
+                            }
+                            .foregroundStyle(Palette.ink)
                         }
-                    } header: { Text(tr("Work")) } footer: { Text(tr("The Bot keeps this list itself. Ask it in the chat to add or change work.")) }
-                    Section {
-                        if jobs.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
-                        // A routine's own id (its place only for one without): a routine removed above another never hands its row over.
-                        ForEach(jobRows, id: \.key) { r in routine(r.job) }
-                    } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
+                        .accessibilityValue(runningOpen ? tr("Expanded") : tr("Collapsed"))
+                    }
+                    if runningOpen {
+                        BotAILimitSection(stats: b, editable: canManage, disabled: store.offline || busy != nil) { limit in
+                            busy = "ai-limit"
+                            defer { busy = nil }
+                            let value: Any = limit.map { $0.body as Any } ?? NSNull()
+                            return await store.run(taskId, "bot", body: ["aiLimit": value])
+                        }
+                        if !b.bot.goals.isEmpty { goalsSection(b.bot.goals) }
+                        workSection
+                        Section {
+                            if routines.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
+                            ForEach(jobRows, id: \.key) { r in routine(r.job) }
+                        } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
+                    }
                     Section("Bot") {
-                        HStack {
-                            Button { pickFace = true } label: { BotFaceView(face: face.isEmpty ? "g:ghost" : face, size: 22) }
+                        HStack(spacing: 10) {
+                            Button { pickFace = true } label: { BotFaceView(face: face.isEmpty ? BotGlyph.defaultFace : face, size: 30) }
                                 .buttonStyle(.plain).accessibilityLabel(tr("Change the icon"))
-                                .popover(isPresented: $pickFace) { BotFacePicker(face: $face).padding(18).frame(minWidth: 320).presentationCompactAdaptation(.popover) }
+                                .popover(isPresented: $pickFace) { BotFacePicker(face: $face).padding(18).presentationCompactAdaptation(.popover) }
                             Divider()
                             TextField(tr("Name"), text: $name).textInputAutocapitalization(.words)
                         }
@@ -132,9 +160,11 @@ struct BotSheet: View {
                     }
                     if iOwnIt { ownerSection }
                     if store.multiplayer { teamSection }
-                    Section {
-                        Button(tr("End Bot…"), role: .destructive) { confirmEnd = true }.disabled(busy != nil)
-                    } footer: { Text(tr("The chat and its routines stay; it is a normal chat again.")) }
+                    if !b.isFixed {
+                        Section {
+                            Button(tr("End Bot…"), role: .destructive) { confirmEnd = true }.disabled(busy != nil)
+                        } footer: { Text(tr("Its routines stop and it moves to Ended Bots.")) }
+                    }
                 } else {
                     Text(tr("This is no longer a Bot.")).foregroundStyle(Palette.inkMuted)
                 }
@@ -147,13 +177,68 @@ struct BotSheet: View {
                     Button(tr("Save")) { Task { await save() } }.disabled(!changed || !valid || busy != nil).shimmer(busy == "save")
                 }
             }
-            .confirmationDialog(tr("End the Bot? The chat and its routines stay."), isPresented: $confirmEnd, titleVisibility: .visible) {
+            .confirmationDialog(tr("End the Bot? Its routines stop."), isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button(tr("End Bot"), role: .destructive) { Task { await end() } }
+            }
+            .alert(tr("Start tracking?"), isPresented: Binding(get: { trackingPrompt != nil }, set: { if !$0 { trackingPrompt = nil } }), presenting: trackingPrompt) { prompt in
+                Button(tr("Start tracking")) { Task { await startTracking(prompt) } }
+                Button(tr("Cancel"), role: .cancel) {}
+            } message: { prompt in
+                let detail = "\(prompt.goal.metric)\n\(tr("First check")) · \(prompt.preview.firstCheckText)\n\(tr("Daily"))\n\n\(tr("Each check uses AI to measure and update the chart. Improvement attempts require separate approval."))"
+                Text(detail)
             }
             .onAppear(perform: fill)
             // Opened before the Bots were loaded (the app just started): fill once they are there.
             .onChange(of: store.bots) { _, _ in fill() }
         }
+    }
+
+    private func goalsSection(_ goals: [BotTrackedGoal]) -> some View {
+        Section(tr("Goals")) {
+            ForEach(goals) { goal in
+                let schedule = jobs.first { $0.id == goal.id }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(goal.metric).font(.body.weight(.medium))
+                    if let value = goal.latestValue {
+                        Text("\(value.formatted()) / \(goal.target.formatted()) \(goal.unit)")
+                            .foregroundStyle(Palette.inkMuted)
+                    } else {
+                        Text(tr("Measure the baseline before starting tracking.")).foregroundStyle(Palette.inkMuted)
+                    }
+                    if canManage, let schedule {
+                        Button(schedule.paused == nil ? tr("Pause tracking") : tr("Resume tracking")) {
+                            Task { await act(schedule.paused == nil ? "pause-job" : "resume-job", goal.id) }
+                        }
+                        .disabled(store.offline || busy != nil).shimmer(busy == goal.id)
+                    } else if canManage, goal.latestValue != nil {
+                        Button(tr("Start tracking")) { Task { await previewTracking(goal) } }
+                            .disabled(store.offline || busy != nil).shimmer(busy == goal.id)
+                    } else if goal.tracking {
+                        Text(tr("Tracking")).foregroundStyle(Palette.inkMuted)
+                    }
+                }
+            }
+            if let trackingError { Text(trackingError).foregroundStyle(Palette.danger) }
+        }
+    }
+
+    private func previewTracking(_ goal: BotTrackedGoal) async {
+        guard let api = store.api else { return }
+        busy = goal.id
+        trackingError = nil
+        defer { busy = nil }
+        do {
+            trackingPrompt = TrackingPrompt(goal: goal, preview: try await api.previewGoalTracking(taskId, goalId: goal.id))
+        } catch {
+            trackingError = error.localizedDescription
+        }
+    }
+
+    private func startTracking(_ prompt: TrackingPrompt) async {
+        busy = prompt.goal.id
+        defer { busy = nil }
+        let goal: [String: Any] = ["action": "track", "id": prompt.goal.id, "firstCheck": prompt.preview.firstCheck]
+        await store.run(taskId, "bot", body: ["goal": goal])
     }
 
     /// The names in use as a menu next to a free-text field ("Company", "Team"); picking one fills the field.
@@ -192,6 +277,12 @@ struct BotSheet: View {
         return Section {
             Picker(tr("Owner"), selection: $owner) {
                 ForEach(choices) { p in Text(p.name).tag(p.id) }
+            }
+            if offer && owner != taskOwner {
+                Picker(tr("Also change where questions go to?"), selection: $routeQuestions) {
+                    Text(tr("Send to {name}", ["name": personName(owner)])).tag("owner")
+                    Text(tr("Keep current")).tag("keep")
+                }
             }
         } footer: {
             Text(owner != taskOwner
@@ -258,7 +349,7 @@ struct BotSheet: View {
             if let a = j.about, !a.isEmpty { Text(a).font(.caption).foregroundStyle(Palette.ink) }
             if let l = j.last {
                 Label(l.text.isEmpty ? (l.end == "quiet" ? tr("Nothing new") : l.end == "failed" ? tr("Failed") : tr("Reported")) : l.text, systemImage: "circle.fill")
-                    .labelStyle(LastRunStyle(color: l.end == "failed" ? Palette.danger : l.end == "quiet" ? Palette.live : Palette.info, when: BotStats.when(l.at)))
+                    .labelStyle(LastRunStyle(color: l.end == "failed" ? Palette.danger : l.end == "quiet" ? Palette.inkFaint : Palette.info, when: BotStats.when(l.at)))
                     .font(.caption).foregroundStyle(l.end == "failed" ? Palette.danger : Palette.inkMuted).lineLimit(2)
             }
             HStack(spacing: 10) {
@@ -266,11 +357,51 @@ struct BotSheet: View {
                     .disabled(b?.working == true || busy != nil)
                 Button { Task { await act(paused ? "resume-job" : "pause-job", id) } } label: { Label(paused ? tr("Resume") : tr("Pause"), systemImage: paused ? "arrow.clockwise" : "pause.fill") }
                     .disabled(busy != nil)
+                if !store.multiplayer || iOwnIt {
+                    RoutineEdit(job: j) { action, body in
+                        Task {
+                            busy = id
+                            defer { busy = nil }
+                            await store.run(taskId, action, body: body)
+                        }
+                    }.disabled(busy != nil || store.offline)
+                }
                 if busy == id { ShimmerMark() }
             }
             .buttonStyle(.bordered).controlSize(.small).disabled(id.isEmpty)
         }
         .padding(.vertical, 2)
+    }
+
+    private var workSection: some View {
+        let w = task?.workSorted ?? []
+        let open = w.filter { $0.status != "done" }, done = w.filter { $0.status == "done" }
+        return Section {
+            HStack {
+                TextField(tr("Add work"), text: $workTitle)
+                Button { changeWork(["title": workTitle.trimmingCharacters(in: .whitespacesAndNewlines), "status": "backlog"], clear: true) } label: {
+                    Image(systemName: "plus.circle.fill")
+                }.buttonStyle(.borderless).accessibilityLabel(tr("Add work"))
+                    .disabled(workTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.disabled(busy != nil || store.offline)
+            if open.isEmpty { Text(tr("Nothing in progress or waiting.")).foregroundStyle(Palette.inkMuted) }
+            ForEach(open) { workRow($0) }
+            if !done.isEmpty {
+                DisclosureGroup(tr("Done ({n})", ["n": done.count])) { ForEach(done) { workRow($0) } }.foregroundStyle(Palette.inkMuted)
+            }
+        } header: { Text(tr("Work")) }
+        .confirmationDialog(removing?.title ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { w in
+            Button(tr("Remove"), role: .destructive) { changeWork(["id": w.id, "remove": true]) }
+        }
+    }
+
+    private func changeWork(_ body: [String: Any], clear: Bool = false) {
+        busy = "work"
+        Task {
+            defer { busy = nil }
+            if await store.run(taskId, "work", body: body), clear { workTitle = "" }
+        }
     }
 
     /// One item of the work list: a status dot, the title (a link when it has one), its note and who asked.
@@ -284,6 +415,14 @@ struct BotSheet: View {
                 if let n = w.note, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
                 if let f = w.from, !f.isEmpty { Text(tr("from {source}", ["source": f])).font(.caption2).foregroundStyle(Palette.inkMuted) }
             }
+            Spacer()
+            Menu {
+                if w.status != "doing" { Button(tr("In progress")) { changeWork(["id": w.id, "status": "doing"]) } }
+                if w.status != "done" { Button(tr("Done")) { changeWork(["id": w.id, "status": "done"]) } }
+                if w.status != "backlog" { Button(tr("Backlog")) { changeWork(["id": w.id, "status": "backlog"]) } }
+                Button(tr("Remove"), role: .destructive) { removing = w }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .buttonStyle(.borderless).accessibilityLabel(tr("More")).disabled(busy != nil || store.offline)
         }
         .padding(.vertical, 1)
     }
@@ -321,7 +460,10 @@ struct BotSheet: View {
             body["team"] = team
             body["manager"] = managerSent ?? NSNull()
             body["notify"] = notify
-            if offer { body["owner"] = owner }
+            if offer {
+                body["owner"] = owner
+                if owner != taskOwner { body["routeQuestions"] = routeQuestions }
+            }
         }
         guard await store.run(taskId, "bot", body: body) else { return }
         // The title follows the name while it is still the Bot's own ("🤖 Name"), like when the Bot was made.
@@ -358,7 +500,7 @@ struct BotSheet: View {
     private func end() async {
         busy = "end"
         defer { busy = nil }
-        if await store.run(taskId, "bot", body: ["off": true]) { dismiss() }
+        if await store.run(taskId, "archive", body: ["endJobs": true]) { dismiss() }
     }
 }
 
@@ -367,8 +509,9 @@ private struct LastRunStyle: LabelStyle {
     let color: Color
     let when: String
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            configuration.icon.font(.system(size: 6)).foregroundStyle(color)
+        IconLabel(style: .caption, spacing: 6) {
+            Dot(tone: .muted, size: .sm, color: color)
+        } title: {
             configuration.title
             Text("· \(when)").foregroundStyle(Palette.inkMuted)
         }
@@ -382,10 +525,16 @@ enum CronText {
         guard p.count == 5 else { return cron }
         let (m, h, dom, mon, dow) = (p[0], p[1], p[2], p[3], p[4])
         guard dom == "*", mon == "*" else { return cron }
-        if h == "*", let n = m.split(separator: "/").last.flatMap({ Int($0) }), m.hasPrefix("*/") { return tr("Every {n} min", ["n": n]) }
-        if h == "*", let mm = Int(m) { return tr("Every hour at :{min}", ["min": String(format: "%02d", mm)]) }
+        // Every few minutes or hours only on every day: the words have no room for the days ("0 */2 * * 1-5" is not
+        // "Every 2 h"), so such a line shows as it is.
+        if h == "*", dow == "*", let n = m.split(separator: "/").last.flatMap({ Int($0) }), m.hasPrefix("*/") { return tr("Every {n} min", ["n": n]) }
+        if h == "*", dow == "*", let mm = Int(m) { return tr("Every hour at :{min}", ["min": String(format: "%02d", mm)]) }
         if m.allSatisfy(\.isNumber), let mm = Int(m) {
-            if h.hasPrefix("*/"), let n = Int(h.dropFirst(2)) { return tr("Every {n} h at :{min}", ["n": n, "min": String(format: "%02d", mm)]) }
+            if h.hasPrefix("*/"), let n = Int(h.dropFirst(2)) {
+                guard dow == "*" else { return cron }
+                if n == 1 { return tr("Every hour at :{min}", ["min": String(format: "%02d", mm)]) }
+                return tr("Every {n} h at :{min}", ["n": n, "min": String(format: "%02d", mm)])
+            }
             let hours = h.split(separator: ",").compactMap { Int($0) }
             guard !hours.isEmpty, hours.count == h.split(separator: ",").count else { return cron }
             let times = hours.map { String(format: "%02d:%02d", $0, mm) }.joined(separator: ", ")
@@ -400,5 +549,112 @@ enum CronText {
             }
         }
         return cron
+    }
+}
+
+private struct RoutineEdit: View {
+    let job: TaskItem.Workflow.Job
+    let act: (String, [String: Any]) -> Void
+    @State private var renaming = false
+    @State private var deleting = false
+    @State private var name = ""
+
+    var body: some View {
+        if let id = job.id, !id.isEmpty {
+            Menu {
+                Button(tr("Rename")) { name = job.title ?? ""; renaming = true }
+                Button(tr("Delete"), role: .destructive) { deleting = true }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel(tr("More"))
+                .alert(tr("Name of this schedule"), isPresented: $renaming) {
+                    TextField(tr("Name"), text: $name)
+                    Button(tr("Rename")) { act("schedule-title", ["jobId": id, "title": name]) }
+                    Button(tr("Cancel"), role: .cancel) {}
+                }
+                .confirmationDialog(job.title ?? CronText.words(job.cron), isPresented: $deleting, titleVisibility: .visible) {
+                    Button(tr("Delete"), role: .destructive) { act("unschedule", ["jobId": id]) }
+                }
+        }
+    }
+}
+
+private struct BotAILimitSection: View {
+    let stats: BotStats
+    let editable: Bool
+    let disabled: Bool
+    let save: (BotAILimit?) async -> Bool
+    @State private var editing = false
+    @State private var saving = false
+    @State private var enabled = false
+    @State private var mode = "subscription"
+    @State private var pct = "25"
+    @State private var usd = "25"
+
+    private var limit: BotAILimit? {
+        guard enabled else { return nil }
+        let input = mode == "subscription" ? pct : usd
+        guard let value = Double(input.replacingOccurrences(of: ",", with: ".")), value.isFinite else { return nil }
+        if mode == "subscription" {
+            let rounded = value.rounded()
+            return (1...100).contains(rounded) ? BotAILimit(mode: mode, pct: rounded, usd: nil) : nil
+        }
+        let rounded = (value * 100).rounded() / 100
+        return rounded > 0 && rounded <= 100_000 ? BotAILimit(mode: mode, pct: nil, usd: rounded) : nil
+    }
+
+    var body: some View {
+        if editing || stats.bot.aiLimit != nil || editable {
+            Section {
+                if let current = stats.bot.aiLimit, let cap = current.cap, cap > 0 {
+                    let subscription = current.mode == "subscription"
+                    let used = (subscription ? stats.aiSubPct : stats.aiPaid) ?? 0
+                    let summary = subscription ? "\(used.formatted())% / \(cap.formatted())%" : "\(BotStats.money(used)) / \(BotStats.money(cap))"
+                    LabeledContent(subscription ? tr("Weekly") : tr("Resets 1st"), value: summary)
+                    ProgressView(value: min(1, max(0, used / cap)))
+                    if stats.aiLimitState == "over" || stats.aiLimitState == "near" {
+                        Text(stats.aiLimitState == "over" ? tr("Limit reached") : tr("Near limit")).foregroundStyle(Palette.danger)
+                    }
+                }
+                if editing {
+                    Toggle(tr("Enable AI usage limit"), isOn: $enabled)
+                    if enabled {
+                        Picker(tr("Limit type"), selection: $mode) {
+                            Text(tr("% of subscription")).tag("subscription")
+                            Text(tr("$ actual spend")).tag("spend")
+                        }.pickerStyle(.segmented)
+                        let subscription = mode == "subscription"
+                        TextField(subscription ? tr("Subscription limit in percent") : tr("Actual spend limit in dollars"),
+                                  text: subscription ? $pct : $usd)
+                            .keyboardType(subscription ? .numberPad : .decimalPad)
+                    }
+                    Button(tr("Save AI usage limit")) {
+                        let next = limit
+                        Task {
+                            saving = true
+                            defer { saving = false }
+                            if await save(next) { editing = false }
+                        }
+                    }
+                    .disabled(disabled || saving || (enabled && limit == nil) || limit == stats.bot.aiLimit)
+                    .shimmer(saving)
+                    Button(tr("Cancel"), role: .cancel) { editing = false }.disabled(saving)
+                } else if editable {
+                    Button(stats.bot.aiLimit == nil ? tr("Add AI usage limit") : tr("Edit AI usage limit")) {
+                        let current = stats.bot.aiLimit
+                        mode = current?.mode ?? "subscription"
+                        pct = current?.pct.map { String(format: "%.0f", $0) } ?? "25"
+                        usd = current?.usd.map { String($0) } ?? "25"
+                        enabled = true
+                        editing = true
+                    }.disabled(disabled)
+                }
+            } header: {
+                Text(tr("AI usage limit"))
+            } footer: {
+                if editing {
+                    Text(tr("When the limit is reached, scheduled runs pause. You can still message the Bot."))
+                }
+            }
+        }
     }
 }

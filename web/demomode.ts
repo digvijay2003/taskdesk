@@ -1,7 +1,7 @@
 // The demo in the page (web/demo.html): the app's calls to the service and its live connection are answered by
 // web/demo.ts instead of the network, so the real app runs with the sample tasks and nothing leaves the device.
 // Installed before the app loads (web/demo.tsx).
-import { finishWork, handle, nextFinish, seed, type DemoState } from './demo.ts';
+import { finishWork, handle, nextFinish, seed, seedPractice, type DemoState } from './demo.ts';
 import { LANG_KEY } from './i18n.ts';
 
 let state: DemoState | null = null;
@@ -126,7 +126,7 @@ class DemoSocket extends EventTarget {
  *  own files); the service's calls (/api/…) and its live connection (/ws) never do. */
 export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
   state = seed(now);
-  if (opts.still) state.still = true;
+  if (opts.still) seedPractice(state, now);
   // The app's own memory (the open task, drafts, the tab) stays in the page too: the demo never touches what the
   // real app keeps on this device. Only the language comes along.
   const real = window.localStorage;

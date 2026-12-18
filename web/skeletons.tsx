@@ -224,6 +224,28 @@ export function IssuesSkeleton({
   );
 }
 
+/** Later and Scheduled pages (`web/TaskPages.tsx`) while the chat list loads: reuses `.tp-list` / `.tp-row` / `.tp-main`. */
+export function TaskPageSkeleton({ rows = 4, label }: { rows?: number; label?: string }) {
+  return (
+    <div className="tp-list" role="status" aria-busy="true" aria-label={label ?? t("Loading…")}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="tp-row td-skel" aria-hidden="true">
+          <div className="tp-main">
+            <Skeleton shape="circle" className="sk-dot" />
+            <span className="tp-text">
+              <Skeleton className={`sk-title ${SIDE_TITLES[i % SIDE_TITLES.length]}`} />
+              <Skeleton className={`sk-meta ${SIDE_METAS[i % SIDE_METAS.length]}`} />
+            </span>
+            <span className="tp-when">
+              <Skeleton className="sk-time" />
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Inbox conversation list skeleton: reuses `.ib-list`, `.ib-group`, and the 5-column `.ib-row` grid. */
 export function InboxListSkeleton({ label }: { label?: string }) {
   return (
@@ -314,17 +336,32 @@ export function UsageSkeleton({ label }: { label?: string }) {
         <div className="sk-mgroup-head">
           <Skeleton className="sk-head" />
         </div>
-        <div className="aic-days">
-          {DAY_COLS.map((h, i) => (
-            <div key={i} className="aic-day">
-              <div className="aic-plot">
-                <Skeleton shape="block" className={`aic-stack td-skel ${h}`} />
-              </div>
-              <Skeleton className="sk-aic-lbl" />
-            </div>
-          ))}
-        </div>
+        <DayBars />
       </div>
+    </div>
+  );
+}
+
+function DayBars() {
+  return (
+    <div className="aic-days" aria-hidden="true">
+      {DAY_COLS.map((h, i) => (
+        <div key={i} className="aic-day">
+          <div className="aic-plot">
+            <Skeleton shape="block" className={`aic-stack td-skel ${h}`} />
+          </div>
+          <Skeleton className="sk-aic-lbl" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** AI cost › Per day while the subscription plans are still being read: the day bars without their heights known. */
+export function UsageDaysSkeleton({ label }: { label?: string }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label ?? t("Loading…")}>
+      <DayBars />
     </div>
   );
 }

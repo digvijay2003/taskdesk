@@ -11,6 +11,9 @@ struct TaskdeskApp: App {
     @State private var store: Store
     // The app's language (I18n.swift): a change draws every view again in the new language.
     @ObservedObject private var l10n = L10n.shared
+    // Settings › App › Appearance (Theme.swift): light, dark or the system's look, per device.
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
+    private var appTheme: AppTheme { AppTheme(rawValue: appThemeRaw) ?? .system }
     @Environment(\.scenePhase) private var phase
     @State private var offer: Pairing?
     /// A join with a computer's code (opened from the Camera app) that failed: its error.
@@ -28,9 +31,10 @@ struct TaskdeskApp: App {
         URLProtocol.registerClass(DemoURLProtocol.self) // the demo's calls through URLSession.shared too (push, vault)
         PerfMetrics.start() // MetricKit's daily numbers and hang stacks, kept for a bug report (Perf.swift)
         #if DEBUG
-        // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
-        if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }
-        // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Taskdesk of their own.
+        // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs straight with a local test server, without the
+        // alert (debug builds only, Pairing.harnessLink).
+        if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: DeepLink.canonical(s)), let p = Pairing.harnessLink(url) ?? Pairing.from(url: url) { p.save() }
+        // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Dreamshift of their own.
         if UserDefaults.standard.bool(forKey: "demoApp") { Demo.reset(); Demo.pairing.save() }
         #endif
         _store = State(initialValue: Store())
@@ -42,11 +46,14 @@ struct TaskdeskApp: App {
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
+            .preferredColorScheme(appTheme.colorScheme)
             .tint(Palette.ink)
             .toggleStyle(LiveSwitchStyle())
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › App › Links says so.
             .environment(\.openURL, RootLinks.open)
-            .onOpenURL { url in
+            .onOpenURL { opened in
+                // `dreamshift://` (the new name) is the same link as `taskdesk://`: every check below sees that form.
+                let url = DeepLink.canonical(opened)
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
                 if url.scheme?.lowercased() == "otpauth" {
                     if store.pairing != nil { code = CodeLink(url: url.absoluteString) }
@@ -58,12 +65,14 @@ struct TaskdeskApp: App {
                     if store.pairing != nil { NetOpen.open(url.absoluteString) }
                     return
                 }
-                // The share sheet's Taskdesk (TaskdeskShare): New task with what was shared.
+                // The share sheet's Dreamshift (TaskdeskShare): New task with what was shared.
                 if url.scheme?.lowercased() == "taskdesk", url.host == "share" {
                     store.takeShared(id: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value)
                     return
                 }
-                // Every Taskdesk code: a phone code, a computer's join code (Store.join asks for the token).
+                // Every Dreamshift code: a phone code, a computer's join code (Store.join asks for the token). An old
+                // pairing link (taskdesk://pair) says how to get a phone code instead.
+                if Pairing.isOldCode(url) { joinError = Pairing.oldCodeText; return }
                 offer = Pairing.from(url: url)
             }
             .sheet(item: $code) { c in
@@ -75,7 +84,7 @@ struct TaskdeskApp: App {
             } message: {
                 Text(joinError ?? "")
             }
-            .alert(tr("Connect to this Taskdesk?"), isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
+            .alert(tr("Connect to this Dreamshift?"), isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
                 Button(tr("Connect")) {
                     if p.needsToken {
                         Task { do { try await store.join(p) } catch { joinError = error.localizedDescription } }
@@ -85,7 +94,7 @@ struct TaskdeskApp: App {
                 }
                 Button(tr("Cancel"), role: .cancel) {}
             } message: { p in
-                Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", ["address": p.label]))
+                Text(tr("Dreamshift at {address}. Connect only to your own Dreamshift or your team's server.", ["address": p.label]))
             }
             .onChange(of: phase, initial: true) { _, p in
                 switch p {
@@ -120,7 +129,7 @@ struct TaskdeskApp: App {
                     leftAt = Date()
                     store.stop()
                     ApprovalCenter.shared.stop()
-                    // The Taskdesk network's node ends in the background (the next request starts it again), after
+                    // The Dreamshift network's node ends in the background (the next request starts it again), after
                     // a short while: a quick look at another app comes back to a running node and a current list.
                     WarmNetwork.leave()
                     BackgroundRefresh.schedule()
@@ -139,12 +148,15 @@ struct RootView: View {
 
     @MainActor init(store: Store) {
         self.store = store
-        _paired = State(initialValue: store.pairing != nil)
+        let isPaired = store.pairing != nil
+        // Fresh installs with no saved pairing start directly as Dreamshift without playing the v0.6.0 rebrand reveal.
+        if !isPaired && !BrandIcon.isRevealedLocally { BrandIcon.isFreshInstall = true }
+        _paired = State(initialValue: isPaired)
     }
 
     var body: some View {
         Group {
-            if paired { TaskListView().modifier(OnboardingGate(store: store)) } else { SetupWizardView() }
+            if paired { TaskListView().modifier(OnboardingGate(store: store)).modifier(BrandRevealGate(store: store)) } else { SetupWizardView() }
         }
         .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
         // A new server's setup that was being watched goes on (Create my server, CreateServer.swift).
@@ -158,10 +170,10 @@ enum RootLinks {
     static let open = OpenURLAction { LinkOpening.handle($0) }
 }
 
-/// The setup wizard's "Scan the QR code" (J1, SetupWizardView): pair with Taskdesk (a computer or a shared server). Every Taskdesk code works:
-/// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code, ⇧I's
-/// taskdesk://pair?… link (a Tailscale pairing, until the Tailscale code goes, TAS-298; the screen no longer offers
-/// typing one in); this screen scans it with the camera right away. Pasting the code is the fallback below
+/// The setup wizard's "Scan the QR code" (J1, SetupWizardView): pair with Dreamshift (a computer or a shared server). Every Dreamshift code works:
+/// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code; an old
+/// taskdesk://pair?… link says how to get a phone code (`Pairing.oldCodeText`), and so does the screen itself when
+/// an older build's pairing no longer loads (`Pairing.hasOld`). This screen scans the code with the camera right away. Pasting the code is the fallback below
 /// (opened by itself when the camera is off or denied). Pushed in SetupWizardView's NavigationStack, or shown as a sheet
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
@@ -174,6 +186,8 @@ struct PairView: View {
     @State private var manual = false
     @State private var notPairing = false
     @State private var badLink = false
+    /// The scanned or pasted code is an old pairing link (or the saved pairing is one): `Pairing.oldCodeText` shows.
+    @State private var oldCode = Pairing.hasOld
     /// A computer's invite link is joining (Store.join): scanning waits.
     @State private var joining = false
     /// The join with a computer's code failed.
@@ -183,10 +197,13 @@ struct PairView: View {
         Form {
             Section {
                 // LocalizedStringKey keeps the **bold** of the key cap.
-                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Environments › Taskdesk network.")))
+                Text(LocalizedStringKey(tr("Scan any Dreamshift code: your server's setup code, a computer code or a phone code from Settings › Environments › Dreamshift network.")))
                     .font(.callout)
                 scanner
                     .listRowInsets(EdgeInsets())
+                if oldCode {
+                    Text(Pairing.oldCodeText).font(.footnote).foregroundStyle(Palette.danger)
+                }
                 if let joinError {
                     Text(tr("Cannot connect: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
                 }
@@ -195,13 +212,13 @@ struct PairView: View {
                 DisclosureGroup(tr("Paste the code instead"), isExpanded: $manual) {
                     Button(tr("Paste the link")) { pasteLink() }
                     if badLink {
-                        Text(tr("The clipboard holds no Taskdesk code."))
+                        Text(tr("The clipboard holds no Dreamshift code."))
                             .font(.footnote).foregroundStyle(Palette.danger)
                     }
                 }
             }
         }
-        .navigationTitle(onClose == nil ? tr("Connect to Taskdesk") : tr("Add server"))
+        .navigationTitle(onClose == nil ? tr("Connect to Dreamshift") : tr("Add server"))
         .navigationBarTitleDisplayMode(onClose == nil ? .automatic : .inline)
         .toolbar {
             if let onClose {
@@ -233,7 +250,7 @@ struct PairView: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(alignment: .bottom) {
                     if notPairing {
-                        Text(tr("Not a Taskdesk connection code"))
+                        Text(tr("Not a Dreamshift connection code"))
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.regularMaterial, in: Capsule())
@@ -245,7 +262,7 @@ struct PairView: View {
             Color.black.aspectRatio(1, contentMode: .fit)
         case .denied:
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or paste the code below."))
+                Text(tr("Dreamshift may not use the camera, so it cannot scan the code. Allow it in Settings, or paste the code below."))
                     .font(.callout).foregroundStyle(Palette.inkMuted)
                 Button(tr("Open Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -263,11 +280,14 @@ struct PairView: View {
     /// opened from elsewhere, which asks first in `TaskdeskApp`); anything else shows a short note and scanning goes on.
     private func scanned(_ code: String) {
         guard !joining else { return }
-        guard let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
+        let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let url, Pairing.isOldCode(url) { oldCode = true; notPairing = false; return }
+        guard let url, let p = Pairing.from(url: url) else {
             notPairing = true
             return
         }
         notPairing = false
+        oldCode = false
         Haptics.success()
         connect(p)
     }
@@ -275,8 +295,12 @@ struct PairView: View {
     private func pasteLink() {
         guard !joining else { return }
         let link = UIPasteboard.general.string.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        if let link, let p = Pairing.from(url: link) {
+        if let link, Pairing.isOldCode(link) {
             badLink = false
+            oldCode = true
+        } else if let link, let p = Pairing.from(url: link) {
+            badLink = false
+            oldCode = false
             connect(p)
         } else {
             badLink = true
@@ -321,13 +345,13 @@ struct BadCodeLink: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            ContentUnavailableView(tr("Not a code Taskdesk can keep"), systemImage: "exclamationmark.triangle", description: Text(tr("Only time-based one-time codes (TOTP) work. Ask the site for an authenticator-app code.")))
+            ContentUnavailableView(tr("Not a code Dreamshift can keep"), systemImage: "exclamationmark.triangle", description: Text(tr("Only time-based one-time codes (TOTP) work. Ask the site for an authenticator-app code.")))
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
         }
     }
 }
 
-/// The Taskdesk network after the app leaves the front: it keeps running `keep` seconds (a background task), so
+/// The Dreamshift network after the app leaves the front: it keeps running `keep` seconds (a background task), so
 /// coming back from a quick look at another app needs no new start (about 5 s on a good network). Then it ends.
 @MainActor
 enum WarmNetwork {
@@ -339,7 +363,7 @@ enum WarmNetwork {
         gen += 1
         let g = gen
         end()
-        task = UIApplication.shared.beginBackgroundTask(withName: "Taskdesk network") {
+        task = UIApplication.shared.beginBackgroundTask(withName: "Dreamshift network") {
             MainActor.assumeIsolated { MeshNet.stop(); end() }
         }
         Task {

@@ -53,7 +53,7 @@ export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boo
   botsOn && !!t.bot && view === 'workflows' && !needsYou(t);
 
 /**
- * Taskdesk's fixed Bots (the Personal Assistant's chat and the Inbox manager) have no row in the lists between their
+ * Dreamshift's fixed Bots (the Personal Assistant's chat and the Inbox manager) have no row in the lists between their
  * turns; they live in Bots. Like every Bot they show in Working while they work and in Needs you when they need the
  * person (a card, a stop). A reply to read is not enough: the assistant answers in its messenger and the manager in the
  * Inbox, where the person reads it. One rule for the web and the phones' list (server/fixedbots.ts).

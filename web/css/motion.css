@@ -6,7 +6,7 @@
    - Going: fade out, --dur-fast. Hover and press: colour only, --dur-fast.
    - prefers-reduced-motion: everything stands still (the shimmer becomes a flat tone). */
 .td-shimmer { background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
-.td-shimmer-text { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, var(--ink-muted) 0%, var(--ink-muted) 35%, var(--ink-faint) 50%, var(--ink-muted) 65%, var(--ink-muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer 1.6s linear infinite; }
+.td-shimmer-text { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, var(--ink-muted) 0%, var(--ink-muted) 35%, var(--ink-faint) 50%, var(--ink-muted) 65%, var(--ink-muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer var(--beat) linear infinite; }
 @keyframes td-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @keyframes td-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes td-pop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }

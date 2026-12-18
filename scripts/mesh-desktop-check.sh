@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The desktop app on the Taskdesk network, end to end (CI "Desktop app (Linux)", docs/mesh.md): a whole network on this
+# The desktop app on the Dreamshift network, end to end (CI "Desktop app (Linux)", docs/mesh.md): a whole network on this
 # machine (mesh/internal/desktopcheck: Headscale, a relay, a stand-in server), then the built app
 #   1. joins with an invite link (TASKDESK_JOIN, as a pasted code or a taskdesk://join link does),
 #   2. starts again from its saved state and opens the server's page over the network, as the person who joined,
@@ -44,7 +44,7 @@ grep -q "key" "$WORK/a/.config/Taskdesk/server.json" && fail "the join key was s
 
 echo "2. Start again and open the server over the network"
 run "$WORK/a"
-[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Taskdesk network, "Taskdesk alice@taskdesk.invalid"' "$WORK/out" || fail "the server's page as alice"
+[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Dreamshift network, "Dreamshift alice@taskdesk.invalid"' "$WORK/out" || fail "the server's page as alice"
 grep -q 'from alice@taskdesk.invalid (host taskdesk.mesh.internal)' "$WORK/net.log" || fail "the server did not see alice"
 
 echo "3. The same code again"
@@ -58,13 +58,13 @@ run "$WORK/a" TASKDESK_JOIN="$BOB"
 grep -q '^\[mesh\] old node logged out' "$WORK/out" || fail "alice's node was not logged out"
 for j in "$WORK/a/.config/Taskdesk/mesh"/*.join; do [ -e "$j" ] && fail "the join folder was left behind"; done
 run "$WORK/a"
-[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Taskdesk network, "Taskdesk bob@taskdesk.invalid"' "$WORK/out" || fail "the server's page as bob"
+[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Dreamshift network, "Dreamshift bob@taskdesk.invalid"' "$WORK/out" || fail "the server's page as bob"
 grep -q 'from bob@taskdesk.invalid (host taskdesk.mesh.internal)' "$WORK/net.log" || fail "the server did not see bob"
 
 echo "5. A used code while connected: the connection stays"
 run "$WORK/a" TASKDESK_JOIN="$BOB"
 [ "$STATUS" != 0 ] && grep -q '^\[smoke\] join failed: The invite link is used up or expired.*; the connection of before is still up' "$WORK/out" || fail "a used code cut the connection"
 run "$WORK/a"
-[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Taskdesk network, "Taskdesk bob@taskdesk.invalid"' "$WORK/out" || fail "the server's page as bob after the failed join"
+[ "$STATUS" = 0 ] && grep -q '^\[smoke\] ok: .*service over the Dreamshift network, "Dreamshift bob@taskdesk.invalid"' "$WORK/out" || fail "the server's page as bob after the failed join"
 
-echo "The desktop app joins the Taskdesk network and opens the server over it."
+echo "The desktop app joins the Dreamshift network and opens the server over it."

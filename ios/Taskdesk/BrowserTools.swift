@@ -5,14 +5,14 @@ import UniformTypeIdentifiers
 /// A typed address is resolved like an agent's preview, never handed directly to WebKit as a custom scheme.
 enum PreviewAddress {
     static func parse(_ raw: String) -> String? {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = DeepLink.canonical(raw.trimmingCharacters(in: .whitespacesAndNewlines)) // `dreamshift://netshare/…` too
         guard !s.isEmpty else { return nil }
         if s.hasPrefix("taskdesk://netshare/") || s.hasPrefix("/local-browser/") || s.hasPrefix("/preview/") { return s }
         if s.hasPrefix("/") || s.hasPrefix("~/") { return nil }
         let address: String
         if s.lowercased().hasPrefix("http://") || s.lowercased().hasPrefix("https://") {
             address = s
-        } else if s.wholeMatch(of: #/[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?/#) != nil {
+        } else if s.wholeMatch(of: #/[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?/#) != nil && !numberLike(s) {
             address = "https://" + s
         } else {
             guard s.firstMatch(of: #/^[a-zA-Z][\w+.-]*:/#) == nil else { return nil }
@@ -23,6 +23,15 @@ enum PreviewAddress {
         guard !address.contains(where: { $0.isWhitespace }), let url = URL(string: address),
               url.user == nil, url.password == nil, let host = url.host, !host.isEmpty else { return nil }
         return url.absoluteString
+    }
+
+    /// A number or a version ("3.14", "1.2.3", "v1.2.3"): dotted, its last label digits only, and no four-part IPv4
+    /// address. A site's last label has a letter, so this is words to search for (`numberLike` in web/omnibox.ts).
+    static func numberLike(_ s: String) -> Bool {
+        let host = String(s.prefix { !":/?#".contains($0) })
+        return host.wholeMatch(of: #/[\w-]+(\.[\w-]+)+/#) != nil
+            && host.wholeMatch(of: #/.*\.[0-9]+/#) != nil
+            && host.wholeMatch(of: #/[0-9]{1,3}(\.[0-9]{1,3}){3}/#) == nil
     }
 }
 
@@ -331,7 +340,10 @@ struct LiveToolsSheet: View {
                         } else {
                             ForEach(myPins) { p in
                                 HStack(spacing: 8) {
-                                    Text("\(p.n). \(p.note)").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Count(p.n, size: .step).firstLineCentered(.subheadline)
+                                        Text(p.note).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
                                     Button(tr("Fixed")) { browser.send(["t": "unpin", "id": p.id]) }
                                         .buttonStyle(.bordered).font(.caption)
                                 }

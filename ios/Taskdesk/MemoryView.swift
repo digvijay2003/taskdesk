@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Memory, as the web's (web/Memory.tsx): the person's Taskdesk memory (server/memory.ts, docs/memory.md),
+/// Settings › Memory, as the web's (web/Memory.tsx): the person's Dreamshift memory (server/memory.ts, docs/memory.md),
 /// one store every model shares. The mode, the notes with search, each note to read, edit or forget (to the trash, with
 /// Undo), the trash, and the import of Claude Code's own memory. The same calls as the web; the mode through
 /// /api/settings/personal.
@@ -72,8 +72,8 @@ extension API {
 
 enum MemoryWords {
     static let modes: [(id: String, label: String, tip: String)] = [
-        ("taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: tr() where shown
-        ("native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"), // i18n-ignore: tr() where shown
+        ("taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: tr() where shown
+        ("native", "Each model its own", "Each agent keeps its own memory, if it has one; Dreamshift adds none"), // i18n-ignore: tr() where shown
         ("off", "Off", "No memory: agents start every chat without notes"), // i18n-ignore: tr() where shown
     ]
     static let types = ["user", "feedback", "project", "reference"] // i18n-ignore: ids, tr() where shown
@@ -126,7 +126,7 @@ struct MemoryView: View {
                         }
                     }
                 } footer: {
-                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk."))
+                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Dreamshift memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Dreamshift."))
                 }
                 if adding {
                     Section(tr(M.newNote)) {
@@ -171,8 +171,7 @@ struct MemoryView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(tr(n.type ?? "note")).font(.caption2.weight(.semibold)).padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background(Palette.live.opacity(0.15), in: Capsule()).accessibilityHint(MemoryWords.typeTip(n.type))
+                                    Badge(tr(n.type ?? "note"), size: .sm).accessibilityHint(MemoryWords.typeTip(n.type))
                                     Text(n.name).font(.subheadline.weight(.medium)).lineLimit(1)
                                 }
                                 Text(n.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -188,7 +187,7 @@ struct MemoryView: View {
                     HStack {
                         Text(tr(M.importClaude))
                         Spacer()
-                        Button(busy ? tr("Importing…") : tr("Import")) { Task { await importNow() } }.disabled(busy)
+                        Button(busy ? tr("Importing…") : tr("Import")) { Task { await importNow() } }.busy(busy)
                     }
                     let issues = cleanUp(state.lint)
                     if !issues.isEmpty {
@@ -366,6 +365,7 @@ private struct MemoryNoteEditor: View {
     @State private var text = ""
     @State private var err: String?
     @State private var similar = false
+    @State private var saving = false
     @State private var started = false
 
     var body: some View {
@@ -386,6 +386,7 @@ private struct MemoryNoteEditor: View {
                 Button(similar ? tr("Save anyway") : tr("Save")) { Task { await save() } }
                     .buttonStyle(.borderless)
                     .disabled(description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .busy(saving)
             }
         }
         .onAppear {
@@ -400,7 +401,9 @@ private struct MemoryNoteEditor: View {
     }
 
     private func save() async {
-        guard let api = store.api else { return }
+        guard let api = store.api, !saving else { return }
+        saving = true
+        defer { saving = false }
         err = nil
         do {
             let name = try await api.saveMemoryNote(name: note?.name, type: type, description: description, body: text, new: similar)

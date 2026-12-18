@@ -65,7 +65,7 @@ export function makePairCode(link: string, until: number, owner: string, keyId: 
 export type PairAnswer = { ok: true; link: string } | { ok: false; status: number; error: string; retryAfter?: number };
 
 const TOO_MANY = 'Too many wrong codes. Wait 10 minutes, then try again.';
-const WRONG = 'This code is wrong, used or expired. Make a new one on the computer: Settings › Environments › Taskdesk network › Add phone.';
+const WRONG = 'This code is wrong, used or expired. Make a new one on the computer: Settings › Environments › Dreamshift network › Add phone.';
 
 /** The link behind a typed code (once), or why not. `ip`: the asking address, for the limit; `used`: whether a
  *  network key was used already (mesh.ts keyUsed). */

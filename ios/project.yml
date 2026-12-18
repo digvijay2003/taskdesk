@@ -11,7 +11,7 @@ settings:
     # The version name (CFBundleShortVersionString): package.json's version, on every platform the same (docs/RELEASING.md,
     # "Version names"). Kept equal to package.json (release-lib.test.mjs; promote.mjs raises both); testflight.yml sets it
     # from package.json too. The build number (CURRENT_PROJECT_VERSION) is the counter.
-    MARKETING_VERSION: "0.5.0"
+    MARKETING_VERSION: "0.6.0"
     CURRENT_PROJECT_VERSION: "1"
     # Defaults for a plain `xcodegen generate` without the TASKDESK_* variables: xcodegen leaves an unset ${VAR} as is and
     # Xcode resolves it from these. Without a bundle id the app's Info.plist has no CFBundleIdentifier and Xcode's
@@ -49,12 +49,12 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
-      # The Taskdesk network (mesh/mobile, MeshNet.swift), built by scripts/mesh-ios.sh; static, so not embedded.
+      # The Dreamshift network (mesh/mobile, MeshNet.swift), built by scripts/mesh-ios.sh; static, so not embedded.
       - framework: TaskdeskNet.xcframework
         embed: false
       - target: TaskdeskNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
-      - target: TaskdeskAutoFill  # embedded: Taskdesk as an iOS password manager (PasswordShared.swift)
-      - target: TaskdeskShare  # embedded: the share sheet's Taskdesk, a new task with what was shared (ShareInbox.swift)
+      - target: TaskdeskAutoFill  # embedded: Dreamshift as an iOS password manager (PasswordShared.swift)
+      - target: TaskdeskShare  # embedded: the share sheet's Dreamshift, a new task with what was shared (ShareInbox.swift)
     scheme:
       testTargets: [TaskdeskTests, TaskdeskUITests]  # TaskdeskTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
     settings:
@@ -64,28 +64,29 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${TASKDESK_ENTITLEMENTS}
         TARGETED_DEVICE_FAMILY: "1,2"  # iPhone and iPad
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
+        INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # a narrow window: portrait, landscape only in the media viewer; the open Duo turns every way (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Dreamshift server over the Dreamshift network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a chat.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Dreamshift, and take photos to attach to a chat.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Dreamshift.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Dictation shows your words live while you speak, and can make the final text on this device.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos from a chat to your photos.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: DreamshiftIcon
     info:
       path: Taskdesk/Info.plist
       properties:
         CFBundleURLTypes:
           - CFBundleURLName: dev.taskdesk.pair
-            CFBundleURLSchemes: [taskdesk]
+            CFBundleURLSchemes: [taskdesk, dreamshift]  # dreamshift: the new name, the same links (DeepLink.swift)
           - CFBundleURLName: dev.taskdesk.otpauth  # verification codes: a site's QR code or link (AddCodeSheet)
             CFBundleURLSchemes: [otpauth]
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
-          # The Taskdesk network: plain http only to the app's own node on this device (MeshNet.swift); WireGuard encrypts.
+          # The Dreamshift network: plain http only to the app's own node on this device (MeshNet.swift); WireGuard encrypts.
           NSExceptionDomains:
             127.0.0.1:
               NSExceptionAllowsInsecureHTTPLoads: true
@@ -98,7 +99,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
         CADisableMinimumFrameDurationOnPhone: true  # ProMotion iPhones: scrolls and animations at up to 120 Hz, not capped at 60
   TaskdeskNotify:
-    # Notification service extension: opens notifications that came sealed through the Taskdesk push relay
+    # Notification service extension: opens notifications that came sealed through the Dreamshift push relay
     # (server/pushrelay.ts, push-relay/README.md) and puts in the real text, buttons and task.
     type: app-extension
     platform: iOS
@@ -115,17 +116,17 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${TASKDESK_NOTIFY_ENTITLEMENTS}  # the Keychain group shared with the app; set with TASKDESK_ENTITLEMENTS
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
+        INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
     info:
       path: TaskdeskNotify/Info.plist
       properties:
-        CFBundleDisplayName: Taskdesk
+        CFBundleDisplayName: Dreamshift
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
   TaskdeskAutoFill:
-    # AutoFill credential provider: Taskdesk's own vaults fill passwords in Safari and other apps (Face ID per fill).
+    # AutoFill credential provider: Dreamshift's own vaults fill passwords in Safari and other apps (Face ID per fill).
     type: app-extension
     platform: iOS
     sources:
@@ -143,14 +144,14 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${TASKDESK_AUTOFILL_ENTITLEMENTS}  # the AutoFill capability and the Keychain group shared with the app
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
+        INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the login you picked before Dreamshift fills it.
     info:
       path: TaskdeskAutoFill/Info.plist
       properties:
-        CFBundleDisplayName: Taskdesk
+        CFBundleDisplayName: Dreamshift
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)
-        NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
+        NSFaceIDUsageDescription: Face ID opens the login you picked before Dreamshift fills it.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
@@ -179,11 +180,11 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${TASKDESK_SHARE_ENTITLEMENTS}  # the App Group shared with the app; set with TASKDESK_ENTITLEMENTS
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
+        INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
     info:
       path: TaskdeskShare/Info.plist
       properties:
-        CFBundleDisplayName: Taskdesk
+        CFBundleDisplayName: Dreamshift
         TDShareGroup: $(TASKDESK_SHARE_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
@@ -199,7 +200,10 @@ targets:
   TaskdeskUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [TaskdeskUITests]
+    sources:
+      - TaskdeskUITests
+      - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioUITests)
+        buildPhase: resources
     dependencies:
       - target: Taskdesk
     settings:
@@ -236,7 +240,7 @@ targets:
         buildPhase: resources
       - path: ../shared/feed/turnfold.cases.json  # the fold of finished turns, the same cases as shared/feed/turnfold.test.ts
         buildPhase: resources
-      - path: ../shared/items/noteitem.cases.json  # Taskdesk's own lines in the chat, the same cases as shared/items/noteitem.test.ts
+      - path: ../shared/items/noteitem.cases.json  # Dreamshift's own lines in the chat, the same cases as shared/items/noteitem.test.ts
         buildPhase: resources
       - path: ../shared/items/originsummary.cases.json  # the Automation row's summary, the same cases as shared/items/originsummary.test.ts
         buildPhase: resources
@@ -278,7 +282,11 @@ targets:
         buildPhase: resources
       - path: ../web/takeover.cases.json  # who sees a Bot takeover card, the same cases as web/takeover.test.ts
         buildPhase: resources
-      - path: ../web/netlinks.cases.json  # where a link opens on the Taskdesk network, the same cases as web/netlinks.test.ts
+      - path: ../web/netlinks.cases.json  # where a link opens on the Dreamshift network, the same cases as web/netlinks.test.ts
+        buildPhase: resources
+      - path: ../web/deeplink.cases.json  # dreamshift:// as taskdesk:// (DeepLink.swift), the same cases as web/deeplink.test.ts
+        buildPhase: resources
+      - path: ../web/brand.cases.json  # v0.6.0 rebrand reveal state machine (BrandReveal.swift), the same cases as web/brand.test.ts
         buildPhase: resources
       - path: ../web/devicegroups.cases.json  # the server and My devices on Settings › Environments, the same cases as web/devicegroups.test.ts
         buildPhase: resources
@@ -307,6 +315,8 @@ targets:
       - path: ../web/phonekeys.cases.json  # the keys with a hardware keyboard: PhoneKeysTests checks PhoneKeys.swift against it
         buildPhase: resources
       - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
+        buildPhase: resources
+      - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioTests)
         buildPhase: resources
     dependencies:
       - target: Taskdesk

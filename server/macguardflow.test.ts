@@ -35,7 +35,7 @@ const guard = await import('./macguard.ts');
 const mac = await import('./macguardmac.ts');
 const sig = await import('./macguardsig.ts');
 
-mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@example.com' }));
+mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@taskdesk.invalid' }));
 const { markSocketConn } = await import('./routes/router.ts');
 const server = http.createServer((_q, r) => r.end());
 server.on('connection', markSocketConn);
@@ -160,7 +160,7 @@ test('Update now from the phone with the guard on: it waits for an approval like
   // Denied: the update never reaches the Mac.
   const denied = mc.updateComputerNow('ann');
   await until('request', () => pendingOf().length === 1);
-  assert.match(pendingOf()[0].reason, /update Taskdesk on the computer/);
+  assert.match(pendingOf()[0].reason, /update Dreamshift on the computer/);
   assert.equal(pendingOf()[0].taskId, 'update');
   guard.denyMacGrant('ann', pendingOf()[0].id);
   const no = await denied;
@@ -258,7 +258,7 @@ test('a grant the server holds but the Mac lost (a new pairing): the job asks ag
   assert.equal(r.exitCode, 0, r.error ?? '');
 });
 
-// ---------- approval on the Mac itself (Touch ID) and signed Taskdesk updates ----------
+// ---------- approval on the Mac itself (Touch ID) and signed Dreamshift updates ----------
 
 const helper = path.join(dir, 'taskdesk-guard');
 fs.writeFileSync(helper, '#!/bin/sh\n', { mode: 0o755 });

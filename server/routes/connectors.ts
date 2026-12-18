@@ -29,7 +29,7 @@ function me(ctx: Ctx): Person | null {
 
 /**
  * The public name for a sign-in redirect: the one the request came in on, else the first configured one. Never the
- * server's name on its Taskdesk network (docs/mesh.md): the desktop app reaches it only through its own proxy, while
+ * server's name on its Dreamshift network (docs/mesh.md): the desktop app reaches it only through its own proxy, while
  * the provider sends the system browser back, which cannot resolve that name.
  */
 export function signinHost(requestHost: string, hosts: string[], mesh: string | null): string | null {
@@ -42,7 +42,7 @@ export function publicHost(req: http.IncomingMessage): string | null {
   return signinHost(requestHost(req), publicHosts(), meshName());
 }
 
-/** Why a sign-in cannot start: no address a browser can come back to (a server without the Taskdesk network's own
+/** Why a sign-in cannot start: no address a browser can come back to (a server without the Dreamshift network's own
  *  sign-in address and without a public name, asked from a browser or the phone app). `problem`: why that address
  *  is missing (signinreturn.ts). */
 export function noSigninHost(problem: string | null = signinReturnProblem()): string {
@@ -52,7 +52,7 @@ export const NO_SIGNIN_HOST = noSigninHost(null);
 
 /**
  * Where a connector's sign-in comes back to, first match wins:
- *  1. the server's own sign-in address on its Taskdesk network's public name (`own`, signinreturn.ts), for every
+ *  1. the server's own sign-in address on its Dreamshift network's public name (`own`, signinreturn.ts), for every
  *     start except the desktop app's that offers its own loopback listener (that way works as before; `own: true`
  *     then: the start link binds it to the browser);
  *  2. https://<public name>/oauth/cb/… when the server has a name a browser can open;
@@ -176,11 +176,11 @@ export async function oauthCallback(ctx: Ctx, req: http.IncomingMessage, res: ht
   const cb = publicHosts().includes(host) && req.method === 'GET' ? gatewayCallback(host, url.pathname, url.search) : null;
   let p = me(ctx);
   // Finished in the server browser: the request comes from this machine, and serve names the node's owner, not the
-  // person. It counts for the person only as the answer to a sign-in Taskdesk started for them (takeSignin).
+  // person. It counts for the person only as the answer to a sign-in Dreamshift started for them (takeSignin).
   if (cb && (!p || cb.person !== p.id) && fromThisMachine(req) && takeSignin(cb.url, cb.person, cb.connector)) p = getPerson(cb.person) ?? null;
   if (!p || !cb || cb.person !== p.id) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-    res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');
+    res.end('This sign-in is not yours or has expired. Start it again in Dreamshift.');
     return true;
   }
   const r = await loginFinish(p, cb.connector, cb.url);
@@ -212,8 +212,8 @@ export function signinResultPage(connector: string, ok: boolean, error?: string)
   const name = escapeHtml(connector);
   const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
   const detail = ok
-    ? 'The connector is signed in. You can close this page and go back to Taskdesk. Sessions that start from now on have its tools.'
-    : escapeHtml((error ?? 'The sign-in did not finish.').slice(0, 200)) + ' Start the sign-in again in Taskdesk.';
+    ? 'The connector is signed in. You can close this page and go back to Dreamshift. Sessions that start from now on have its tools.'
+    : escapeHtml((error ?? 'The sign-in did not finish.').slice(0, 200)) + ' Start the sign-in again in Dreamshift.';
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <body style="font:14px -apple-system,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
@@ -225,7 +225,7 @@ export async function googleSignin(ctx: Ctx, req: http.IncomingMessage, res: htt
   const host = requestHost(req).toLowerCase();
   if (!p || !publicHosts().includes(host) || req.method !== 'GET') {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-    res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');
+    res.end('This sign-in is not yours or has expired. Start it again in Dreamshift.');
     return true;
   }
   googleRoute(p, res, url);
@@ -265,6 +265,8 @@ export function register(router: Router) {
         }
         return false;
       }
+      // Single user: reading connectors/rules is fine for an agent, changing them is the person's own click.
+      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings �?� Connectors.' });
       // Connectors per folder: which MCP servers the sessions in a folder get.
       const servers = DEMO ? DEMO_SERVERS : userServers();
       if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers });

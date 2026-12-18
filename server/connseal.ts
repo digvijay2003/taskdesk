@@ -298,15 +298,16 @@ function mintOf(person: string, name: string, reveal = false): LoginGrant['mint'
   return { vault: si.vault.slug, id: si.id, title: `${name} sign-in`, ...(reveal ? { reveal: true as const } : {}), ...(moveTo && !reveal ? { moveTo } : {}) };
 }
 
-/** The key request a connector's task request waits for (vault.ts `request`), or null (no linked device). */
-function link(g: Grant): string | null {
+/** The key request a connector's task request waits for (vault.ts `request`), or null (no linked device). `again`: the
+ *  person's own "Try again". */
+function link(g: Grant, again?: boolean): string | null {
   if (!g.account.startsWith('kit_')) return null;
   const name = g.account.slice(4);
   const seal = sealOf(g.person, name);
   if (seal === 'locked') throw new Error(`${name}: ${LOCKED} (Settings › Connectors).`);
   if (seal === 'sealed') {
     const [first, ...more] = keysOf(g.person, name);
-    const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: first, more, mint: mintOf(g.person, name), site: `${name} (${modeText(g)})`, minutes: g.minutes });
+    const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: first, more, mint: mintOf(g.person, name), site: `${name} (${modeText(g)})`, minutes: g.minutes, again });
     return lg.id;
   }
   // Unsealable connector at "Asks you" (e.g. github, or key-only with only shared keys):
@@ -315,7 +316,7 @@ function link(g: Grant): string | null {
   const v = credVault(g.person);
   if (!opensOn(g.person, v.slug).length) return null;
   const label = `${name} (${modeText(g)})`;
-  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: { vault: v.slug, id: '', name: label }, site: label, minutes: g.minutes });
+  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: { vault: v.slug, id: '', name: label }, site: label, minutes: g.minutes, again });
   return lg.id;
 }
 
@@ -434,7 +435,7 @@ export async function remintFor(g: Grant): Promise<boolean> {
 
 // ---------- back to "Fills at once" ----------
 
-/** Asks one of the person's devices to open the sign-in for Taskdesk itself: on approval it goes back to the kit in
+/** Asks one of the person's devices to open the sign-in for Dreamshift itself: on approval it goes back to the kit in
  *  the clear (`finishUnseal`). Returns the request. */
 export function unsealConnector(p: KitPerson, name: string): LoginGrant {
   if (sealOf(p.id, name) !== 'sealed') throw new Error(`${name}'s sign-in is not sealed to a device that is linked now.`);

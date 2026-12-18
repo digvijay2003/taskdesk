@@ -6,7 +6,10 @@ struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
     @State private var places: [PlaceItem]?
+    @State private var placesLoaded = false
     @State private var removing: MeshDevice?
+    @State private var renaming: MeshDevice?
+    @State private var renameText = ""
     @State private var error: String?
     @State private var busy = false
     @State private var addingPlace = false
@@ -31,15 +34,9 @@ struct DevicesView: View {
         // like it did nothing.
         ScrollViewReader { proxy in
             List {
-                // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
-                if store.pairing?.isDemo != true, let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
-                    Section { TailscaleNote(text: text) }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 addMenu
-                if places != nil, mesh != nil {
+                if (places != nil || placesLoaded), mesh != nil {
                     Section {
                         EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
                             .listRowInsets(EdgeInsets())
@@ -69,7 +66,10 @@ struct DevicesView: View {
                         }
                     }
                 }
-                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind)
+                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind, onJoin: {
+                    // The Add menu is at the top, the code at the end: go to it, or the tap looks like it did nothing.
+                    DispatchQueue.main.async { withAnimation { proxy.scrollTo(NetworkSections.joinAnchor, anchor: .top) } }
+                })
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
@@ -104,6 +104,15 @@ struct DevicesView: View {
         }
         .confirmationDialog(tr("Remove this server?"), isPresented: Binding(get: { removingServer != nil }, set: { if !$0 { removingServer = nil } }), titleVisibility: .visible, presenting: removingServer) { id in
             Button(tr("Remove"), role: .destructive) { store.removeServer(id); removingServer = nil }
+        }
+        .alert(renaming.map { tr("Rename {name}", ["name": $0.name]) } ?? "", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { d in
+            TextField(tr("Name"), text: $renameText)
+            Button(tr("Cancel"), role: .cancel) { renaming = nil }
+            Button(tr("Rename")) {
+                let next = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !next.isEmpty, next != d.name else { renaming = nil; return }
+                Task { await rename(d, to: next) }
+            }
         }
     }
 
@@ -147,16 +156,66 @@ struct DevicesView: View {
         }
     }
 
+    /// The web's icon columns (web/Places.tsx, Android DevicesScreen.kt): a state dot, the name with under it only what
+    /// is wrong (red) or the host/net name, then fixed cells: new chats start here, runs agents, free memory, running
+    /// chats; a long press on a cell says it in words.
     private func deviceRow(_ device: EnvDevice) -> some View {
-        HStack {
+        let offline = device.state == .offline
+        let sub: String? = if let err = device.error {
+            err.isEmpty ? tr("Not reachable") : "\(tr("Not reachable")) · \(err)"
+        } else if device.me {
+            device.netName
+        } else if device.place == nil && offline {
+            tr("Offline")
+        } else {
+            device.ssh ?? device.host
+        }
+        let stateTip: String? = switch device.state {
+        case .working: device.tasks == 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", ["n": device.tasks])
+        case .online: tr("Online")
+        case .offline: tr("Offline")
+        case .unknown: nil
+        }
+        let dotTone: DotTone = device.error != nil ? .bad : (device.state == .working || device.state == .online) ? .ok : offline ? .wait : .muted
+        let runs = device.kind == .computer && device.place != nil && !offline && device.error == nil
+        let chats = device.place != nil && device.error == nil
+        let actions = deviceActions(device)
+        return HStack(spacing: 6) {
             Button { selected = selected == device.id ? nil : device.id } label: {
-                EnvDeviceLabel(device: device).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    Dot(tone: dotTone, label: stateTip).frame(width: 14, height: IconCol.side).tipOnHold(stateTip)
+                    IconColWho(name: device.me ? tr("This device") : device.name, sub: sub, bad: device.error != nil)
+                    HStack(spacing: 0) {
+                        IconCell(symbol: device.isDefault ? "plus" : nil, tip: device.isDefault ? tr("New chats start here") : nil)
+                        IconCell(symbol: runs ? "play" : nil, tip: runs ? tr("Runs agents") : nil)
+                        if let mb = device.memMb {
+                            NumCell(n: Int((mb / 1024).rounded()), symbol: "memorychip", tip: tr("{n} GB free", ["n": String(format: "%.1f", mb / 1024)]), width: 52, text: tr("{n} GB", ["n": Int((mb / 1024).rounded())]))
+                        } else {
+                            NumCell(n: nil, symbol: "memorychip", tip: "", width: 52)
+                        }
+                        if chats {
+                            NumCell(n: device.tasks, symbol: "bubble.left", tip: device.tasks == 1 ? tr("1 chat") : tr("{n} chats", ["n": device.tasks]), width: 34, text: "\(device.tasks)")
+                        } else {
+                            NumCell(n: nil, symbol: "bubble.left", tip: "", width: 34)
+                        }
+                    }
+                }
             }.buttonStyle(.borderless)
-            let actions = deviceActions(device)
-            if !actions.isEmpty {
-                Menu { actionButtons(device, actions) } label: {
-                    Image(systemName: "ellipsis").frame(width: 32, height: 32)
+            let canRename = device.device != nil
+            if !actions.isEmpty || canRename {
+                Menu {
+                    if let dev = mesh?.devices.first(where: { $0.id == device.device }) {
+                        Button(tr("Rename")) {
+                            renameText = device.name
+                            renaming = dev
+                        }
+                    }
+                    actionButtons(device, actions)
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 28, height: 28)
                 }.accessibilityLabel(tr("Actions"))
+            } else {
+                Color.clear.frame(width: 28, height: 1)
             }
         }
     }
@@ -164,7 +223,16 @@ struct DevicesView: View {
     private func deviceDetail(_ device: EnvDevice) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             EnvDeviceLabel(device: device)
-            HStack { actionButtons(device, deviceActions(device)) }.buttonStyle(.borderless)
+            HStack {
+                if let dev = mesh?.devices.first(where: { $0.id == device.device }) {
+                    Button(tr("Rename")) {
+                        fullMap = false
+                        renameText = device.name
+                        renaming = dev
+                    }
+                }
+                actionButtons(device, deviceActions(device))
+            }.buttonStyle(.borderless)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -250,7 +318,7 @@ struct DevicesView: View {
                     TextField(tr("Name"), text: $placeName, prompt: Text(tr("Build server"))).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField(tr("SSH host"), text: $placeSSH, prompt: Text(tr("my-server or user@host"))).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 } footer: {
-                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."))
+                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Dreamshift checks it right away."))
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
@@ -289,6 +357,7 @@ struct DevicesView: View {
 
     private func loadPlaces() async {
         guard let api = store.api else { return }
+        defer { placesLoaded = true }
         if let p = try? await api.places() { places = p }
     }
 
@@ -333,6 +402,17 @@ struct DevicesView: View {
             await loadMesh()
         } catch { self.error = error.localizedDescription }
         removing = nil
+    }
+
+    private func rename(_ d: MeshDevice, to name: String) async {
+        guard let api = store.api else { return }
+        do {
+            try await api.meshRename(d.id, name: name)
+            await loadMesh()
+            await loadPlaces()
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        renaming = nil
     }
 }
 

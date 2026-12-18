@@ -24,6 +24,21 @@ import kotlin.math.roundToInt
 
 @Serializable data class LiveFileChooser(val multiple: Boolean = false, val accept: String = "")
 
+/**
+ * The page asks and waits for the answer (server/browser.ts `dialogView`, web/pagedialog.ts): "beforeunload" is Chrome's
+ * "Leave site?" on unsaved changes, else the page's own "alert", "confirm" or "prompt" (its text in `message`).
+ */
+@Serializable data class LivePageDialog(val id: String = "", val type: String = "alert", val message: String = "", val origin: String = "", val defaultPrompt: String = "") {
+    /** The box's title: Chrome's question, else who asks (the same words as the web's PageDialog.tsx). */
+    val title: String get() = when {
+        type == "beforeunload" -> tr("Leave this page?")
+        origin.isBlank() -> tr("This page says")
+        else -> tr("{site} says", "site" to origin)
+    }
+    /** Chrome's words for "Leave site?", else the page's own text as it is. */
+    val text: String get() = if (type == "beforeunload") tr("Changes you made may not be saved.") else message
+}
+
 @Serializable data class LiveState(
     val running: Boolean = false,
     val tabs: List<LiveTab> = emptyList(),
@@ -35,6 +50,8 @@ import kotlin.math.roundToInt
     val manualPause: Boolean = false,
     /** A file input on the page asked for files (null: none). */
     val fileChooser: LiveFileChooser? = null,
+    /** The page waits for an answer (null: it does not; also while an agent works in the tab, which answers itself). */
+    val dialog: LivePageDialog? = null,
 )
 
 /** The page's focused element after a tap: a text field (and the keyboard that fits it) or not. `frame`: inside a frame of another site. */
@@ -111,6 +128,9 @@ object Live {
     fun wheel(p: Pt, dx: Float, dy: Float): Map<String, Any?> = mapOf("t" to "wheel", "x" to p.x, "y" to p.y, "dx" to dx, "dy" to dy)
     fun contextMenu(p: Pt): Map<String, Any?> = mapOf("t" to "contextmenu", "x" to p.x, "y" to p.y)
     fun text(t: String): Map<String, Any?> = mapOf("t" to "text", "text" to t)
+    /** The answer to the page's question: Leave or Stay, OK or Cancel, and a prompt's text (only with OK). */
+    fun dialogAnswer(d: LivePageDialog, accept: Boolean, text: String? = null): Map<String, Any?> =
+        mapOf("t" to "dialog", "id" to d.id, "accept" to accept) + if (accept && d.type == "prompt" && text != null) mapOf("text" to text) else emptyMap()
     fun key(name: String, shift: Boolean = false): Map<String, Any?> = mapOf("t" to "key", "key" to name, "shift" to shift)
 
     /** The picture's size on this screen (dp), that this app confirms each frame (`ack`) and wants focus reports. */

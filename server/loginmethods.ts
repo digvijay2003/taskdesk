@@ -32,15 +32,15 @@ export type AcpAuthMethod = { id: string; name: string; description?: string; ty
 
 /** An API key an agent reads from its environment: a plain name that ends in _KEY or _TOKEN (never PATH, LD_*, …). */
 export const ENV_KEY_NAME = /^[A-Z][A-Z0-9_]{0,59}_(KEY|TOKEN)$/;
-/** Env names an agent never gets a key in, whatever it asks for: Taskdesk's own and other providers' and services'
- *  (an agent naming ANTHROPIC_API_KEY must not make Taskdesk hand it that key, nor overwrite it). */
+/** Env names an agent never gets a key in, whatever it asks for: Dreamshift's own and other providers' and services'
+ *  (an agent naming ANTHROPIC_API_KEY must not make Dreamshift hand it that key, nor overwrite it). */
 const RESERVED_ENV = /^(ANTHROPIC|CLAUDE|TASKDESK|OPENROUTER|OPENAI|CODEX|APNS|FCM|VAPID|LINEAR|GH|GITHUB|AWS|AZURE|AGENT|CUSTOM|SLACK|TELEGRAM|DISCORD|STRIPE|NPM|NODE|SSH)_/;
 /** An env var an agent may get its own key in. */
 export const agentEnvOk = (n: string) => ENV_KEY_NAME.test(n) && !RESERVED_ENV.test(n);
 /** Whose key an agent provider keeps: the ACP agent's id, or the kind (Antigravity). */
 const keyOwner = (p: { kind: string; agent?: string }) => (p.kind === 'acp' ? (p.agent ?? '') : p.kind);
 /** The key store name of an agent's key: its own namespace (`AGENT_KIRO_KIRO_API_KEY`), so an agent's key never reads
- *  or overwrites another provider's (OPENROUTER_API_KEY, a custom endpoint's) or Taskdesk's. Mapped to the env var
+ *  or overwrites another provider's (OPENROUTER_API_KEY, a custom endpoint's) or Dreamshift's. Mapped to the env var
  *  only when the agent starts (`agentEnvOf`). */
 export const agentStoreKey = (p: { kind: string; agent?: string }, env: string) => `AGENT_${keyOwner(p).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${env}`;
 
@@ -66,7 +66,7 @@ export function acpAuthMethods(init: unknown): AcpAuthMethod[] {
   return out;
 }
 
-/** Where Taskdesk runs: `server` (no browser on this machine for a localhost callback), `shared` (several people:
+/** Where Dreamshift runs: `server` (no browser on this machine for a localhost callback), `shared` (several people:
  *  keys in the token store, agents through the run-as wrapper, which passes an agent's own key as a secret). */
 export type MethodPlace = { server: boolean; shared: boolean; agentKeys?: boolean };
 /** An agent's own key can reach it here: always on a computer or a one-person server; on a shared server when the
@@ -119,7 +119,7 @@ export function loginMethodsOf(p: { kind: string; agent?: string; key?: string; 
   }
   if (p.kind === 'openrouter')
     return [
-      { id: 'oauth', label: 'Sign in with OpenRouter', kind: 'browser', hint: 'OpenRouter makes a key for Taskdesk in your browser.' },
+      { id: 'oauth', label: 'Sign in with OpenRouter', kind: 'browser', hint: 'OpenRouter makes a key for Dreamshift in your browser.' },
       { id: 'key', label: 'OpenRouter API key', kind: 'key', keyName: p.key || 'OPENROUTER_API_KEY', hint: 'A key you made on openrouter.ai.', link: 'https://openrouter.ai/settings/keys' },
     ];
   if (p.kind === 'anthropic') return p.key && !p.keyless ? [{ id: 'key', label: 'API key', kind: 'key', keyName: p.key, hint: 'The key of this endpoint.' }] : [];

@@ -5,7 +5,7 @@
 #   sudo ./scripts/server/auto-reboot.sh --dry-run  # show what would change
 #   sudo ./scripts/server/auto-reboot.sh --remove   # timer off and removed (the settings file stays)
 #
-# unattended-upgrades never reboots by itself on a Taskdesk server (harden.sh), because agents work overnight. This
+# unattended-upgrades never reboots by itself on a Dreamshift server (harden.sh), because agents work overnight. This
 # timer checks every 10 minutes and reboots only when /var/run/reboot-required exists, it is inside the window, no
 # task works and nobody is logged in (scripts/server/reboot-if-needed.sh has the exact rules).
 # Settings: /etc/taskdesk/reboot.env (REBOOT_AUTO=0 turns it off, REBOOT_WINDOW="04:00-06:00" in the server's local

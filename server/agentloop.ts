@@ -1,4 +1,4 @@
-// Taskdesk's own agent loop (engine `loop`, engines.ts): a coding agent in this process, without Claude Code. It talks
+// Dreamshift's own agent loop (engine `loop`, engines.ts): a coding agent in this process, without Claude Code. It talks
 // to any OpenAI-compatible chat completions API with tools (OpenRouter, Ollama, LM Studio, a gateway), streamed, and
 // runs the tools itself: the built-in ones below (Bash, Read, Write, Edit, Glob, Grep) and the ones the runner hands in
 // (the taskdesk tools and the task's connectors, the same MCP servers Codex and Antigravity reach at /mcp/<task>).
@@ -6,7 +6,7 @@
 // One turn = model call, tool calls, model call, … until the model answers without a tool call. The conversation is a
 // JSON file per session (`sessionFile`), saved after every step: a turn a restart cut off goes on from the last step
 // (tool calls without a result get one that says so). Near the model's context window the older part is summarized
-// (compaction). Pure of Taskdesk's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
+// (compaction). Pure of Dreamshift's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
 // rows and the task. Design: docs/maintainers/agent-loop.md. Tests: agentloop.test.ts.
 import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
@@ -40,6 +40,8 @@ export type LoopHooks = {
   /** A tool call starts (`result` undefined) or ended. `display`: the name the chat shows (Bash, Read, mcp__x__y). */
   onTool?: (id: string, display: string, input: Record<string, unknown>, result?: ToolResult) => void;
   onUsage?: (u: LoopUsage) => void;
+  /** The model answered a call of the turn (some servers send no usage). */
+  onAnswer?: () => void;
   /** The context the last call used, of the window. */
   onContext?: (used: number, capacity: number) => void;
   onCompact?: (before: number, after: number, summary: string) => void;
@@ -116,6 +118,17 @@ export function saveSession(file: string, s: Session) {
   fs.renameSync(tmp, file);
 }
 
+/** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
+ *  waits for the next turn, which puts it in again. A session that held nothing else goes. */
+export function takeBackMessage(file: string, message: string) {
+  const s = loadSession(file, '');
+  const last = s.messages.at(-1);
+  if (last?.role !== 'user' || last.content !== message) return;
+  s.messages.pop();
+  if (s.messages.length) saveSession(file, s);
+  else fs.rmSync(file, { force: true });
+}
+
 /** Tool calls without a result (a turn cut off between steps): each gets one that says so, else the API refuses the
  *  conversation; empty answers without tool calls go. Pure. */
 export function repair(messages: Msg[]): Msg[] {
@@ -130,7 +143,7 @@ export function repair(messages: Msg[]): Msg[] {
     let j = i + 1;
     for (; j < messages.length && messages[j].role === 'tool'; j++) answered.add((messages[j] as { tool_call_id: string }).tool_call_id);
     for (; i + 1 < j; i++) out.push(messages[i + 1]);
-    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Taskdesk restarted or the chat was stopped). Run it again if it is still needed.' });
+    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Dreamshift restarted or the chat was stopped). Run it again if it is still needed.' });
   }
   return out;
 }
@@ -263,8 +276,10 @@ async function readStream(res: Response, model: string): Promise<Answer> {
   };
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('event-stream')) take((await res.json()) as Chunk);
-  else if (res.body) {
+  else {
+    if (!res.body) throw new Error('Model stream ended before completion');
     const dec = new TextDecoder();
+    let done = false;
     let buf = '';
     for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
       buf += dec.decode(part, { stream: true });
@@ -273,7 +288,11 @@ async function readStream(res: Response, model: string): Promise<Answer> {
         buf = buf.slice(i + 1);
         if (!line.startsWith('data:')) continue; // comments (": OPENROUTER PROCESSING"), event names
         const data = line.slice(5).trim();
-        if (!data || data === '[DONE]') continue;
+        if (!data) continue;
+        if (data === '[DONE]') {
+          done = true;
+          continue;
+        }
         let c: Chunk;
         try {
           c = JSON.parse(data) as Chunk;
@@ -283,6 +302,9 @@ async function readStream(res: Response, model: string): Promise<Answer> {
         take(c);
       }
     }
+    // A clean EOF can still be a dropped response. Do not expose partial text or tool calls to the loop:
+    // complete() retries this just like other stream failures. Either terminal marker is enough.
+    if (!done && !ans.finish) throw new Error('Model stream ended before completion');
   }
   if (ans.usage) ans.usage = { ...ans.usage, id: ans.usage.id || id, model: usedModel };
   ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
@@ -481,12 +503,15 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       return { text: cut(shown.join('\n') + more) };
     }
     case 'Write': {
+      if (typeof a.content !== 'string') return { text: 'Write requires content as a string.', isError: true };
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, str(a.content));
+      fs.writeFileSync(file, a.content);
       return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
+      if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
+      if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
       const bytes = fs.readFileSync(file);
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
@@ -496,8 +521,8 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const crlf = raw.includes('\r\n') && !/(^|[^\r])\n/.test(raw);
       const lf = (s: string) => (crlf ? s.replace(/\r\n/g, '\n') : s);
       const text = lf(raw);
-      const old = lf(str(a.old_string));
-      const neu = lf(str(a.new_string));
+      const old = lf(a.old_string);
+      const neu = lf(a.new_string);
       if (!old) return { text: 'old_string is empty.', isError: true };
       const count = text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
@@ -574,7 +599,7 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
   const summary = ans.content.trim();
   if (!summary) return null;
-  const note: Msg = { role: 'user', content: `[Taskdesk: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
   s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
@@ -601,15 +626,15 @@ function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T):
   });
 }
 
-const CUT_NOTE = '\n\n[Taskdesk: this answer was cut: the model reached its output limit.]';
+const CUT_NOTE = '\n\n[Dreamshift: this answer was cut: the model reached its output limit.]';
 
-/** One turn: `message` from the person (or Taskdesk), then model and tools until the model answers without tools. */
+/** One turn: `message` from the person (or Dreamshift), then model and tools until the model answers without tools. */
 export async function runLoop(o: LoopOptions, message: string, sessionId: string): Promise<LoopResult> {
   const s = loadSession(o.sessionFile, sessionId);
   const window = o.contextWindow ?? DEFAULT_WINDOW;
   const limit = Math.floor(window * (o.compactAt ?? 0.75));
   const save = () => saveSession(o.sessionFile, s);
-  const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/);
+  const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
     await compactSession(o, s, compactMatch[1] ?? '');
     save();
@@ -645,6 +670,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       }
     }
     const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+    o.onAnswer?.();
     if (ans.usage) {
       o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:${turn}:${step}`));
       used = ans.usage.prompt + ans.usage.completion;

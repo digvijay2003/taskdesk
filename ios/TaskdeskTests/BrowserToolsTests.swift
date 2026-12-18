@@ -19,6 +19,21 @@ final class BrowserToolsTests: XCTestCase {
         XCTAssertEqual(PreviewAddress.parse("c++"), "https://www.google.com/search?q=c%2B%2B")
     }
 
+    func testNumbersAndVersionsAreSearchedLikeTheWeb() {
+        // A number or a version is words to search for, as on the web (numberLike in web/omnibox.ts, #4530).
+        XCTAssertEqual(PreviewAddress.parse("3.14"), "https://www.google.com/search?q=3.14")
+        XCTAssertEqual(PreviewAddress.parse("1.2.3"), "https://www.google.com/search?q=1.2.3")
+        XCTAssertEqual(PreviewAddress.parse("v1.2.3"), "https://www.google.com/search?q=v1.2.3")
+        XCTAssertEqual(PreviewAddress.parse("2.0.1-beta.4"), "https://www.google.com/search?q=2.0.1-beta.4")
+        XCTAssertEqual(PreviewAddress.parse("1.2.3.4.5"), "https://www.google.com/search?q=1.2.3.4.5")
+        XCTAssertEqual(PreviewAddress.parse("127.1"), "https://www.google.com/search?q=127.1")
+        // A four-part IPv4 address and a site whose last label has a letter stay addresses.
+        XCTAssertEqual(PreviewAddress.parse("10.0.0.1:3000"), "https://10.0.0.1:3000")
+        XCTAssertEqual(PreviewAddress.parse("192.168.1.1/x"), "https://192.168.1.1/x")
+        XCTAssertEqual(PreviewAddress.parse("example.com"), "https://example.com")
+        XCTAssertEqual(PreviewAddress.parse("v2.example.com"), "https://v2.example.com")
+    }
+
     func testBrowserPickVisibleRect() {
         let pick = BrowserPick(name: "button", selector: "#save", component: "Toolbar", url: "https://example.com", rect: ["x": 0.25, "y": 0.5, "w": 0.5, "h": 0.25])
         let visible = pick.visible(in: CGRect(x: 0, y: 0, width: 400, height: 800))

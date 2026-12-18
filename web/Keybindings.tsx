@@ -14,16 +14,15 @@ import {
   KEYMAP,
   KEY_GROUPS,
   changeable,
-  clashes,
   customKeys,
+  keysHere,
   keysOf,
-  normKeys,
   onKeysChange,
+  reassignKeys,
   recordingKeys,
   seqText,
   setCustomKeys,
   stepOf,
-  withKeys,
   type CustomKeys,
   type KeyAction,
   type Step,
@@ -41,15 +40,18 @@ function useCustomKeys(): CustomKeys {
 }
 
 const keysLabel = (keys: string[]) => keys.join("   or   ");
+const inElectron = navigator.userAgent.includes("Electron");
 
 /** Saves a whole new map: the changed ids one by one (the server keeps each person's map), the page follows at once. */
 async function saveMap(next: CustomKeys, was: CustomKeys) {
   setCustomKeys(next);
-  const ids = new Set([...Object.keys(next), ...Object.keys(was)]);
-  for (const id of ids) {
-    if (next[id] === was[id]) continue;
-    await api.setKeybinding(id, Object.prototype.hasOwnProperty.call(next, id) ? next[id] : null);
+  // One call for every key that changed: the server would ask again at a step in between (a key two actions share for
+  // a moment), but this page already asked before it took a key over.
+  const changes: Record<string, string | null> = {};
+  for (const id of new Set([...Object.keys(next), ...Object.keys(was)])) {
+    if (next[id] !== was[id]) changes[id] = Object.prototype.hasOwnProperty.call(next, id) ? next[id] : null;
   }
+  if (Object.keys(changes).length) await api.changeKeybindings(changes);
 }
 
 type Pending = { action: KeyAction; keys: string; taken: KeyAction[] };
@@ -67,20 +69,16 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   const label = (a: KeyAction) =>
     tr(a.label, a.params ? Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, tr(v === "linkTarget" ? linkTarget() : here())])) : undefined);
   const hit = (a: KeyAction) => {
-    const keys = keysOf(a, map).join(" ");
+    const keys = keysHere(a, inElectron, map).join(" ");
     return matches([label(a), a.label, a.note, a.note && tr(a.note), tr(a.group), keys, keyText(keys), a.fixed], q);
   };
   const rows = useMemo(() => KEYMAP.filter((a) => shown(a) && hit(a)), [map, q, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = Object.keys(map).length;
 
-  const apply = async (a: KeyAction, keys: string | null, taken: KeyAction[] = []) => {
+  const apply = async (a: KeyAction, keys: string | null, confirmed?: KeyAction[]) => {
     const was = customKeys();
-    let next = withKeys(a, keys, was);
-    // The actions that used the key give it up: another key of theirs stays, else they have none.
-    for (const b of taken) {
-      const rest = keysOf(b, next).filter((k) => normKeys(k) !== normKeys(keys ?? ""));
-      next = withKeys(b, rest[0] ?? "", next);
-    }
+    const { ask, next } = reassignKeys(a, keys, was, confirmed);
+    if (ask) return setAsk(ask);
     try {
       await saveMap(next, was);
       const now = keysOf(a, next);
@@ -100,9 +98,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   };
   const done = (a: KeyAction, keys: string) => {
     stop();
-    const taken = clashes(a, keys, customKeys());
-    if (taken.length) setAsk({ action: a, keys, taken });
-    else void apply(a, keys);
+    void apply(a, keys);
   };
 
   // While one row records, every key goes here (keymap.ts lets no shortcut run meanwhile).
@@ -157,7 +153,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
         </span>
       );
     }
-    const keys = keysOf(a, map);
+    const keys = keysHere(a, inElectron, map);
     const mine = Object.prototype.hasOwnProperty.call(map, a.id);
     const recording = rec === a.id;
     return (
@@ -183,7 +179,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
 
   return (
     <>
-      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.")}>
+      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.")}>
         {changed > 0 && (
           <Button size="sm" variant="outline" onClick={() => void resetAll()}>
             {tr("Reset all")}

@@ -1,10 +1,10 @@
-// Which Taskdesk for Chrome version people can get from the Chrome Web Store right now, and which bridge features need
-// a newer one. The rule (.claude/rules/chrome-extension-compat.md): Taskdesk only hands the store extension what the
+// Which Dreamshift for Chrome version people can get from the Chrome Web Store right now, and which bridge features need
+// a newer one. The rule (.claude/rules/chrome-extension-compat.md): Dreamshift only hands the store extension what the
 // version live in the store understands. A feature that needs a newer extension stays off for the store extension until
 // the store has made that version live; an extension that is already connected and newer (a developer install, or a
 // store update that came early) gets it at once.
 //
-// Two store items (the store has no beta track): "Taskdesk" (stable) and the unlisted "Taskdesk Beta", which gets every
+// Two store items (the store has no beta track): "Dreamshift" (stable) and the unlisted "Dreamshift Beta", which gets every
 // version first (docs/RELEASING.md, "The Chrome extension"). A beta or edge server points people to the beta item once
 // that item has a version live; a stable server, and every server before then, to the stable one. The beta item always
 // has at least the stable item's version, so its live version counts as the higher of the two.
@@ -15,13 +15,13 @@
 
 /** The extension version each gated bridge feature needs. Everything older is live in the store and needs no gate. */
 export const EXT_NEEDS = {
-  /** The desktop app's loopback relay on the Taskdesk network (ws://127.0.0.1:<port>/chromebridge/v2, HMAC challenge). */
+  /** The desktop app's loopback relay on the Dreamshift network (ws://127.0.0.1:<port>/chromebridge/v2, HMAC challenge). */
   relayV2: '0.5.0',
 } as const;
 export type ExtFeature = keyof typeof EXT_NEEDS;
 
 /**
- * The store version known to be live on the stable item (four numbers, from Taskdesk's version: X.Y.Z-beta.N -> X.Y.Z.N,
+ * The store version known to be live on the stable item (four numbers, from Dreamshift's version: X.Y.Z-beta.N -> X.Y.Z.N,
  * X.Y.Z -> X.Y.Z.999; the newest chrome-stable-v<version> tag). Used until the check answered.
  */
 export const STORE_BASELINE = '0.5.0.4';
@@ -34,7 +34,7 @@ export const STORE_BASELINE = '0.5.0.4';
 export const CHROME_STORE_ID: string = 'ljjadddbmdjmcoiiekinpfhlcpadgmeh';
 export const CHROME_BETA_ID: string = 'dfeojnioajkkdadpppibnlepejjamhia';
 /**
- * The first store item (versions 1.x, before the extension carried Taskdesk's version). It is gone from the store; a
+ * The first store item (versions 1.x, before the extension carried Dreamshift's version). It is gone from the store; a
  * Chrome that still runs it works on, but the app asks the person to install the new one (`legacyExtension`).
  */
 export const LEGACY_STORE_ID: string = 'jpkmdhkhpgpjgnnbnnfinhlchanjhpho';
@@ -80,7 +80,7 @@ export function betaLive(): boolean {
 }
 
 /**
- * The version live in the store as far as Taskdesk knows (never older than STORE_BASELINE). For the beta item: the
+ * The version live in the store as far as Dreamshift knows (never older than STORE_BASELINE). For the beta item: the
  * higher of its own and the stable item's, as the beta item never lags behind.
  */
 export function storeVersion(storeId = CHROME_STORE_ID): string {
@@ -120,6 +120,15 @@ export async function refreshStoreVersion(storeId: string, now = Date.now(), fet
 }
 
 /**
+ * Whether the store answered (or failed) for `storeId` at least once since the server started, so `storeChannel` will
+ * not change on its own for a while. True with the override, or for an id that is never checked.
+ */
+export function storeChecked(storeId: string): boolean {
+  if (override() || !/^[a-p]{32}$/.test(storeId)) return true;
+  return (checks.get(storeId)?.checkedAt ?? 0) > 0;
+}
+
+/**
  * The store item this server points people to: the beta item on a beta or edge server once it has a version live,
  * else the stable one. `serverChannel` is the server's update channel (serverupdate.ts; undefined counts as edge, like
  * the update settings do).
@@ -129,7 +138,7 @@ export function storeChannel(serverChannel: string | undefined): StoreChannel {
 }
 
 /**
- * Whether Taskdesk may use `feature` with the person's extension: the store has a version live that has it, or the
+ * Whether Dreamshift may use `feature` with the person's extension: the store has a version live that has it, or the
  * connected extension (`installed`, from its hello) is new enough itself. `storeId`: the item the server points to.
  */
 export function extFeatureOn(feature: ExtFeature, installed = '', storeId = CHROME_STORE_ID): boolean {
@@ -140,8 +149,8 @@ export function extFeatureOn(feature: ExtFeature, installed = '', storeId = CHRO
 /** What the person reads when the store extension cannot do `feature` yet. */
 export function notInStoreText(feature: ExtFeature, storeId = CHROME_STORE_ID): string {
   const need = EXT_NEEDS[feature];
-  const what = feature === 'relayV2' ? 'Connecting Chrome over the Taskdesk network' : 'This';
-  return `${what} needs Taskdesk for Chrome ${need}. The Chrome Web Store still has ${storeVersion(storeId)}; ${need} comes as an update once the store has approved it. Until then, use Developer install on your computer (⋯ in the Your Chrome row).`;
+  const what = feature === 'relayV2' ? 'Connecting Chrome over the Dreamshift network' : 'This';
+  return `${what} needs Dreamshift for Chrome ${need}. The Chrome Web Store still has ${storeVersion(storeId)}; ${need} comes as an update once the store has approved it. Until then, use Developer install on your computer (⋯ in the Your Chrome row).`;
 }
 
 /** Forgets the store's answer (tests only). */

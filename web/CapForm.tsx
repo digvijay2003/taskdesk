@@ -1,4 +1,4 @@
-// The usage cap of an account: up to how much of its 5-hour and weekly window Taskdesk uses it, then tasks go on with
+// The usage cap of an account: up to how much of its 5-hour and weekly window Dreamshift uses it, then tasks go on with
 // the next account. The same form for Claude, Codex and Antigravity accounts (ModelsPage.tsx); the server's rule is
 // serveraccounts.ts overCap (Claude) and fallback.ts overWindowCap (Codex, Antigravity).
 import { useState, type KeyboardEvent } from 'react';

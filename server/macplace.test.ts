@@ -1,7 +1,7 @@
 // The person's Mac as a place, end to end in one process: the Mac's end (macagent.ts) and the server's end
-// (macchannel.ts, macplace.ts) over a unix socket like the one `tailscale serve` forwards to. A whole session runs on
+// (macchannel.ts, macplace.ts) over a unix socket like the one the Dreamshift network node's serve forwards to. A whole session runs on
 // the Mac with its stdin and stdout streamed (a fake `claude` there), a stop ends it, the Mac going offline ends it,
-// Taskdesk's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
+// Dreamshift's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
@@ -23,7 +23,7 @@ process.env.SHELL = '/bin/sh';
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
-    people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
+    people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
   }),
 );
 // The Mac's `claude` (found through the login shell's PATH): prints what it got, echoes stdin, exits 3.
@@ -44,7 +44,7 @@ const store = await import('./store.ts');
 const streams = await import('./streams.ts');
 const { asPerson } = await import('./settings.ts');
 
-mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@example.com' }));
+mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@taskdesk.invalid' }));
 const { markSocketConn } = await import('./routes/router.ts');
 const server = http.createServer((_q, r) => r.end());
 server.on('connection', markSocketConn);
@@ -79,7 +79,7 @@ test('no paired Mac: no place; paired and online: "my-mac" for its owner only', 
   const st = await asPerson('ann', () => places.placeStatus(mine)); // as in a request of hers
   assert.equal(st.ok, true);
   assert.ok((st.memTotalMb ?? 0) > 0);
-  // The same computer on the Taskdesk network (its mesh name) is that place, one row in the apps; another device is not.
+  // The same computer on the Dreamshift network (its mesh name) is that place, one row in the apps; another device is not.
   assert.equal(mp.placeOfDevice('ann', 'anns-mac'), mp.MAC_PLACE);
   assert.equal(mp.placeOfDevice('ann', 'anns-iphone'), null);
   assert.equal(mp.placeOfDevice('bob', 'anns-mac'), null, 'another person has no Mac place');

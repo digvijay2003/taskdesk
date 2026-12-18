@@ -1,4 +1,4 @@
-// Taskdesk's service worker: shows Web Push notifications (server/webpush.ts) while no Taskdesk tab is open, and opens
+// Dreamshift's service worker: shows Web Push notifications (server/webpush.ts) while no Dreamshift tab is open, and opens
 // the task on a click. Nothing is cached here: the app always loads fresh from the service.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
@@ -8,11 +8,11 @@ self.addEventListener('push', (e) => {
   try {
     n = e.data ? e.data.json() : {};
   } catch {
-    n = { title: 'Taskdesk', body: e.data ? e.data.text() : '' };
+    n = { title: 'Dreamshift', body: e.data ? e.data.text() : '' };
   }
   const tag = n.taskId ? `taskdesk-${n.taskId}` : n.tag ? `taskdesk-${n.tag}` : undefined;
   e.waitUntil(
-    self.registration.showNotification(n.title || 'Taskdesk', {
+    self.registration.showNotification(n.title || 'Dreamshift', {
       body: n.body || '',
       // The same tag as the open tab's own notification (web/notify.ts): one notification per task, the newest.
       tag,

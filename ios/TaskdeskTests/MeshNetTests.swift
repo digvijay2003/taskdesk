@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
+/// The Dreamshift network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
 final class MeshNetTests: XCTestCase {
     private let token = String(repeating: "t", count: 48)
     private let key = String(repeating: "k", count: 48)
@@ -18,7 +18,7 @@ final class MeshNetTests: XCTestCase {
         XCTAssertEqual(p.port, 5272)
         XCTAssertEqual(p.token, token)
         XCTAssertEqual(p.joinKey, key)
-        XCTAssertEqual(p.label, "192.0.2.10.sslip.io (Taskdesk network)")
+        XCTAssertEqual(p.label, "192.0.2.10.sslip.io (Dreamshift network)")
         XCTAssertNotNil(join("control=https://mesh.example.com:8443&target=taskdesk.mesh.internal:5272&key=\(key)&token=\(token)"))
     }
 
@@ -45,7 +45,7 @@ final class MeshNetTests: XCTestCase {
         XCTAssertEqual(p.mesh, MeshServer(control: "https://192-0-2-10.sslip.io", target: "taskdesk:80"))
         XCTAssertEqual(p.port, 80)
         XCTAssertEqual(p.joinKey, key)
-        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Taskdesk network)")
+        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Dreamshift network)")
         XCTAssertTrue(try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=")!)).needsToken, "an empty token is no token")
         XCTAssertNil(Pairing.from(url: URL(string: computer + "&token=short")!), "a short token is refused")
         XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")
@@ -53,9 +53,6 @@ final class MeshNetTests: XCTestCase {
         let phone = try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=\(token)")!))
         XCTAssertFalse(phone.needsToken)
         XCTAssertEqual(phone.token, token)
-        // A Tailscale link never needs one (and still needs its token).
-        XCTAssertFalse(try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&token=\(token)")!)).needsToken)
-        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1")!))
         XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer)!))
         XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer + "&token=")!))
         XCTAssertFalse(Pairing.isComputerJoin(URL(string: computer + "&token=\(token)")!), "a phone code")
@@ -64,13 +61,12 @@ final class MeshNetTests: XCTestCase {
         XCTAssertFalse(Pairing.isComputerJoin(URL(string: "https://join?control=https://mesh.example.com&target=taskdesk:80&key=\(key)")!))
     }
 
-    func testTailscaleLinkUnchanged() throws {
-        let p = try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&port=5272&token=\(token)")!))
-        XCTAssertNil(p.mesh)
-        XCTAssertEqual(p.baseURL, URL(string: "http://100.64.0.1:5272"))
-        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://pair?host=192.0.2.1&token=\(token)")!), "Tailscale links stay tailnet only")
-        let r = try XCTUnwrap(API(pairing: p).request("/api/tasks"))
-        XCTAssertNil(r.value(forHTTPHeaderField: MeshNet.header))
+    /// An old pairing link (straight to a host) no longer pairs; the pairing screen says it is an old code.
+    func testOldPairLinkRefused() {
+        let old = URL(string: "taskdesk://pair?host=100.64.0.1&port=5272&token=\(token)")!
+        XCTAssertNil(Pairing.from(url: old))
+        XCTAssertTrue(Pairing.isOldCode(old))
+        XCTAssertFalse(Pairing.isOldCode(URL(string: "taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=k")!))
     }
 
     func testNodeAnswer() {

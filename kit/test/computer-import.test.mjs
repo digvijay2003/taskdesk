@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckimport-')))
 process.env.HOME = root
 process.env.XDG_CONFIG_HOME = path.join(root, '.config')

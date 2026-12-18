@@ -1,6 +1,7 @@
 // German for the steps of the chat: each tool call's label (web/toolitem.ts TOOL_LABEL_KEYS, set by the server) and the
 // group line (web/toolgroup.ts). The phone apps have the same German in their chat dictionaries.
 export const DE_TOOLS: Record<string, string> = {
+  'File overlap': 'Überschneidende Dateien',
   'Ran {command}': '{command} ausgeführt',
   'Ran {command} on the computer': '{command} auf dem Computer ausgeführt',
   'Read the output of a command': 'Ausgabe eines Befehls gelesen',
@@ -90,10 +91,11 @@ export const DE_TOOLS: Record<string, string> = {
   'Closed a card': 'Karte geschlossen',
   'Listed chats': 'Chats aufgelistet',
   'Read a chat': 'Chat gelesen',
+  'Told another chat': 'Anderem Chat Bescheid gegeben',
   'Switched the account': 'Konto gewechselt',
   'Switched the model': 'Modell gewechselt',
-  'Called Taskdesk: {what}': 'Taskdesk aufgerufen: {what}',
-  'Used Taskdesk: {what}': 'Taskdesk genutzt: {what}',
+  'Called Dreamshift: {what}': 'Dreamshift aufgerufen: {what}',
+  'Used Dreamshift: {what}': 'Dreamshift genutzt: {what}',
   'Opened {n} pages': '{n} Seiten geöffnet',
   'Clicked once': '1-mal geklickt',
   'Clicked {n} times': '{n}-mal geklickt',
@@ -128,6 +130,7 @@ export const DE_TOOLS: Record<string, string> = {
   'Running {command}': 'Führt {command} aus',
   'Running a command': 'Führt einen Befehl aus',
   'Running {command} on the computer': 'Führt {command} auf dem Computer aus',
+  'Running a command on the computer': 'Führt einen Befehl auf dem Computer aus',
   'Reading {file}': 'Liest {file}',
   'Reading a file': 'Liest eine Datei',
   'Listing {path}': 'Listet {path} auf',

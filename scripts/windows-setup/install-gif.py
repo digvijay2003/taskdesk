@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws assets/windows-install.gif: the window Squirrel's setup shows while it installs Taskdesk on Windows
+"""Draws assets/windows-install.gif: the window Squirrel's setup shows while it installs Dreamshift on Windows
 (electron-winstaller's loadingGif, scripts/build-desktop.mjs). The same pulsing dot as the app's start page
 (electron/connect.cjs: .orb, three rings every 0.8 s, 2.4 s each) on the app's background, with the app's font Geist. Colors are the light tokens of design/tokens.json
 (bg, ink, ink-muted, line); the dot is ink while it installs, never a brand color (docs/design-system.md, rule 6).
@@ -51,7 +51,7 @@ def frame(i, title_font, sub_font):
         col = mix(BG, ACCENT, a)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=2 * S)
     d.ellipse([cx - dot, cy - dot, cx + dot, cy + dot], fill=ACCENT)
-    title = 'Installing Taskdesk'
+    title = 'Installing Dreamshift'
     d.text((cx, 172 * S), title, font=title_font, fill=INK, anchor='mm')
     d.text((cx, 200 * S), 'It opens by itself in a moment.', font=sub_font, fill=MUTED, anchor='mm')
     return img.resize((W, H), Image.LANCZOS)

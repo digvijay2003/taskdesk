@@ -2,7 +2,7 @@
 
 [RELEASING.md](RELEASING.md) says what a release is: the channels, the version names, `promote.yml`. This page is the
 way a release is driven from the cut-off to stable, written down after 0.4.0 (December 2026) and changed to the rules
-of 14.12.2026. The release agent (the Taskdesk OSS Manager) owns this process.
+of 14.12.2026. The release agent (the Dreamshift OSS Manager) owns this process.
 
 ## The rules
 
@@ -51,7 +51,7 @@ has room for one VM at a time next to one emulator.
    app update) plus a `test-gap` issue for the automatic test.
 5. **Beta.N** on the final commit, with its own notes review, then the re-checks on it.
 6. **Chrome extension.** Nothing to raise: the extension carries the release's version. A beta sends it to the
-   unlisted Taskdesk Beta item, a stable to the Taskdesk item, each only when the extension changed (RELEASING.md,
+   unlisted Dreamshift Beta item, a stable to the Dreamshift item, each only when the extension changed (RELEASING.md,
    "The Chrome extension"); the store's review takes days and the version goes live once approved. A server feature
    that needs the new extension is in `EXT_NEEDS` (`server/chromestore.ts`) and stays off until the store has the
    version live, so the stable never waits for the review. A run that warns that the store sign-in is missing sent

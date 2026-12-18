@@ -29,7 +29,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -157,7 +157,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
       <PopoverContent className="tag-pick-list" role="listbox" id={listId} aria-label={tr("Tags")} onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.target === field.current && e.preventDefault()}>
         {rows.map((r, k) => (
           <div key={r.name + (r.fresh ? "+" : "")} id={`${listId}-${k}`} role="option" aria-selected={k === hi} className={menuItem} data-highlighted={k === hi ? "" : undefined} onMouseEnter={() => setHi(k)} onMouseDown={(e) => (e.preventDefault(), pick(r.name))}>
-            <span className="select-ico">{r.fresh ? <I.plus /> : <i className="tag-dot" style={{ background: r.color }} />}</span>
+            <span className="select-ico">{r.fresh ? <I.plus /> : <Dot color={r.color} />}</span>
             {r.fresh ? tr("Make the tag “{name}”", { name: r.name }) : r.name}
           </div>
         ))}
@@ -207,6 +207,8 @@ export function Due({ due, done }: { due?: string; done?: boolean }) {
 
 type Props = {
   tasks: Task[];
+  /** The chat list is in: before it, a to-do an agent works on would show "Let an agent do it" and then change. */
+  tasksLoaded?: boolean;
   multi: boolean;
   onOpenTask: (t: Task) => void;
   flash: (m: string, o?: { undo?: boolean }) => void;
@@ -217,7 +219,10 @@ type Props = {
   onBeside?: () => void;
 };
 
-export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
+/** The groups made with + since the app was opened: Mine shows them while they are still empty. */
+let madeGroups: string[] = [];
+
+export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
   const tr = useT();
   const [data, setData] = useState<IssueList | null>(null);
   // Advanced's layout (this device): the list by default, the board when picked (V, Display).
@@ -250,13 +255,17 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   // Simple checklist or the advanced page: the person's own setting (`todoStyle`), read the same way.
   const [style, setStyleState] = useState<TodoStyle>("simple");
   const simple = style === "simple";
+  // The list waits for these two as well as for the to-dos: else an advanced page first shows as the simple checklist,
+  // and Done first with the default window, and then changes. A failed read keeps the defaults.
+  const [settingsRead, setSettingsRead] = useState(false);
   useEffect(() => {
     let live = true;
     const read = () =>
       void api
         .settings()
         .then((s) => live && (setDoneWindowState(doneWindowOf(s.doneWindow)), setStyleState(todoStyleOf(s.todoStyle))))
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => live && setSettingsRead(true));
     read();
     window.addEventListener(SETTINGS_EVENT, read);
     return () => {
@@ -444,7 +453,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   // Build Mine's tabs before filtering the list so a search stays in the selected group.
   const scoped = useMemo(() => (data?.issues ?? []).filter((i) => shownFor(i, who, me, team, simple)), [data, who, me, team, simple]);
   const showOlder = !simple && view === "board" && allDone;
-  const mineGroups = useMemo(() => mineGroupIds(scoped, who, me, team, simple, Date.now(), showOlder ? Infinity : doneWindowMs(doneWindow)), [team, who, me, simple, scoped, showOlder, doneWindow]);
+  const [made, setMade] = useState(madeGroups);
+  const mineGroups = useMemo(() => mineGroupIds(scoped, who, me, team, simple, Date.now(), showOlder ? Infinity : doneWindowMs(doneWindow), made), [team, who, me, simple, scoped, showOlder, doneWindow, made]);
   const tabs = useMemo(() => mineGroups ? groups.filter((g) => mineGroups.has(g.id)) : groups, [groups, mineGroups]);
   const noGroup = mineGroups ? mineGroups.has("none") : data?.issues.some((i) => !i.group);
   useEffect(() => {
@@ -480,7 +490,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       }
       if (by === "group") {
         const g = groups.find((x) => x.id === k);
-        return { title: g ? g.name : tr("No group"), icon: <span className={`is-gdot ${g ? "" : "none"}`} style={g ? { background: g.color } : undefined} />, target: { kind: "fields", fields: g ? { group: g.id } : {} } };
+        return { title: g ? g.name : tr("No group"), icon: <Dot tone={g ? "muted" : "wait"} color={g?.color} />, target: { kind: "fields", fields: g ? { group: g.id } : {} } };
       }
       if (by === "who") {
         const name = k === "agent" ? tr("An agent") : !k ? tr("Nobody yet") : k === me ? tr("You") : (people.find((p) => p.id === k)?.name ?? k);
@@ -520,10 +530,17 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   // Simple: the open to-dos by due date (a just ticked one keeps its place), and the done ones of the window, last done
   // first, in their own section at the bottom (folded until opened, this device).
   const closedOf = (i: Issue) => i.status === "done" || i.status === "canceled";
+  // The clock the sections read (like YourTodos in Todos.tsx): once a minute, so a to-do whose time or day passes while the
+  // page stays open moves to Overdue (or Today, at midnight) with its label, not only at the next change of the list.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(tick);
+  }, []);
   const simpleSecs = useMemo(() => {
     const keep = new Set(justDone);
-    return dueSections(shown.filter((i) => !closedOf(i) || keep.has(i.id)).map((i) => (keep.has(i.id) ? { ...i, status: "todo" as const } : i)));
-  }, [shown, justDone]);
+    return dueSections(shown.filter((i) => !closedOf(i) || keep.has(i.id)).map((i) => (keep.has(i.id) ? { ...i, status: "todo" as const } : i)), now);
+  }, [shown, justDone, now]);
   const simpleDone = useMemo(() => shown.filter((i) => closedOf(i) && !justDone.includes(i.id) && recentDone(i)).sort(byDone), [shown, justDone, doneWindow]);
   const searching = terms(q).length > 0;
   const doneKey = searching ? "simple:search:done" : "simple:done";
@@ -560,9 +577,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const addAt = (raw: string, target: AddTarget, label: string) => {
     const title = raw.trim();
     if (!title) return;
-    const g = group !== "all" && group !== "none" ? group : undefined;
-    const init = addFieldsFor(target, me);
-    const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), status: init.status, assignee: init.assignee, ...(init.labels ? { labels: init.labels } : {}), ...(init.priority !== undefined ? { priority: init.priority } : {}) };
+    const fields = addBodyFor(title, target, me, group);
     undoable(tr("Added “{text}”", { text: title.slice(0, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
       (i) => {
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
@@ -769,7 +784,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <div className="is-card-top">
           {g && shows("group") && (
             <span className="is-card-group">
-              <span className="is-gdot" style={{ background: g.color }} />
+              <Dot color={g.color} />
               {g.name}
             </span>
           )}
@@ -1027,7 +1042,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           ))}
           {g && shows("group") && (
             <span className="is-gchip">
-              <span className="is-gdot" style={{ background: g.color }} />
+              <Dot color={g.color} />
               {g.name}
             </span>
           )}
@@ -1132,7 +1147,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           <span className="is-col-group">
             {g && (
               <span className="is-gchip">
-                <span className="is-gdot" style={{ background: g.color }} />
+                <Dot color={g.color} />
                 <span className="is-gname">{g.name}</span>
               </span>
             )}
@@ -1221,23 +1236,23 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""} ${simple || view !== "board" ? "centered" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
+        <span className="sp" />
+        <Button variant="primary" size="sm" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
+          {tr("New to-do")}
+        </Button>
         {/* Whose to-dos: the chat list's own filter menu (web/SideSort.tsx ShowWho), only with several people. */}
         {team && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" className={`is-filter ${who === "all" ? "on" : ""}`} aria-label={tr("Whose to-dos")} tip={tr("Filter: only mine or everyone · F")}>
-                <I.filter /> <span className="is-filter-lbl">{who === "all" ? tr("Everyone") : tr("Only mine")}</span>
+                <I.filter />{who === "all" && <span className="is-filter-lbl"> {tr("Everyone")}</span>}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="side-sort-menu" aria-label={tr("Whose to-dos")}>
+            <DropdownMenuContent align="end" className="side-sort-menu" aria-label={tr("Whose to-dos")}>
               <ShowWho who={who} onWho={setWho} />
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <span className="sp" />
-        <Button variant="primary" size="sm" className="is-new" icon={<I.plus />} onClick={openQuick} tip={tr("New to-do · C")}>
-          {tr("New to-do")}
-        </Button>
         {/* Display and Beside the chat stay icon-only, in one group with ⋯, so none of them wraps onto its own row. */}
         <div className="is-tools">
           {!simple && (
@@ -1296,11 +1311,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         ))}
         {noGroup && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
         </div>
-        <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
+        <NewGroup groups={groups} onDone={(g) => { if (g) { setMade((madeGroups = [...madeGroups, g.id])); setGroup(g.id); } }} onError={flash} multi={multi} />
       </div>}
       {!simple && view === "board" && quick}
       <div className="is-body">
-        <div className="is-main">{!data ? <IssuesSkeleton simple={simple} view={view} showGroup={group === "all"} label={tr("Loading…")} /> : simple ? simpleList : view === "board" ? board : list}</div>
+        <div className="is-main">{!data || !settingsRead || !tasksLoaded ? <IssuesSkeleton simple={simple} view={view} showGroup={group === "all"} label={tr("Loading…")} /> : simple ? simpleList : view === "board" ? board : list}</div>
         {current && (
           <Detail
             key={current.id}
@@ -1432,7 +1447,7 @@ function Lbl({ name, labels }: { name: string; labels?: { name: string; color: s
 function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: () => void; label: string; color?: string; tip?: string }) {
   return (
     <Chip on={on} tab onClick={onClick} data-tip={tip}>
-      {color && <span className="is-gdot" style={{ background: color }} />}
+      {color && <Dot color={color} />}
       {label}
     </Chip>
   );
@@ -1568,7 +1583,7 @@ function InlineAdd({
     <div className={`is-inline-add ${variant}`}>
       {variant === "card" && group && (
         <div className="is-inline-add-group">
-          <span className="is-gdot" style={{ background: group.color }} />
+          <Dot color={group.color} />
           {group.name}
         </div>
       )}
@@ -1651,7 +1666,7 @@ function Detail({
   useEffect(() => setTitle(i.text), [i.text]);
   useEffect(() => setNotes(i.notes ?? ""), [i.notes]);
   const g = data.groups.find((x) => x.id === i.group);
-  const nameOf = (by: string) => (by === "agent" ? tr("Agent") : by === "taskdesk" ? "Taskdesk" : by === data.me ? tr("You") : data.people.find((p) => p.id === by)?.name ?? by);
+  const nameOf = (by: string) => (by === "agent" ? tr("Agent") : by === "taskdesk" ? "Dreamshift" : by === data.me ? tr("You") : data.people.find((p) => p.id === by)?.name ?? by);
   const due = i.due ?? "";
   const dueDay = due.slice(0, 10);
   const dueTime = hasTime(due) ? due.slice(11, 16) : "";
@@ -1665,7 +1680,7 @@ function Detail({
   return (
     <aside className="is-detail" aria-label={tr("To-do")}>
       <header className="is-d-top">
-        {g && <span className="is-gdot" style={{ background: g.color }} />}
+        {g && <Dot color={g.color} />}
         <span className="is-d-crumb">
           {g ? g.name : tr("No group")}
         </span>
@@ -1729,7 +1744,7 @@ function Detail({
           </Prop>}
           <Prop label={tr("Group")}>
             <span className="is-pick">
-            {g && <span className="is-gdot" style={{ background: g.color }} />}
+            {g && <Dot color={g.color} />}
             {newGroup ? (
               <Input
                 autoFocus
@@ -1769,7 +1784,7 @@ function Detail({
                   void onEdit({ group: v || null });
                 }}
                 ariaLabel={tr("Group")}
-                options={[{ value: "", label: tr("No group"), icon: <span className="is-gdot none" /> }, ...data.groups.map((x) => ({ value: x.id, label: x.name, icon: <span className="is-gdot" style={{ background: x.color }} /> })), { value: "+new", label: tr("New group…"), icon: <I.plus /> }]}
+                options={[{ value: "", label: tr("No group"), icon: <Dot tone="wait" /> }, ...data.groups.map((x) => ({ value: x.id, label: x.name, icon: <Dot color={x.color} /> })), { value: "+new", label: tr("New group…"), icon: <I.plus /> }]}
               />
             )}
             </span>
@@ -1931,7 +1946,7 @@ function TagsPanel({ data, onClose, flash }: { data: IssueList; onClose: () => v
   type Tag = IssueList["labels"][number];
   async function change(before?: Tag, after?: { name: string; color?: string }) {
     if (busy || (after && !after.name.trim())) return;
-    if (after && data.labels.some((l) => l !== before && l.name.toLowerCase() === after.name.trim().toLowerCase())) {
+    if (after && duplicateLabel(data.labels, after.name, before)) {
       flash(tr("This tag already exists."));
       return;
     }

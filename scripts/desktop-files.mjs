@@ -61,7 +61,7 @@ export function newestTag(names, minor = null) {
 
 /** The message of a build's annotated tag (desktop-release.yml): what a person reads and what the scripts read. */
 export function tagMessage({ shown, commit, run, fingerprint, mac, branch = '' }) {
-  return [`Taskdesk desktop ${shown}`, '', `Commit: ${commit}`, `Run: ${run}`, `Fingerprint: ${fingerprint}`, `macOS: ${mac ? 'yes' : 'no'}`, ...(branch ? [`Branch: ${branch}`] : [])].join('\n') + '\n';
+  return [`Dreamshift desktop ${shown}`, '', `Commit: ${commit}`, `Run: ${run}`, `Fingerprint: ${fingerprint}`, `macOS: ${mac ? 'yes' : 'no'}`, ...(branch ? [`Branch: ${branch}`] : [])].join('\n') + '\n';
 }
 
 /**
@@ -75,7 +75,7 @@ export function parseInfo(tag, { message = '', release = null } = {}) {
     return {
       tag,
       version,
-      shown: /^Taskdesk desktop (.+)$/m.exec(message)?.[1] || version,
+      shown: /^Dreamshift desktop (.+)$/m.exec(message)?.[1] || version,
       commit: line(message, 'Commit'),
       run: Number(line(message, 'Run')),
       fingerprint: line(message, 'Fingerprint'),
@@ -90,7 +90,7 @@ export function parseInfo(tag, { message = '', release = null } = {}) {
   return {
     tag,
     version,
-    shown: /^Taskdesk desktop (.+)$/.exec(String(release.name || ''))?.[1] || version,
+    shown: /^Dreamshift desktop (.+)$/.exec(String(release.name || ''))?.[1] || version,
     commit: line(body, 'Commit'),
     run: null,
     fingerprint: line(body, 'Fingerprint'),
@@ -177,7 +177,7 @@ export function fetchFiles(tag, out, repo = REPO) {
       throw new Error(`The files of ${tag} (run ${i.run}, artifact ${ARTIFACT}) are gone: GitHub keeps them 90 days. Promote a newer build.`);
     }
   } else {
-    gh(['release', 'download', tag, '-R', repo, '-D', out, '--pattern', 'Taskdesk*', '--pattern', 'taskdesk*', '--pattern', 'SHA256SUMS*', '--pattern', 'RELEASES']);
+    gh(['release', 'download', tag, '-R', repo, '-D', out, '--pattern', 'Dreamshift*', '--pattern', 'taskdesk*', '--pattern', 'SHA256SUMS*', '--pattern', 'RELEASES']);
   }
   // Feeds of an old release point into that release; they are made again for wherever the files go.
   for (const f of fs.readdirSync(out)) if (/^RELEASES.*\.json$/.test(f)) fs.rmSync(path.join(out, f));

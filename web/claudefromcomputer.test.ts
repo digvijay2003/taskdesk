@@ -6,13 +6,12 @@ import type { ClaudeKeyView } from "./api.ts";
 
 const view = (o: Partial<ClaudeKeyView>): ClaudeKeyView => ({ id: "f1", state: "waiting", computer: "anns-pc", platform: "windows", url: null, email: null, line: "waiting", message: "", detail: null, at: 0, ...o });
 
-test("the offer names the computer and the account, and says who does what", () => {
+test("the offer names the computer and shows the account when known", () => {
   const o = offerChoice({ computer: { id: "n1", name: "anns-pc", platform: "windows" }, email: "ann@example.com" });
   assert.equal(o.label, "Use Claude from anns-pc");
   assert.equal(o.go, "Use Claude from anns-pc");
-  assert.match(o.note, /signed in to Claude Code on anns-pc as ann@example.com/);
-  assert.match(o.note, /you confirm once in the browser on anns-pc/);
-  assert.doesNotMatch(offerChoice({ computer: { id: "n1", name: "anns-pc", platform: "mac" }, email: null }).note, / as /);
+  assert.equal(o.note, "ann@example.com");
+  assert.equal(offerChoice({ computer: { id: "n1", name: "anns-pc", platform: "mac" }, email: null }).note, "");
 });
 
 test("each state: a code field only with a paste link, Try again after a failure, done once the key is here", () => {
@@ -38,7 +37,7 @@ test("every line has German", () => {
       setLang("de");
       assert.notEqual(de, en, line);
     }
-    assert.notEqual(offerChoice({ computer: { id: "n1", name: "x", platform: "mac" }, email: null }).note, "");
+    assert.equal(offerChoice({ computer: { id: "n1", name: "x", platform: "mac" }, email: null }).label, "Claude von x nutzen");
   } finally {
     setLang("en");
   }

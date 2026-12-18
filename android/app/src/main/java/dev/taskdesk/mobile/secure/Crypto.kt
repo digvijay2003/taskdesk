@@ -33,7 +33,7 @@ data class Sealed(val v: Int = Crypto.SEALED_V, val epk: String, val box: String
 /**
  * What a sealed vault token is for (server/sealed.ts `SealPurpose`, docs/logins.md "Sealed tokens"). The purpose is part
  * of the box's AAD, so a box opens only for the use it was sealed for.
- * - [RELEASE]: an on-request vault's token, opened after the approval and handed to Taskdesk for that one request (the
+ * - [RELEASE]: an on-request vault's token, opened after the approval and handed to Dreamshift for that one request (the
  *   server's `sealed` of a request vault; resealed to the paired computer's key for the same purpose).
  * - [KEEP]: this phone's own read+write token of an item or free vault, opened only to read, list or change 1Password
  *   here; it never leaves the phone.
@@ -197,7 +197,7 @@ object Crypto {
 
     /** The same ECIES with the AAD given (a password vault's field, vault/Passwords.kt `PwKeys`). */
     fun openAad(s: Sealed, recipientB64: String, aad: ByteArray, agree: (ECPublicKey) -> ByteArray): ByteArray {
-        require(s.v == SEALED_V) { tr("A sealed token was made by an older Taskdesk. Set the vault up again.") }
+        require(s.v == SEALED_V) { tr("A sealed token was made by an older Dreamshift. Set the vault up again.") }
         val rpk = unb64(recipientB64)
         val epkBytes = unb64(s.epk)
         val epk = publicKey(epkBytes)

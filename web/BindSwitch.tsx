@@ -8,13 +8,12 @@
 // error shows plainly with Try again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Surface } from "./surface.tsx";
-import { Button, Notice, SkeletonRows } from "./ui.tsx";
+import { StepNumber, Button, Notice, SkeletonRows } from "./ui.tsx";
 import { api, type PwComputer } from "./api.ts";
 import { computerLabel } from "./device.ts";
 import { nextRun, phoneTurn, shownSteps, switchDone, switchSteps, type Step } from "./bindswitch.ts";
 import { useT } from "./i18n.ts";
 import { inOverlay } from "./typing.ts";
-import { I } from "./icons.tsx";
 
 type Tr = ReturnType<typeof useT>;
 
@@ -33,16 +32,16 @@ function stepTitle(tr: Tr, s: Step): string {
 /** What the person does now, or what happened, in one line. `sent`: the phone got the notification (null: not yet). */
 function stepNote(tr: Tr, s: Step, host: string, sent: number | null): string {
   if (s.state === "skip") return tr("No phone holds your vaults: nothing to confirm");
-  if (s.state === "done") return s.id === "give" ? tr("Your phone has them") : s.id === "bind" ? tr("New key made: only Taskdesk can use it") : tr("Your phone is linked again");
+  if (s.state === "done") return s.id === "give" ? tr("Your phone has them") : s.id === "bind" ? tr("New key made: only Dreamshift can use it") : tr("Your phone is linked again");
   if (s.state === "blocked") {
-    if (s.why === "offline") return tr("{host} is offline: open Taskdesk there", { host });
-    if (s.why === "no-phone") return tr("They would be lost otherwise. Set up Passwords in the Taskdesk phone app first, then come back here.");
-    return tr("Link your phone first: open Taskdesk on your phone, Settings › Your computer › Link with your computer.");
+    if (s.why === "offline") return tr("{host} is offline: open Dreamshift there", { host });
+    if (s.why === "no-phone") return tr("They would be lost otherwise. Set up Passwords in the Dreamshift phone app first, then come back here.");
+    return tr("Link your phone first: open Dreamshift on your phone, Settings › Your computer › Link with your computer.");
   }
   if (s.state === "next") return s.id === "pair" ? tr("Your phone asks you right after Touch ID") : tr("Right after the step above");
   if (s.id === "give") return tr("Touch ID on this Mac");
   if (s.id === "bind") return tr("A Touch ID dialog opens on this Mac");
-  return sent ? tr("We sent a notification to your phone. Tap it, tap Link again, then click Trust on this Mac if both show the same code.") : sent === 0 ? tr("Open Taskdesk on your phone: it asks you to link this Mac again. Then click Trust on this Mac if both show the same code.") : tr("Sending a notification to your phone…");
+  return sent ? tr("We sent a notification to your phone. Tap it, tap Link again, then click Trust on this Mac if both show the same code.") : sent === 0 ? tr("Open Dreamshift on your phone: it asks you to link this Mac again. Then click Trust on this Mac if both show the same code.") : tr("Sending a notification to your phone…");
 }
 
 /** The switch for one computer (`mac`, its channel id; `host` names it until the first load). `flow`: start right at
@@ -145,7 +144,7 @@ export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onCl
       </div>
       {!running ? (
         <div className="bind-intro">
-          <p>{tr("Taskdesk moves the key for your vaults into this Mac's Secure Enclave. Then no other program on this Mac can use it, not even an agent.")}</p>
+          <p>{tr("Dreamshift moves the key for your vaults into this Mac's Secure Enclave. Then no other program on this Mac can use it, not even an agent.")}</p>
           <p className="muted">{tr("Takes a minute. Keep your phone at hand:")}</p>
           <ol className="bind-preview">
             {only > 0 && <li>{only === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: only })}</li>}
@@ -157,9 +156,7 @@ export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onCl
         <ol className="bind-steps">
           {(steps ? shownSteps(steps) : []).map((s, i) => (
             <li key={s.id} className={`bind-step ${s.state}${busy === s.id ? " busy" : ""}`}>
-              <span className="bind-num" aria-label={s.state}>
-                {s.state === "done" || s.state === "skip" ? <I.check /> : i + 1}
-              </span>
+              <StepNumber n={i + 1} current={s.state === "now"} done={s.state === "done" || s.state === "skip"} className="bind-num" label={s.state} />
               <div>
                 <div className="bind-step-title">{stepTitle(tr, s)}</div>
                 <div className="muted small">{busy === s.id ? tr("Waiting for Touch ID on this Mac…") : stepNote(tr, s, name, sent)}</div>
@@ -178,7 +175,7 @@ export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onCl
       <div className="dialog-bar">
         {!running ? (
           <>
-            <Button variant="ghost" kbd="esc" onClick={later} tip={tr("Asks again the next time Taskdesk starts")}>
+            <Button variant="ghost" kbd="esc" onClick={later} tip={tr("Asks again the next time Dreamshift starts")}>
               {tr("Later")}
             </Button>
             <Button variant="primary" kbd="↵" onClick={() => setRunning(true)} tip={tr("Moves everything to the new key in one go")}>

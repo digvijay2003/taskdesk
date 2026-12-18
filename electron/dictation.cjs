@@ -2,8 +2,8 @@
 // Fast after the release: each piece up to a pause is transcribed while the person still speaks (dictsegments.cjs),
 // so the release only waits for the short tail, or for nothing when the live text already heard it.
 // A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
-// fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
-// (whisper.cpp on this Mac). Hold to talk and hands-free run only while Taskdesk is the front app, and the text
+// fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Dreamshift service
+// (whisper.cpp on this Mac). Hold to talk and hands-free run only while Dreamshift is the front app, and the text
 // goes only into the reply box. The overlay window stays hidden: it is the microphone, not a bar on the screen.
 const appleSpeech = require('./applespeech.cjs');
 const { execFile } = require('node:child_process');
@@ -33,7 +33,7 @@ function micText(name, platform = process.platform) {
   if (p === 'busy') return L('The microphone is in use or not working. Close other apps that use it and try again.');
   if (p === 'other') return L('The microphone did not start. Check that it is connected and try again.');
   if (platform === 'win32') return L('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
-  if (platform === 'darwin') return L('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  if (platform === 'darwin') return L('The microphone is blocked. Allow Dreamshift in System Settings › Privacy & Security › Microphone.');
   return L("The microphone is blocked. Check your system's privacy and sound settings.");
 }
 
@@ -100,9 +100,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let config = loadConfig();
   // The person's dictation languages (GET /api/dictate): Apple Speech needs one.
   let languages = [];
-  // Apple Speech on this Mac (Settings › Voice, `config.speech`): the audio stays here, only the text goes to Taskdesk.
+  // Apple Speech on this Mac (Settings › Voice, `config.speech`): the audio stays here, only the text goes to Dreamshift.
   // The default where this Mac has it (macOS 26): no model to download and nothing on the service's CPU. `service`:
-  // the person turned it off, Taskdesk transcribes.
+  // the person turned it off, Dreamshift transcribes.
   let appleHere = false;
   Promise.resolve(apple.status?.())
     .then((st) => (appleHere = !!st?.available))
@@ -185,7 +185,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
     overlay.setAlwaysOnTop(true, 'screen-saver');
     // skipTransformProcessType: without it, visibleOnFullScreen makes Electron hide the Dock icon for good (the whole
-    // app turns into a UIElement): Taskdesk's window stayed on screen, but it had no Dock dot, never owned the menu
+    // app turns into a UIElement): Dreamshift's window stayed on screen, but it had no Dock dot, never owned the menu
     // bar and a click into it left the other app in front.
     overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     overlay.setIgnoreMouseEvents(true);
@@ -352,11 +352,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (rec || starting || voiceOff) return;
     const main = getMainWindow();
     const focused = !!(main && !main.isDestroyed() && main.isFocused());
-    // Hold to talk and hands-free only while Taskdesk is in front. A call that already names taskdesk (the page)
+    // Hold to talk and hands-free only while Dreamshift is in front. A call that already names taskdesk (the page)
     // may start while the window is still coming forward. Checked first, so fn in another app never opens the mic.
-    if (!forceTarget && !focused) return void log('dictation ignored: Taskdesk is not the front app');
+    if (!forceTarget && !focused) return void log('dictation ignored: Dreamshift is not the front app');
     const target = forceTarget || 'taskdesk';
-    if (target !== 'taskdesk') return void log('dictation ignored: only the Taskdesk chat');
+    if (target !== 'taskdesk') return void log('dictation ignored: only the Dreamshift chat');
     if (onMac()) void readVoice(1500); // the languages, fresh before the first piece is written down
     if (!overlay) makeOverlay();
     if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
@@ -405,7 +405,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   }
 
-  // Tell the Taskdesk page the state, so its mic button shows it: rec | busy | idle.
+  // Tell the Dreamshift page the state, so its mic button shows it: rec | busy | idle.
   // The reply box draws the same waveform as the mic button. A level at most every 80 ms.
   let levelAt = 0;
   function pageLevel(peak) {
@@ -428,7 +428,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       .catch(() => {});
   }
 
-  // Live text in the Taskdesk text box: start | text | polish | final | cancel.
+  // Live text in the Dreamshift text box: start | text | polish | final | cancel.
   // Returns what the page did (window.__dictation), or null when the page could not be reached.
   function pageLive(phase, text = '', id = '') {
     const main = getMainWindow();
@@ -543,7 +543,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       setTimeout(() => !rec && overlay?.hide(), 700);
       return;
     }
-    // The clean-up (Settings › Voice › Clean up transcripts, the person's one switch): Taskdesk answers with the text
+    // The clean-up (Settings › Voice › Clean up transcripts, the person's one switch): Dreamshift answers with the text
     // as it is when it is off. Apple Speech's text also gets the person's dictionary and filler words there (`finish`).
     {
       say('dict:text', { text });
@@ -763,6 +763,18 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
     const me = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
     helper = me;
+    let restarted = false;
+    const restart = () => {
+      if (restarted || helper !== me) return; // stopped on purpose (voice input off)
+      restarted = true;
+      helper = null;
+      setTimeout(syncHelper, 3000);
+    };
+    me.stdin.on('error', () => {});
+    me.on('error', (e) => {
+      log('fn helper error', e.message);
+      restart();
+    });
     sendKeys();
     let buf = '';
     me.stdout.on('data', (d) => {
@@ -773,11 +785,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         buf = buf.slice(i + 1);
       }
     });
-    me.on('exit', () => {
-      if (helper !== me) return; // stopped on purpose (voice input off)
-      helper = null;
-      setTimeout(syncHelper, 3000);
-    });
+    me.on('exit', restart);
   }
 
   /** Which input dictation records from: 'auto', 'system' or an input's name. `builtIn: false` is the switch of
@@ -816,7 +824,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   if (process.platform !== 'darwin') helperState = 'missing';
   // Windows and Linux have no fn helper: Ctrl+Alt+D starts and stops dictation everywhere, also in another app (the
-  // text goes into the app in front), not only while Taskdesk has the focus.
+  // text goes into the app in front), not only while Dreamshift has the focus.
   let registered = null;
   /** The hands-free key on Windows and Linux, in every app; true when it works (false: another app has it). */
   function registerToggle() {
@@ -944,7 +952,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           ]
         : []),
       { label: L('Start / Stop Dictation'), accelerator: config.toggle, click: () => (rec ? stop() : start('free')) },
-      // fn and the extra key come from the Mac's helper (taskdesk-fn). Hold and hands-free run only in the Taskdesk
+      // fn and the extra key come from the Mac's helper (taskdesk-fn). Hold and hands-free run only in the Dreamshift
       // reply box, on every platform.
       ...(process.platform !== 'darwin' ? [...micMenu()] : macKeys()),
     ],

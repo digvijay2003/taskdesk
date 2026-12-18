@@ -227,7 +227,10 @@ export function attemptKey(scope: string, what = ""): string {
   attempts.set(scope, { key, what });
   return key;
 }
-export const endAttempt = (scope: string): void => void attempts.delete(scope);
+// A later send in the same compose may already own the retry key when this answer arrives.
+export function endAttempt(scope: string, key?: string): void {
+  if (key === undefined || attempts.get(scope)?.key === key) attempts.delete(scope);
+}
 
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
  *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts). */
@@ -240,15 +243,15 @@ export function givenBackText(back: string, now: string): string {
 /**
  * Undo of a send whose POST has not answered yet: cancel it on the service by its send key at once, so a slow answer
  * cannot let it go out after the undo window. A cancel that fails (the service may not have the send yet) is tried once
- * more after the send's own request settled; a send whose request failed went nowhere. Rejects when it could not be
- * cancelled, so Undo never says "undone" while the mail still goes out.
+ * more after the send settles. A lost response can still mean the service queued the mail, so only a definite
+ * rejection of the send lets us skip that second cancel.
  */
 export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
   try {
     await cancel();
     return;
   } catch {}
-  const held = await pending.then(() => true, () => false);
-  if (!held) return;
+  const mayBeQueued = await pending.then(() => true, isNetworkError);
+  if (!mayBeQueued) return;
   await cancel();
 }

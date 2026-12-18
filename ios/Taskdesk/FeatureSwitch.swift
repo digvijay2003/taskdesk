@@ -84,7 +84,7 @@ struct FeatureFacts: Equatable {
         // EXPERIMENTAL BETA — NOT READY TO USE: Inbox is hidden by default. Opt in only in Settings › App › Advanced.
         Feature(id: "inbox", label: SettingsTree.App.inbox, about: "Experimental beta. Not ready to use. Agents sort incoming mail and chats and draft replies."), // i18n-ignore: tr() where shown
         Feature(id: "assistant", label: SettingsTree.Chats.assistant, about: "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: tr() where shown
-        Feature(id: "passwords", label: SettingsTree.Passwords.passwords, about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: tr() where shown
+        Feature(id: "passwords", label: SettingsTree.Passwords.passwords, about: "Dreamshift's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: tr() where shown
         Feature(id: "computerUse", label: SettingsTree.Mac.computerUse, about: "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: tr() where shown
     ]
 

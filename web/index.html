@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Taskdesk</title>
+    <title>Dreamshift</title>
     <script>
       // Start while the scripts and styles download. The first live connection still revalidates both
       // to cover changes since these requests. A failed or slow read never blocks that connection.
@@ -20,9 +20,41 @@
         };
       })();
     </script>
+    <script>
+      // Light or dark before the first paint: the choice in Settings › App › Appearance (web/theme.ts), else the system's.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('taskdesk-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10.5' fill='%231C1917'/%3E%3Cg transform='translate(5.5 5.5) scale(.77)'%3E%3Ccircle cx='24' cy='24' r='14' fill='none' stroke='%23FAFAF8' stroke-width='5' stroke-linecap='round' stroke-dasharray='60.9 27.0' transform='rotate(-112 24 24)'/%3E%3Ccircle cx='11.1' cy='18.5' r='4.5' fill='%234ADE80'/%3E%3C/g%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="/brand/taskdesk-icon.svg" />
+    <script>
+      // Pre-paint brand favicon and title (web/brand.ts): existing users keep Taskdesk until the v0.6.0 reveal completes.
+      (function () {
+        var b = null;
+        try {
+          var q = new URLSearchParams(location.search).get('brand');
+          if (q === 'reveal' || q === 'taskdesk') b = 'taskdesk';
+          else if (q === 'dreamshift') b = 'dreamshift';
+          else b = localStorage.getItem('taskdesk-brand');
+        } catch (e) {}
+        if (b === 'taskdesk') {
+          document.title = 'Taskdesk';
+          document.documentElement.dataset.brand = 'taskdesk';
+        } else if (b === 'dreamshift') {
+          document.title = 'Dreamshift';
+          document.documentElement.dataset.brand = 'dreamshift';
+          var icon = document.querySelector('link[rel="icon"]');
+          if (icon) icon.setAttribute('href', '/brand/dreamshift-icon.svg');
+          var touch = document.querySelector('link[rel="apple-touch-icon"]');
+          if (touch) touch.setAttribute('href', '/brand/dreamshift-icon-square.png');
+        }
+      })();
+    </script>
     <style>
       /* Boot: the shape of the app (sidebar rows + chat stream) with the shimmer of web/css/motion.css until React
          draws (docs/ui.md, "Loading and motion"); never a blank white page. Colours are bg, sidebar, surface-strong, surface-hover. */
@@ -47,18 +79,16 @@
       .boot i.time { width: 28px; height: 10px; flex: none; }
       @keyframes boot-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
       @media (max-width: 700px) { .boot-side { display: none; } .boot-chat { padding: 24px 18px 0; } }
-      @media (prefers-color-scheme: dark) {
-        html, body { background: #0c0c0e; }
-        .boot-side { background: #111114; border-color: #27272a; }
-        .boot-drawers, .boot-bar { border-color: #27272a; }
-        .boot-user { background: #18181b; }
-        .boot i { background-image: linear-gradient(90deg, #27272a 0%, #18181b 50%, #27272a 100%); }
-      }
+      html:where([data-theme="dark"]), :where([data-theme="dark"]) body { background: #0c0c0e; }
+      :where([data-theme="dark"]) .boot-side { background: #111114; border-color: #27272a; }
+      :where([data-theme="dark"]) .boot-drawers, :where([data-theme="dark"]) .boot-bar { border-color: #27272a; }
+      :where([data-theme="dark"]) .boot-user { background: #18181b; }
+      :where([data-theme="dark"]) .boot i { background-image: linear-gradient(90deg, #27272a 0%, #18181b 50%, #27272a 100%); }
       @media (prefers-reduced-motion: reduce) { .boot i { animation: none; } }
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot" data-boot aria-busy="true" aria-label="Loading Taskdesk"><div class="boot-side"><div class="boot-head"><i style="width:92px;height:14px"></i></div><i class="boot-search"></i><div class="boot-rows"><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:74%"></i><i class="meta" style="width:44%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:58%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:82%"></i><i class="meta" style="width:48%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:64%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:70%"></i><i class="meta" style="width:38%"></i></div><i class="time"></i></div></div><div class="boot-drawers"><i style="width:46%"></i><i style="width:56%"></i><i style="width:42%"></i></div></div><div class="boot-main"><div class="boot-bar"><i style="width:180px;height:15px"></i></div><div class="boot-chat"><div class="boot-user"><i style="width:100%"></i><i style="width:62%"></i></div><div class="boot-agent"><i style="width:96%"></i><i style="width:84%"></i><i style="width:68%"></i><i style="width:38%"></i></div><div class="boot-user short"><i style="width:100%"></i></div><div class="boot-agent"><i style="width:86%"></i><i style="width:58%"></i></div></div></div></div></div>
+    <div id="root"><div class="boot" data-boot aria-busy="true" aria-label="Loading Dreamshift"><div class="boot-side"><div class="boot-head"><i style="width:92px;height:14px"></i></div><i class="boot-search"></i><div class="boot-rows"><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:74%"></i><i class="meta" style="width:44%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:58%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:82%"></i><i class="meta" style="width:48%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:64%"></i></div><i class="time"></i></div><div class="boot-row"><i class="boot-dot"></i><div class="boot-row-main"><i style="width:70%"></i><i class="meta" style="width:38%"></i></div><i class="time"></i></div></div><div class="boot-drawers"><i style="width:46%"></i><i style="width:56%"></i><i style="width:42%"></i></div></div><div class="boot-main"><div class="boot-bar"><i style="width:180px;height:15px"></i></div><div class="boot-chat"><div class="boot-user"><i style="width:100%"></i><i style="width:62%"></i></div><div class="boot-agent"><i style="width:96%"></i><i style="width:84%"></i><i style="width:68%"></i><i style="width:38%"></i></div><div class="boot-user short"><i style="width:100%"></i></div><div class="boot-agent"><i style="width:86%"></i><i style="width:58%"></i></div></div></div></div></div>
     <script>
       // Boot guard: if the app has not drawn anything after 10 s (a script that failed to load, an old build), load
       // again, at most 5 times in a row; main.tsx clears the count once the app runs.
@@ -70,7 +100,7 @@
           var n = 0;
           try { n = Number(sessionStorage.getItem(KEY)) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
           if (n < 5) return location.reload();
-          root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Taskdesk could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
+          root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Dreamshift could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
         }, 10000);
       })();
     </script>

@@ -1,7 +1,7 @@
 // ACP agents: coding agents that speak the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot,
 // Grok Build, Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
 // in runner.ts) through the same client as Google Antigravity (antigravity.ts `Acp`). One row of AGENTS per agent: what
-// to start, how to sign in, which session settings give it full access (Taskdesk never asks: every task runs without
+// to start, how to sign in, which session settings give it full access (Dreamshift never asks: every task runs without
 // approvals), its vendor for the lists. The ids are the registry's.
 //
 // The pure parts of a session live here too: an agent's `configOptions` (ACP session config: model, thought_level,
@@ -177,7 +177,7 @@ export const AGENTS: AcpAgentSpec[] = [
     system: sys('grok-build', 'grok'),
     // No --always-approve here: one-shots must stay read only; a turn gets full access through `turnMeta`.
     args: ['agent', 'stdio'],
-    // The pinned file stays as installed; a person's own install updates itself outside Taskdesk.
+    // The pinned file stays as installed; a person's own install updates itself outside Dreamshift.
     env: { GROK_DISABLE_AUTOUPDATER: '1' },
     // Device code: a link and a code, also on a server without a browser.
     login: ['login', '--device-auth'],
@@ -323,7 +323,7 @@ export function sessionModels(s: AcpSession): { models: { id: string; label: str
 /** Full-access modes most agents name this way (see COMMON_FULL_MODES), and the spec's own. */
 const fullModes = (spec?: Pick<AcpAgentSpec, 'fullAccessModes'>) => [...(spec?.fullAccessModes ?? []), ...COMMON_FULL_MODES];
 
-/** The options Taskdesk sets itself, never the person: the spec's full-access settings, and a mode option that lists a
+/** The options Dreamshift sets itself, never the person: the spec's full-access settings, and a mode option that lists a
  *  full-access mode (it is set to that one: a pick of "ask" would only bring approvals nobody answers). */
 function owned(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Set<string> {
   const ids = new Set(Object.keys(spec?.fullAccess ?? {}));
@@ -333,7 +333,7 @@ function owned(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAcce
 
 /**
  * The picker's options of a session: every config option but the model (which is the model list itself) and the ones
- * Taskdesk sets for full access (`spec.fullAccess`). A select's current value is its default (what a task gets without
+ * Dreamshift sets for full access (`spec.fullAccess`). A select's current value is its default (what a task gets without
  * a pick); a thought_level select is the model's Reasoning (`role`). At most 16, each with at most 64 choices.
  */
 export function sessionOptions(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): OptionDescriptor[] {

@@ -234,7 +234,7 @@ struct SpeechServiceView: View {
             Section {
                 SpeechOption(
                     title: SpeechToText.deviceAvailable ? tr("This {device} (Apple, on device)", ["device": Device.name]) : tr("This {device} · Needs iOS 26", ["device": Device.name]),
-                    sub: tr("The audio stays on this {device}; Taskdesk gets only the text. Voice messages are always transcribed by Taskdesk.", ["device": Device.name]),
+                    sub: tr("The audio stays on this {device}; Dreamshift gets only the text. Voice messages are always transcribed by Dreamshift.", ["device": Device.name]),
                     selected: onDevice, disabled: !SpeechToText.deviceAvailable
                 ) { speechToText = SpeechToText.device }
             } header: { Text(tr("On this {device}", ["device": Device.name])) }
@@ -250,7 +250,7 @@ struct SpeechServiceView: View {
                     ForEach(speech.localModels) { m in
                         SpeechOption(title: m.name, sub: modelLine(m, apple: s.apple?.available == true || SpeechToText.deviceAvailable), selected: !onDevice && speech.value == "local:\(m.id)", disabled: m.state != "installed" && !s.canDownload) { pick("local:\(m.id)") }
                     }
-                } header: { Text(Host.isServer ? tr("Taskdesk (server)") : tr("Taskdesk (your computer)")) } footer: {
+                } header: { Text(Host.isServer ? tr("Dreamshift (server)") : tr("Dreamshift (your computer)")) } footer: {
                     Text(speech.sub)
                 }
                 Section {
@@ -295,7 +295,7 @@ struct SpeechServiceView: View {
     }
 
     /// The web's pick: a cloud service without a key asks for the key first (switching only once it works); a custom
-    /// address may need none. Any server choice makes this iPhone use Taskdesk again.
+    /// address may need none. Any server choice makes this iPhone use Dreamshift again.
     private func pick(_ v: String) {
         guard let s = speech.status else { return }
         speech.note = nil
@@ -412,8 +412,8 @@ struct SpeechKeySheet: View {
                         Text(error).foregroundStyle(Palette.danger)
                     } else {
                         Text(picking
-                            ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", ["name": cloud.label])
-                            : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", ["name": cloud.label]))
+                            ? tr("{name} needs your API key. Dreamshift tries it with one second of quiet audio and switches to {name} only when {name} takes it.", ["name": cloud.label])
+                            : tr("Dreamshift tries the key with one second of quiet audio and saves it only when {name} takes it.", ["name": cloud.label]))
                     }
                 }
                 if cloud.hasKey {

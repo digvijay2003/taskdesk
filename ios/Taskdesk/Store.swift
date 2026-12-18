@@ -13,6 +13,8 @@ final class Store: ObservableObject {
     private var server: [TaskItem] = []
     /// The ETag of the list the app has (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
     private var listEtag: String?
+    /// The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since.
+    private var listed: [TaskItem]?
     /// The same for the to-dos, issues and Bots the poll reads with the list (routes/router.ts jsonCached): an unchanged
     /// one is a 304, nothing is decoded or set. `issuesEtag` is set by `loadIssues` too (Issues.swift).
     private var todosEtag: String?
@@ -25,13 +27,28 @@ final class Store: ObservableObject {
     private var badgeDue = true
     /// The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out.
     @Published private(set) var archiveMore = true
-    /// How many tasks the whole archive holds, from its first page (nil: not loaded, or an older server).
-    @Published private(set) var archiveTotal: Int?
     private var archiveCursor: String?
-    private var archiveStarted = false
-    private var archiveLoading = false
+    @Published private(set) var archiveStarted = false
+    @Published private(set) var archiveLoading = false
+    @Published private(set) var archiveFailed = false
+    /// Server-side search of archived chats (GET /api/tasks/archive?q=).
+    @Published private(set) var archiveSearchResults: [TaskItem] = []
+    @Published private(set) var archiveSearchMore = false
+    @Published private(set) var archiveSearchLoading = false
+    @Published private(set) var archiveSearchQuery = ""
+    @Published private(set) var archiveSearchFailed = false
+    private var archiveSearchCursor: String?
+    private var archiveSearchGen = 0
     private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
     private var local: [String: Local] = [:]
+    /// Tasks this phone just started whose POST /api/tasks is still in flight: kept across list polls so a refresh
+    /// never wipes them before the server has them (Android Store.kt `starting`, web `useOptimisticTasks`).
+    private var starting: [String: TaskItem] = [:]
+    /// When this phone started each new task, so a 404 right after creation still counts as "not there yet" (#1106).
+    private var startedAt: [String: Date] = [:]
+    nonisolated static let startingGrace: TimeInterval = 120
+    /// Set when a starting task failed to create and was dropped, so an open chat closes instead of showing "No such chat".
+    @Published private(set) var droppedTaskId: String?
     private var seq = 0
     private static let keep: TimeInterval = 15
     @Published var error: String?
@@ -150,13 +167,60 @@ final class Store: ObservableObject {
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
     @Published var ownTodos: [OwnTodo] = [] { didSet { lists = nil } }
     @Published var todoGroups: [TodoGroup] = []
-    /// The issue tracker (server/issues.ts), loaded with the task list; nil while the server has none (an older
-    /// server answers 404 or the phone listener refuses): then the Issues tab hides.
+    /// The issue tracker (server/issues.ts), loaded with the task list; nil while loading or while the server has none.
     @Published var issueList: IssueList?
+    @Published var issuesLoaded = false
+    @Published var issuesUnsupported = false
+    /// Groups made with + since the app was opened: Mine shows them while they are still empty (web/Issues.tsx `madeGroups`).
+    @Published var madeIssueGroups: [String] = []
     /// The person's projects (Projects.swift, GET /api/projects), loaded with the to-dos at most every 20 s; nil while
     /// the server has none (an older server answers 404): then the list shows no projects, as before.
     @Published var projects: ProjectsInfo?
     private var projectsAt: Date?
+    /// Server health (GET /api/system): disk, memory and CPU warning notice on top of the list.
+    @Published var system: SystemStatus?
+    @Published var fixingSystem = false
+    @Published private var systemHiddenDay: String = ""
+    private var systemAt: Date?
+
+    nonisolated static func localDay(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private func sysHideKey(for p: Pairing? = nil) -> String {
+        "sysNoticeHiddenDay.\((p ?? pairing)?.id ?? "")"
+    }
+
+    /// The system notice to show above the list, or nil when healthy or hidden until tomorrow ("Disk full" never hides).
+    var shownSystem: SystemStatus? {
+        guard let s = system, s.hasProblem else { return nil }
+        if !s.canHide { return s }
+        let hidden = systemHiddenDay.isEmpty ? (UserDefaults.standard.string(forKey: sysHideKey()) ?? "") : systemHiddenDay
+        return hidden == Self.localDay() ? nil : s
+    }
+
+    func hideSystemNotice() {
+        let day = Self.localDay()
+        systemHiddenDay = day
+        UserDefaults.standard.set(day, forKey: sysHideKey())
+    }
+
+    /// Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix).
+    func fixSystem() async -> TaskItem? {
+        guard let api, !fixingSystem else { return nil }
+        fixingSystem = true
+        defer { fixingSystem = false }
+        do {
+            let t = try await api.fixSystem()
+            server = Store.mergeSome(server, [t])
+            publish()
+            return t
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+    }
     /// A background call that failed after the screen already showed it (a new task that did not start).
     @Published var failure: String?
     /// Dictated text that came while New task was closed: the New task sheet opens with it.
@@ -266,7 +330,7 @@ final class Store: ObservableObject {
 
     /// Switches to a saved server (Settings › Environments › Connection › Your servers, the switcher in the task list, a tap on another server's
     /// notification). Every saved server keeps sending notifications; the new one is told again (a server on the
-    /// Taskdesk network is registered only while the app is on it).
+    /// Dreamshift network is registered only while the app is on it).
     func switchServer(_ id: String) {
         guard id != pairing?.id, let p = Pairing.load(id: id) else { return }
         let old = pairing
@@ -290,7 +354,7 @@ final class Store: ObservableObject {
         }
     }
 
-    /// A server on the Taskdesk network the app leaves while its node still runs: it is told once more (now with
+    /// A server on the Dreamshift network the app leaves while its node still runs: it is told once more (now with
     /// `badgeSum` when a second server was added; nothing goes out when nothing changed), at most 4 s, then its node
     /// ends. It keeps sending notifications (every saved server does, docs/multi-server-push.md).
     private func leaveOld(_ old: Pairing, mesh m: MeshServer) async {
@@ -313,11 +377,9 @@ final class Store: ObservableObject {
         if error != nil { error = nil }
         ApprovalCenter.shared.reset()
         if p.isDemo { ApprovalCenter.shared.stop() } else if timer != nil { ApprovalCenter.shared.start() }
-        // AutoFill's own saves go to the current server (a Tailscale one; the Taskdesk network needs the app's node).
         // The vaults AutoFill shows are the old server's: they go until the new server's come in (saves made from them
-        // wait for their own server, PwShared.queue).
+        // wait for their own server, PwShared.queue, and the app sends them).
         if !p.isDemo { PwShared.switchPage(to: p.id) }
-        PwShared.setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { PwShared.Server(base: $0.absoluteString, token: p.token, sid: p.id) } : nil)
         if !p.isDemo, let api { Task { await PwShared.sendSaves(api) } }
         // The push stream reads the new server (LiveStream.swift).
         if timer != nil { stream.restart(api) }
@@ -326,14 +388,18 @@ final class Store: ObservableObject {
 
     /// Forgets what the app knew of the server it was on.
     private func wipe() {
-        server = []; local = [:]; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
+        server = []; local = [:]; starting = [:]; startedAt = [:]; droppedTaskId = nil; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
         me = nil; people = [:]; personal = nil
         if !bots.isEmpty { bots = [] }
         if !ownTodos.isEmpty { ownTodos = [] }
         if !todoGroups.isEmpty { todoGroups = [] }
         if issueList != nil { issueList = nil }
+        if !madeIssueGroups.isEmpty { madeIssueGroups = [] }
         if projects != nil { projects = nil }
         projectsAt = nil
+        if system != nil { system = nil }
+        systemAt = nil
+        systemHiddenDay = UserDefaults.standard.string(forKey: sysHideKey()) ?? ""
         if !places.isEmpty { places = [] }
         if brokenLogins != 0 { brokenLogins = 0 }
         if serverBrowser { serverBrowser = false }
@@ -343,7 +409,7 @@ final class Store: ObservableObject {
         listIn = false
     }
 
-    /// Pairs with any Taskdesk code: a phone code at once (`pair`), a computer's join code (`needsToken`) after the
+    /// Pairs with any Dreamshift code: a phone code at once (`pair`), a computer's join code (`needsToken`) after the
     /// phone joined the network with it (target :80, the web UI, where the network names the person) and asked for its
     /// own phone-listener token (`POST /api/mobile/token`, PhoneJoin). The node's state folder is per control host, so
     /// the node keeps its keys when it starts again for the phone listener's `target`. Throws what went wrong.
@@ -456,7 +522,7 @@ final class Store: ObservableObject {
     /// A person's name by id (the id itself when the server does not list them).
     func personName(_ id: String?) -> String? { id.map { people[$0]?.name ?? $0.prefix(1).uppercased() + $0.dropFirst() } }
 
-    /// The owner of a teammate's task (nil for my own tasks and in single-user Taskdesk).
+    /// The owner of a teammate's task (nil for my own tasks and in single-user Dreamshift).
     func teammate(_ t: TaskItem) -> PersonItem? {
         guard isTeammates(t), let o = t.owner else { return nil }
         return people[o] ?? PersonItem(id: o, name: personName(o) ?? o)
@@ -509,9 +575,6 @@ final class Store: ObservableObject {
         stream.onList = { [weak self] in Task { @MainActor in await self?.refresh(full: false) } }
         stream.start(api, front: true)
         if !quick {
-            // Tailscale: connections kept alive from before may be dead now. The Taskdesk network needs no reset (its
-            // connections go to the node on 127.0.0.1); cancelling them only turned requests under way into errors.
-            if pairing?.mesh == nil { API.resetConnections() }
             // What the app knew before it went away is old: sends wait for the connection (API.perform) instead of
             // being refused as view only, until a list load that waited and failed says the server is really away.
             if offline { offline = false }
@@ -541,7 +604,7 @@ final class Store: ObservableObject {
     nonisolated static let quickReturn: TimeInterval = 30
 
     /// A wake-up in the background (a notification, a silent push, iOS's background refresh): the newest list into
-    /// the app and its cache, so the app opens on a current list. Ends the Taskdesk network again when the app is
+    /// the app and its cache, so the app opens on a current list. Ends the Dreamshift network again when the app is
     /// still in the background.
     func backgroundRefresh() async -> Bool {
         guard let p = pairing, !p.isDemo else { return false }
@@ -597,11 +660,13 @@ final class Store: ObservableObject {
         var ok = false
         var changed = false
         do {
-            let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag)
+            let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag, since: listed)
             // Another server became current while this list loaded (Servers.swift): it is not the list on screen.
             guard pairing == api.pairing else { return false }
-            listEtag = got.etag
             if let list = got.tasks {
+                // The ETag and the list it names, together and only from a 200 (as on Android, where loads overlap).
+                listEtag = got.etag
+                listed = list
                 server = Store.mergeLoaded(server, list)
                 if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label, me: me); touchedAt = Date() }
                 listIn = true
@@ -674,13 +739,19 @@ final class Store: ObservableObject {
         // The projects change only on the computer (no ETag there): read again at most every 20 s, and after a pull.
         let wantsProjects = projectsAt.map { Date().timeIntervalSince($0) > 20 } ?? true
         async let projectsR = Store.projectsPoll(api, on: wantsProjects)
-        let (t, i, b, p) = await (todosR, issuesR, botsR, projectsR)
+        let wantsSystem = !api.pairing.isDemo && (systemAt.map { Date().timeIntervalSince($0) > 30 } ?? true)
+        async let systemR = Store.systemPoll(api, on: wantsSystem)
+        let (t, i, b, p, sys) = await (todosR, issuesR, botsR, projectsR, systemR)
         guard pairing == api.pairing else { return }
         // An agent's text for the clipboard that waits for this phone (clipboard_set, AgentClipboard.swift).
         await AgentClipboard.takePending(api)
         if case .success(let info)? = p {
             projectsAt = Date()
             if info != projects { withAnimation(.snappy) { projects = info } }
+        }
+        if case .success(let s)? = sys {
+            systemAt = Date()
+            if s != system { withAnimation(.snappy) { system = s } }
         }
         if case .success(let r) = t {
             todosEtag = r.etag
@@ -690,12 +761,17 @@ final class Store: ObservableObject {
         case .success(let r):
             issuesEtag = r.etag
             if let l = r.value, l != issueList { issueList = l }
+            if !issuesLoaded { issuesLoaded = true }
+            if issuesUnsupported { issuesUnsupported = false }
         case .failure(let e):
-            // Offline or slow: keep what was there.
+            // Offline or slow: keep what was there, but mark loaded so the skeleton settles.
             if let e = e as? APIError, case .http(let code, _) = e, code == 404 || code == 403 {
                 issuesEtag = nil
                 if issueList != nil { issueList = nil }
+                if !madeIssueGroups.isEmpty { madeIssueGroups = [] }
+                if !issuesUnsupported { issuesUnsupported = true }
             }
+            if !issuesLoaded { issuesLoaded = true }
         }
         if case .success(let r)? = b {
             botsEtag = r.etag
@@ -711,6 +787,12 @@ final class Store: ObservableObject {
     nonisolated private static func projectsPoll(_ api: API, on: Bool) async -> Result<ProjectsInfo?, Error>? {
         guard on else { return nil }
         return await attempt { try await api.projects() }
+    }
+
+    /// Server health (nil result: not asked this time).
+    nonisolated private static func systemPoll(_ api: API, on: Bool) async -> Result<SystemStatus, Error>? {
+        guard on else { return nil }
+        return await attempt { try await api.system() }
     }
 
     /// The list's filter menu: one list ("list") or by projects ("folders"), the person's own setting on the server (the
@@ -731,6 +813,60 @@ final class Store: ObservableObject {
     /// The person pulled the list: the projects come along now, not after their 20 s.
     func projectsDue() { projectsAt = nil }
 
+    /// Create a new project (POST /api/projects/change). Returns the new project's id.
+    func createProject(name: String, cwd: String = "", instructions: String = "", icon: String? = nil, color: String? = nil) async throws -> String? {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "create", "name": name, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+        return res.id
+    }
+
+    /// Update an existing project's folder, instructions, icon or color (POST /api/projects/change).
+    func editProject(id: String, cwd: String, instructions: String, icon: String?, color: String?) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "edit", "id": id, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Remove a project; its chats remain in the main list (POST /api/projects/change).
+    func removeProject(id: String) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        let res = try await api.changeProject(["action": "remove", "id": id])
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Move a chat into a project (or out of projects when `projectId` is nil).
+    func moveTask(_ taskId: String, toProject projectId: String?) async {
+        guard let api, var info = projects else { return }
+        let was = info
+        if let projectId { info.taskProjects[taskId] = projectId }
+        else { info.taskProjects.removeValue(forKey: taskId) }
+        withAnimation(.snappy) { projects = info }
+        do {
+            let body: [String: Any] = ["action": "move", "task": taskId, "id": projectId ?? NSNull()]
+            let res = try await api.changeProject(body)
+            projectsAt = Date()
+            withAnimation(.snappy) { projects = res.sidebar }
+            if let projectId, let name = res.sidebar.project(projectId)?.name {
+                show(tr("Moved to {project}", ["project": name]))
+            } else {
+                show(tr("Removed from project"))
+            }
+        } catch {
+            withAnimation(.snappy) { projects = was }
+            show(error.localizedDescription)
+        }
+    }
+
     /// The Bots (only while Bots are on for the person, `caps.bots`; nil otherwise).
     nonisolated private static func botsPoll(_ api: API, etag: String?, on: Bool) async -> Result<(value: [BotStats]?, etag: String?), Error>? {
         guard on else { return nil }
@@ -747,6 +883,19 @@ final class Store: ObservableObject {
         for t in loaded where seen.insert(t.id).inserted { out.append(t) }
         for t in have where t.status == "archived" && seen.insert(t.id).inserted { out.append(t) }
         return out
+    }
+
+    /// The list the app has with what changed since (`ListDelta`): changed tasks in place of their copies, new ones first
+    /// (the screens sort the list themselves), the gone ones out. Same rule as Android (TaskListMerge.applying).
+    nonisolated static func applying(_ d: ListDelta, to have: [TaskItem]) -> [TaskItem] {
+        var byId = Dictionary(d.changed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let gone = Set(d.gone)
+        var seen = Set<String>()
+        var kept: [TaskItem] = []
+        kept.reserveCapacity(have.count + d.changed.count)
+        for t in have where !gone.contains(t.id) && seen.insert(t.id).inserted { kept.append(byId.removeValue(forKey: t.id) ?? t) }
+        let added = d.changed.filter { byId.removeValue(forKey: $0.id) != nil && seen.insert($0.id).inserted }
+        return added + kept
     }
 
     /// Tasks loaded on their own (a page of the archive): added, or in place of an older copy (web/tasksync.ts mergeSome).
@@ -773,17 +922,62 @@ final class Store: ObservableObject {
     func loadArchive(first: Bool = false) async {
         guard let api, !archiveLoading, first ? !archiveStarted : (archiveStarted && archiveMore) else { return }
         archiveStarted = true
+        archiveFailed = false
         archiveLoading = true
         defer { archiveLoading = false }
         guard let page = try? await api.archive(before: first ? nil : archiveCursor) else {
-            if first { archiveStarted = false } // offline: the next open tries again
+            if first {
+                archiveStarted = false // offline: the next open tries again
+                archiveFailed = true
+            }
             return
         }
         server = Store.mergeSome(server, page.tasks)
         archiveCursor = page.next
         archiveMore = page.next != nil
-        if let total = page.total { archiveTotal = total }
         withAnimation(.snappy) { publish() }
+    }
+
+    /// Search archived chats on the server (GET /api/tasks/archive?q=).
+    func searchArchive(_ query: String, first: Bool = true) async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            archiveSearchGen += 1
+            archiveSearchQuery = ""
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+            archiveSearchLoading = false
+            archiveSearchFailed = false
+            return
+        }
+        guard let api else { return }
+        if !first && (archiveSearchLoading || !archiveSearchMore || archiveSearchQuery != q) { return }
+        if first {
+            archiveSearchGen += 1
+            archiveSearchQuery = q
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+            archiveSearchFailed = false
+        }
+        let gen = archiveSearchGen
+        archiveSearchLoading = true
+        defer { if archiveSearchGen == gen { archiveSearchLoading = false } }
+        guard let page = try? await api.archive(before: first ? nil : archiveSearchCursor, query: q) else {
+            if archiveSearchGen == gen { archiveSearchFailed = true }
+            return
+        }
+        guard archiveSearchGen == gen else { return }
+        if first {
+            archiveSearchResults = page.tasks
+        } else {
+            archiveSearchResults = Store.mergeSome(archiveSearchResults, page.tasks)
+        }
+        archiveSearchCursor = page.next
+        archiveSearchMore = page.next != nil
+        // Also merge into server cache so tapping a search result opens immediately.
+        server = Store.mergeSome(server, page.tasks)
     }
 
     /// Loads a single task (e.g. an archived agent chat opened from a to-do) so its title and controls appear.
@@ -796,14 +990,25 @@ final class Store: ObservableObject {
 
     private func resetList() {
         listEtag = nil
+        listed = nil
         todosEtag = nil
         issuesEtag = nil
+        issuesLoaded = false
+        issuesUnsupported = false
         botsEtag = nil
         touchedAt = nil
         archiveCursor = nil
         archiveStarted = false
+        archiveLoading = false
+        archiveFailed = false
         archiveMore = true
-        archiveTotal = nil
+        archiveSearchGen += 1
+        archiveSearchQuery = ""
+        archiveSearchCursor = nil
+        archiveSearchResults = []
+        archiveSearchMore = false
+        archiveSearchLoading = false
+        archiveSearchFailed = false
     }
 
     /// The lists the views read, worked out once per change instead of on every read (a list redraw read them about
@@ -872,7 +1077,8 @@ final class Store: ObservableObject {
     private var rolledUp: [TaskItem] { memo(\.rolledUp) { ChatHistory.rollUp(tasks) } }
     var pinWho: String { me?.person ?? "" }
     /// The viewer's Pinned group (web/pins.ts): on top of every view but Archive, out of the lists below it.
-    var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { Pins.group(rolledUp.filter { shown($0) }, pinWho) } }
+    /// Shown regardless of the Mine / Everyone filter so a pinned teammate's chat stays visible.
+    var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { me == nil ? [] : Pins.group(rolledUp, pinWho) } }
     func isPinned(_ t: TaskItem) -> Bool { Pins.isPinned(t, pinWho) }
     /// Handovers offered to me (web/takeover.ts withOffers): on top of every view but Archive, above the pins.
     var offeredTasks: [TaskItem] { rolledUp.filter { $0.offered(to: me?.person) && shown($0) } }
@@ -974,13 +1180,40 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Prepends tasks this phone is still starting that the server list does not have yet (Android `withStarting`).
+    nonisolated static func withStarting(_ list: [TaskItem], starting: [String: TaskItem]) -> [TaskItem] {
+        guard !starting.isEmpty else { return list }
+        let ids = Set(list.map(\.id))
+        let pending = starting.values.filter { !ids.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        return pending.isEmpty ? list : pending + list
+    }
+
+    /// A 404 ("No such chat") for a task this phone just started is "not there yet", not an error (Android `NewTaskRules.notYet`).
+    nonisolated static func startingNotYet(code: Int, id: String, startedAt: [String: Date], now: Date = Date()) -> Bool {
+        guard code == 404, let at = startedAt[id] else { return false }
+        let elapsed = now.timeIntervalSince(at)
+        return elapsed >= 0 && elapsed < startingGrace
+    }
+
+    /// Whether this phone's create call for `id` is still in flight.
+    func isStarting(_ id: String) -> Bool { starting[id] != nil }
+
+    /// Whether `id` was just started on this phone (still in flight or within the grace window).
+    func isRecentlyStarted(_ id: String, now: Date = Date()) -> Bool {
+        starting[id] != nil || Self.startingNotYet(code: 404, id: id, startedAt: startedAt, now: now)
+    }
+
     /// The list on screen: the Mac's tasks with the local changes the Mac does not show yet.
     private func publish() {
         let signpost = Perf.begin("list publish")
         defer { Perf.end("list publish", signpost) }
         let now = Date()
         local = local.filter { id, l in now.timeIntervalSince(l.at) < Self.keep && !l.patch.shown(in: server.first { $0.id == id }) }
-        let next: [TaskItem] = server.compactMap { t in
+        let serverIds = Set(server.map(\.id))
+        var clearedStarting = false
+        for id in serverIds where starting.removeValue(forKey: id) != nil { clearedStarting = true }
+        let combined = Self.withStarting(server, starting: starting)
+        let next: [TaskItem] = combined.compactMap { t in
             guard let l = local[t.id] else { return t }
             if l.patch.deleted { return nil }
             var c = t
@@ -993,6 +1226,30 @@ final class Store: ObservableObject {
         }
         // Only a real change publishes (and clears the derived lists): the same list again redraws nothing.
         if next != tasks { tasks = next }
+        else if clearedStarting { objectWillChange.send() }
+    }
+
+    /// A task this phone is starting right now: kept across list polls until `finishStarting` or the server lists it.
+    func start(_ t: TaskItem) {
+        startedAt[t.id] = Date()
+        if !server.contains(where: { $0.id == t.id }) {
+            starting[t.id] = t
+        }
+        withAnimation(.snappy) { publish() }
+    }
+
+    /// The create call for a task this phone started succeeded: move it out of `starting` so the open chat loads it now.
+    func finishStarting(_ id: String, task: TaskItem? = nil) {
+        let placeholder = starting.removeValue(forKey: id)
+        if let task {
+            if let i = server.firstIndex(where: { $0.id == task.id }) { server[i] = task }
+            else { server.insert(task, at: 0) }
+        } else if let placeholder, !server.contains(where: { $0.id == id }) {
+            server.insert(placeholder, at: 0)
+        }
+        let before = tasks
+        publish()
+        if tasks == before { objectWillChange.send() }
     }
 
     /// A task the Mac just created: in the list at once, before the next poll.
@@ -1002,9 +1259,12 @@ final class Store: ObservableObject {
         withAnimation(.snappy) { publish() }
     }
 
-    /// A task shown before Taskdesk had it, whose create failed: out of the list again.
+    /// A task shown before Dreamshift had it, whose create failed: out of the list again.
     func drop(_ id: String) {
+        starting.removeValue(forKey: id)
+        startedAt.removeValue(forKey: id)
         server.removeAll { $0.id == id }
+        droppedTaskId = id
         withAnimation(.snappy) { publish() }
     }
 
@@ -1052,7 +1312,7 @@ final class Store: ObservableObject {
 }
 
 /// The task list as last loaded, on disk (Caches, not backed up): the app opens on it, also after iOS ended it. With
-/// the time it was last current (`touch`: a 304 means the list is still right). One list, for the paired Taskdesk.
+/// the time it was last current (`touch`: a 304 means the list is still right). One list, for the paired Dreamshift.
 enum ListCache {
     /// `me`: who the app acted as (nil in a file from before it), so the next start filters Mine before /api/me answers.
     struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem]; var me: Me? }

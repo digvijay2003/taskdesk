@@ -3,7 +3,7 @@
 //   1. Resolves the release with the channel's build and the one with the build before it (desktop-smoke-lib.mjs
 //      selectReleasePair): edge desktop-edge, beta the newest vX.Y.Z-beta.N or vX.Y.Z, stable the newest vX.Y.Z,
 //      each naming its build desktop-v<version>; releases desktop-v<version> from before count too (the switch).
-//   2. Starts a real local Taskdesk server on a free port with an isolated data folder (no live sockets).
+//   2. Starts a real local Dreamshift server on a free port with an isolated data folder (no live sockets).
 //   3. Installs and starts the packaged app in TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1 mode against that server,
 //      checking that it reaches the server (service page, not the start page) and reports the expected version.
 //   4. Unless --skip-update is set, runs the real auto-update from the previous published build to the target build
@@ -120,7 +120,7 @@ async function startLocalServer(workDir) {
   let serverVersion = null;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`Local Taskdesk server exited early (${child.exitCode}):\n${log.slice(-2000)}`);
+      throw new Error(`Local Dreamshift server exited early (${child.exitCode}):\n${log.slice(-2000)}`);
     }
     try {
       const res = await fetch(`${url}/api/version`, { headers: { 'x-taskdesk': '1' } });
@@ -133,7 +133,7 @@ async function startLocalServer(workDir) {
   }
   if (!serverVersion) {
     child.kill('SIGTERM');
-    throw new Error(`Local Taskdesk server did not answer /api/version within 60 s:\n${log.slice(-2000)}`);
+    throw new Error(`Local Dreamshift server did not answer /api/version within 60 s:\n${log.slice(-2000)}`);
   }
   ok(`local server ready at ${url} (${serverVersion.version || 'unknown'})`);
   return {

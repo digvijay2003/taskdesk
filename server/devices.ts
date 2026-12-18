@@ -1,4 +1,4 @@
-// Settings › Maintenance › Versions: which Taskdesk version runs where, per device of the person, and on which channel
+// Settings › Maintenance › Versions: which Dreamshift version runs where, per device of the person, and on which channel
 // (stable, beta, edge). The server knows its own; the others tell it when they talk to it:
 // - phones: GET /api/track (routes/update.ts), which every phone app calls at start with its platform and build (newer
 //   builds also send `version`, `device` and `name`); the channel comes from the build (track.ts `phoneChannels`);

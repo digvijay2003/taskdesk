@@ -5,7 +5,7 @@
 #
 #   sudo ./scripts/server/dictation.sh build     # whisper.cpp and the models only (scripts/install-server.sh runs this)
 #   sudo ./scripts/server/dictation.sh install   # build, then turn local speech to text on: TASKDESK_DICTATION=1 in
-#                                                # /etc/taskdesk/env; restarts Taskdesk only when it was off (=0)
+#                                                # /etc/taskdesk/env; restarts Dreamshift only when it was off (=0)
 #   sudo ./scripts/server/dictation.sh --from-request DATA   # the word the service left in DATA/dictation/request
 #
 # --from-request is what deploy/taskdesk-dictation.service runs when an admin clicks "Install local dictation" in
@@ -198,6 +198,7 @@ case "$ACTION" in
     flock -w 600 9 || die "another run did not end within 10 minutes"
     status running "Installing whisper.cpp and the speech model (a few minutes)."
     # Any other stop (an error, a kill) leaves no "running" behind for the app.
+    # shellcheck disable=SC2154 # rc is set inside the trap itself
     trap 'rc=$?; [ "$rc" = 0 ] || [ -n "$REASON" ] || status failed "The install stopped with an error (exit $rc). The output: journalctl -u taskdesk-dictation."' EXIT
     step "Speech to text"
     if ! build; then
@@ -211,16 +212,16 @@ case "$ACTION" in
       # working tasks resume after the restart. Without systemd (or a service that does not run) nothing restarts, and
       # the status says so instead of "on".
       if systemd_up && systemctl is-active --quiet taskdesk; then
-        status running "Installed. Restarting Taskdesk to turn it on."
+        status running "Installed. Restarting Dreamshift to turn it on."
         if ! systemctl restart taskdesk; then
-          REASON="Installed, but Taskdesk did not restart: speech to text stays off until it does (sudo systemctl restart taskdesk)."
+          REASON="Installed, but Dreamshift did not restart: speech to text stays off until it does (sudo systemctl restart taskdesk)."
           status failed "$REASON"
           exit 1
         fi
-        ok "Taskdesk restarted: local speech to text is on"
+        ok "Dreamshift restarted: local speech to text is on"
       else
-        status "done" "Installed (whisper.cpp $WHISPER_TAG). Taskdesk was not restarted: speech to text turns on at its next start."
-        ok "installed; TASKDESK_DICTATION was 0: it turns on when Taskdesk starts next"
+        status "done" "Installed (whisper.cpp $WHISPER_TAG). Dreamshift was not restarted: speech to text turns on at its next start."
+        ok "installed; TASKDESK_DICTATION was 0: it turns on when Dreamshift starts next"
         exit 0
       fi
     fi

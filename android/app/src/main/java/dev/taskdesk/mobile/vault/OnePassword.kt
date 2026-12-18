@@ -129,7 +129,7 @@ object OnePassword {
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private suspend fun start(ctx: Context) {
         loading?.let { return it.await() }
-        if (!bundled(ctx)) throw IllegalStateException(tr("This build has no 1Password SDK. Update Taskdesk."))
+        if (!bundled(ctx)) throw IllegalStateException(tr("This build has no 1Password SDK. Update Dreamshift."))
         val d = CompletableDeferred<Unit>()
         loading = d
         val w = WebView(ctx)
@@ -262,7 +262,7 @@ object OnePassword {
     const ops = load('vaultops.cjs');
     const clients = new Map();
     const digest = async (s) => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
-    const make = (token) => sdk.createClient({ auth: token, integrationName: 'Taskdesk Android', integrationVersion: '1' });
+    const make = (token) => sdk.createClient({ auth: token, integrationName: 'Dreamshift Android', integrationVersion: '1' });
     const clientFor = async (token, name) => {
       const k = await digest((name || '') + '\n' + token);
       const had = clients.get(k);

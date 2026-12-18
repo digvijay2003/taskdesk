@@ -8,7 +8,7 @@
 //   TASKDESK_APNS_KEY_ID    the key's id (10 characters)
 //   TASKDESK_APNS_TEAM_ID   the Apple developer team id
 //   TASKDESK_APNS_TOPIC     optional, the app's bundle id (default dev.taskdesk.mobile)
-// Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Taskdesk push
+// Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Dreamshift push
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
@@ -29,6 +29,8 @@ import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 import { onMintEvent } from './sitelogins.ts';
+import { isHiddenTask } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -241,18 +243,19 @@ export async function registerPhone(input: Parameters<typeof registerDevice>[0] 
 
 /** A notification can reach this phone from here. */
 export function canDeliver(d: Device): boolean {
-  if (d.relay) return !!keyOf(d.key);
+  if (d.relay) return !!relayUrl() && !!keyOf(d.key);
   return d.platform === 'fcm' ? fcm() !== null : config() !== null;
 }
 
-/** The phone was unpaired (or Apple says the token is gone). A relay phone is signed off there too. */
+/** The phone was unpaired (or Apple says the token is gone). A relay phone is signed off there too, while the relay is
+ *  on (TASKDESK_PUSH_RELAY=off or 0: no request to it). */
 export function removeDevice(token: string) {
   const list = loadDevices();
   const hash = tokenHash(token);
   const gone = list.filter((d) => d.token === token || d.token === token.toLowerCase() || d.token === hash);
   if (!gone.length) return;
   saveDevices(list.filter((d) => !gone.includes(d)));
-  for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
+  if (relayUrl()) for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
 }
 
 /** The phones of the person a task belongs to. Single-user: every phone. */
@@ -308,7 +311,7 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${clip(body, 239)}…` : body };
+  return { title: task.title || 'Dreamshift', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
 /** What a task's notification is about: a reminder that came due, else by why the task waits. */
@@ -331,9 +334,10 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
   if (open?.kind === 'ask' && (task.pending === 'ask' || task.asking)) {
     const first = open.options.find((o) => o.kind !== 'remind');
     // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
-    // Nor a merge, split or Mac proposal: Taskdesk's own question, never answered blind from the lock screen.
+    // Nor a card with several questions: one tap would answer only the first.
+    // Nor a merge, split or Mac proposal: Dreamshift's own question, never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
-    return first && !open.input && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+    return first && !open.input && !open.more?.length && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
   return task.pending === 'done' ? { kind: 'done' } : null;
 }
@@ -390,7 +394,7 @@ function fcm(): FcmConfig | null {
 }
 
 /** Some transport is set up (an iPhone build needs APNs or the relay, an Android build FCM). */
-export const pushConfigured = () => config() !== null || fcm() !== null || loadDevices().some((d) => d.relay);
+export const pushConfigured = () => config() !== null || fcm() !== null || (!!relayUrl() && loadDevices().some((d) => d.relay));
 
 function readOrNull(file: string): string | null {
   try {
@@ -472,7 +476,9 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
   // A phone that sums its servers' badges gets the count inside the payload (forDevice).
   ({ payload, type } = forDevice(d, payload as Payload, type));
   collapseId = groupId(d.sid, collapseId);
-  if (d.relay) return sendViaRelay(d, d.relay, payload, collapseId, type);
+  // The relay turned off here (TASKDESK_PUSH_RELAY=off or 0) after this phone signed up there: nothing goes that way
+  // (its sign-up stays for when the relay is on again).
+  if (d.relay) return relayUrl() ? sendViaRelay(d, d.relay, payload, collapseId, type) : false;
   if (d.platform === 'fcm') {
     const f = fcm();
     if (!f) return false;
@@ -519,10 +525,12 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 }
 
 /** The badge: the tasks in Needs input of this person (single-user: all). */
-function badgeFor(person: string | null): number {
+export function badgeFor(person: string | null): number {
   const now = Date.now();
+  // Only what the lists show (server/mobile.ts, web/App.tsx): a hidden task (store.ts isHiddenTask: the assistant's
+  // chat between its answers, the Inbox's conversation sessions) counts only as a fixed Bot with a row (fixedbots.ts).
   // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
-  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
+  return listTasks().filter((t) => (!isHiddenTask(t) || fixedBotShown(t, now)) && ((person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
@@ -540,7 +548,7 @@ export function inLang(person: string | null, text: string): string {
 
 /**
  * The `aps` of a task's push to an iPhone. `mutable-content` runs the app's notification service extension also on a
- * direct push (the relay sets it on every alert): it plays the phone's own "Sound when a task needs you" (Taskdesk's
+ * direct push (the relay sets it on every alert): it plays the phone's own "Sound when a task needs you" (Dreamshift's
  * sound, the system's or none; ios PushSound.swift), so the server need not know it; `default` stays for an app
  * without the extension. content-available: the push also wakes the app in the background, so it loads the newest
  * list before it opens (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
@@ -676,7 +684,7 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
   return sent;
 }
 
-/** clipboard_set (clipboard.ts) while the person uses no Taskdesk window or open phone app: to their phones (single-user:
+/** clipboard_set (clipboard.ts) while the person uses no Dreamshift window or open phone app: to their phones (single-user:
  *  every phone) with a Copy action (category td-clipboard); the push carries the clip's id, never its text: the app reads it
  *  when the action opens it. Browsers get a plain notification; the window offers Copy when it opens. */
 export async function notifyClipboard(person: string | null, title: string, body: string, clipId: string): Promise<number> {
@@ -711,7 +719,7 @@ export async function notifyTest(person: string | null): Promise<{ sent: number;
   const body = inLang(person, 'Notifications work.');
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body }, sound: 'default' } }, 'test')) sent++;
+    if (await sendTo(d, { aps: { alert: { title: 'Dreamshift', body }, sound: 'default' } }, 'test')) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }
@@ -727,7 +735,8 @@ export function startPush() {
   }
   if (!fcm() && relayUrl()) console.log(`[push] no Firebase key: the public Android app gets its notifications through the push relay (${relayUrl()}), end to end encrypted.`);
   const views = new Map<string, View>();
-  for (const t of listTasks()) views.set(t.id, viewOf(t));
+  // Time 0: a reminder that came due while the service was off still counts as waiting, so it notifies when it fires.
+  for (const t of listTasks()) views.set(t.id, viewOf(t, 0));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
   onMintEvent((g, change) => {

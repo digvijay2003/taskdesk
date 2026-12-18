@@ -1,4 +1,4 @@
-// "Sign in to Taskdesk" for Taskdesk Cloud, the hosted version: the desktop app gets onto the server Taskdesk runs for
+// "Sign in to Dreamshift" for Dreamshift Cloud, the hosted version: the desktop app gets onto the server Dreamshift runs for
 // the person without an invite link typed by hand. The flow:
 //   1. state and a PKCE verifier (RFC 7636, S256), 32 random bytes each, kept in memory with the pending sign-in only;
 //   2. the browser opens <cloud>/desktop/connect?state&code_challenge&code_challenge_method=S256 (sign-in and the second
@@ -10,7 +10,7 @@
 //   5. GET /api/desktop/server every 10 s while the server is prepared or installed, then the app joins with the invite
 //      link it returns (`join`), through the same confirmJoin dialog and join as any invite link. No plan: the app says
 //      so and opens the account page. A 401 drops the token and offers the sign-in again.
-// Only on the edge channel for now, and only on the hosted path (the start page's and the wizard's "Taskdesk Cloud
+// Only on the edge channel for now, and only on the hosted path (the start page's and the wizard's "Dreamshift Cloud
 // (hosted)"): a person who runs their own server never sees it (`available`).
 // Pure apart from the injected deps (fetch, openExternal, timers, the token store, join): main.cjs wires the real ones,
 // cloudsignin.test.cjs fake ones and a local fake cloud server. Nothing here logs or shows the code, the verifier or the
@@ -21,7 +21,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-/** Taskdesk Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
+/** Dreamshift Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
 const CLOUD_URL = 'https://app.taskdesk.dev';
 /** How often the app asks for its server while it is prepared or installed. */
 const POLL_MS = 10_000;
@@ -90,8 +90,8 @@ class CloudError extends Error {
  * anywhere else), it is older than PENDING_MS, the state is another one (a foreign or replayed link) or no code.
  */
 function checkLink(url, pending, now = Date.now()) {
-  if (!isSignInLink(url)) throw new CloudError('link', 'This is not a Taskdesk sign-in link.');
-  if (!pending) throw new CloudError('link', 'No sign-in is waiting in this app. Start “Sign in to Taskdesk” here again.');
+  if (!isSignInLink(url)) throw new CloudError('link', 'This is not a Dreamshift sign-in link.');
+  if (!pending) throw new CloudError('link', 'No sign-in is waiting in this app. Start “Sign in to Dreamshift” here again.');
   if (now - pending.at > PENDING_MS) throw new CloudError('expired', 'The sign-in took too long. Sign in again.');
   let q;
   try {
@@ -113,7 +113,7 @@ async function call(fetchImpl, url, opts) {
   try {
     res = await fetchImpl(url, { ...opts, signal: AbortSignal.timeout(FETCH_MS) });
   } catch {
-    throw new CloudError('network', 'Taskdesk Cloud does not answer. Check your internet connection.');
+    throw new CloudError('network', 'Dreamshift Cloud does not answer. Check your internet connection.');
   }
   let body = null;
   try {
@@ -129,17 +129,17 @@ async function exchange({ base, fetchImpl = fetch, code, state, verifier, name =
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, state, code_verifier: verifier, name: String(name).slice(0, 80) }),
   });
-  if (!r.ok) throw new CloudError('exchange', r.status >= 500 ? 'Taskdesk Cloud has a problem right now. Try again in a minute.' : 'The sign-in did not work (the code ran out or was used). Sign in again.', r.status);
+  if (!r.ok) throw new CloudError('exchange', r.status >= 500 ? 'Dreamshift Cloud has a problem right now. Try again in a minute.' : 'The sign-in did not work (the code ran out or was used). Sign in again.', r.status);
   const token = r.body && r.body.token;
-  if (typeof token !== 'string' || !TOKEN_RE.test(token)) throw new CloudError('exchange', 'Taskdesk Cloud answered with something this app does not know. Update the app.', r.status);
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) throw new CloudError('exchange', 'Dreamshift Cloud answered with something this app does not know. Update the app.', r.status);
   return token;
 }
 
 /** GET /api/desktop/server with the device token. A 401 is CloudError 'signedout'. */
 async function readServer({ base, fetchImpl = fetch, token }) {
   const r = await call(fetchImpl, `${base}/api/desktop/server`, { headers: { authorization: `Bearer ${token}` } });
-  if (r.status === 401) throw new CloudError('signedout', 'You were signed out of Taskdesk Cloud. Sign in again.', 401);
-  if (!r.ok || !r.body || typeof r.body !== 'object') throw new CloudError('server', 'Taskdesk Cloud has a problem right now. Taskdesk tries again by itself.', r.status);
+  if (r.status === 401) throw new CloudError('signedout', 'You were signed out of Dreamshift Cloud. Sign in again.', 401);
+  if (!r.ok || !r.body || typeof r.body !== 'object') throw new CloudError('server', 'Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.', r.status);
   return r.body;
 }
 

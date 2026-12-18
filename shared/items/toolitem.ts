@@ -1,4 +1,4 @@
-// One item model for the agent's tool calls, the same for every engine (Claude Code, Codex, Antigravity/ACP, Taskdesk's
+// One item model for the agent's tool calls, the same for every engine (Claude Code, Codex, Antigravity/ACP, Dreamshift's
 // own loop): what kind of step it is (`act`), one short human line (`label`, past tense, never JSON, never a raw tool
 // id), an icon name and, for an integration, its pretty name (`source`). Pure: the server sets these on every tool event
 // when it is made and fills them in for old stored events when they are read (server/store.ts `withToolItem`); the
@@ -39,7 +39,7 @@ export const ACT_ICON: Record<ToolAct, ToolIcon> = {
 
 /** Every label key toolItem can give (each needs German on the web, iOS and Android). */
 export const TOOL_LABEL_KEYS = [
-  'Ran {command}', 'Ran a command', 'Ran {command} on the computer', 'Read the output of a command', 'Stopped a command',
+  'Ran {command}', 'Ran a command', 'Ran {command} on the computer', 'Ran a command on the computer', 'Read the output of a command', 'Stopped a command',
   'Read {file}', 'Read a file', 'Listed {path}', 'Listed files',
   'Edited {file}', 'Created {file}', 'Deleted {file}', 'Edited {n} files', 'Edited a file',
   'Searched “{query}”', 'Searched files', 'Searched the web for “{query}”', 'Searched the web', 'Opened {host}', 'Opened a page',
@@ -55,8 +55,8 @@ export const TOOL_LABEL_KEYS = [
   'Loaded tools', 'Used {server}: {what}', 'Used {server}', '{what}', '{what}: {detail}',
   'Reported done', 'Saved a memory', 'Searched memory', 'Read a memory', 'Forgot a memory', 'Renamed the chat', 'Scheduled a run',
   'Shared port {port}', 'Filled a login', 'Listed logins', 'Got a sign-in code', 'Got an SMS code', 'Reacted', 'Showed a widget',
-  'Closed a card', 'Listed chats', 'Read a chat', 'Switched the account', 'Switched the model', 'Called Taskdesk: {what}',
-  'Used Taskdesk: {what}', 'Thought for {time}', 'Thought',
+  'Closed a card', 'Listed chats', 'Read a chat', 'Told another chat', 'Switched the account', 'Switched the model', 'Called Dreamshift: {what}',
+  'Used Dreamshift: {what}', 'Thought for {time}', 'Thought',
 ] as const;
 
 /** The agent's thinking as a step (every engine; server/thinking.ts makes it): this tool name, its input `{ms}` (how long
@@ -70,6 +70,7 @@ export const NOW_KEYS: Record<string, string> = {
   'Ran {command}': 'Running {command}',
   'Ran a command': 'Running a command',
   'Ran {command} on the computer': 'Running {command} on the computer',
+  'Ran a command on the computer': 'Running a command on the computer',
   'Read {file}': 'Reading {file}',
   'Read a file': 'Reading a file',
   'Listed {path}': 'Listing {path}',
@@ -138,7 +139,8 @@ export function baseName(p: string): string {
 export function hostOf(url: string): string {
   const u = url.trim();
   try {
-    const p = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : `https://${u}`);
+    // "localhost:3000/x" has no scheme: a scheme is never followed by a digit, a port always is.
+    const p = new URL(/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(u) ? u : `https://${u}`);
     if (p.protocol === 'file:') return baseName(decodeURIComponent(p.pathname));
     if (p.protocol === 'about:' || p.protocol === 'data:' || p.protocol === 'chrome:') return cut(u, 40);
     return p.host.replace(/^www\./, '') || cut(u, 60);
@@ -252,7 +254,7 @@ const PRETTY: Record<string, string> = {
   asana: 'Asana', airtable: 'Airtable', supabase: 'Supabase', postgres: 'Postgres', sqlite: 'SQLite', context7: 'Context7',
   playwright: 'Playwright', puppeteer: 'Puppeteer', chrome: 'Chrome', 'chrome-devtools': 'Chrome', browser: 'Browser',
   'browser-mac': 'Browser', 'claude-in-chrome': 'Chrome', 'cua-mac': 'Computer', 'cua-driver': 'Computer', cua: 'Computer',
-  'computer-use': 'Computer', taskdesk: 'Taskdesk', memory: 'Memory', filesystem: 'Files', fetch: 'Fetch', twilio: 'Twilio',
+  'computer-use': 'Computer', taskdesk: 'Dreamshift', memory: 'Memory', filesystem: 'Files', fetch: 'Fetch', twilio: 'Twilio',
   telnyx: 'Telnyx', shopify: 'Shopify', paypal: 'PayPal', intercom: 'Intercom', zendesk: 'Zendesk', dropbox: 'Dropbox', box: 'Box',
   monday: 'monday.com', clickup: 'ClickUp', todoist: 'Todoist', trello: 'Trello', discord: 'Discord', telegram: 'Telegram',
   whatsapp: 'WhatsApp', openai: 'OpenAI', posthog: 'PostHog', datadog: 'Datadog', grafana: 'Grafana', neon: 'Neon', aws: 'AWS',
@@ -454,13 +456,8 @@ function builtin(name: string, o: Record<string, unknown>, parsed: Record<string
   }
 }
 
-function commandDraft(o: Record<string, unknown>, onComputer = false): Draft {
-  const raw = sfield(o, 'command', 'CommandLine', 'cmd', 'script');
-  const core = raw ? shellCore(raw) : '';
-  if (!core) return { act: 'command', key: 'Ran a command' };
-  const multi = workLines(raw).length > 1;
-  const shown = v(core, 100);
-  return { act: 'command', key: onComputer ? 'Ran {command} on the computer' : 'Ran {command}', vars: { command: multi && !shown.endsWith('…') ? `${shown} …` : shown } };
+function commandDraft(_o: Record<string, unknown>, onComputer = false): Draft {
+  return { act: 'command', key: onComputer ? 'Ran a command on the computer' : 'Ran a command' };
 }
 
 function fileDraft(key: 'Edited {file}' | 'Created {file}' | 'Deleted {file}', file: string): Draft {
@@ -519,7 +516,7 @@ function detailOf(o: Record<string, unknown>): string {
 function mcpDraft(server: string, tool: string, o: Record<string, unknown>): Draft {
   // No tool named (a gateway call that only names its server): the integration alone.
   if (!tool) {
-    if (server === 'taskdesk') return { act: 'tool', key: 'Used {server}', vars: { server: 'Taskdesk' }, icon: 'sparkle' };
+    if (server === 'taskdesk') return { act: 'tool', key: 'Used {server}', vars: { server: 'Dreamshift' }, icon: 'sparkle' };
     if (COMPUTER_SERVER.test(server)) return { act: 'computer', key: 'Used the computer', source: prettyServer(server) };
     if (BROWSER_SERVER.test(server)) return { act: 'browser', key: 'Opened a page', source: prettyServer(server) };
   }
@@ -562,15 +559,17 @@ function browserDraft(tool: string, o: Record<string, unknown>, source: string, 
   const action = sfield(o, 'action').toLowerCase();
   if (t === 'computer' && action && action !== 'computer' && /^[a-z_]+$/.test(action)) return browserDraft(action === 'left_click_drag' ? 'drag' : action === 'mouse_move' ? 'hover' : action, o, source, act);
   if (/^(?:navigate(?:_page|_to)?|goto|go_to|open(?:_url|_page)?|new_page|new_tab|tabs_create|visit)$/.test(t)) {
-    const kind = sfield(o, 'type', 'direction', 'action').toLowerCase();
+    // Claude in Chrome goes back and forward through navigate's url: "back" / "forward".
+    const url = sfield(o, 'url', 'uri', 'href').trim().toLowerCase();
+    const kind = (sfield(o, 'type', 'direction', 'action') || (url === 'back' || url === 'forward' ? url : '')).toLowerCase();
     if (kind === 'back') return { ...base, key: 'Went back' };
     if (kind === 'forward') return { ...base, key: 'Went forward' };
     if (kind === 'reload' || kind === 'refresh') return { ...base, key: 'Reloaded the page' };
     const u = sfield(o, 'url', 'uri', 'href');
     return u ? { ...base, key: 'Opened {host}', vars: { host: hostOf(u) } } : { ...base, key: 'Opened a page' };
   }
-  if (/^(?:go_?back|back)$/.test(t)) return { ...base, key: 'Went back' };
-  if (/^(?:go_?forward|forward)$/.test(t)) return { ...base, key: 'Went forward' };
+  if (/^(?:(?:go|navigate)_?back|back)$/.test(t)) return { ...base, key: 'Went back' };
+  if (/^(?:(?:go|navigate)_?forward|forward)$/.test(t)) return { ...base, key: 'Went forward' };
   if (/^(?:reload|refresh)(?:_page)?$/.test(t)) return { ...base, key: 'Reloaded the page' };
   if (/(?:^|_)(?:click|double_click|right_click|left_click|middle_click|triple_click|tap|press_element)$/.test(t) || t === 'click') {
     const target = targetOf(o);
@@ -611,7 +610,7 @@ function browserDraft(tool: string, o: Record<string, unknown>, source: string, 
   if (/dialog/.test(t)) return { ...base, key: 'Answered a dialog' };
   if (/console/.test(t)) return { ...base, key: 'Read the console' };
   if (/network/.test(t)) return { ...base, key: 'Read network requests' };
-  const what = v(humanize(tool.replace(/_mcp$/i, '')) || tool, 50);
+  const what = v(humanize(tool.replace(/_mcp$/i, '').replace(/^browser_/i, '')) || tool, 50);
   if (!what) return where ? { ...base, key: 'Opened a page' } : { ...base, key: 'Used the computer' };
   return { ...base, key: where ? 'Used the browser: {what}' : 'Used the computer: {what}', vars: { what } };
 }
@@ -654,13 +653,13 @@ function computerDraft(tool: string, o: Record<string, unknown>, source: string,
   return browserDraft(t, o, source, 'computer');
 }
 
-// ---- Taskdesk's own tools ----
+// ---- Dreamshift's own tools ----
 
 const TASKDESK_TOOLS: Record<string, string> = {
   ask_user: 'Asked you', report_done: 'Reported done', memory_save: 'Saved a memory', memory_search: 'Searched memory',
   memory_read: 'Read a memory', memory_forget: 'Forgot a memory', set_title: 'Renamed the chat', schedule: 'Scheduled a run',
   login_fill: 'Filled a login', login_list: 'Listed logins', login_otp: 'Got a sign-in code', sms_code: 'Got an SMS code',
-  react: 'Reacted', widget: 'Showed a widget', close_question: 'Closed a card', list_tasks: 'Listed chats', read_chat: 'Read a chat',
+  react: 'Reacted', widget: 'Showed a widget', close_question: 'Closed a card', list_tasks: 'Listed chats', read_chat: 'Read a chat', tell_chat: 'Told another chat',
   switch_account: 'Switched the account', use_provider: 'Switched the model', clipboard_set: 'Copied to the clipboard',
 };
 
@@ -668,16 +667,16 @@ function taskdeskDraft(tool: string, o: Record<string, unknown>): Draft {
   if (tool === 'run_on_mac') return commandDraft(o, true);
   if (tool === 'share_port') {
     const p = sfield(o, 'port');
-    return p ? { act: 'tool', key: 'Shared port {port}', vars: { port: v(p, 10) }, icon: 'sparkle' } : { act: 'tool', key: 'Used Taskdesk: {what}', vars: { what: 'share port' }, icon: 'sparkle' }; // i18n-ignore: tool words, like a tool's name
+    return p ? { act: 'tool', key: 'Shared port {port}', vars: { port: v(p, 10) }, icon: 'sparkle' } : { act: 'tool', key: 'Used Dreamshift: {what}', vars: { what: 'share port' }, icon: 'sparkle' }; // i18n-ignore: tool words, like a tool's name
   }
   if (tool === 'api') {
     const method = sfield(o, 'method').toUpperCase() || 'GET';
     const p = sfield(o, 'path', 'url');
-    return p ? { act: 'tool', key: 'Called Taskdesk: {what}', vars: { what: v(`${method} ${p.split('?')[0]}`, 70) }, icon: 'sparkle' } : { act: 'tool', key: 'Used Taskdesk: {what}', vars: { what: 'api' }, icon: 'sparkle' };
+    return p ? { act: 'tool', key: 'Called Dreamshift: {what}', vars: { what: v(`${method} ${p.split('?')[0]}`, 70) }, icon: 'sparkle' } : { act: 'tool', key: 'Used Dreamshift: {what}', vars: { what: 'api' }, icon: 'sparkle' };
   }
   const key = TASKDESK_TOOLS[tool];
   if (key) return { act: 'tool', key, icon: 'sparkle' };
-  return { act: 'tool', key: 'Used Taskdesk: {what}', vars: { what: v(humanize(tool) || tool, 60) }, icon: 'sparkle' };
+  return { act: 'tool', key: 'Used Dreamshift: {what}', vars: { what: v(humanize(tool) || tool, 60) }, icon: 'sparkle' };
 }
 
 // ---- the opened step ----

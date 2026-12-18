@@ -48,7 +48,7 @@
     { "name": "computer steps: clicks, typing, the rest as computer", "steps": [
       { "act": "computer", "labelKey": "Clicked in a window" }, { "act": "computer", "labelKey": "{sub} and {n} more steps" }, { "act": "computer", "labelKey": "Read the window" }
     ], "en": "Used the computer 2 times, clicked once" },
-    { "name": "unknown tools and a Taskdesk tool", "steps": [
+    { "name": "unknown tools and a Dreamshift tool", "steps": [
       { "act": "tool", "labelKey": "{what}" }, { "act": "tool", "labelKey": "Saved a memory" }
     ], "en": "Used 2 tools" },
     { "name": "an event without the item model counts as a tool", "steps": [ {}, {} ], "en": "Used 2 tools" },

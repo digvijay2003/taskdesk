@@ -202,10 +202,11 @@ object IssueRules {
 
     /** The group chips under the filter (web/issues.ts mineGroupIds, web/issues.cases.json "mineGroups"): with several
      *  people Mine offers only the groups with a to-do of mine on screen (open, or done within the window; "none" for
-     *  one without a group), so a group only someone else's to-dos use never shows; Everyone, or alone, every group (null). */
-    fun mineGroupIds(items: List<Issue>, who: Who, me: String, team: Boolean, simple: Boolean, now: Double = System.currentTimeMillis().toDouble(), windowMs: Double): Set<String>? =
+     *  one without a group), plus groups just made with + in this session (`made`), so a group only someone else's
+     *  to-dos use never shows; Everyone, or alone, every group (null). */
+    fun mineGroupIds(items: List<Issue>, who: Who, me: String, team: Boolean, simple: Boolean, now: Double = System.currentTimeMillis().toDouble(), windowMs: Double, made: List<String> = emptyList()): Set<String>? =
         if (!team || who != Who.MINE) null
-        else items.filter { shownFor(it, who, me, team, simple) && recentEnough(it, now, windowMs) }.map { it.group?.takeIf { g -> g.isNotEmpty() } ?: "none" }.toSet()
+        else made.toSet() + items.filter { shownFor(it, who, me, team, simple) && recentEnough(it, now, windowMs) }.map { it.group?.takeIf { g -> g.isNotEmpty() } ?: "none" }.toSet()
 
     /** Done within the window (the Done lane without "Show older"). */
     fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble(), windowMs: Double = RECENT_MS) = now - (i.doneAt ?: i.updatedAt) < windowMs
@@ -222,6 +223,16 @@ object IssueRules {
     /** The saved window; anything unknown is the default (web doneWindowOf). */
     fun doneWindowOf(v: String?): String = DONE_WINDOWS.firstOrNull { it.id == v }?.id ?: DEFAULT_DONE_WINDOW
     fun doneWindowMs(v: String?): Double = DONE_WINDOWS.first { it.id == doneWindowOf(v) }.ms
+
+    /** Settings › To-dos › AI agents (web/issues.ts AGENT_TODO_MODES): what AI agents may do with your own to-dos. */
+    data class AgentTodoMode(val id: String, val name: String, val tip: String)
+    val AGENT_TODO_MODES = listOf(
+        AgentTodoMode("auto", "Automatically", "AI agents add and edit to-dos you need to do on their own"), // i18n-ignore: translated where shown
+        AgentTodoMode("ask", "Only when I ask", "AI agents add or edit your to-dos only when you tell them to or approve it"), // i18n-ignore: translated where shown
+        AgentTodoMode("off", "Never", "AI agents can't add, edit or tick your to-dos"), // i18n-ignore: translated where shown
+    )
+    const val DEFAULT_AGENT_TODOS = "ask"
+    fun agentTodosOf(v: String?): AgentTodoMode = AGENT_TODO_MODES.firstOrNull { it.id == v } ?: AGENT_TODO_MODES[1]
 
     /** Search (SearchMatch, docs/search.md): every term in the title, the key, the notes or a label, in any order. */
     fun matches(i: Issue, q: String): Boolean = SearchMatch.matches(listOf(i.text, i.key, i.notes) + i.labels, q)

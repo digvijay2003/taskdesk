@@ -28,11 +28,11 @@ import dev.taskdesk.mobile.vault.PwSave
 import dev.taskdesk.mobile.vault.WebAuthn
 
 /**
- * Taskdesk as a Credential Manager provider (Android 14+, docs/passwords.md "On the phone"): an app that asks the
- * system for a saved password gets the Taskdesk logins that name that app (`androidapp://<package>`) and "Pick a
+ * Dreamshift as a Credential Manager provider (Android 14+, docs/passwords.md "On the phone"): an app that asks the
+ * system for a saved password gets the Dreamshift logins that name that app (`androidapp://<package>`) and "Pick a
  * login". Like autofill, an entry is locked until the person approves it in FillActivity. An app that saves a password
  * gets "Save to <vault>" entries (SaveActivity). Passkeys (docs/passwords.md "Passkeys"): a sign-in gets one entry per
- * Taskdesk passkey for the site, a new passkey "Save to <vault>"; both open PasskeyActivity.
+ * Dreamshift passkey for the site, a new passkey "Save to <vault>"; both open PasskeyActivity.
  */
 @RequiresApi(34)
 class TaskdeskCredentials : CredentialProviderService() {
@@ -64,7 +64,7 @@ class TaskdeskCredentials : CredentialProviderService() {
                     .build()
             }
         }
-        callback.onResult(BeginGetCredentialResponse(entries, listOf(Action("Taskdesk", FillActivity.credential(this, pkg, target, null, 99), tr("Pick a login")))))
+        callback.onResult(BeginGetCredentialResponse(entries, listOf(Action("Dreamshift", FillActivity.credential(this, pkg, target, null, 99), tr("Pick a login")))))
     }
 
     /**
@@ -81,13 +81,13 @@ class TaskdeskCredentials : CredentialProviderService() {
             val open = vaults.filter { it.keep != null }
             if (pkg == packageName || !Passwords.usable() || open.isEmpty()) return callback.onResult(BeginCreateCredentialResponse())
             return callback.onResult(BeginCreateCredentialResponse(open.take(5).mapIndexed { n, v ->
-                CreateEntry.Builder(v.name, PasskeyActivity.create(this, v.slug, n)).setDescription(tr("Save passkey to Taskdesk · {level}", "level" to PwLevel.label(v.level))).build()
+                CreateEntry.Builder(v.name, PasskeyActivity.create(this, v.slug, n)).setDescription(tr("Save passkey to Dreamshift · {level}", "level" to PwLevel.label(v.level))).build()
             }))
         }
         if (request !is BeginCreatePasswordCredentialRequest || pkg == packageName || !Passwords.usable() || vaults.isEmpty()) return callback.onResult(BeginCreateCredentialResponse())
         val first = PwSave.suggestedVault(vaults, Passwords.items.value, pkg, null)
         val entries = (listOfNotNull(first) + vaults.filter { it != first }).take(5).mapIndexed { n, v ->
-            CreateEntry.Builder(v.name, SaveActivity.credential(this, v.slug, n)).setDescription(tr("Save to Taskdesk · {level}", "level" to PwLevel.label(v.level))).build()
+            CreateEntry.Builder(v.name, SaveActivity.credential(this, v.slug, n)).setDescription(tr("Save to Dreamshift · {level}", "level" to PwLevel.label(v.level))).build()
         }
         callback.onResult(BeginCreateCredentialResponse(entries))
     }

@@ -1,4 +1,4 @@
-// Taskdesk memory (memory.ts, docs/memory.md): Settings › Memory and the nightly curator. The person's own store; their
+// Dreamshift memory (memory.ts, docs/memory.md): Settings › Memory and the nightly curator. The person's own store; their
 // agents may use every call (the `api` tool), like the memory_* tools. On a shared server each call runs as the person.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';

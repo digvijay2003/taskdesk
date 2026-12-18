@@ -15,7 +15,7 @@ test('an import from the computer needs an absolute or ~/ path and a paired comp
   await assert.rejects(readMacFile('td-alice', 't1', '~/export.csv'), /No (Mac|computer) is paired|not connected/);
 });
 
-test('macReadScript and macTrashScript refuse symlinks and symlinked directories pointing at Taskdesk files', () => {
+test('macReadScript and macTrashScript refuse symlinks and symlinked directories pointing at Dreamshift files', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pwmac-'));
   try {
     const tdDir = path.join(tmp, '.taskdesk');
@@ -53,7 +53,7 @@ test('macReadScript and macTrashScript refuse symlinks and symlinked directories
     assert.equal(rDirLink.status, 4);
     assert.equal(rDirLink.stdout, '');
 
-    // Trash refuses both symlinks and leaves the real Taskdesk key untouched
+    // Trash refuses both symlinks and leaves the real Dreamshift key untouched
     assert.notEqual(run(macTrashScript(fileLink)).status, 0);
     assert.equal(run(macTrashScript(path.join(dirLink, 'logins.key'))).status, 4);
     assert.equal(fs.existsSync(secret), true);

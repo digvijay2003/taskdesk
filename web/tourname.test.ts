@@ -1,4 +1,4 @@
-// The welcome tour's "About you" offers the name Taskdesk guessed only when it looks like a person's first name.
+// The welcome tour's "About you" offers the name Dreamshift guessed only when it looks like a person's first name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nameGuess } from './tourname.ts';

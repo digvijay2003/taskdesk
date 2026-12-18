@@ -9,27 +9,19 @@ import org.junit.Test
 class PairingTest {
     private val token = "a".repeat(40)
 
+    /** Old pairing links (straight to a host) no longer pair: they are known as old codes, and a saved pairing
+     *  without the Dreamshift network is an old one (it no longer loads). */
     @Test
-    fun tailnetOnly() {
-        assertTrue(Pairing.isTailnet("100.64.0.1"))
-        assertTrue(Pairing.isTailnet("100.127.255.254")) // private-scan: allow range edge in a test, no real host
-        assertTrue(Pairing.isTailnet("box.tailXXXX.ts.net"))
-        assertFalse(Pairing.isTailnet("100.63.0.1")) // private-scan: allow just below the tailnet range, test only
-        assertFalse(Pairing.isTailnet("100.128.0.1")) // private-scan: allow just above the tailnet range, test only
-        assertFalse(Pairing.isTailnet("192.0.2.1"))
-        assertFalse(Pairing.isTailnet("example.com"))
-        assertFalse(Pairing.isTailnet("ts.net"))
-        assertFalse(Pairing.isTailnet("100.64.0.256"))
-    }
-
-    @Test
-    fun parsesTheLink() {
-        assertEquals(Pairing("100.64.0.7", 5272, token), Pairing.parse("taskdesk://pair?host=100.64.0.7&port=5272&token=$token"))
-        assertEquals(Pairing("100.64.0.7", Pairing.DEFAULT_PORT, token), Pairing.parse("  taskdesk://pair?host=100.64.0.7&token=$token\n"))
-        assertNull(Pairing.parse("taskdesk://pair?host=192.0.2.1&token=$token"))
-        assertNull(Pairing.parse("taskdesk://pair?host=100.64.0.7&token=short"))
-        assertNull(Pairing.parse("https://example.com/pair?host=100.64.0.7&token=$token"))
-        assertNull(Pairing.parse("not a link"))
+    fun oldPairLinksAreRefused() {
+        assertTrue(Pairing.isOldCode("taskdesk://pair?host=100.64.0.7&port=5272&token=$token"))
+        assertTrue(Pairing.isOldCode("  taskdesk://pair?host=100.64.0.7&token=$token\n"))
+        assertFalse(Pairing.isOldCode("taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A5272&key=k&token=$token"))
+        assertFalse(Pairing.isOldCode("https://example.com/pair?host=100.64.0.7&token=$token"))
+        assertFalse(Pairing.isOldCode("not a link"))
+        assertTrue(Pairing("100.64.0.7", 5272, token).isOld)
+        assertFalse(Pairing.demo.isOld)
+        assertFalse(Pairing("taskdesk", 5272, token, MeshLink("https://mesh.example.com", "taskdesk:5272")).isOld)
+        assertTrue(Pairing.OLD_CODE.startsWith("This is an old Tailscale code."))
     }
 
     @Test
@@ -38,11 +30,10 @@ class PairingTest {
         val j = Pairing.parseJoin(link)!!
         assertEquals(Pairing("taskdesk", 5272, token, MeshLink("https://mesh.example.com", "taskdesk:5272")), j.pairing)
         assertEquals("abc123def456", j.key)
-        assertEquals("Taskdesk network · taskdesk", j.pairing.baseUrl)
+        assertEquals("Dreamshift network · taskdesk", j.pairing.baseUrl)
         // The key never shows in a log line.
         assertFalse(j.toString().contains("abc123def456"))
-        // Not a pairing link, and a pairing link is no invite link.
-        assertNull(Pairing.parse(link))
+        // An old pairing link is no invite link.
         assertNull(Pairing.parseJoin("taskdesk://pair?host=100.64.0.7&token=$token"))
     }
 
@@ -82,20 +73,19 @@ class PairingTest {
         assertNull(Pairing.parseJoin("$computer&token=short"))
         assertNull(Pairing.parseJoin("taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80"))
         assertNull(Pairing.parseJoin("https://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=k"))
-        assertEquals("Not a Taskdesk network invite link.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
+        assertEquals("Not a Dreamshift network invite link.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
     }
 
     @Test
     fun aLinkFromOutsideNamesItsTaskdeskBeforeConnecting() {
-        // A taskdesk://join or pair link another app or a web page opens never pairs by itself: the phone asks first,
-        // naming the Taskdesk the link would connect to (like the iPhone's "Connect to this Taskdesk?").
+        // A taskdesk://join link another app or a web page opens never pairs by itself: the phone asks first,
+        // naming the Dreamshift the link would connect to (like the iPhone's "Connect to this Dreamshift?").
         val join = "taskdesk://join?control=https%3A%2F%2Fother.example.com&target=taskdesk%3A5272&key=abc123def456&token=$token"
-        assertEquals("other.example.com (Taskdesk network)", Pairing.offer(join))
-        assertEquals("other.example.com (Taskdesk network)", Pairing.offer("taskdesk://join?control=https%3A%2F%2Fother.example.com&target=taskdesk%3A80&key=kkkkkkkkkkkk"))
-        assertEquals("100.64.0.7:5272", Pairing.offer("taskdesk://pair?host=100.64.0.7&token=$token"))
+        assertEquals("other.example.com (Dreamshift network)", Pairing.offer(join))
+        assertEquals("other.example.com (Dreamshift network)", Pairing.offer("taskdesk://join?control=https%3A%2F%2Fother.example.com&target=taskdesk%3A80&key=kkkkkkkkkkkk"))
         // Not a link that could pair: nothing to ask.
         assertNull(Pairing.offer("taskdesk://join?control=http%3A%2F%2Fother.example.com&target=taskdesk%3A5272&key=k&token=$token"))
-        assertNull(Pairing.offer("taskdesk://pair?host=192.0.2.1&token=$token"))
+        assertNull(Pairing.offer("taskdesk://pair?host=100.64.0.7&token=$token")) // an old Tailscale code: Pairing.OLD_CODE instead
         assertNull(Pairing.offer("https://example.com"))
     }
 
@@ -105,8 +95,8 @@ class PairingTest {
         val p = Pairing.fromTokenReply(control, 200, """{"token":"$token","target":"taskdesk:5272"}""")
         assertEquals(Pairing("taskdesk", 5272, token, MeshLink(control, "taskdesk:5272")), p)
         // The server's words on a refusal; a reply without a usable token or target is refused too.
-        val refused = runCatching { Pairing.fromTokenReply(control, 409, """{"error":"This server is not on the Taskdesk network."}""") }.exceptionOrNull()
-        assertEquals("This server is not on the Taskdesk network.", refused?.message)
+        val refused = runCatching { Pairing.fromTokenReply(control, 409, """{"error":"This server is not on the Dreamshift network."}""") }.exceptionOrNull()
+        assertEquals("This server is not on the Dreamshift network.", refused?.message)
         assertEquals("Error 403", runCatching { Pairing.fromTokenReply(control, 403, "") }.exceptionOrNull()?.message)
         assertTrue(runCatching { Pairing.fromTokenReply(control, 200, """{"token":"short","target":"taskdesk:5272"}""") }.isFailure)
         assertTrue(runCatching { Pairing.fromTokenReply(control, 200, """{"token":"$token","target":"evil/x:5272"}""") }.isFailure)

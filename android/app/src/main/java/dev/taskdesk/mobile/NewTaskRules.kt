@@ -1,6 +1,6 @@
 package dev.taskdesk.mobile
 
-/** A new task shown before Taskdesk has it (ios NewTaskView `pendingTask`, web NewSession.tsx). Pure, tested. */
+/** A new task shown before Dreamshift has it (ios NewTaskView `pendingTask`, web NewSession.tsx). Pure, tested. */
 object NewTaskRules {
     private val random = java.security.SecureRandom()
 
@@ -18,7 +18,7 @@ object NewTaskRules {
     private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""[ \t]+""")
 
-    /** The list's title until Taskdesk names it: the first non-empty line without image chips, at most 80 characters. */
+    /** The list's title until Dreamshift names it: the first non-empty line without image chips, at most 80 characters. */
     fun title(text: String): String {
         val first = text.replace(IMAGE_REF, " ").lineSequence()
             .map { it.replace(SPACES, " ").trim() }
@@ -42,6 +42,9 @@ object NewTaskRules {
      */
     fun notYet(code: Int, id: String?, startedAt: Map<String, Long>, now: Long): Boolean =
         code == 404 && id != null && startedAt[id]?.let { now - it in 0 until STARTING_GRACE_MS } == true
+
+    /** Whether the open chat may be read from the server now: not while its POST /api/tasks is still in flight. */
+    fun canRead(id: String?, starting: Set<String>): Boolean = id != null && id !in starting
 
     /** The error line after a read that worked: an error an earlier read put there (`fromRead`) goes; one of an
      *  action (a send, a swipe) stays until the next one. */

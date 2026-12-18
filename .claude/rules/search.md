@@ -20,7 +20,7 @@ paths:
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/IssuesScreen.kt"
 ---
 
-Search (docs/search.md): one rule, one field, the same words on every app. Every search in Taskdesk uses the shared field and the shared rule; no hand-made search box, no own lower-case-and-includes.
+Search (docs/search.md): one rule, one field, the same words on every app. Every search in Dreamshift uses the shared field and the shared rule; no hand-made search box, no own lower-case-and-includes.
 
 - The rule: `web/search.ts` (`fold`, `foldMap`, `terms`, `matches`, `score`, `highlight`, `hitParts`, `filterBy`, `rankBy`), ported to `ios/Taskdesk/SearchMatch.swift` (`SearchMatch.fold/terms/matches/score/highlight/filter/rank`) and `android/.../SearchMatch.kt` (same names). All three run every case of `web/search.cases.json` (`web/search.test.ts`, iOS `SearchMatchTests` via the test bundle in `ios/project.yml`, Android `SearchMatchTest` via the test resources `../../web`). A change to the rule changes the three ports and adds a case. Offsets are UTF-16 units everywhere.
 - Lists with their own order (chats, to-dos, archive) filter (`filterBy`); pickers and palettes rank (`rankBy`, `score`). Specialised searches (Inbox operators, Settings search's typo tolerance, ⌘F in `web/find.ts`) keep their extras on top of `fold`/`terms`; the omnibox and address bars are not list search. `server/tasklist.ts` (archive search) uses the same `terms`/`fold`.

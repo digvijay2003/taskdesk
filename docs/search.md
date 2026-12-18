@@ -1,6 +1,6 @@
 # Search
 
-Every list in Taskdesk that can be searched (chats, to-dos, the archive, connectors, notes, passwords, models,
+Every list in Dreamshift that can be searched (chats, to-dos, the archive, connectors, notes, passwords, models,
 templates, languages, keys, snippets, sites, emoji, …) searches the same way and looks the same, on the web and
 desktop app, the iPhone and iPad, and Android. Change the three apps together.
 

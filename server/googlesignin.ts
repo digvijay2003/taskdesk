@@ -6,14 +6,14 @@
 // itself, in the person's own server browser (already signed in to Google there):
 //   1. POST /api/logins/login answers https://<public host>/oauth/google/<connector>?t=<ticket> (15 min, that person).
 //   2. That page (googleRoute) starts `taskdesk login <connector> --fresh` as the person. The kit prints Google's
-//      sign-in address and waits for its localhost page; Taskdesk opens the address in a background tab of the
+//      sign-in address and waits for its localhost page; Dreamshift opens the address in a background tab of the
 //      person's server browser and clicks through Google's pages (nextStep: account chooser → the connector's email;
 //      "Google hasn't verified this app" → Advanced → Go to … (unsafe); "Sign in to …" → Continue; the scopes →
 //      the first box (Select all) → Continue). Google then sends the tab to localhost, where the kit takes the code.
 //   3. The page polls …/status and goes on like oauthCallback: back into the iPhone app (APP_RETURN) or to
 //      /?connectorLogin=<name>&ok=1 (or &error=).
 // When Google asks for a password or passkey (the browser's Google session is gone), it stops, leaves the tab open
-// and says so: the person signs in once in Taskdesk › Browser and tries again. The kit leaves the old token in place. A
+// and says so: the person signs in once in Dreamshift › Browser and tries again. The kit leaves the old token in place. A
 // connector at "Asks you" whose sign-in is sealed works the same way (no token file here, the new one is in the clear
 // until connseal.ts seals it); its row would still say signed in after a failure, so the failure is kept for the row
 // (logins.ts noteSignin) until a sign-in succeeds.
@@ -168,9 +168,9 @@ export async function drive(
 }
 
 export function driveError(r: DriveResult, email: string): string {
-  if (r === 'signin') return `Google needs a sign-in in the server browser: open Taskdesk › Browser and sign in to ${email}, then try again.`;
+  if (r === 'signin') return `Google needs a sign-in in the server browser: open Dreamshift › Browser and sign in to ${email}, then try again.`;
   if (r === 'nobrowser') return 'The server browser is not running. Try again in a minute.';
-  if (r === 'stuck') return 'Google showed a page Taskdesk could not get past. Try again, or sign in from Taskdesk › Browser.';
+  if (r === 'stuck') return 'Google showed a page Dreamshift could not get past. Try again, or sign in from Dreamshift › Browser.';
   if (r === 'timeout') return 'Google did not finish the sign-in in time. Try again.';
   return 'The sign-in stopped.';
 }
@@ -305,11 +305,11 @@ p { color: #716961; margin: 10px 0 0 }
   @keyframes td-shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 }
 </style>
-<main aria-live="polite"><h1 aria-busy="true">Signing in ${esc(email)}…</h1><p id="s">Taskdesk is waiting for Google. This can take a few minutes.</p></main>
+<main aria-live="polite"><h1 aria-busy="true">Signing in ${esc(email)}…</h1><p id="s">Dreamshift is waiting for Google. This can take a few minutes.</p></main>
 <script${nonce ? ` nonce="${esc(nonce)}"` : ''}>
 const u = ${JSON.stringify(statusUrl)};
 const deadline = Date.now() + 8 * 60_000;
-const expired = 'This sign-in has expired. Start it again in Taskdesk.';
+const expired = 'This sign-in has expired. Start it again in Dreamshift.';
 function finish(ok, message) {
   const title = document.querySelector('h1');
   title.removeAttribute('aria-busy');
@@ -317,7 +317,7 @@ function finish(ok, message) {
   document.getElementById('s').textContent = message;
 }
 async function poll() {
-  if (Date.now() >= deadline) return finish(false, 'Taskdesk could not confirm the result. Check Connectors before trying again.');
+  if (Date.now() >= deadline) return finish(false, 'Dreamshift could not confirm the result. Check Connectors before trying again.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -344,9 +344,9 @@ export function ownAddressEnd(j: Pick<Job, 'state' | 'error' | 'to' | 'app' | 'b
   if (j.state !== 'ok' && j.state !== 'error') return {};
   if (j.app && j.to) return { to: j.to };
   if (j.web && j.back) return { to: `https://${j.web}/?${j.back}` };
-  if (j.state === 'ok') return { message: 'You can close this page and go back to Taskdesk.' };
+  if (j.state === 'ok') return { message: 'You can close this page and go back to Dreamshift.' };
   const error = (j.error ?? 'The sign-in did not finish.').slice(0, 200);
-  return { message: error.startsWith('Google returned ') ? error : `${error} Start it again in Taskdesk.` };
+  return { message: error.startsWith('Google returned ') ? error : `${error} Start it again in Dreamshift.` };
 }
 
 /**
@@ -368,12 +368,12 @@ export function googleRoute(p: KitPerson, res: http.ServerResponse, url: URL, ow
   if (sub === 'status') {
     res.writeHead(j ? 200 : 403, { 'content-type': 'application/json', ...head });
     const end = j && (own ? ownAddressEnd(j) : j.to ? { to: j.to } : {});
-    res.end(JSON.stringify(j ? { state: j.state, ...end } : { error: 'This sign-in is not yours or has expired. Start it again in Taskdesk.' }));
+    res.end(JSON.stringify(j ? { state: j.state, ...end } : { error: 'This sign-in is not yours or has expired. Start it again in Dreamshift.' }));
     return;
   }
   if (!j || sub) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', ...head });
-    res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');
+    res.end('This sign-in is not yours or has expired. Start it again in Dreamshift.');
     return;
   }
   void runJob(p, j);

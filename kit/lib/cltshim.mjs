@@ -3,7 +3,7 @@
 // install the tools now?". The service runs git at startup in many places (the person's git name, the version check,
 // folders, places, …) and so does the kit, so on a fresh Mac that dialog popped up behind the welcome tour.
 //
-// One place fixes it for everything Taskdesk starts: at the start of the service (server/cltshim.ts), when the tools
+// One place fixes it for everything Dreamshift starts: at the start of the service (server/cltshim.ts), when the tools
 // are missing, a folder of tiny wrappers (<data>/bin-shims) goes into the PATH right before /usr/bin. A git of the
 // person's own earlier on the PATH (Homebrew, ~/.local/bin) still wins. The wrapper runs /usr/bin/git as soon as the
 // tools are there (it asks `xcode-select -p` on every call), so it gets out of the way by itself once the person
@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-/** The /usr/bin stubs Taskdesk or the kit calls on its own (at start or in the background). Only git today: none of
+/** The /usr/bin stubs Dreamshift or the kit calls on its own (at start or in the background). Only git today: none of
  *  Apple's other stubs (python3, make, clang, xcrun) runs at start; agents that call those do so in a task. */
 export const SHIMMED = ['git']
 
@@ -24,13 +24,13 @@ export const SHIMMED = ['git']
 export const shimDir = (dataDir = process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk')) => path.join(dataDir, 'bin-shims')
 
 /** The one line the wrapper prints while the tools are missing. */
-export const missingLine = name => `${name} is not available yet: Apple's Command Line Tools are not installed (Taskdesk's setup can install them)`
+export const missingLine = name => `${name} is not available yet: Apple's Command Line Tools are not installed (Dreamshift's setup can install them)`
 
 /** The wrapper for one stub. Pure. */
 export function shimScript(name) {
   if (!/^[a-z0-9][a-z0-9._+-]*$/i.test(name)) throw new Error(`not a command name: ${name}`)
   return `#!/bin/sh
-# Taskdesk (kit/lib/cltshim.mjs): /usr/bin/${name} opens Apple's install dialog while the Command Line Tools are missing.
+# Dreamshift (kit/lib/cltshim.mjs): /usr/bin/${name} opens Apple's install dialog while the Command Line Tools are missing.
 # Once they are installed this runs the real ${name}.
 if /usr/bin/xcode-select -p >/dev/null 2>&1; then exec /usr/bin/${name} "$@"; fi
 echo "${missingLine(name)}" >&2

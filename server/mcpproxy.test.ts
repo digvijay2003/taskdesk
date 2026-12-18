@@ -198,3 +198,65 @@ test('a new session after a kit account change gets the new instructions, not th
     fs.rmSync(kit, { recursive: true, force: true });
   }
 });
+
+test('pruneCache drops stale entries and keeps only the newest hashed entry per connector prefix', async () => {
+  const { pruneCache } = await import('./mcpproxy.ts');
+  const now = Date.now();
+  const entries = {
+    'google-work@alice:aaaaaaaaaaaa': { at: now - 3600_000, init, lists },
+    'google-work@alice:bbbbbbbbbbbb': { at: now - 1000, init, lists },
+    'google-work@alice:cccccccccccc': { at: now - 7200_000, init, lists },
+    'google-work@bob:111111111111': { at: now - 5000, init, lists },
+    'stale@alice:dddddddddddd': { at: now - 72 * 3600_000, init, lists },
+    browser_mac: { at: now - 5000, init, lists },
+  };
+  const gone = pruneCache(entries, now);
+  assert.equal(gone, 3);
+  assert.deepEqual(Object.keys(entries).sort(), ['browser_mac', 'google-work@alice:bbbbbbbbbbbb', 'google-work@bob:111111111111']);
+});
+
+test('rotating OAuth headers opens a fresh upstream connection while reusing the cached tool list', async () => {
+  const http = await import('node:http');
+  let listCalls = 0;
+  const seenTokens: string[] = [];
+  const srv = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (req.method !== 'POST') return void res.writeHead(405).end();
+    const m = JSON.parse(body) as { id?: number; method: string };
+    if (m.id === undefined) return void res.writeHead(202).end();
+    let result: unknown;
+    if (m.method === 'initialize') result = { protocolVersion: '2025-06-18', ...init };
+    else if (m.method === 'tools/list') {
+      listCalls++;
+      result = { tools: [{ name: 'search' }] };
+    } else {
+      seenTokens.push(String(req.headers.authorization ?? ''));
+      result = { content: [{ type: 'text', text: String(req.headers.authorization ?? '') }] };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/mcp`;
+  try {
+    const callWith = async (session: string, token: string) => {
+      const conn = proxyServer('oauth-demo@alice', { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } as never, dir);
+      registerEngineServers(session, { oauth: conn });
+      try {
+        await handleEngineMcp(session, 'oauth', { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+        const l = await handleEngineMcp(session, 'oauth', { id: 2, method: 'tools/list' });
+        assert.deepEqual(l?.result, { tools: [{ name: 'search' }] });
+        const c = await handleEngineMcp(session, 'oauth', { id: 3, method: 'tools/call', params: { name: 'search', arguments: {} } });
+        return (c?.result as { content?: { text?: string }[] } | undefined)?.content?.[0]?.text;
+      } finally {
+        dropEngineServers(session);
+      }
+    };
+    assert.equal(await callWith('o1', 'tok-1'), 'Bearer tok-1');
+    assert.equal(await callWith('o2', 'tok-2'), 'Bearer tok-2');
+    assert.equal(listCalls, 1, 'rotating Authorization header should reuse the cached tools/list');
+    assert.deepEqual(seenTokens, ['Bearer tok-1', 'Bearer tok-2'], 'tools/call must still use the new Authorization header');
+  } finally {
+    srv.close();
+  }
+});

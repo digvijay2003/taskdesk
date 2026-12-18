@@ -149,3 +149,10 @@ test("every app offers the same account action and status for new tasks", () => 
     for (const text of [label, badge]) assert.ok(source.includes("tr('" + text + "')") || source.includes('tr("' + text + '")'), text);
   }
 });
+
+test("every Settings group has its tile colour in the stylesheet (a renamed group once left white icons on white)", () => {
+  const css = src("./css/settings-apple.css");
+  for (const g of SETTINGS_SPEC.groups) {
+    assert.ok(css.includes(`.set-tile[data-group="${g.toLowerCase()}"]`), `no tile colour for the group "${g}" in web/css/settings-apple.css`);
+  }
+});

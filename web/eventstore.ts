@@ -3,7 +3,8 @@
 // open chat, ~13 ms per event with a long chat open and ~50 ms once it had drawn many rows. Now a component subscribes
 // to the chats it shows (`useChats`), and an event of another task draws nothing.
 import { useCallback, useRef, useSyncExternalStore } from "react";
-import type { ChatEvent } from "./api.ts";
+import type { ChatEvent, StackCard, StackSnapshot } from "./api.ts";
+import { applyDelta, newerVersion } from "./chatload.ts";
 
 const lists = new Map<string, ChatEvent[]>();
 const subs = new Map<string, Set<() => void>>();
@@ -43,6 +44,7 @@ export function updateChat(taskId: string, fn: (list: ChatEvent[] | undefined) =
 /** A chat leaves memory (a deleted task). */
 export function dropChat(taskId: string) {
   olders.delete(taskId);
+  syncs.delete(taskId);
   if (!lists.delete(taskId)) return;
   notify(taskId);
 }
@@ -84,13 +86,81 @@ export function withLiveEvent(list: ChatEvent[], ev: ChatEvent): ChatEvent[] {
   return next;
 }
 
-export function liveEvent(taskId: string, ev: ChatEvent) {
+/** A chat's live event with the chat's version after it (`rev`). */
+export function liveEvent(taskId: string, ev: ChatEvent, rev?: string) {
+  const list = lists.get(taskId);
+  if (!list) return;
+  const sync = syncs.get(taskId);
+  if (sync) sync.live.push({ ev, rev, added: !list.some((e) => e.id === ev.id) });
+  updateChat(taskId, (list) => list && withLoadedEvent(list, ev, partStart(taskId)));
+}
+
+/** `withLiveEvent` for a chat loaded only from `start` on: a change of an older event it does not have (an old card
+ *  answered) stays out. */
+function withLoadedEvent(list: ChatEvent[], ev: ChatEvent, start: number | undefined): ChatEvent[] {
+  if (start !== undefined && ev.at < start && !list.some((e) => e.id === ev.id)) return list;
+  return withLiveEvent(list, ev);
+}
+
+// A chat that asks for what it missed (App.tsx syncChat, a reconnect) already gets live events again, and they often
+// come before the answer. `live` keeps them, so the answer can go in where it belongs (finishSync).
+export type Sync = { since: string; live: { ev: ChatEvent; rev?: string; /** new to the chat then, not a change of a row it had */ added: boolean }[] };
+const syncs = new Map<string, Sync>();
+
+/** A sync of a chat from `version` starts. One still under way (the connection dropped again) is replaced: the new one
+ *  asks from where that one did, as live events moved the chat's version past what is still missing. */
+export function startSync(taskId: string, version: string): Sync {
+  const before = syncs.get(taskId);
+  const sync = { since: before?.since ?? version, live: before?.live ?? [] };
+  syncs.set(taskId, sync);
+  return sync;
+}
+
+/** The sync ends without an answer to apply. False: it was replaced, its answer does not count. */
+export function endSync(taskId: string, sync: Sync): boolean {
+  return syncs.get(taskId) === sync && syncs.delete(taskId);
+}
+
+/** The sync's answer goes into the chat: what was missed first, then the live events newer than the answer again, so
+ *  a missed message never lands below a newer one and an older state never replaces a live one. False: replaced. */
+export function finishSync(taskId: string, sync: Sync, delta: { events: ChatEvent[]; removed: string[]; version?: string }): boolean {
+  if (!endSync(taskId, sync)) return false;
   updateChat(taskId, (list) => {
     if (!list) return list;
-    // A chat loaded only from its end: a change of an older event it does not have (an old card answered) stays out.
     const start = partStart(taskId);
-    if (start !== undefined && ev.at < start && !list.some((e) => e.id === ev.id)) return list;
-    return withLiveEvent(list, ev);
+    const newer = sync.live.filter((l) => newerVersion(l.rev, delta.version));
+    // The rows that came live at the chat's end go out and come in again, after the missed ones (one hidden since: only out).
+    const again = new Set([...delta.events.map((e) => e.id), ...delta.removed, ...newer.map((l) => l.ev.id)]);
+    const came = new Set(sync.live.filter((l) => l.added && again.has(l.ev.id)).map((l) => l.ev.id));
+    let end = list.length;
+    while (end && came.has(list[end - 1].id)) end--;
+    const rest = end < list.length ? list.slice(0, end) : list;
+    return newer.reduce((l, n) => withLoadedEvent(l, n.ev, start), applyDelta(rest, delta, start));
+  });
+  return true;
+}
+
+/** Applies an authoritative stack or card snapshot returned by `stack-pick` / `stack-undo` / `stack-ask` / `stack-close`
+ *  directly into the loaded chat so there is zero gap between HTTP response and WebSocket delivery. */
+export function patchStackEvent(taskId: string, stackId: string, patch: { stack?: StackSnapshot; card?: StackCard }) {
+  if (!patch.stack && !patch.card) return;
+  updateChat(taskId, (list) => {
+    if (!list) return list;
+    const i = list.findIndex((e) => e.id === stackId && e.kind === "stack");
+    if (i < 0) return list;
+    const cur = list[i];
+    if (cur.kind !== "stack") return list;
+    const nextCards = patch.stack
+      ? patch.stack.cards
+      : patch.card
+        ? cur.cards.map((c) => (c.id === patch.card!.id ? patch.card! : c))
+        : cur.cards;
+    const nextClosed = patch.stack ? patch.stack.closed : cur.closed;
+    const nextTitle = patch.stack?.title ?? cur.title;
+    const nextEv: ChatEvent = { ...cur, title: nextTitle, cards: nextCards, ...(nextClosed ? { closed: nextClosed } : { closed: undefined }) };
+    const next = list.slice();
+    next[i] = nextEv;
+    return next;
   });
 }
 
@@ -142,4 +212,5 @@ export function useOlder(taskId: string | undefined): number {
 export function resetChats() {
   lists.clear();
   olders.clear();
+  syncs.clear();
 }

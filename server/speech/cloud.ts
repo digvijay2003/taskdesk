@@ -104,7 +104,7 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
       form.set('format', 'true');
     }
     for (const t of terms) form.append('keyterm', t);
-    // xAI has its own filler-word and silence handling: it follows the person's switches (Taskdesk does both itself too).
+    // xAI has its own filler-word and silence handling: it follows the person's switches (Dreamshift does both itself too).
     form.set('filler_words', String(opts.removeFillers === false));
     if (opts.filterSilence === false) form.set('vad_threshold', '0');
   } else {
@@ -122,7 +122,7 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
 }
 
 /** On a shared server a custom address must not be the server itself or a network behind it (its services, the
- *  tailnet, the cloud's metadata): the request would come from the service. A person's own computer may use one. */
+ *  Dreamshift network, the cloud's metadata): the request would come from the service. A person's own computer may use one. */
 export async function checkCustomHost(url: string, shared = isMultiplayer(), lookup = (h: string) => dns.lookup(h, { all: true })): Promise<void> {
   if (!shared) return;
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '');

@@ -1,4 +1,4 @@
-// A message Claude Code drops: its UserPromptSubmit hook did not answer in time (Taskdesk's own step-list hook while the
+// A message Claude Code drops: its UserPromptSubmit hook did not answer in time (Dreamshift's own step-list hook while the
 // service restarted, 2026-12-09) or a hook blocked it. Claude Code then sends system/informational with
 // prompt_kept false, a result without a turn and command_lifecycle "completed", and never replays the message. Before,
 // it stayed unread, the session never closed and the task showed Working for hours with nothing running. Now a message
@@ -104,7 +104,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
-const { send, isRunning, promptBlock, commandEnded, PROMPT_HOOK_TIMEOUT_S } = await import('./runner.ts');
+const { send, isRunning, promptBlock, commandEnded, promptDropped, Inbox, PROMPT_HOOK_TIMEOUT_S } = await import('./runner.ts');
 process.on('exit', () => {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -128,7 +128,7 @@ const inputs = () =>
 test('reads Claude Code\'s drop signals', () => {
   assert.deepEqual(promptBlock({ type: 'system', subtype: 'informational', content: 'x', prompt_submit_outcome: { kind: 'no_verdict', prompt_kept: false } }), { kept: false, noVerdict: true, reason: 'x' });
   assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: 'just a note' }), null);
-  // A service restart: Claude Code blocks the prompt itself; Taskdesk sends it again like a hook that did not answer.
+  // A service restart: Claude Code blocks the prompt itself; Dreamshift sends it again like a hook that did not answer.
   const reconnect = 'The SDK host reconnected before its prompt hook answered, so this prompt was not submitted. Send it again.';
   assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: reconnect, prompt_submit_outcome: { kind: 'blocked', prompt_kept: false } })?.noVerdict, true);
   assert.equal(commandEnded({ type: 'command_lifecycle', command_uuid: 'u1', state: 'completed' }), 'u1');
@@ -162,4 +162,22 @@ test('a message a hook blocked is left out with a note, and the turn ends', asyn
   assert.ok(note && note.kind === 'status' && note.text.includes('Not on Fridays'), JSON.stringify(store.getEvents(task.id)));
   const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
   assert.ok(msg?.kind === 'user' && !msg.queued);
+});
+
+test('a message the interrupt of a Send now cancelled goes first in the next turn, without a note', () => {
+  const task = newTask();
+  const first = store.addEvent(task.id, { kind: 'user', text: 'look at what Tim wrote', by: 'person', mode: 'continue' });
+  const inbox = new Inbox(task.id);
+  // The session is still starting: it has the first message but has not read it. Send now on the second one
+  // moved it to `late` with the note, then the interrupt made Claude Code cancel the first one.
+  const uuid = inbox.push('look at what Tim wrote', [first.id], false)!;
+  inbox.close();
+  const note = '[Dreamshift: Sam stopped your current step to send this now. A command that was running was ended; start it again only if it is still needed. Answer this message first, then go on.]\n\n';
+  inbox.late.push({ text: note + 'on Slack', evIds: ['e2'] });
+  const run = { inbox, promptBlocked: null, sendNow: true } as unknown as Parameters<typeof promptDropped>[1];
+  assert.equal(promptDropped(task.id, run, uuid), true);
+  assert.deepEqual(inbox.late.map((p) => p.text), [note + 'look at what Tim wrote', 'on Slack'], 'oldest first, the note in front');
+  assert.ok(!store.getEvents(task.id).some((e) => e.kind === 'status' && /did not get your last message/.test(e.text)), 'no "send it again" note');
+  const ev = store.getEvents(task.id).find((e) => e.id === first.id);
+  assert.ok(ev?.kind === 'user' && ev.queued && (ev as { sendingNow?: boolean }).sendingNow, 'shows Sending now');
 });

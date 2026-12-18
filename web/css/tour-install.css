@@ -1,4 +1,4 @@
-/* What Taskdesk installs, inline where it is needed (web/TourInstall.tsx: the AI account and GitHub steps): the list, a progress bar, the installers' output behind Details. */
+/* What Dreamshift installs, inline where it is needed (web/TourInstall.tsx: the AI account and GitHub steps): the list, a progress bar, the installers' output behind Details. */
 .ti { display: flex; flex-direction: column; gap: 12px; }
 /* The GitHub step's tools (web/TourGithub.tsx): the note above the inline install list. */
 .tg-tools { display: flex; flex-direction: column; gap: 8px; }

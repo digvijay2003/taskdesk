@@ -11,7 +11,7 @@ const noJson = (s: string) => assert.ok(!/[{}[\]]/.test(s) || !/"\w+"\s*:/.test(
 
 test('Claude Code tools: act, label, icon', () => {
   const rows: [string, unknown, string, string, string][] = [
-    ['Bash', { command: 'npm test', description: 'Run the tests' }, 'command', 'Ran npm test', 'terminal'],
+    ['Bash', { command: 'npm test', description: 'Run the tests' }, 'command', 'Ran a command', 'terminal'],
     ['Read', { file_path: '/Users/alice/src/web/Chat.tsx' }, 'read', 'Read Chat.tsx', 'file'],
     ['Edit', { file_path: '/srv/app/server/runner.ts', old_string: 'a', new_string: 'b' }, 'edit', 'Edited runner.ts', 'pencil'],
     ['MultiEdit', { file_path: 'a/b.ts', edits: [{ old_string: 'a', new_string: 'b' }] }, 'edit', 'Edited b.ts', 'pencil'],
@@ -63,21 +63,20 @@ test('shell wrappers are dropped: bash -lc, cd &&, env, sudo, timeout, set -e', 
     ['git status | head -5', 'git status | head -5'],
   ];
   for (const [cmd, want] of cases) assert.equal(shellCore(cmd), want, cmd);
-  assert.equal(label('Bash', { command: 'npm ci\nnpm test' }), 'Ran npm ci …', 'more lines: an ellipsis');
-  assert.equal(label('Bash', { command: 'cat <<EOF > a.txt\nhello\nEOF' }), 'Ran cat <<EOF > a.txt …');
+  assert.equal(label('Bash', { command: 'npm ci\nnpm test' }), 'Ran a command');
+  assert.equal(label('Bash', { command: 'cat <<EOF > a.txt\nhello\nEOF' }), 'Ran a command');
   assert.equal(label('Bash', { command: '' }), 'Ran a command');
   assert.equal(label('Bash', { command: '   \n  ' }), 'Ran a command');
   assert.equal(label('Bash', {}), 'Ran a command');
-  assert.equal(label('Bash', { command: ['git', 'status'] }), 'Ran git status', 'a command as a list');
-  // Lines that only set the scene before the work (seen in real chats: "Ran cd /tmp/x …", "Ran export TOKEN=… …").
-  assert.equal(label('Bash', { command: 'cd /tmp/build-fix\nnpm ci\nnpm test' }), 'Ran npm ci …');
-  assert.equal(label('Bash', { command: 'export TOKEN="$(taskdesk secret get X)"\ncurl -s https://api.example.com/v1' }), 'Ran curl -s https://api.example.com/v1');
-  assert.equal(label('Bash', { command: 'set -euo pipefail\ncd "/a b" && make' }), 'Ran make');
-  assert.equal(label('Bash', { command: 'cd /tmp/x' }), 'Ran cd /tmp/x', 'a lone cd is the command');
+  assert.equal(label('Bash', { command: ['git', 'status'] }), 'Ran a command', 'a command as a list');
+  assert.equal(label('Bash', { command: 'cd /tmp/build-fix\nnpm ci\nnpm test' }), 'Ran a command');
+  assert.equal(label('Bash', { command: 'export TOKEN="$(taskdesk secret get X)"\ncurl -s https://api.example.com/v1' }), 'Ran a command');
+  assert.equal(label('Bash', { command: 'set -euo pipefail\ncd "/a b" && make' }), 'Ran a command');
+  assert.equal(label('Bash', { command: 'cd /tmp/x' }), 'Ran a command');
 });
 
 test('Codex items: command, file changes, web search, MCP', () => {
-  assert.equal(label('Bash', { command: "/bin/bash -lc 'cd /repo && cargo test'" }), 'Ran cargo test');
+  assert.equal(label('Bash', { command: "/bin/bash -lc 'cd /repo && cargo test'" }), 'Ran a command');
   assert.equal(label('Edit', [{ path: '/repo/src/a.rs', kind: 'update' }]), 'Edited a.rs');
   assert.equal(label('Edit', [{ path: 'new.md', kind: 'add' }]), 'Created new.md');
   assert.equal(label('Edit', [{ path: 'old.md', kind: 'delete' }]), 'Deleted old.md');
@@ -89,8 +88,8 @@ test('Codex items: command, file changes, web search, MCP', () => {
 });
 
 test('Antigravity / ACP tools: capitalised keys, the event file, unknown names by shape', () => {
-  assert.equal(label('Bash', { command: 'echo hi' }), 'Ran echo hi');
-  assert.equal(label('run_command', { CommandLine: 'ls -la', toolSummary: 'List' }), 'Ran ls -la');
+  assert.equal(label('Bash', { command: 'echo hi' }), 'Ran a command');
+  assert.equal(label('run_command', { CommandLine: 'ls -la', toolSummary: 'List' }), 'Ran a command');
   assert.equal(label('Write', { Path: '/w/notes.md', Content: 'x\n' }, { file: '/w/notes.md' }), 'Created notes.md');
   assert.equal(label('Edit', { Target: 'x', Replacement: 'y' }, { file: '/w/a.ts' }), 'Edited a.ts', 'the path is only on the event');
   assert.equal(label('view_file', { AbsolutePath: '/home/td-alice/p/b.py' }), 'Read b.py');
@@ -127,6 +126,16 @@ test('browser MCP tools: navigate, click with uid or text, fill without the valu
   assert.equal(item('mcp__browser_mac__navigate_page', { url: 'https://example.com' }).label, 'Opened example.com');
   assert.equal(item('mcp__claude-in-chrome__navigate', { url: 'example.com', tabId: 1 }).label, 'Opened example.com');
   assert.equal(item('mcp__playwright__browser_click', { element: 'Sign in', ref: 'e3' }).label, 'Clicked “Sign in”');
+});
+
+test('browser MCP tools: back and forward of Claude in Chrome and Playwright, no "browser browser"', () => {
+  assert.equal(item('mcp__claude-in-chrome__navigate', { url: 'back', tabId: 1 }).label, 'Went back');
+  assert.equal(item('mcp__claude-in-chrome__navigate', { url: 'forward', tabId: 1 }).label, 'Went forward');
+  assert.equal(item('mcp__claude-in-chrome__navigate', { url: 'https://back.example.com', tabId: 1 }).label, 'Opened back.example.com');
+  assert.equal(item('mcp__playwright__browser_navigate_back', {}).label, 'Went back');
+  assert.equal(item('mcp__playwright__browser_navigate_forward', {}).label, 'Went forward');
+  assert.equal(item('mcp__playwright__browser_tabs', { action: 'list' }).label, 'Used the browser: tabs');
+  assert.equal(item('mcp__chrome-devtools__lighthouse_audit', {}).label, 'Used the browser: lighthouse audit');
 });
 
 test('cua_mac: run_steps with element tokens, click, type_text, apps', () => {
@@ -167,18 +176,18 @@ test('typing never shows what was typed unless it names the field', () => {
   assert.equal(item('mcp__browser__type', { element: 'Password', ref: 'e1', text: 'p4ssw0rd!' }).label, 'Typed in “Password”');
 });
 
-test("Taskdesk's own tools by meaning", () => {
+test("Dreamshift's own tools by meaning", () => {
   const t = (tool: string, input: unknown = {}) => item(`mcp__taskdesk__${tool}`, input);
   assert.equal(t('ask_user', { question: 'x' }).label, 'Asked you');
   assert.equal(t('report_done', { summary: 'x' }).label, 'Reported done');
   assert.equal(t('memory_save', { text: 'x' }).label, 'Saved a memory');
-  assert.equal(t('api', { method: 'post', path: '/api/issues?task=self' }).label, 'Called Taskdesk: POST /api/issues');
-  assert.equal(t('api', { path: '/api/tasks/self' }).label, 'Called Taskdesk: GET /api/tasks/self');
-  assert.equal(t('run_on_mac', { command: 'brew update' }).label, 'Ran brew update on the computer');
+  assert.equal(t('api', { method: 'post', path: '/api/issues?task=self' }).label, 'Called Dreamshift: POST /api/issues');
+  assert.equal(t('api', { path: '/api/tasks/self' }).label, 'Called Dreamshift: GET /api/tasks/self');
+  assert.equal(t('run_on_mac', { command: 'brew update' }).label, 'Ran a command on the computer');
   assert.equal(t('run_on_mac', { command: 'brew update' }).act, 'command');
   assert.equal(t('share_port', { port: 5173 }).label, 'Shared port 5173');
-  assert.equal(t('brand_new_tool', {}).label, 'Used Taskdesk: brand new tool');
-  assert.equal(t('ask_user').source, undefined, 'Taskdesk itself is no integration');
+  assert.equal(t('brand_new_tool', {}).label, 'Used Dreamshift: brand new tool');
+  assert.equal(t('ask_user').source, undefined, 'Dreamshift itself is no integration');
   assert.equal(item('mcp_taskdesk_report_done', {}).label, 'Reported done', 'the Antigravity name');
   assert.equal(item('ask_user', {}).label, 'Asked you', 'a bare name');
 });
@@ -197,7 +206,7 @@ test('unknown tools: never JSON, nested input, words of the name', () => {
   assert.equal(label('Unknown', 'not json at all'), 'Unknown');
   assert.equal(label('Unknown', 'null'), 'Unknown');
   assert.equal(label('Unknown', '[1,2,3]'), 'Unknown');
-  assert.equal(label('do_thing', { command: 'make' }), 'Ran make', 'input with a command is a command');
+  assert.equal(label('do_thing', { command: 'make' }), 'Ran a command', 'input with a command is a command');
   assert.equal(label('do_thing', { file_path: '/a/b.txt', content: 'x' }), 'Edited b.txt', 'a path with content is an edit');
   assert.equal(label('do_thing', { file_path: '/a/b.txt' }), 'Read b.txt', 'a path alone is a read');
   assert.equal(label('do_thing', { pattern: 'foo' }), 'Searched “foo”');
@@ -206,12 +215,12 @@ test('unknown tools: never JSON, nested input, words of the name', () => {
 
 test('cut and huge input: labels stay short, a cut stored input still gives its fields', () => {
   const huge = 'x'.repeat(10000);
-  const it = item('Bash', { command: `echo ${huge}` });
+  const it = item('Agent', { description: huge });
   assert.ok(it.label.length <= LABEL_MAX, `${it.label.length}`);
   assert.ok(it.label.endsWith('…'));
   // Stored inputs are JSON cut at 4000 characters (runner.ts): not valid JSON any more.
   const cutJson = JSON.stringify({ command: 'npm test', description: 'Tests', big: huge }, null, 2).slice(0, 4000);
-  assert.equal(label('Bash', cutJson), 'Ran npm test');
+  assert.equal(label('Bash', cutJson), 'Ran a command');
   assert.equal(label('Read', JSON.stringify({ file_path: '/a/b.ts', other: huge }).slice(0, 50)), 'Read b.ts');
   assert.equal(label('Grep', '{"pattern": "a\\"b\\u00e9", "path": "x'), 'Searched “a"bé”');
   for (const name of ['Edit', 'Write', 'mcp__x__y', 'zzz']) assert.ok(item(name, { content: huge, file_path: huge }).label.length <= LABEL_MAX, name);
@@ -227,8 +236,8 @@ test('unicode: emoji and umlauts are never cut in half', () => {
 
 test('failed and running tools keep their label (the result does not change it)', () => {
   const base = { name: 'Bash', input: JSON.stringify({ command: 'false' }) };
-  assert.equal(toolItem({ ...base }).label, 'Ran false');
-  assert.equal(toolItem({ ...base, summary: 'false' }).label, 'Ran false');
+  assert.equal(toolItem({ ...base }).label, 'Ran a command');
+  assert.equal(toolItem({ ...base, summary: 'false' }).label, 'Ran a command');
 });
 
 test('every label is one line, never JSON, never a raw mcp id, at most LABEL_MAX', () => {
@@ -256,6 +265,9 @@ test('helpers: tildify, baseName, hostOf, prettyServer, humanize, parseInput', (
   assert.equal(baseName(''), '');
   assert.equal(hostOf('https://www.example.com/a'), 'example.com');
   assert.equal(hostOf('example.com/a'), 'example.com');
+  assert.equal(hostOf('localhost:3000/login'), 'localhost:3000');
+  assert.equal(hostOf('www.example.com:8080/x'), 'example.com:8080');
+  assert.equal(hostOf('127.0.0.1:5173/'), '127.0.0.1:5173');
   assert.equal(hostOf('file:///Users/alice/a.html'), 'a.html');
   assert.equal(hostOf('about:blank'), 'about:blank');
   assert.equal(hostOf('::not a url::'), '::not a url::');
@@ -333,7 +345,7 @@ test('real shapes: steps as { tool: args }, wrapped calls, subagent messages, ba
   assert.equal(label('mcp__connectors__call_tool', { server: 'browser', tool: 'navigate_page', arguments: { url: 'https://example.com/x' } }), 'Opened example.com');
   assert.equal(item('mcp__connectors__call_tool', { server: 'linear', tool: 'save_issue', arguments: { title: 'x' } }).source?.name, 'Linear');
   assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', tool: 'report_done', arguments: { summary: 'x' } }), 'Reported done');
-  assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', toolSummary: 'x' }), 'Used Taskdesk', 'no tool named: the integration, never "Used Taskdesk:"');
+  assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', toolSummary: 'x' }), 'Used Dreamshift', 'no tool named: the integration, never "Used Dreamshift:"');
   assert.equal(label('mcp__connectors__call_tool', { server: 'browser' }), 'Opened a page');
   // A model's use_tool and its variant names.
   assert.equal(label('use_tool', { variant: 'UseTool', tool_name: 'taskdesk__report_done', tool_input: { summary: 'x' } }), 'Reported done');

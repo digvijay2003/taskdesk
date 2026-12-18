@@ -28,7 +28,7 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * The Taskdesk network on this phone (docs/mesh.md, "The client contract"): the Go node of `mesh/mobile`, built with
+ * The Dreamshift network on this phone (docs/mesh.md, "The client contract"): the Go node of `mesh/mobile`, built with
  * gomobile into taskdesk-net.aar (scripts/mesh-android.sh). Userspace, no VpnService: it carries only this app's own
  * requests. The node opens a proxy on 127.0.0.1:<port> to the server's phone listener; every request there carries
  * the per-start secret in `X-Taskdesk-Net` (`Api`).
@@ -81,7 +81,7 @@ object MeshNode {
         val r = json.decodeFromString(Running.serializer(), text)
         val port = r.listen.removePrefix("127.0.0.1:").toIntOrNull()
         if (!r.listen.startsWith("127.0.0.1:") || port == null || port !in 1..65535 || r.secret.length < 16) {
-            throw IOException(tr("The Taskdesk network answered an address that is not this phone's own"))
+            throw IOException(tr("The Dreamshift network answered an address that is not this phone's own"))
         }
         return r
     }
@@ -152,9 +152,9 @@ object MeshNode {
         if (running != null) stopLocked()
         val dir = stateDir(home, link)
         // Without a key the node can only come back with its saved keys; never wait for a login that cannot come.
-        if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw StartException(tr("This phone has left the Taskdesk network. Connect it again."), left = true)
+        if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw StartException(tr("This phone has left the Dreamshift network. Connect it again."), left = true)
         dir.mkdirs()
-        // The interface the node binds to is the process's (tailscale's netmon), not the node's: name the phone's
+        // The interface the node binds to is the process's (the engine's netmon), not the node's: name the phone's
         // current one, else a node started after a network change in the background binds to the interface that is
         // gone and never reaches its server ("tsnet.Up: context deadline exceeded").
         if (lastNetwork != null) runCatching { engine.networkChanged(lastIf, lastGateway) }
@@ -162,7 +162,7 @@ object MeshNode {
             engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
         } catch (e: Exception) {
             // gomobile turns a Go error into an Exception; its text names no secret.
-            throw StartException(tr("Cannot connect to the Taskdesk network: {error}", "error" to e.message))
+            throw StartException(tr("Cannot connect to the Dreamshift network: {error}", "error" to e.message))
         }
         parseAnswer(text).also { running = it; runningFor = link; failingSince = 0L }
     }
@@ -241,7 +241,7 @@ object MeshNode {
             true
         }
         if (!did) return false
-        ErrorLog.add("Taskdesk network: started again ($reason)")
+        ErrorLog.add("Dreamshift network: started again ($reason)")
         // Right away, so the next request finds it ready; in the background the next call starts it.
         if (startAgain && foreground) scope.launch { runCatching { ensure(link, null) } }
         return true
@@ -277,8 +277,7 @@ object MeshNode {
      * A report of the phone's default network: an id of it (network, interface, addresses), or "none"; `ifName` and
      * `gateway` from its LinkProperties. The first one is only remembered. A different one while a node runs is told
      * to the node, which keeps running with the same port and secret: the Go node learns nothing of Android's network
-     * by itself (it would look again only after 10 minutes) and would hang on the address that is gone. As the
-     * Tailscale app does. Measured with scripts/mesh-netswitch.sh: requests go on about 2 s after a 2 s gap, against
+     * by itself (it would look again only after 10 minutes) and would hang on the address that is gone. Measured with scripts/mesh-netswitch.sh: requests go on about 2 s after a 2 s gap, against
      * 4 to 6 s untold (on Android much longer) and 5 s plus the gap for a stop and start.
      */
     fun networkChanged(network: String, usable: Boolean, ifName: String = "", gateway: String = "", now: Long = System.currentTimeMillis()) {
@@ -290,7 +289,7 @@ object MeshNode {
         // No node now (the app is in the background): only tell Go the interface for the next start.
         if (runningFor == null) { scope.launch { runCatching { engine.networkChanged(lastIf, lastGateway) } }; return }
         lastChange = now
-        ErrorLog.add("Taskdesk network: the phone's network changed (${if (usable) ifName.ifEmpty { "usable" } else "none"})")
+        ErrorLog.add("Dreamshift network: the phone's network changed (${if (usable) ifName.ifEmpty { "usable" } else "none"})")
         scope.launch {
             runCatching { engine.networkChanged(if (usable) ifName else "", if (usable) gateway else "") }
             if (usable) changes.tryEmit(Unit)

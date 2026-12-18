@@ -1,5 +1,5 @@
 // Mac mode: the Mac's end of the Mac channel (server side: macchannel.ts). The service opens a WebSocket to the
-// Taskdesk server it knows (the app's saved server, else the "Send login to server" address) and keeps it open while
+// Dreamshift server it knows (the app's saved server, else the "Send login to server" address) and keeps it open while
 // it runs: reconnects by itself, with a growing pause. Nothing listens on the Mac for it.
 //
 // The server sends one command or named action at a time: an agent's run_on_mac (no click needed) or a card command
@@ -67,7 +67,7 @@ export function channelHere(input: unknown): { ok: true; channel: string } | { o
 }
 
 /**
- * How this Mac updates its own Taskdesk (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
+ * How this Mac updates its own Dreamshift (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
  * `app` = the Mac app carries the service (TASKDESK_DESKTOP, electron/localservice.cjs) and its updater updates both;
  * null = a checkout run by hand (TASKDESK_INSTALL_HERE), which never updates itself.
  */
@@ -107,7 +107,7 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
   const started = Date.now();
   const home = o.home ?? os.homedir();
   const kind = updateKind(o.env ?? process.env, o.repo ?? REPO, home);
-  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Taskdesk on this computer runs a checkout by hand, which does not update itself: pull it there.' };
+  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Dreamshift on this computer runs a checkout by hand, which does not update itself: pull it there.' };
   if (kind === 'app') {
     // The app polls for the request every 2 s and removes it when it starts the update.
     const file = requestFile(home);
@@ -119,7 +119,7 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
       if (!fs.existsSync(file)) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
     }
     fs.rmSync(file, { force: true });
-    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Taskdesk app on this computer is not open: open it there, it updates itself.' };
+    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Dreamshift app on this computer is not open: open it there, it updates itself.' };
   }
   const script = path.join(o.repo ?? REPO, 'scripts', 'update-mac.sh');
   const run =
@@ -192,7 +192,7 @@ export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000
  *  checks the task's owner and token. Null without a connection or an answer (2 min: a tool call can take a while). */
 export async function serverMcp(task: string, connector: string, token: string, body: unknown): Promise<Record<string, unknown> | null> {
   // A local process must not pile up waiting calls: the agents of a few tasks make far fewer at once.
-  if (openMcp >= MAX_OPEN_MCP) return { error: 'Too many Taskdesk tool calls at once on this computer.', busy: true };
+  if (openMcp >= MAX_OPEN_MCP) return { error: 'Too many Dreamshift tool calls at once on this computer.', busy: true };
   openMcp++;
   try {
     // A tool can run for a long time (a card the person answers later, a login approval): the answer waits until the
@@ -251,7 +251,7 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
 }
 
 /** What the server hears with the result of a command that asked for a restart. */
-export const RESTART_NOTE = '[Taskdesk] The command restarts the Taskdesk service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
+export const RESTART_NOTE = '[Dreamshift] The command restarts the Dreamshift service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
 /** Where install.sh / restart.sh leave the restart for later (in the commands' environment as TASKDESK_RESTART_MARK). */
 export const restartMark = () => path.join(os.homedir(), '.taskdesk', 'restart-after-run');
 const RESTART_WAIT_MS = 5 * 60_000;
@@ -348,7 +348,7 @@ const agentsNow = () => {
   return a ? { agents: a } : {};
 };
 
-/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (linkedserver.ts meshChromePort). */
+/** The Mac app's Chrome relay port on the Dreamshift network, for the hello and stats (linkedserver.ts meshChromePort). */
 const chromePortHere = (server: string) => {
   const port = meshChromePort(server);
   return port ? { chromePort: port } : {};
@@ -358,7 +358,7 @@ const chromePortHere = (server: string) => {
 let connectedServer = '';
 
 /**
- * The Taskdesk Chrome for the phone app (Settings › Agent browser, through the server: routes/browser.ts and
+ * The Dreamshift Chrome for the phone app (Settings › Agent browser, through the server: routes/browser.ts and
  * macchannel.ts macBrowserOnMac): the same calls as this computer's own Settings (routes/browser.ts `macbrowser`), run
  * here. A login goes to the server the channel is connected to, never to an address the server names. Changing the
  * server or SSH address stays on this computer. Exported for the tests.
@@ -376,7 +376,7 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
       await openChrome();
       return state();
     case 'send': {
-      if (!server) throw new Error('This computer is not connected to a Taskdesk server.');
+      if (!server) throw new Error('This computer is not connected to a Dreamshift server.');
       return sendToServer(typeof m.site === 'string' ? m.site : '', 'default', fetch, sendTarget({ ...macBrowserConf(), server: '' }, server, meshHeaders));
     }
     case 'share':
@@ -384,23 +384,23 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
       else stopShare();
       return state();
     default:
-      throw new Error('Unknown Taskdesk Chrome call. Update Taskdesk on this computer.');
+      throw new Error('Unknown Dreamshift Chrome call. Update Dreamshift on this computer.');
   }
 }
 
 function connect(server: string) {
   connectedServer = server;
   status.state = 'connecting';
-  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
+  // A server on the Dreamshift network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
   let stats: NodeJS.Timeout | null = null;
   let progress: NodeJS.Timeout | null = null;
   let lastFeed = '';
-  // Heartbeat: a server restart behind `tailscale serve` can leave this socket open with nobody behind it, and no
+  // Heartbeat: a server restart behind the network node's serve can leave this socket open with nobody behind it, and no
   // close ever comes. Nothing from the server within 30 s ends it, so the reconnect below runs. Anything counts: a
-  // WebSocket pong, or any message (the server sends its own `ping` message every 25 s). `tailscale serve` does not
+  // WebSocket pong, or any message (the server sends its own `ping` message every 25 s). The node's serve does not
   // always pass WebSocket pongs on; counting only them dropped the channel after every 60 s (02.12.2026).
   let alive = true;
   let beat: NodeJS.Timeout | null = null;
@@ -563,7 +563,7 @@ function connect(server: string) {
 }
 
 /**
- * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Taskdesk
+ * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Dreamshift
  * network the address is the desktop app's proxy, http://127.0.0.1:<port> from server.json, and an app that restarts
  * (an update) may take another port when the last run's helper still holds the old one: a reconnect to the old port
  * would never reach the server again (#919).
@@ -594,19 +594,21 @@ export type RunResult = { exitCode: number | null; output: string; ms: number; e
 const CHROME_EXT_FILES = ['manifest.json', 'background.js', 'config.js'] as const;
 const CHROME_EXT_SRC = path.join(REPO, 'chrome-extension', 'extension');
 
-/** The two values the server may set in config.js: a wss URL ending in /chromebridge and a hex pairing token. Anything
- *  else in the server's config.js is ignored: this computer writes config.js itself from these two values. */
+/** The two values the server may set in config.js: a loopback address (the desktop app's relay
+ *  ws://127.0.0.1:<port>/chromebridge/v2, or a service on this machine at ws://127.0.0.1/chromebridge; never a remote
+ *  one) and a hex pairing token. Anything else in the server's config.js is ignored: this computer writes config.js
+ *  itself from these two values. */
 export function chromeConfigFrom(cfg: unknown): { server: string; token: string } {
   const text = typeof cfg === 'string' ? cfg : '';
-  const server = /server:\s*"(wss:\/\/[A-Za-z0-9.:\-\[\]]+\/chromebridge|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(text)?.[1];
+  const server = /server:\s*"(ws:\/\/127\.0\.0\.1:\d{4,5}\/chromebridge\/v2|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(text)?.[1];
   if (!server) throw new Error('config.js must point to a /chromebridge endpoint');
   const token = /token:\s*"([A-Za-z0-9_-]{32,128})"/.exec(text)?.[1];
   if (!token) throw new Error('config.js has no valid pairing token');
   return { server, token };
 }
 
-/** Installs the Taskdesk Chrome Bridge unpacked extension into `~/.taskdesk/chrome-extension` (0700 dir, 0600 config.js).
- *  The extension's code (manifest.json, background.js) comes from this computer's own Taskdesk copy, never from the
+/** Installs the Dreamshift Chrome Bridge unpacked extension into `~/.taskdesk/chrome-extension` (0700 dir, 0600 config.js).
+ *  The extension's code (manifest.json, background.js) comes from this computer's own Dreamshift copy, never from the
  *  server: the extension can drive every tab, so a server must not be able to change its code without the Mac guard.
  *  From the server only the bridge URL and the token are taken (config.js is rebuilt here). When `openChrome` is true,
  *  opens `chrome://extensions` in Chrome and reveals the folder in Finder so the person can load it in one step. */
@@ -643,7 +645,7 @@ export function installChromeExtension(
     fs.writeFileSync(target, content, { mode });
     fs.chmodSync(target, mode);
   }
-  // Chrome by name on purpose: this installs the Taskdesk Chrome extension (Your Chrome, server/chromebridge.ts), which
+  // Chrome by name on purpose: this installs the Dreamshift Chrome extension (Your Chrome, server/chromebridge.ts), which
   // only Chrome loads (chrome://extensions). Without Chrome it only writes the files and says so (hasChrome false).
   const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
   let openedChrome = false;
@@ -673,7 +675,7 @@ export function setStoreOpener(f: typeof openInChrome) {
   storeOpener = f;
 }
 
-/** The phone app's "Open on my computer" (macchannel.ts openChromeStoreOnMac): the Taskdesk extension's page in the
+/** The phone app's "Open on my computer" (macchannel.ts openChromeStoreOnMac): the Dreamshift extension's page in the
  *  Chrome Web Store, in Chrome here. The server sends only the extension's id; the address is built here, so nothing
  *  but that one store page can open. Adding the extension is Chrome's own button on that page. */
 export function openChromeStore(ext: unknown): { url: string; openedChrome: boolean; hasChrome: boolean } {
@@ -687,9 +689,9 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
   try {
-    // A passkey request of the server browser: confirmed in the Taskdesk Chrome here (macbrowser.ts, passkey.ts).
+    // A passkey request of the server browser: confirmed in the Dreamshift Chrome here (macbrowser.ts, passkey.ts).
     if (m.t === 'passkey') return { exitCode: 0, output: await relayPasskey(m, timeoutMs), ms: Date.now() - started };
-    // The Taskdesk Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
+    // The Dreamshift Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
     if (m.t === 'macbrowser') return { exitCode: 0, output: JSON.stringify(await macBrowserOp(m as { op?: unknown; site?: unknown; on?: unknown })), ms: Date.now() - started };
     // One-click Chrome bridge extension install/update (triggered by the person in Settings › Your computer).
     if (m.t === 'chrome-store') return { exitCode: 0, output: JSON.stringify(openChromeStore(m.ext)), ms: Date.now() - started };
@@ -704,7 +706,7 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
     const a = checked.action;
-    // This computer's own Taskdesk data (tasks, chats, memory; linkedserver.ts) stays on this computer.
+    // This computer's own Dreamshift data (tasks, chats, memory; linkedserver.ts) stays on this computer.
     const at = (f: string) => samePath(expand(a.args!.path), f);
     const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refuseLocalData(expand(a.args!.path))) : null;
     if (refused) return { exitCode: 1, output: '', ms: Date.now() - started, error: refused };
@@ -728,7 +730,7 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     if (a.name === 'taskdesk.update') return await updateHere();
     const argv = actionArgv(a);
     if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
-    return await run(path.join(KIT_BIN, 'taskdesk'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));
+    return await run(path.join(KIT_BIN, 'dreamshift'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));
   } catch (e) {
     return { exitCode: 1, output: '', ms: Date.now() - started, error: (e as Error).message };
   }
@@ -778,7 +780,7 @@ function run(bin: string, args: string[], cwd: string, timeoutMs: number, starte
 
 // ---------------------------------------------------------------------------------------------------------------
 // Processes for the server: the Claude Code session of a task that runs on this Mac (server: macplace.ts), and
-// Taskdesk's own short steps for it (is the folder there, clone it, copy a file for a card). The server starts them
+// Dreamshift's own short steps for it (is the folder there, clone it, copy a file for a card). The server starts them
 // only for its owner's task on this paired Mac. Each runs in its own process group, so a stop ends all it started;
 // while one runs, keep awake holds the Mac awake.
 

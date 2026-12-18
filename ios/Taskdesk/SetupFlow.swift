@@ -14,6 +14,7 @@ import SwiftUI
 /// A screen of the wizard; the raw values are the web's ids.
 enum ScreenId: String, CaseIterable, Codable {
     case whereTo = "where"
+    case ownServer = "own-server"
     case host
     case hostKey = "host-key"
     case hostPlan = "host-plan"
@@ -45,7 +46,7 @@ enum SetupFlow {
     struct Ctx: Codable, Equatable {
         /// This app can set a server up (the server phase is shown).
         var app: Bool
-        /// The app is on a Taskdesk server: the server phase is done.
+        /// The app is on a Dreamshift server: the server phase is done.
         var onServer: Bool
         /// "Only on this computer" exists (never on a phone).
         var canLocal: Bool
@@ -61,9 +62,11 @@ enum SetupFlow {
 
     /// The person's answers. Each screen's forward sets its own answer.
     struct Answers: Codable, Equatable {
-        /// S1: "rent", "own", "invite" or "local".
+        /// S1: "rent", "existing" or "local".
         var `where`: String?
-        /// S2: a hosting company Taskdesk rents at (`rent`), or "other".
+        /// S2b: "install" or "invite".
+        var ownServer: String?
+        /// S2: a hosting company Dreamshift rents at (`rent`), or "other".
         var host: String?
         /// S3: "Create the server by hand instead".
         var byHand: Bool?
@@ -80,6 +83,7 @@ enum SetupFlow {
         func merged(_ patch: Answers) -> Answers {
             var out = self
             if let v = patch.`where` { out.`where` = v }
+            if let v = patch.ownServer { out.ownServer = v }
             if let v = patch.host { out.host = v }
             if let v = patch.byHand { out.byHand = v }
             if let v = patch.other { out.other = v }
@@ -121,9 +125,12 @@ enum SetupFlow {
     static let screens: [ScreenDef] = [
         ScreenDef(id: .whereTo, code: "S1", phase: .server, title: "Your agents need a computer that never sleeps", primary: "Continue", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .host, when: { _, a in (a.`where` ?? "rent") == "rent" }),
-            Edge(to: .command, when: { _, a in a.`where` == "own" }),
-            Edge(to: .invite, when: { _, a in a.`where` == "invite" }),
+            Edge(to: .ownServer, when: { _, a in a.`where` == "existing" }),
             Edge(to: .practice, when: { c, a in a.`where` == "local" && c.canLocal }),
+        ]),
+        ScreenDef(id: .ownServer, code: "S2b", phase: .server, title: "Is Dreamshift already on your server?", primary: "Continue", shown: serverShown, next: [ // i18n-ignore: a key of tr
+            Edge(to: .command, when: { _, a in (a.ownServer ?? "install") == "install" }),
+            Edge(to: .invite, when: { _, a in a.ownServer == "invite" }),
         ]),
         ScreenDef(id: .host, code: "S2", phase: .server, title: "Which hosting company should run your server?", primary: "Continue", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .hostKey, when: { _, a in a.host != "other" }),
@@ -177,7 +184,7 @@ enum SetupFlow {
         ScreenDef(id: .access, code: "P6", phase: .extras, title: "Allow two macOS permissions", primary: "Continue", optional: true, shown: { c, a in c.mac && c.computer && !c.onServer && a.computerUse != false }, next: [ // i18n-ignore: a key of tr
             Edge(to: .intro),
         ]),
-        ScreenDef(id: .intro, code: "P7", phase: .start, title: "Now let’s make Taskdesk yours", primary: "Start setup with my agent", next: [ // i18n-ignore: a key of tr
+        ScreenDef(id: .intro, code: "P7", phase: .start, title: "Now let’s make Dreamshift yours", primary: "Start setup with my agent", next: [ // i18n-ignore: a key of tr
             Edge(to: nil),
         ]),
     ]
@@ -201,9 +208,9 @@ enum SetupFlow {
     /// The phone apps after they joined their server (the tour P1…P7).
     static let phoneOnServer = Ctx(app: true, onServer: true, canLocal: false, computer: false, mac: false, bring: false, keys: false)
 
-    /// The hosting companies Taskdesk rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list.
+    /// The hosting companies Dreamshift rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list.
     static let rent = ["hetzner", "digitalocean", "vultr", "linode"]
-    /// Hostinger: Taskdesk sets up a VPS bought there with its API key (a link on its S7).
+    /// Hostinger: Dreamshift sets up a VPS bought there with its API key (a link on its S7).
     static let keySetup = ["hostinger"]
 
     /// S2's recommended hosting company for a time zone: Hetzner in Europe, DigitalOcean everywhere else.
@@ -368,7 +375,7 @@ struct SetupPhaseBar: View {
                         .fill(p.state == .todo ? Palette.line : Palette.ink)
                         .frame(height: 3)
                     HStack(spacing: 3) {
-                        if p.state == .done { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
+                        if p.state == .done { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
                         Text(tr(p.label)).font(.caption2.weight(p.state == .now ? .semibold : .regular)).lineLimit(1)
                     }
                     .foregroundStyle(p.state == .todo ? Palette.inkFaint : Palette.ink)
@@ -425,9 +432,7 @@ struct SetupChoiceRow: View {
                     HStack(spacing: 6) {
                         Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         if !badge.isEmpty {
-                            Text(badge).font(.caption2.weight(.semibold)).foregroundStyle(Palette.live)
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .overlay(Capsule().strokeBorder(Palette.live.opacity(0.5)))
+                            Badge(badge, tone: .outline, size: .sm)
                         }
                     }
                     if !subtitle.isEmpty {

@@ -1,4 +1,4 @@
-// "Bring in sessions" (sessionimport.ts): GET the person's sessions from outside Taskdesk (this machine and their
+// "Bring in sessions" (sessionimport.ts): GET the person's sessions from outside Dreamshift (this machine and their
 // online Macs), POST the picked ones to make them tasks. The person and their own agents (the `api` tool) may use both.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';

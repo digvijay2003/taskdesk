@@ -1,4 +1,4 @@
 /* card-tick: loaded after styles.css (main.tsx imports every file in web/css). */
-/* A card's tickbox under its buttons and what it means (a blocked-site card's Report to Taskdesk, Dock.tsx). */
+/* A card's tickbox under its buttons and what it means (a blocked-site card's Report to Dreamshift, Dock.tsx). */
 .dock-tick { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: pointer; user-select: none; }
 .dock-tick-hint { margin: 2px 0 0 20px; font-size: var(--fs-xs); color: var(--ink-faint); }

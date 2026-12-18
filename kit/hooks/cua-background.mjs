@@ -2,11 +2,11 @@
 // taskdesk cua-background: a PreToolUse hook that keeps work on the Mac in the background while the person uses it.
 // - Cua Driver (`mcp__cua-driver__*`, `mcp__cua_mac__*`): no foreground delivery, no desktop-scoped pointer or
 //   keyboard actions, no bring_to_front, no set_window_frame (rule and reasons in lib/cuabackground.mjs, the same
-//   rule Taskdesk's cua_mac proxy uses).
-// - Only in a Taskdesk task on a Mac (TASKDESK_TASK is set; a person's own terminal session is not touched):
+//   rule Dreamshift's cua_mac proxy uses).
+// - Only in a Dreamshift task on a Mac (TASKDESK_TASK is set; a person's own terminal session is not touched):
 //   chrome-devtools `select_page` with `bringToFront` (it raises the person's Chrome; new tabs already open in the
 //   background, the recipe passes --backgroundNewPages), and shell commands that bring an app to the front
-//   (`open <url>`, `open -a <browser>`, AppleScript `activate`; the same rule as Taskdesk's run_on_mac). A command
+//   (`open <url>`, `open -a <browser>`, AppleScript `activate`; the same rule as Dreamshift's run_on_mac). A command
 //   the person asked to see on their screen right now passes with `TASKDESK_FRONT=1` in it.
 // A hit exits 2: the call does not run, and stderr tells Claude how to stay in the background. Everything else exits 0.
 // Turned on by a profile that lists "cua-background" under "hooks" (profiles/team). Its Bash and chrome-devtools
@@ -19,7 +19,7 @@ import { bareTool, frontingCommand, realPointerUse, refusalText } from '../lib/c
 const CUA = /^mcp__(?:cua-driver|cua_mac|cua_driver|cua)__/
 const DEVTOOLS = /^mcp__chrome-devtools__/
 
-/** Why this tool call is refused, or null when it may run. `env` says whether it runs in a Taskdesk task on a Mac. */
+/** Why this tool call is refused, or null when it may run. `env` says whether it runs in a Dreamshift task on a Mac. */
 export function check(call, env = { task: !!process.env.TASKDESK_TASK, mac: process.platform === 'darwin' }) {
   const name = String(call?.tool_name ?? '')
   if (CUA.test(name)) return realPointerUse(bareTool(name), call?.tool_input)

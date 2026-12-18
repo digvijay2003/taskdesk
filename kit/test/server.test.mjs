@@ -10,7 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckserver-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
@@ -208,7 +208,7 @@ test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md
   assert.equal(mode(path.dirname(g)), 0o700)
   const registered = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
   assert.deepEqual(Object.keys(registered).sort(), Object.keys(CONNECTORS).sort())
-  assert.match(registered.linear.headersHelper, /taskdesk' headers linear$/)
+  assert.match(registered.linear.headersHelper, /dreamshift' headers linear$/)
   assert.deepEqual(registered['slack-x'].args.slice(-2), ['run', 'slack-x'])
   assert.doesNotMatch(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), /SECRET-/, 'no key in ~/.claude.json')
   const creds = JSON.parse(fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'))
@@ -306,16 +306,18 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
 
   assert.doesNotMatch(REMOTE.import, /people|TASKDESK_KIT_HOME/)
   const unit = gatewayInstall('td-alice', { port: 7392 })
-  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Taskdesk's own unit; the Mac installs none")
+  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Dreamshift's own unit; the Mac installs none")
   assert.match(unit, /sudo systemctl enable 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /sudo systemctl restart 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /127\.0\.0\.1:7392\/health/)
 })
 
-test("the server's kit is Taskdesk's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
+test("the server's kit is Dreamshift's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
   const { kitPath, SERVER_ADDENDUM } = await import('../lib/export.mjs')
   const home = fs.mkdtempSync(path.join(root, 'clone-'))
-  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \{ echo .*install-server\.sh/)
+  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \[ -x "\$K\/bin\/dreamshift" \] \|\| \{ echo .*install-server\.sh/)
+  // The command's name and its old one (kit/lib/cliname.mjs); a server from before the rename has only the old one.
+  assert.match(REMOTE.kit, /\[ ! -x "\$K\/bin\/dreamshift" \] \|\| ln -sfn "\$K\/bin\/dreamshift" ~\/\.local\/bin\/dreamshift/)
   assert.match(REMOTE.kit, /ln -sfn "\$K\/bin\/taskdesk" ~\/\.local\/bin\/taskdesk/)
   assert.doesNotMatch(REMOTE.kit, /tar |git pull/, 'nothing copied or pulled')
 

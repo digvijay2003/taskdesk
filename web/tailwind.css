@@ -1,4 +1,4 @@
-/* Tailwind v4 with Taskdesk's tokens as its theme (docs/design-system.md). The shared parts in web/components/ui/ are
+/* Tailwind v4 with Dreamshift's tokens as its theme (docs/design-system.md). The shared parts in web/components/ui/ are
    shadcn components; their utility classes read the names below, which all point at web/tokens.css (generated from
    design/tokens.json), so light and dark follow the tokens by themselves.
 
@@ -18,8 +18,8 @@
 @source "./surface.tsx";
 @source "./lib";
 
-/* Dark mode follows the system, like web/tokens.css. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* Dark mode follows <html data-theme> (web/theme.ts: the Appearance choice or the system), like web/tokens.css. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   /* shadcn's names */

@@ -11,7 +11,7 @@ paths:
   - "scripts/parity*.mjs"
 ---
 
-# Full parity across Taskdesk
+# Full parity across Dreamshift
 
 Every person can reach the same action and result on web, desktop (Mac, Windows and Linux), iPhone, iPad and Android. Check the same permissions, filters, state changes, errors, retry, dismissal, undo and navigation. Check compact and wide layouts. A native gesture can replace a shortcut if the action stays reachable. Test the actual screen and the server contract on each client.
 

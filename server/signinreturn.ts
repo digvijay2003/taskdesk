@@ -1,6 +1,6 @@
 // The server's own sign-in address: where a connector's OAuth sign-in (and a Google account's "Sign in again", and
-// OpenRouter's browser sign-in) comes back to, from every device, without the Tailscale app or the Taskdesk network on
-// that device. A small public HTTPS listener on the Taskdesk network's public name (TASKDESK_MESH_CONTROL, the name
+// OpenRouter's browser sign-in) comes back to, from every device, without the Dreamshift network on that
+// device. A small public HTTPS listener on the Dreamshift network's public name (TASKDESK_MESH_CONTROL, the name
 // Headscale has a Let's Encrypt certificate for), on its own port (TASKDESK_SIGNIN_PORT, 8444 by default; 8443 is
 // published pages'), bound like Headscale to the public address (TASKDESK_SIGNIN_ADDR). scripts/server/mesh.sh sets it
 // up: the port in ufw, the env, and a root unit that copies Headscale's certificate for that name to
@@ -17,7 +17,7 @@
 //   GET /pair/<code>                                       a phone code typed by hand (paircodes.ts): the invite
 //                                                          link behind it as JSON, once; wrong tries are limited
 // Everything else is 404: no web UI, no API, and no identity header counts (Tailscale-* headers are dropped).
-// Bound to the browser that started it: Taskdesk hands out https://<name>:<port>/oauth/start/<nonce> instead of the
+// Bound to the browser that started it: Dreamshift hands out https://<name>:<port>/oauth/start/<nonce> instead of the
 // provider's address. That link (single use, 15 min) sets an HttpOnly, Secure, SameSite=Lax cookie for /oauth/ with a
 // secret for this one sign-in and sends the browser on to the provider (or to the Google page). The way back counts
 // only with that cookie: someone else's browser with the provider's link (and their own account) cannot finish it.
@@ -41,11 +41,11 @@ import { takePairCode } from './paircodes.ts';
 
 export const DEFAULT_SIGNIN_PORT = 8444;
 export const DEFAULT_SIGNIN_CERT = '/var/lib/taskdesk-signin/cert.pem';
-const NOT_YOURS = 'This sign-in is not yours or has expired. Start it again in Taskdesk.';
+const NOT_YOURS = 'This sign-in is not yours or has expired. Start it again in Dreamshift.';
 
 export type SigninConfig = { host: string; port: number; addr: string; cert: string };
 
-/** The listener's settings, or why there is none (null: not a server with the Taskdesk network, nothing to say). */
+/** The listener's settings, or why there is none (null: not a server with the Dreamshift network, nothing to say). */
 export function signinConfig(env: NodeJS.ProcessEnv = process.env, server = env.TASKDESK_MODE === 'server'): { config: SigninConfig | null; problem: string | null } {
   const none = { config: null, problem: null };
   if (!server) return none;
@@ -59,7 +59,7 @@ export function signinConfig(env: NodeJS.ProcessEnv = process.env, server = env.
   }
   if (!/^[a-z0-9.-]+$/.test(host)) return none;
   const raw = env.TASKDESK_SIGNIN_PORT?.trim();
-  if (!raw) return { config: null, problem: `The Taskdesk network has no sign-in address yet: run sudo scripts/server/mesh.sh on the server again (it opens port ${DEFAULT_SIGNIN_PORT}/tcp for sign-ins).` };
+  if (!raw) return { config: null, problem: `The Dreamshift network has no sign-in address yet: run sudo scripts/server/mesh.sh on the server again (it opens port ${DEFAULT_SIGNIN_PORT}/tcp for sign-ins).` };
   if (raw === 'off') return { config: null, problem: "The server's own sign-in address is off (TASKDESK_SIGNIN_PORT=off)." };
   const port = Number(raw);
   const own = new Set([443, Number(env.TASKDESK_PORT ?? 5270), Number(env.TASKDESK_MOBILE_PORT ?? 5272)]);
@@ -82,8 +82,8 @@ export function readCert(file: string, host: string, now = Date.now()): LoadedCe
     pem = fs.readFileSync(file, 'utf8');
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return { problem: `no certificate at ${file} yet (mesh.sh copies the Taskdesk network's certificate there once Headscale has one; run sudo scripts/server/mesh.sh again).` };
-    if (code === 'EACCES') return { problem: `Taskdesk may not read ${file} (it must be readable by the group taskdesk; run sudo scripts/server/mesh.sh again).` };
+    if (code === 'ENOENT') return { problem: `no certificate at ${file} yet (mesh.sh copies the Dreamshift network's certificate there once Headscale has one; run sudo scripts/server/mesh.sh again).` };
+    if (code === 'EACCES') return { problem: `Dreamshift may not read ${file} (it must be readable by the group taskdesk; run sudo scripts/server/mesh.sh again).` };
     return { problem: `cannot read ${file} (${code ?? 'error'}).` };
   }
   const parts = splitPem(pem);
@@ -195,7 +195,7 @@ export function browserOwns(req: http.IncomingMessage, key: string, now = Date.n
 }
 const release = (key: string) => owners.delete(key);
 const clearCookie = (key: string) => `${cookieName(key)}=; Path=/oauth/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
-const OTHER_BROWSER = 'This sign-in was started in another browser, or its start link was not opened here. Start it again in Taskdesk and finish it in the same browser.';
+const OTHER_BROWSER = 'This sign-in was started in another browser, or its start link was not opened here. Start it again in Dreamshift and finish it in the same browser.';
 
 // ---- The requests ----
 
@@ -272,7 +272,7 @@ export function signinHandler(cfg: { host: string; port: number }, limit = new R
     }
     void route(cfg, ownHost, url, req, res).catch((e) => {
       console.error('[signin-return]', e instanceof Error ? e.message : e);
-      if (!res.headersSent) send(res, 500, 'The sign-in could not finish. Start it again in Taskdesk.\n');
+      if (!res.headersSent) send(res, 500, 'The sign-in could not finish. Start it again in Dreamshift.\n');
       else res.end();
     });
   };
@@ -290,7 +290,7 @@ async function route(cfg: { host: string; port: number }, ownHost: string, url: 
   if (start) {
     const s = starts.get(start[1]);
     starts.delete(start[1]);
-    if (!s || s.until <= Date.now()) return send(res, 403, 'This sign-in link was used already or has expired. Start it again in Taskdesk.');
+    if (!s || s.until <= Date.now()) return send(res, 403, 'This sign-in link was used already or has expired. Start it again in Dreamshift.');
     owners.set(s.key, { secret: s.secret, until: s.until });
     const maxAge = Math.max(1, Math.round((s.until - Date.now()) / 1000));
     res.writeHead(302, {
@@ -317,7 +317,7 @@ async function route(cfg: { host: string; port: number }, ownHost: string, url: 
     if (!callback) return notFound(res);
     const doc = {
       client_id: `https://${ownHost}/oauth/client-metadata/${encodeURIComponent(person)}/${encodeURIComponent(connector)}.json`,
-      client_name: 'Taskdesk',
+      client_name: 'Dreamshift',
       redirect_uris: [callback],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -327,18 +327,18 @@ async function route(cfg: { host: string; port: number }, ownHost: string, url: 
   }
   if (p === '/oauth/cb/openrouter') {
     const code = url.searchParams.get('code');
-    if (!code || code.length > 4096) return send(res, 400, 'OpenRouter sign-in did not finish. Return to Taskdesk to try again.');
+    if (!code || code.length > 4096) return send(res, 400, 'OpenRouter sign-in did not finish. Return to Dreamshift to try again.');
     const key = `or:${url.searchParams.get('state') ?? ''}`;
     if (!browserOwns(req, key)) return send(res, 403, OTHER_BROWSER);
     const hit = takeOpenRouterByState(ownHost, url.searchParams.get('state'));
     release(key);
-    if (!hit) return send(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Taskdesk.', undefined, { 'set-cookie': clearCookie(key) });
+    if (!hit) return send(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Dreamshift.', undefined, { 'set-cookie': clearCookie(key) });
     const [status, message] = await io.openRouterFinish(hit.person, hit.flow, code);
     return send(res, status, message, undefined, { 'set-cookie': clearCookie(key) });
   }
   if (p.startsWith('/oauth/cb/')) {
     const cb = gatewayCallback(cfg.host, p, url.search, cfg.port);
-    if (!cb) return send(res, 400, 'This is not a sign-in coming back. Start it again in Taskdesk.');
+    if (!cb) return send(res, 400, 'This is not a sign-in coming back. Start it again in Dreamshift.');
     const key = `cb:${url.searchParams.get('state') ?? ''}`;
     if (!browserOwns(req, key)) return send(res, 403, OTHER_BROWSER);
     release(key);
@@ -502,7 +502,7 @@ let configProblem: string | null = null;
 let reachedAt: number | null = null;
 const reachFile = () => path.join(process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk'), 'signin-return.json');
 
-/** Starts the listener when this server has the Taskdesk network and mesh.sh set up its sign-in address. */
+/** Starts the listener when this server has the Dreamshift network and mesh.sh set up its sign-in address. */
 export function startSigninReturn(env: NodeJS.ProcessEnv = process.env): void {
   const { config, problem } = signinConfig(env);
   configProblem = problem;
@@ -542,7 +542,7 @@ export function signinReturnOrigin(): string | null {
   const b = signinReturnBase();
   return b ? `https://${b.host}${b.port === 443 ? '' : `:${b.port}`}` : null;
 }
-/** Why there is no such address on a server that has the Taskdesk network (for the sign-in's error), or null. */
+/** Why there is no such address on a server that has the Dreamshift network (for the sign-in's error), or null. */
 export function signinReturnProblem(): string | null {
   return active ? active.l.problem() : configProblem;
 }

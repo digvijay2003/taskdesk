@@ -1,4 +1,4 @@
-// The desktop app only loads what the service serves, so a fresh app on an old server still shows the old Taskdesk
+// The desktop app only loads what the service serves, so a fresh app on an old server still shows the old Dreamshift
 // (Mac and iPhone words on Windows, missing buttons). A server that is clearly behind tells the person itself in the
 // sidebar (server/serverversion.ts, web/behind.ts); a server older than that check cannot. This module tells those two
 // apart from the app's side: GET /api/version answers on every newer server, so a 404 there means an older one.
@@ -29,13 +29,13 @@ function oldServiceNotice(url, status, body) {
   if (!old) return null;
   if (isLocal(url)) {
     return {
-      message: L('The Taskdesk service on this computer runs an older version than this app.'),
-      detail: L('Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.'),
+      message: L('The Dreamshift service on this computer runs an older version than this app.'),
+      detail: L('Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.'),
       command: null,
     };
   }
   return {
-    message: L('This server runs an older Taskdesk than this app.'),
+    message: L('This server runs an older Dreamshift than this app.'),
     detail:
       L('The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):') +
       '\n\n' +

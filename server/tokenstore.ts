@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
 
-// On a computer (not server mode) the same files live under the data folder: Taskdesk's own vaults (pwstore.ts) run
+// On a computer (not server mode) the same files live under the data folder: Dreamshift's own vaults (pwstore.ts) run
 // there too, for Settings › Passwords and keys › Keys. A Mac keeps a vault's key in the Keychain instead (vaultKeychain below).
 export const secretsDir = () =>
   process.env.TASKDESK_SECRETS_DIR || (process.env.TASKDESK_MODE === 'server' ? '/srv/taskdesk/secrets' : path.join(process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk'), 'secrets'));
@@ -89,7 +89,7 @@ export function writeToken(accountId: string, token: string) {
 export const deleteToken = (accountId: string) => SAFE_ID.test(accountId) && removeSecret(tokenFile(accountId));
 
 // A full Claude login (claudelogin.ts): the refresh token and the scopes next to the account's access token, which
-// stays in <accountId>.token, so everything that reads a token works unchanged. Only Taskdesk renews it.
+// stays in <accountId>.token, so everything that reads a token works unchanged. Only Dreamshift renews it.
 //   <TASKDESK_SECRETS_DIR>/claude/<accountId>.login   {"refreshToken","expiresAt","scopes"}
 export type FullLogin = { refreshToken: string; expiresAt: number; scopes: string[]; refreshTokenExpiresAt?: number | null };
 const loginFile = (accountId: string) => {
@@ -434,7 +434,7 @@ export const readLoginToken = (person: string, slug: string): string | null => {
 };
 export function writeLoginToken(person: string, slug: string, token: string) {
   const t = token.trim();
-  if (!isLoginToken(t)) throw new Error('That is not a token of a password manager Taskdesk reads.');
+  if (!isLoginToken(t)) throw new Error('That is not a token of a password manager Dreamshift reads.');
   if (vaultKeychain()) {
     // -U replaces an item there; the value goes in as hex (never cut, never shown in a process list as text).
     if (keychain(['add-generic-password', '-U', '-s', VAULT_SERVICE, '-a', keychainAccount(person, slug), '-X', Buffer.from(t, 'utf8').toString('hex')]) === null) throw new Error('The Keychain refused the vault key.');

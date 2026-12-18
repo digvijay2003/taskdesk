@@ -21,6 +21,8 @@ import { runAs } from './runas.ts';
 import { capOutput } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
+import { personZone } from './cronzone.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -45,6 +47,8 @@ export type LinearNode = {
   team: { key: string; name: string };
   labels: { nodes: { name: string; color?: string | null; parent?: { name: string } | null }[] };
   assignee?: { email?: string | null; name?: string | null } | null;
+  /** In Linear's trash (deleted there): its state still says what it was before. */
+  trashed?: boolean | null;
 };
 
 /** Linear's state → ours: a started state named like "review" is In review. */
@@ -72,7 +76,7 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
     return name;
   });
   const assignee = n.assignee?.email ? personOf(n.assignee.email) : null;
-  const status = statusOf(n.state);
+  const status = n.trashed ? 'canceled' : statusOf(n.state);
   return {
     ext: { linear: n.id, url: n.url },
     key: n.identifier,
@@ -90,10 +94,14 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
   };
 }
 
-const FIELDS = 'id identifier title description priority dueDate url createdAt state { name type } team { key name } labels { nodes { name color parent { name } } } assignee { email name }';
+const FIELDS = 'id identifier title description priority dueDate url createdAt state { name type } team { key name } labels { nodes { name color parent { name } } } assignee { email name } trashed';
 const QUERY = `query($after: String, $teams: [String!]) { issues(first: 100, after: $after, filter: { state: { type: { nin: ["completed", "canceled"] } }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } pageInfo { hasNextPage endCursor } } }`;
-const QUERY_ALL = QUERY.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
-const QUERY_IDS = `query($ids: [ID!]) { issues(first: 100, filter: { id: { in: $ids } }) { nodes { ${FIELDS} } } }`;
+const allTeams = (query: string) => query.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
+const QUERY_ALL = allTeams(QUERY);
+// With the archived ones: Linear archives a done issue after a while and a deleted one at once (its trash), and lists
+// neither without includeArchived, so they would stay open here for good.
+const QUERY_IDS = `query($ids: [ID!], $teams: [String!]) { issues(first: 100, includeArchived: true, filter: { id: { in: $ids }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } } }`;
+const QUERY_IDS_ALL = allTeams(QUERY_IDS);
 
 /** The Linear key this person imports with: their own (LINEAR_API_KEY in their Keys), else the server's. */
 export function linearKeyFor(person: string | null): { key: string; own: boolean } | null {
@@ -123,37 +131,38 @@ export async function linearTeams(key: string): Promise<{ key: string; name: str
   return d.teams.nodes.map((t) => ({ key: t.key, name: t.name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** A person for an email: on a shared server by their logins or git email; alone, everyone is "me". */
+/** A person for an email: on a shared server by their git email; alone, everyone is "me". */
 function personByEmail(): (email: string) => string | null {
   if (!isMultiplayer()) return () => 'me';
   const people = listPeople();
   return (email) => {
     const e = email.toLowerCase();
-    return people.find((p) => p.logins.some((l) => l.toLowerCase() === e) || p.git.email.toLowerCase() === e)?.id ?? null;
+    return people.find((p) => p.git.email.toLowerCase() === e)?.id ?? null;
   };
 }
 
 export async function importLinear(person: string | null, key: string, teams?: string[]): Promise<ImportResult> {
   const nodes: LinearNode[] = [];
+  const selection = teams?.length ? { teams } : undefined;
   let after: string | null = null;
   // To the last page, however many: a run that stopped early would stop at the same issue every time.
   const read = new Set<string | null>();
   for (;;) {
     read.add(after);
     type Page = { issues: { nodes: LinearNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
-    const d: Page = await linear<Page>(key, teams?.length ? QUERY : QUERY_ALL, { after, ...(teams?.length ? { teams } : {}) });
+    const d: Page = await linear<Page>(key, selection ? QUERY : QUERY_ALL, { after, ...selection });
     nodes.push(...d.issues.nodes);
     if (!d.issues.pageInfo.hasNextPage) break;
     after = d.issues.pageInfo.endCursor;
     // More to come, but from no new place: never ask for the same page forever.
     if (read.has(after)) throw new Error('Linear stopped sending the list of issues partway. Nothing was imported; try again.');
   }
-  // Imported before and still open here, but not in the open list now: closed (or moved) there. Ask for their state.
+  // The missing ids also include every team left unchecked. Keep the team filter when asking about closed issues.
   const open = new Set(nodes.map((n) => n.id));
   const gone = openImported(person, 'linear').map((e) => e.linear!).filter((id) => !open.has(id));
   for (let i = 0; i < gone.length && i < 1000; i += 100) {
-    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, QUERY_IDS, { ids: gone.slice(i, i + 100) });
-    nodes.push(...d.issues.nodes);
+    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, selection ? QUERY_IDS : QUERY_IDS_ALL, { ids: gone.slice(i, i + 100), ...selection });
+    nodes.push(...d.issues.nodes.filter((n) => !selection || selection.teams.includes(n.team.key)));
   }
   const personOf = personByEmail();
   return importIssues(person, nodes.map((n) => fromLinear(n, personOf)));
@@ -205,7 +214,7 @@ export function fromGithub(repo: string, g: GithubIssue, personOf: (login: strin
     priority: priorityFromLabels(labels),
     labels,
     labelColors,
-    group: { name, key: keyFrom(name) },
+    group: { name, key: keyFrom(name), generatedKey: true },
     assignee,
     ...(g.due ? { due: g.due.slice(0, 10) } : {}),
     at: Date.parse(g.created) || Date.now(),
@@ -253,9 +262,10 @@ const lines = <T>(out: string): T[] =>
     .filter(Boolean)
     .map((l) => JSON.parse(l) as T);
 
-/** The repositories the person's GitHub login can read, most recently pushed first (the repo picker). */
+/** The repositories the person's GitHub login can read, most recently pushed first (the repo picker): every page, as
+ *  a login in an organization often sees more than 100. */
 export async function githubRepos(person: Person | undefined): Promise<{ name: string; private: boolean; open: number }[]> {
-  const out = await ghApi(person, ['user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', '--jq', '.[] | select(.has_issues) | {name: .full_name, private, open: .open_issues_count}']);
+  const out = await ghApi(person, ['--paginate', 'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', '--jq', '.[] | select(.has_issues) | {name: .full_name, private, open: .open_issues_count}']);
   return lines<{ name: string; private: boolean; open: number }>(out);
 }
 
@@ -300,11 +310,14 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 
 // ---------- CSV ----------
 
-/** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. */
+/** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. A header with none of them is a
+ * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
   const t = text.replace(/^﻿/, '');
-  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length);
-  const sep = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0][0];
+  // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
+  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
+  const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
+  const sep = parts > 1 ? best : null;
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -396,15 +409,33 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y < 100 ? 2000 + y : y}-${pad(m)}-${pad(d)}` : null);
 
-/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026, German 16.12.2026, "Dec 16, 2026". */
-export function csvDate(s: string): string | null {
+const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/;
+
+/** Whether a column's d/d/yyyy dates put the day first (UK, Europe, India: 16/12/2026) rather than the month (US):
+ *  one date whose first number cannot be a month, and none whose second one cannot, as a spreadsheet decides. */
+export function dayFirstDates(cells: string[]): boolean {
+  const slash = cells.map((c) => SLASH_DATE.exec(c.trim())).filter((m) => m !== null);
+  return slash.some((m) => +m[1] > 12) && !slash.some((m) => +m[2] > 12);
+}
+
+/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
+ *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
+ *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
+ *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
+export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
   const v = s.trim();
+  if (/^\d{10}(?:\d{3})?$/.test(v)) {
+    // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
+    // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
+    const d = new Date(wallOf(v.length === 10 ? +v * 1000 : +v, tz ?? undefined));
+    return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
   if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(v);
-  if (m) return ymd(+m[3], +m[1], +m[2]);
+  m = SLASH_DATE.exec(v);
+  if (m) return dayFirst ? ymd(+m[3], +m[2], +m[1]) : ymd(+m[3], +m[1], +m[2]);
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);
   if (m) return ymd(+m[3], +m[2], +m[1]);
   const t = Date.parse(v);
@@ -417,26 +448,31 @@ export function csvDate(s: string): string | null {
 
 const KEY_LIKE = /^([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})$/;
 
-/** A person for an assignee cell (email, login or name); alone, anyone named is "me". */
+/** A person for an assignee cell (email, name or id); alone, anyone named is "me". */
 function personByCell(): (cell: string) => string | null {
   if (!isMultiplayer()) return (c) => (c.trim() ? 'me' : null);
   const people = listPeople();
   return (cell) => {
     for (const part of cell.split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
-      const p = people.find((x) => x.logins.some((l) => l.toLowerCase() === part) || x.git.email.toLowerCase() === part || x.name.toLowerCase() === part || x.id === part);
+      const p = people.find((x) => x.git.email.toLowerCase() === part || x.name.toLowerCase() === part || x.id === part);
       if (p) return p.id;
     }
     return null;
   };
 }
 
-/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project. */
-export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell()): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
+/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
+ *  person's time zone, for Unix times (csvDate). */
+export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
   const [header = [], ...body] = rows;
   const col = csvColumns(header);
   const columns = Object.fromEntries(Object.entries(col).map(([f, at]) => [f, [...new Set(at!.map((i) => header[i].trim()))].join(', ')])) as Partial<Record<CsvField, string>>;
   if (col.title === undefined) return { items: [], columns };
   const cell = (r: string[], f: CsvField) => (col[f] ? (r[col[f]![0]] ?? '').trim() : '');
+  // Each date column reads its d/d/yyyy dates in one order, the one its cells show.
+  const dayFirst = (f: CsvField) => dayFirstDates(body.map((r) => cell(r, f)));
+  const dueDayFirst = dayFirst('due');
+  const createdDayFirst = dayFirst('created');
   const fileGroup = name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'Imported';
   const items: ImportedIssue[] = [];
   for (const r of body) {
@@ -451,8 +487,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const assignee = personOf(cell(r, 'assignee'));
     if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => (r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
-    const due = csvDate(cell(r, 'due'));
-    const created = csvDate(cell(r, 'created'));
+    const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
+    const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
     // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
@@ -466,7 +502,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       status,
       priority: csvPriority(cell(r, 'priority')),
       labels,
-      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName) },
+      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName), generatedKey: !key },
       assignee,
       ...(due ? { due } : {}),
       at: created ? Date.parse(`${created}T12:00:00Z`) : Date.now(),
@@ -478,8 +514,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
 export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
-export function previewCsv(text: string, name: string): CsvPreview {
-  const { items, columns } = fromCsv(parseCsv(text), name);
+export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
+  const { items, columns } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   const open = items.filter((x) => x.status !== 'done' && x.status !== 'canceled');
   return {
     columns,
@@ -491,7 +527,7 @@ export function previewCsv(text: string, name: string): CsvPreview {
 }
 
 export function importCsv(person: string | null, text: string, name: string): ImportResult {
-  const { items } = fromCsv(parseCsv(text), name);
+  const { items } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   if (!items.length) throw new Error('No to-dos found: the file needs a header row with a title column (Summary, Title, Name, Task name or Card name).');
   return importIssues(person, items);
 }

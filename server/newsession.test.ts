@@ -15,6 +15,8 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const { transcript, unseenConversation } = await import('./runner.ts');
+const { callApi } = await import('./tools.ts');
+const { LOCAL_CTX } = await import('./ctx.ts');
 
 const task = (title: string) => store.createTask({ prompt: title, cwd: dir, model: 'opus', title });
 
@@ -30,6 +32,19 @@ test('a long transcript keeps the newest part and the first message of the perso
   assert.match(out, /\n…\n/);
   // Short enough: as it was.
   assert.ok(!transcript(t.id, 1_000_000).includes('…'));
+});
+
+test('a long transcript after a compaction keeps the summary, also with a message of the person after it', () => {
+  const t = task('Compacted');
+  store.addEvent(t.id, { kind: 'user', text: 'GOAL: move the shop to the new payment API.', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'compact', before: 160000, after: 9000, trigger: 'auto', summary: 'The goal is the payment API. Never touch the live keys.' });
+  store.addEvent(t.id, { kind: 'user', text: 'ok go on', by: 'person', mode: 'continue' });
+  for (let i = 0; i < 200; i++) store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: `step ${i} ${'x'.repeat(80)}`, input: '' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'NEWEST' });
+  const out = transcript(t.id, 4000);
+  assert.ok(out.length <= 4100, `short: ${out.length}`);
+  assert.ok(out.startsWith('[Conversation summary before compaction]\nThe goal is the payment API. Never touch the live keys.\n…\n'), out.slice(0, 200));
+  assert.ok(out.endsWith('[agent] NEWEST'));
 });
 
 test('a first turn that never ran: the next turn on another provider hears the first message', () => {
@@ -49,4 +64,44 @@ test('a first turn that never ran: the next turn on another provider hears the f
   // Rewound to the start: the hidden events are gone for the new session too.
   store.patchEvent(t.id, first.id, { hidden: true });
   assert.equal(unseenConversation(t.id, [sw.id], 'Continue'), '');
+});
+
+test('after /clear a new session hears nothing from before it', async () => {
+  const t = task('Cleared');
+  store.updateTask(t.id, { sessionId: 'old' });
+  store.addEvent(t.id, { kind: 'user', text: 'Plan the PARSNIP launch', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Okay.' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/clear`, {})).status, 200);
+  const next = store.addEvent(t.id, { kind: 'user', text: 'What is 2 + 2?', by: 'person', mode: 'continue' });
+  assert.equal(unseenConversation(t.id, [next.id], 'What is 2 + 2?'), '');
+});
+
+test('/clear after a rewind reset the session: the next session hears nothing from before it', async () => {
+  const t = task('Rewound');
+  store.addEvent(t.id, { kind: 'user', text: 'Plan the PARSNIP launch', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Okay.' });
+  // What a rewind leaves on an engine without native checkpoints (runner.ts doRewind).
+  store.updateTask(t.id, { sessionId: null, sessionProvider: null, lostSession: true });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/clear`, {});
+  assert.notEqual((r.body as { already?: boolean }).already, true, 'the app says "This chat has no conversation yet."');
+  assert.ok(!store.getTask(t.id)!.lostSession, 'the next turn hands the conversation over as a lost session');
+  const next = store.addEvent(t.id, { kind: 'user', text: 'What is 2 + 2?', by: 'person', mode: 'continue' });
+  assert.equal(unseenConversation(t.id, [next.id], 'What is 2 + 2?'), '');
+});
+
+test('a fork without a session copy hands the conversation over once', async () => {
+  // No session to copy (a shared server, another place, Antigravity, ACP agents, a loop session after a compaction):
+  // the fork's first turn starts a new session, and only runTurn's new-session handover gives it the conversation.
+  const t = store.createTask({ prompt: 'Plan the PARSNIP launch', cwd: dir, model: 'opus', title: 'Launch' });
+  store.addEvent(t.id, { kind: 'user', text: 'Plan the PARSNIP launch', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Here is the PARSNIP plan.' });
+  const at = store.addEvent(t.id, { kind: 'user', text: 'Now the budget', by: 'person', mode: 'continue' });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/fork`, { eventId: at.id });
+  assert.equal(r.status, 200);
+  const fork = (r.body as { newTaskId: string }).newTaskId;
+  const f = store.getTask(fork)!;
+  assert.equal(f.sessionId ?? null, null, 'no session copy');
+  const next = store.addEvent(fork, { kind: 'user', text: 'Now the budget, in euros', by: 'person', mode: 'continue' });
+  const copies = [...(f.notes ?? []), unseenConversation(fork, [next.id], 'Now the budget, in euros')].filter((x) => x.includes('Here is the PARSNIP plan.')).length;
+  assert.equal(copies, 1, `the conversation goes ${copies} times into the fork's first message`);
 });

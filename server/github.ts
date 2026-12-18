@@ -1,12 +1,12 @@
 // The GitHub step of the setup checklist (setupitems.ts `github`): which GitHub login the agents use (`gh`, the
-// GitHub CLI), the command that signs it in from the app's terminal (a device code through Taskdesk's GitHub App: the
+// GitHub CLI), the command that signs it in from the app's terminal (a device code through Dreamshift's GitHub App: the
 // person opens github.com/login/device on any device, then picks the repositories), and the renewal of its 8-hour
 // tokens. Multiplayer: `gh` runs as the person, with their own login in their home.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanEnv } from './env.ts';
+import { kitBin, kitCommandLine, kitDir } from './kitcmd.ts';
 import { GH_OUT_CAP, capOutput } from './capout.ts';
 import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
@@ -15,23 +15,21 @@ import { kitJson, kitText } from './kit.ts';
 import { INSTALL_URL, appFor, appProblem, ghCliFor, installUrl, loadToken, logout, setApp } from '../kit/lib/github.mjs';
 import { isMultiplayer, listPeople } from './people.ts';
 
-/** Where the kit is (its `taskdesk` command): on a server the copy every person can run, else this checkout's. */
-export const kitDir = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
-
-/** What the terminal runs: the sign-in through Taskdesk's own GitHub App ("Taskdesk Agents", `kit/lib/github.mjs`).
+/** What the terminal runs: the sign-in through Dreamshift's own GitHub App ("Dreamshift Agents", `kit/lib/github.mjs`).
  *  It prints a one-time code and github.com/login/device (web/tourSignIn.ts finds both), waits for the approval, hands
  *  the token to `gh` and git's credential helper, then asks the person to pick the repositories on GitHub. Unlike the
  *  GitHub CLI's own login (`repo`: every repository the person can reach, plus `read:org` and `gist`), the token only
  *  reaches the repositories picked at the app's installation, with the app's permissions. The tour opens
- *  github.com/login/device in the person's own browser (web/api.ts `githubLogin`). */
-export const ghLoginCommand = () => `'${kitDir()}/bin/taskdesk' github login`;
+ *  github.com/login/device in the person's own browser (web/api.ts `githubLogin`). A shell command line, so it goes
+ *  through `kitCommandLine` (kitcmd.ts: node runs the kit on Windows, where cmd.exe has no shebang). */
+export const ghLoginCommand = () => kitCommandLine('github login');
 /** The same for an agent's card: `taskdesk` is on the PATH of every session. */
 export const GH_LOGIN_CARD = 'taskdesk github login';
-/** Where the person changes which repositories Taskdesk may use, with Taskdesk Agents (the default app; a person's own
+/** Where the person changes which repositories Dreamshift may use, with Dreamshift Agents (the default app; a person's own
  *  app has its own page, `githubApp().installUrl`). */
 export const GH_REPOS_URL = INSTALL_URL;
 
-/** The GitHub App a person's sign-in uses: Taskdesk Agents, or their own (`taskdesk github app`, kit/lib/github.mjs). */
+/** The GitHub App a person's sign-in uses: Dreamshift Agents, or their own (`taskdesk github app`, kit/lib/github.mjs). */
 export type GithubApp = { slug: string; clientId: string; own: boolean; installUrl: string; signedIn: boolean; changed?: boolean; signedOut?: boolean };
 
 /** The person's GitHub App, read by the kit as the person (multiplayer) or in process (one person: the same files). */
@@ -41,7 +39,7 @@ export async function githubApp(person: Person | undefined): Promise<GithubApp> 
   return { slug: app.slug, clientId: app.clientId, own: app.own, installUrl: installUrl(app), signedIn: !!loadToken() };
 }
 
-/** Sets the person's own GitHub App (`null`: back to Taskdesk Agents). Another app than the token's signs the person
+/** Sets the person's own GitHub App (`null`: back to Dreamshift Agents). Another app than the token's signs the person
  *  out (the kit drops the token; a refresh token never goes to another client ID). Throws with the kit's words for a
  *  slug or client ID that is not valid. */
 export async function setGithubApp(person: Person | undefined, app: { slug: string; clientId: string } | null): Promise<GithubApp> {
@@ -162,7 +160,7 @@ async function refreshOne(person: Person | undefined): Promise<void> {
     const out = person
       ? await kitText(person, refreshArgs())
       : await new Promise<string>((resolve, reject) =>
-          execFile(process.execPath, [path.join(kitDir(), 'bin', 'taskdesk'), ...refreshArgs()], { env: cleanEnv(), timeout: 60_000 }, (err, stdout) => (err && err.code !== 2 ? reject(err) : resolve(String(stdout)))));
+          execFile(process.execPath, [kitBin(), ...refreshArgs()], { env: cleanEnv(), timeout: 60_000 }, (err, stdout) => (err && err.code !== 2 ? reject(err) : resolve(String(stdout)))));
     if (/renewed|ended/.test(out)) forgetGithubLogin(person);
   } catch (e) {
     console.error(`[github] refresh${person ? ` for ${person.id}` : ''}: ${(e as Error).message.slice(0, 200)}`);

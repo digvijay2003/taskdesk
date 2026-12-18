@@ -471,7 +471,7 @@ export function wrapperRefusal(stderr: string): string | null {
 
 /**
  * A turn's error with the wrapper's reason in it. The Agent SDK only says "Claude Code process exited with code 2":
- * without the reason the person sees a bare crash, Taskdesk retries it (the same refusal again) and offers a bug
+ * without the reason the person sees a bare crash, Dreamshift retries it (the same refusal again) and offers a bug
  * report that says nothing. With it the error names the cause and is not retried (crashRetryDelay).
  */
 export const wrapperExit = (error: string) => /^Claude Code process exited with code 2\.?$/.test(error.trim());

@@ -23,7 +23,7 @@ export const envOf = c => Object.fromEntries(
 /** Microsoft (ms365 recipe): the server's own device-code login, into a staged token cache before verification. */
 async function deviceLogin(name, c, { cachePath, selectedPath, onChild } = {}) {
   const env = envOf(c)
-  // A new sign-in goes through Taskdesk's own Entra app (lib/msclient.mjs) unless the connector names its own.
+  // A new sign-in goes through Dreamshift's own Entra app (lib/msclient.mjs) unless the connector names its own.
   const ms = ms365Pin(c, env, { fresh: true })
   if (ms) env.MS365_MCP_CLIENT_ID = ms
   if (cachePath) env.MS365_MCP_TOKEN_CACHE_PATH = cachePath
@@ -116,7 +116,7 @@ function checkGoogleAccount(dir, email) {
   if (!other) return
   const actual = other.slice(0, -5)
   const known = Object.values(loadConnectors()).some(c => googleAccount(c) && emailOf(c) === actual)
-  const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Taskdesk.'
+  const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Dreamshift.'
   throw new Error(`Google returned ${actual} instead of ${email}. ${action}`)
 }
 
@@ -132,7 +132,7 @@ function checkMs365Account(cachePath, selectedPath, expected) {
   const actual = fromCache || String(sel?.username ?? sel?.account?.username ?? '').trim()
   if (!actual) throw new Error(`Microsoft did not save a sign-in for ${want}.`)
   const known = Object.values(loadConnectors()).some(o => ms365Account(o) && ms365EmailOf(o)?.trim().toLowerCase() === actual.toLowerCase())
-  const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Taskdesk.'
+  const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Dreamshift.'
   throw new Error(`Microsoft returned ${actual} instead of ${want}. ${action}`)
 }
 

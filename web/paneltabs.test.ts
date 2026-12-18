@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, instanceFor, instId, instKey, instOf, isNarrow, newTab, nextInstance, openTab, splitKey, toolOf, panelMode, readAll, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
+import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, instanceFor, instId, instKey, instOf, isNarrow, moveTab, newTab, nextInstance, openTab, reorderTabs, splitKey, tabDropIndex, toolOf, panelMode, readAll, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
 
 const all = () => true;
 
@@ -161,4 +161,41 @@ test('the Side chat tool has one tab only: "+" focuses it, never a second one; a
   const read = readAll(JSON.stringify([['t1', { tabs: ['chat', 'chat~2', 'files'], active: 'chat~2' }]]));
   assert.deepEqual(read.get('t1')?.tabs, ['chat', 'files']);
   assert.equal(read.get('t1')?.active, 'files');
+});
+
+test('reorderTabs: keeps active and open, preserves hidden tabs, includes extra tabs, no-op returns same ref', () => {
+  const s: PanelTabs = { tabs: ['local-browser', 'local-browser~2', 'files'], active: 'local-browser~2', open: true };
+  // No-op returns exact same object reference.
+  assert.equal(reorderTabs(s, ['local-browser', 'local-browser~2', 'files']), s);
+  // Reordering changes only tabs order.
+  const r = reorderTabs(s, ['files', 'local-browser', 'local-browser~2']);
+  assert.deepEqual(r, { tabs: ['files', 'local-browser', 'local-browser~2'], active: 'local-browser~2', open: true });
+  // Hidden tabs not present in visible order are preserved at the end.
+  const withHidden: PanelTabs = { tabs: ['local-browser', 'terminal', 'files'], active: 'files', open: true };
+  assert.deepEqual(reorderTabs(withHidden, ['files', 'local-browser']).tabs, ['files', 'local-browser', 'terminal']);
+  // Extra visible tabs (e.g. docked browser) get persisted at their dragged position.
+  assert.deepEqual(reorderTabs(s, ['browser', 'local-browser', 'local-browser~2', 'files']).tabs, ['browser', 'local-browser', 'local-browser~2', 'files']);
+  // Duplicates in order are ignored.
+  assert.deepEqual(reorderTabs(s, ['files', 'files', 'local-browser', 'local-browser~2']).tabs, ['files', 'local-browser', 'local-browser~2']);
+});
+
+test('moveTab and tabDropIndex: variable-width tabs switch at each neighbour midpoint without jitter', () => {
+  assert.deepEqual(moveTab(['local-browser', 'files', 'local-browser~2'], 0, 2), ['files', 'local-browser~2', 'local-browser']);
+  assert.equal(moveTab(['local-browser', 'files'], 0, 0).length, 2);
+  // Wide tab (180px) next to narrow tab (60px), gap 2px.
+  const slots = [{ x: 0, w: 180 }, { x: 182, w: 60 }];
+  // Moving tab 0 right: threshold is half of tab 1's width + half gap = 31px.
+  assert.equal(tabDropIndex(slots, 0, 0), 0);
+  assert.equal(tabDropIndex(slots, 0, 30), 0);
+  assert.equal(tabDropIndex(slots, 0, 32), 1);
+  // Moving tab 1 left: threshold is half of tab 0's width + half gap = 91px.
+  assert.equal(tabDropIndex(slots, 1, 0), 1);
+  assert.equal(tabDropIndex(slots, 1, -90), 1);
+  assert.equal(tabDropIndex(slots, 1, -92), 0);
+  // Three tabs of varying widths: [100, 60, 140], gap 2px.
+  const three = [{ x: 0, w: 100 }, { x: 102, w: 60 }, { x: 164, w: 140 }];
+  assert.equal(tabDropIndex(three, 0, 30), 0);
+  assert.equal(tabDropIndex(three, 0, 32), 1);
+  assert.equal(tabDropIndex(three, 0, 132), 1);
+  assert.equal(tabDropIndex(three, 0, 134), 2);
 });

@@ -30,7 +30,7 @@ struct WhatsAppStatus: Decodable, Equatable {
     var code: String?
     var error: String?
 }
-/// GET /api/channels/<id>: a messenger's state; `bot` the account Taskdesk writes as, `code`/`link`/`until` only right
+/// GET /api/channels/<id>: a messenger's state; `bot` the account Dreamshift writes as, `code`/`link`/`until` only right
 /// after a link request.
 struct ChannelStatus: Decodable, Equatable {
     var available: Bool
@@ -217,7 +217,7 @@ struct WhatsAppView: View {
                 Section {
                     LabeledContent(tr("State")) { Text(s.text).foregroundStyle(s.ok ? Palette.live : s.bad ? Color.red : .secondary) }
                 } footer: {
-                    Text(tr("Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your chats.") + " " + tr("Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.") + " " + tr("Voice notes work (Taskdesk writes them down), and so do photos and files."))
+                    Text(tr("Give Dreamshift a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your chats.") + " " + tr("Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.") + " " + tr("Voice notes work (Dreamshift writes them down), and so do photos and files."))
                 }
                 AssistantNote()
                 if let line = st.line {
@@ -243,7 +243,7 @@ struct WhatsAppView: View {
                 Section {
                     LabeledContent(tr("Agent's folder for this chat")) { Text(st.notes).font(.caption.monospaced()).multilineTextAlignment(.trailing) }
                 } header: { Text(tr("Privacy")) } footer: {
-                    Text(tr("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with {env}.", ["env": "TASKDESK_WHATSAPP=off"]))
+                    Text(tr("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Dreamshift's data folder. An admin turns WhatsApp off for the whole server with {env}.", ["env": "TASKDESK_WHATSAPP=off"]))
                 }
             } else if error == nil {
                 Section { SkeletonRows(count: 3) }
@@ -254,7 +254,7 @@ struct WhatsAppView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .onReceive(timer) { _ in if st?.state == "linking" || st?.state == "connecting" { Task { await load() } } }
-        .confirmationDialog(tr("Unlink WhatsApp? Taskdesk logs out as a linked device of that number. Link it again any time."), isPresented: $confirmUnlink, titleVisibility: .visible) {
+        .confirmationDialog(tr("Unlink WhatsApp? Dreamshift logs out as a linked device of that number. Link it again any time."), isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button(tr("Unlink"), role: .destructive) { Task { await run({ try await $0.whatsappUnlink() }, done: tr("WhatsApp unlinked.")) } }
         }
     }
@@ -268,7 +268,7 @@ struct WhatsAppView: View {
                     .disabled(busy || mine.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         } header: { Text(tr("Step 1: Your own WhatsApp number")) } footer: {
-            Text(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Taskdesk."))
+            Text(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Dreamshift."))
         }
     }
 
@@ -277,7 +277,7 @@ struct WhatsAppView: View {
         let own = st.allow.map { "+" + $0 }.joined(separator: ", ")
         let linking = st.state == "linking"
         Section {
-            Text(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Taskdesk needs a WhatsApp account of its own, with a second number.", ["number": own]))
+            Text(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Dreamshift needs a WhatsApp account of its own, with a second number.", ["number": own]))
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array([
                     tr("Get a second number: a second SIM, an eSIM or a prepaid number."),
@@ -294,7 +294,7 @@ struct WhatsAppView: View {
             Toggle(tr("I set up a second WhatsApp with another number, not {number}", ["number": own]), isOn: Binding(get: { second || linking }, set: { second = $0 }))
                 .disabled(linking)
             if !second, !linking, let e = st.error { Text(e).foregroundStyle(.red) }
-        } header: { Text(tr("Step 2: A second WhatsApp for Taskdesk")) }
+        } header: { Text(tr("Step 2: A second WhatsApp for Dreamshift")) }
     }
 
     /// Step 3 (web): link the second WhatsApp, by QR code or a code for its number.
@@ -333,7 +333,7 @@ struct WhatsAppView: View {
             }
             if let e = st.error { Text(e).foregroundStyle(.red) }
         } header: { Text(tr("Step 3: Link the second WhatsApp")) } footer: {
-            Text(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
+            Text(tr("Dreamshift shows up on the phone as a linked device (like WhatsApp Web), named “Dreamshift”. You can remove it there any time: Settings › Linked devices."))
         }
     }
 
@@ -474,7 +474,7 @@ enum Messengers {
                 intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [MessengerSpec.Key(name: "app", label: "App-level token", placeholder: "xapp-1-…"), MessengerSpec.Key(name: "bot", label: "Bot token", placeholder: "xoxb-…")], // i18n-ignore: tr() where shown
                 keySteps: { st in [
-                    tr("{link} in Slack: pick your workspace, then Next and Create.", ["link": st.manifest.map { "[" + tr("Create the Taskdesk app") + "](" + $0 + ")" } ?? tr("Create the Taskdesk app")]),
+                    tr("{link} in Slack: pick your workspace, then Next and Create.", ["link": st.manifest.map { "[" + tr("Create the Dreamshift app") + "](" + $0 + ")" } ?? tr("Create the Dreamshift app")]),
                     tr("Basic Information › App-Level Tokens › {generate}: any name, add the scope {scope}, Generate. Paste the {prefix} token below.", ["generate": "**Generate Token and Scopes**", "scope": "`connections:write`", "prefix": "`xapp-`"]),
                     tr("Install App › {install} › Allow. Paste the Bot User OAuth Token ({prefix}) below.", ["install": "**Install to your workspace**", "prefix": "`xoxb-`"]),
                 ] },
@@ -489,7 +489,7 @@ enum Messengers {
                 intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [MessengerSpec.Key(name: "token", label: "Bot token", placeholder: "MTA…")], // i18n-ignore: tr() where shown
                 keySteps: { _ in [
-                    tr("Open the {portal} and make a {app} (any name, e.g. Taskdesk).", ["portal": "[" + tr("Discord developer portal") + "](https://discord.com/developers/applications?new_application=true)", "app": "**New Application**"]),
+                    tr("Open the {portal} and make a {app} (any name, e.g. Dreamshift).", ["portal": "[" + tr("Discord developer portal") + "](https://discord.com/developers/applications?new_application=true)", "app": "**New Application**"]),
                     tr("Bot › turn off {public}, then {reset} › Copy, and paste it below.", ["public": "**Public Bot**", "reset": "**Reset Token**"]),
                 ] },
                 linkTaps: false,
@@ -503,7 +503,7 @@ enum Messengers {
                 intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [
                     MessengerSpec.Key(name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true), // i18n-ignore: tr() where shown
-                    MessengerSpec.Key(name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk"), // i18n-ignore: tr() where shown
+                    MessengerSpec.Key(name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Dreamshift"), // i18n-ignore: tr() where shown
                     MessengerSpec.Key(name: "imapHost", label: "IMAP server", placeholder: "Optional: imap.example.com", text: true, optional: true, tip: "Only for other providers (Gmail, iCloud, Fastmail, Yahoo, GMX and web.de need none); host or host:port"), // i18n-ignore: tr() where shown
                     MessengerSpec.Key(name: "smtpHost", label: "SMTP server", placeholder: "Optional: smtp.example.com", text: true, optional: true, tip: "Only for other providers; host or host:port (465 by default)"), // i18n-ignore: tr() where shown
                 ],
@@ -563,7 +563,7 @@ struct MessengerView: View {
                 Section {
                     LabeledContent(tr("State")) { Text(state.text).foregroundStyle(state.ok ? Palette.live : state.bad ? Color.red : .secondary) }
                 } footer: {
-                    md(tr(spec.intro) + " " + (spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")) + " " + (spec.points.map { tr($0) } ?? tr("Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons.")) + " " + tr("Commands: {list}.", ["list": spec.commands]))
+                    md(tr(spec.intro) + " " + (spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")) + " " + (spec.points.map { tr($0) } ?? tr("Voice notes work (Dreamshift writes them down), and so do photos and files. Questions come with buttons.")) + " " + tr("Commands: {list}.", ["list": spec.commands]))
                 }
                 AssistantNote(mail: spec.email)
                 if st.bot == nil { connectSection(st) } else { botSection(st) }
@@ -585,7 +585,7 @@ struct MessengerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .onReceive(timer) { _ in if let st, st.code != nil || (st.bot != nil && st.state == "connecting") { Task { await load(poll: true) } } }
-        .confirmationDialog(tr("Disconnect {name}? Taskdesk forgets {what} and who may write. Connect it again any time.", ["name": name, "what": kind == "mailbox" ? tr("the mailbox's app password") : kind == "app" ? tr("the app's token") : tr("the bot's token")]), isPresented: $confirmUnlink, titleVisibility: .visible) {
+        .confirmationDialog(tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", ["name": name, "what": kind == "mailbox" ? tr("the mailbox's app password") : kind == "app" ? tr("the app's token") : tr("the bot's token")]), isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button(tr("Disconnect"), role: .destructive) { Task { await run({ try await $0.channelUnlink(id) }, done: tr("{name} disconnected.", ["name": name])) } }
         }
     }
@@ -593,9 +593,9 @@ struct MessengerView: View {
     private var privacy: String {
         let env = "TASKDESK_\(id.uppercased())=off"
         switch kind {
-        case "mailbox": return tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
-        case "app": return tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
-        default: return tr("Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
+        case "mailbox": return tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
+        case "app": return tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
+        default: return tr("Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
         }
     }
 
@@ -630,7 +630,7 @@ struct MessengerView: View {
             }
             Button(busy ? tr("Connecting…") : tr("Connect")) { Task { await connect() } }.disabled(busy || !filled).shimmer(busy)
         } header: { Text(tr(spec.connectTitle)) } footer: {
-            Text(tr("It stays on this server, readable only by Taskdesk"))
+            Text(tr("It stays on this server, readable only by Dreamshift"))
         }
     }
 

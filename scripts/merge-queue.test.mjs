@@ -20,7 +20,7 @@ test('a PR is green only when every core check is there and green', () => {
 
 test('other checks never block a PR', () => {
   const others = [run('Build and screenshots', 'COMPLETED', 'FAILURE'), run('Desktop app (Windows)', 'IN_PROGRESS', null),
-    run('Design audit', 'COMPLETED', 'FAILURE'), run('Taskdesk network (Go)', 'QUEUED', null), { __typename: 'StatusContext', context: 'x', state: 'FAILURE' }]
+    run('Design audit', 'COMPLETED', 'FAILURE'), run('Dreamshift network (Go)', 'QUEUED', null), { __typename: 'StatusContext', context: 'x', state: 'FAILURE' }]
   assert.equal(checkState([...core(), ...others]).state, 'green')
 })
 

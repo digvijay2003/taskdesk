@@ -1,4 +1,4 @@
-// The desktop app's page for "Sign in to Taskdesk" (Taskdesk Cloud, the hosted version; cloudsignin.cjs is the flow).
+// The desktop app's page for "Sign in to Dreamshift" (Dreamshift Cloud, the hosted version; cloudsignin.cjs is the flow).
 // Like the start page (connect.cjs): a data: URL with no network of its own, updated through window.tdCloud(state)
 // without a reload. Its buttons navigate to taskdesk-cloud://<action>, which main.cjs catches only while this page is
 // the app's own page. `pageState` turns the flow's view into the words and buttons (pure, tested in cloudsignin.test.cjs).
@@ -24,14 +24,14 @@ const btn = (id, label, key, tip, primary = false) => ({ id, label, key, tip, pr
 function pageState(view) {
   const v = view || { step: 'start' };
   const back = btn('back', L('Back'), 'Esc', L('Back to where you were (Esc)'));
-  const account = btn('account', L('Open my account'), 'A', L('Opens your Taskdesk Cloud account in your browser (A)'));
-  const again = btn('retry', L('Check again'), 'R', L('Ask Taskdesk Cloud again now (R)'));
+  const account = btn('account', L('Open my account'), 'A', L('Opens your Dreamshift Cloud account in your browser (A)'));
+  const again = btn('retry', L('Check again'), 'R', L('Ask Dreamshift Cloud again now (R)'));
   let s;
   switch (v.step) {
     case 'browser':
       s = {
         title: L('Finish the sign-in in your browser'),
-        body: L('Sign in, confirm your second factor, then click “Connect the app”. Your browser hands you back to Taskdesk.'),
+        body: L('Sign in, confirm your second factor, then click “Connect the app”. Your browser hands you back to Dreamshift.'),
         busy: true,
         buttons: [btn('reopen', L('Open the browser again'), 'O', L('Opens the sign-in page again (O)')), back],
       };
@@ -42,32 +42,32 @@ function pageState(view) {
     case 'preparing':
       s = {
         title: L('Preparing your server…'),
-        body: v.ordered ? L('A new server is being ordered for you. This takes 25 minutes to 3 hours. Taskdesk connects by itself once it is ready.') : L('Taskdesk Cloud is getting your server ready. This takes a few minutes. Taskdesk connects by itself once it is ready.'),
+        body: v.ordered ? L('A new server is being ordered for you. This takes 25 minutes to 3 hours. Dreamshift connects by itself once it is ready.') : L('Dreamshift Cloud is getting your server ready. This takes a few minutes. Dreamshift connects by itself once it is ready.'),
         busy: true,
         buttons: [back],
       };
       break;
     case 'installing':
-      s = { title: L('Installing Taskdesk on your server…'), body: L('This takes a few minutes. Taskdesk connects by itself once it is ready.'), busy: true, buttons: [back] };
+      s = { title: L('Installing Dreamshift on your server…'), body: L('This takes a few minutes. Dreamshift connects by itself once it is ready.'), busy: true, buttons: [back] };
       break;
     case 'waiting':
-      s = { title: L('Your server is almost ready…'), body: L('Taskdesk connects by itself once it is ready.'), busy: true, buttons: [back] };
+      s = { title: L('Your server is almost ready…'), body: L('Dreamshift connects by itself once it is ready.'), busy: true, buttons: [back] };
       break;
     case 'noplan':
       s = {
-        title: L('You have no Taskdesk Cloud plan yet'),
-        body: L('Pick a plan on your account page in your browser. Taskdesk goes on here by itself once your server is ordered.'),
+        title: L('You have no Dreamshift Cloud plan yet'),
+        body: L('Pick a plan on your account page in your browser. Dreamshift goes on here by itself once your server is ordered.'),
         busy: false,
         buttons: [{ ...account, primary: true }, again, back],
       };
       break;
     case 'problem':
-      s = { title: L('Your server has a problem'), body: L('Taskdesk Cloud could not set it up. Your account page says more, and support can help.'), busy: false, buttons: [{ ...account, primary: true }, again, back] };
+      s = { title: L('Your server has a problem'), body: L('Dreamshift Cloud could not set it up. Your account page says more, and support can help.'), busy: false, buttons: [{ ...account, primary: true }, again, back] };
       break;
     case 'joined':
       s = {
         title: L('Your server is connected already'),
-        body: L('Another device joined it first. On that device, make an invite link in Settings › Environments › Taskdesk network and open it here.'),
+        body: L('Another device joined it first. On that device, make an invite link in Settings › Environments › Dreamshift network and open it here.'),
         busy: false,
         buttons: [again, back],
       };
@@ -83,20 +83,20 @@ function pageState(view) {
       break;
     default:
       s = {
-        title: L('Sign in to Taskdesk'),
-        body: L('Taskdesk Cloud runs your server for you. Sign in with your Taskdesk account in your browser, and this computer connects to your server.'),
+        title: L('Sign in to Dreamshift'),
+        body: L('Dreamshift Cloud runs your server for you. Sign in with your Dreamshift account in your browser, and this computer connects to your server.'),
         busy: false,
-        buttons: [btn('signin', L('Sign in to Taskdesk'), '↵', L('Opens the sign-in in your browser (↵)'), true), back],
+        buttons: [btn('signin', L('Sign in to Dreamshift'), '↵', L('Opens the sign-in in your browser (↵)'), true), back],
       };
   }
   const signedIn = Boolean(v.signedIn) && !['start', 'browser', 'checking'].includes(v.step);
-  return { step: v.step || 'start', ...s, error: v.error ? L(v.error) : '', signedIn, signedInText: L('Signed in to Taskdesk Cloud'), signOut: btn('signout', L('Sign out'), 'X', L('Signs this computer out of Taskdesk Cloud (X)')) };
+  return { step: v.step || 'start', ...s, error: v.error ? L(v.error) : '', signedIn, signedInText: L('Signed in to Dreamshift Cloud'), signOut: btn('signout', L('Sign out'), 'X', L('Signs this computer out of Dreamshift Cloud (X)')) };
 }
 
 /** The page as a data: URL. */
 function cloudPage(state) {
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${esc(L('Taskdesk Cloud'))}</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${esc(L('Dreamshift Cloud'))}</title><style>
   :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
   @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box } [hidden] { display:none !important }
@@ -108,7 +108,7 @@ function cloudPage(state) {
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .err { margin-top:12px; color:var(--bad); font-size:13px }
-  /* While a step runs its words shimmer, as everywhere in Taskdesk (docs/ui.md, "Loading and motion"): no spinner. */
+  /* While a step runs its words shimmer, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
   .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
   @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
   .btns { margin-top:16px; display:flex; flex-direction:column; align-items:center; gap:8px }
@@ -122,7 +122,7 @@ function cloudPage(state) {
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
-  <p class="kicker">${esc(L('Taskdesk Cloud (hosted)'))}</p>
+  <p class="kicker">${esc(L('Dreamshift Cloud (hosted)'))}</p>
   <h1 id="t"></h1><p id="b"></p>
   <p id="e" class="err" role="alert" hidden></p>
   <div id="k" class="btns"></div>

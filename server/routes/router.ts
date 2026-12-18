@@ -28,7 +28,7 @@ export class Router {
 }
 
 /** Host names the API, the media files and the web UI answer to. */
-const LOCAL_HOSTS = ['127.0.0.1', 'localhost', 'taskdesk.localhost'];
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost'];
 const PUBLIC_HOSTS = publicHosts();
 
 /** Connections that came in on the unix socket (TASKDESK_SOCKET), not on the TCP port. */
@@ -36,8 +36,8 @@ const socketConns = new WeakSet<net.Socket>();
 export const markSocketConn = (conn: net.Socket) => void socketConns.add(conn);
 export const viaSocket = (req: http.IncomingMessage) => socketConns.has(req.socket);
 
-/** The host name a request was sent to, without the port. On the unix socket the proxy in front (tailscale serve)
- * sends Host: localhost and the real name in X-Forwarded-Host, so that one counts there (missing = no host). */
+/** The host name a request was sent to, without the port. On the unix socket the proxy in front (the Dreamshift network
+ * node's serve) sends Host: localhost and the real name in X-Forwarded-Host, so that one counts there (missing = no host). */
 export function requestHost(req: http.IncomingMessage): string {
   const raw = viaSocket(req) ? req.headers['x-forwarded-host'] : req.headers.host;
   if (typeof raw !== 'string' || raw.includes(',')) return '';
@@ -48,7 +48,7 @@ export const allowedHost = (req: http.IncomingMessage) => {
   const host = requestHost(req);
   return LOCAL_HOSTS.includes(host) || PUBLIC_HOSTS.includes(host.toLowerCase());
 };
-/** The server's name on its Taskdesk network (docs/mesh.md), when it has one. */
+/** The server's name on its Dreamshift network (docs/mesh.md), when it has one. */
 const MESH_NAME = meshName();
 export function meshName(env = process.env): string | null {
   const name = env.TASKDESK_MESH_NAME?.trim().toLowerCase();
@@ -66,12 +66,12 @@ export function loopbackPorts(env = process.env, server = isServer()): string[] 
 const LOOPBACK_PORTS = loopbackPorts();
 /**
  * Pages served from this service, the whole origin compared: localhost on its own port (`loopbackPorts`), (server
- * mode) the public names over https on the default port, and the server's name on its Taskdesk network over plain
+ * mode) the public names over https on the default port, and the server's name on its Dreamshift network over plain
  * http (no port): the desktop app's helper (mesh/meshclient) turns its own page's Origin into that one, and the network
  * itself is encrypted end to end. Without it the page's WebSocket is refused and the app stays "offline · view only".
  */
 export function originAllowed(origin: string, hosts: string[], mesh: string | null, ports: string[] = LOOPBACK_PORTS): boolean {
-  const local = /^http:\/\/(127\.0\.0\.1|localhost|taskdesk\.localhost)(?::(\d+))?$/.exec(origin);
+  const local = /^http:\/\/(127\.0\.0\.1|localhost|taskdesk\.localhost|dreamshift\.localhost)(?::(\d+))?$/.exec(origin);
   if (local) return ports.includes(local[2] ?? '80');
   const o = origin.toLowerCase();
   if (mesh && (o === `http://${mesh}` || o === `http://${mesh}:80`)) return true;
@@ -92,8 +92,8 @@ export function json(res: http.ServerResponse, status: number, body: unknown): t
 
 const gzip = promisify(zlib.gzip);
 
-/** Like `json`, but gzips a large body when the client accepts it. A long chat is several MB of JSON; over Tailscale
- *  from a server that is the wait before a task opens (about 10x smaller with gzip). */
+/** Like `json`, but gzips a large body when the client accepts it. A long chat is several MB of JSON; over the
+ *  Dreamshift network from a server that is the wait before a task opens (about 10x smaller with gzip). */
 export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse, status: number, body: unknown): Promise<true> {
   const text = toWire(body);
   if (text.length < 16 * 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
@@ -134,9 +134,9 @@ const cachedText = (text: string): CachedBody => ({ text, etag: `W/"${crypto.cre
  *  work (the list changes every few seconds then); level 3 takes ~10 ms for a body ~15% bigger. */
 const LIST_GZIP_LEVEL = 3;
 
-async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, body: CachedBody, make?: () => string): Promise<true> {
+async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, body: CachedBody, make?: () => string, cache = 'private, no-cache'): Promise<true> {
   const { etag } = body;
-  const head = { 'content-type': 'application/json', etag, 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
+  const head = { 'content-type': 'application/json', etag, 'cache-control': cache, vary: 'accept-encoding' };
   const seen = String(req.headers['if-none-match'] ?? '');
   if (seen && seen.split(/\s*,\s*/).some((t) => t === etag || t === etag.slice(2))) {
     res.writeHead(304, head);
@@ -150,7 +150,11 @@ async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, b
     res.end(text);
     return true;
   }
-  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL }).catch((e) => {
+  // Each full gzip output buffer needs another turn on the event loop. With the default
+  // 16 KiB, a 400 KiB list waits behind startup work 25 times. Size for a typical list
+  // while bounding the temporary buffer, even for an entire chat.
+  const chunkSize = Math.min(512 * 1024, Math.max(16 * 1024, Math.ceil(text.length / 2)));
+  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL, chunkSize }).catch((e) => {
     body.gz = undefined; // a failed gzip is not kept: the next request tries again
     throw e;
   });
@@ -179,6 +183,100 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
     bodies.set(key, body);
   }
   return sendCached(req, res, body);
+}
+
+/** A list's recent versions for `jsonListBy` deltas, by key: per ETag (oldest first), each item's id and hash, and
+ *  how many ids they hold together. Only for lists a client has asked a delta of (older apps poll others, e.g. the whole
+ *  list with its archive, and nobody could use theirs). */
+type Versions = { tags: Map<string, Map<string, string>>; entries: number };
+const snapshots = new Map<string, Versions>();
+/** How many versions of one list a client can be behind and still get only the changes (every agent step is one). */
+export const DELTA_VERSIONS = 64;
+/** The most ids kept in all snapshots together (~100 B each): past it the oldest versions of the list that keeps the
+ *  most ids go first. */
+export const DELTA_ENTRIES = 200_000;
+let snapshotEntries = 0;
+/** The current text of each item of a `jsonListBy` list that keeps versions, by key (to send the changed ones). */
+const items = new Map<string, { etag: string; ids: string[]; parts: string[]; hashes: string[] }>();
+const itemHash = (text: string) => crypto.createHash('sha1').update(text).digest('base64url').slice(0, 16);
+const bareTag = (t: string) => (t.startsWith('W/') ? t.slice(2) : t);
+
+function dropVersion(v: Versions, tag: string) {
+  const n = v.tags.get(tag)?.size ?? 0;
+  v.entries -= n;
+  snapshotEntries -= n;
+  v.tags.delete(tag);
+}
+
+/** Keeps this version of the list (`ids`, `hashes`) under its ETag, within DELTA_VERSIONS and DELTA_ENTRIES. */
+function keepVersion(key: string, tag: string, ids: string[], hashes: string[]) {
+  let v = snapshots.get(key);
+  if (!v) snapshots.set(key, (v = { tags: new Map(), entries: 0 }));
+  dropVersion(v, tag); // a list that came back to an earlier text is the newest again
+  const snap = new Map(ids.map((id, i) => [id, hashes[i]]));
+  v.tags.set(tag, snap);
+  v.entries += snap.size;
+  snapshotEntries += snap.size;
+  while (v.tags.size > DELTA_VERSIONS) dropVersion(v, v.tags.keys().next().value!);
+  // Over the budget (many people, long lists): the oldest version of the list that keeps the most ids, until under.
+  while (snapshotEntries > DELTA_ENTRIES) {
+    let most: Versions | undefined;
+    for (const m of snapshots.values()) if (m.tags.size > 1 && (!most || m.entries > most.entries)) most = m;
+    if (!most) break;
+    dropVersion(most, most.tags.keys().next().value!);
+  }
+}
+
+/**
+ * jsonCachedBy for a list of items with an `id` (the task lists the phones poll), which also answers with only what
+ * changed: a client that sends the ETag of the list it has (If-None-Match) and `delta` gets
+ * `{"changed": [items], "gone": [ids]}` with the ETag of the whole list now, when this list's version of that ETag is
+ * one of the last DELTA_VERSIONS; otherwise (and without `delta`) the whole list, as before. `changed` holds the items
+ * that are new or differ in any way from that version (each item's JSON text is compared), in the list's order; the
+ * client puts them in place of its copies, adds the new ones and takes out `gone`. An unchanged list is a 304 either
+ * way. Each agent step changed one task and the phones loaded all of them again (~300 KB for 240 open chats, up to
+ * every 3 s while agents work); now about one task.
+ */
+export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, key: string, version: unknown, make: () => { id: string }[], delta: boolean, now = Date.now()): Promise<true> {
+  let body = bodies.get(key);
+  // The first delta request of a list that keeps no versions yet builds it again, so it starts keeping them.
+  const keeps = delta || items.has(key);
+  if (!body || body.version !== version || now - body.at > CACHED_BODY_MS || (keeps && !items.has(key))) {
+    if (bodies.size >= 500) bodies.clear();
+    const list = make();
+    const parts = list.map((t) => toWire(t));
+    body = { ...cachedText(`[${parts.join(',')}]`), version, at: now };
+    bodies.set(key, body);
+    if (keeps) {
+      const ids = list.map((t) => t.id);
+      // An item that did not change keeps its hash string, so the versions kept share it.
+      const prev = items.get(key);
+      const prevAt = new Map(prev?.ids.map((id, i) => [id, i]));
+      const hashes = parts.map((text, i) => {
+        const j = prevAt.get(ids[i]);
+        return j !== undefined && prev!.parts[j] === text ? prev!.hashes[j] : itemHash(text);
+      });
+      if (items.size >= 500) (items.clear(), snapshots.clear(), (snapshotEntries = 0));
+      items.set(key, { etag: body.etag, ids, parts, hashes });
+      keepVersion(key, bareTag(body.etag), ids, hashes);
+    }
+  }
+  const asked = String(req.headers['if-none-match'] ?? '').trim();
+  const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.tags.get(bareTag(asked)) : undefined;
+  const cur = items.get(key);
+  // With `delta` the same URL answers a delta or the whole list for the same ETag: a cache must keep neither.
+  const cache = delta ? 'private, no-store' : undefined;
+  if (!had || !cur || cur.etag !== body.etag) return sendCached(req, res, body, undefined, cache);
+  const changed: string[] = [];
+  const here = new Set<string>();
+  cur.ids.forEach((id, i) => {
+    here.add(id);
+    if (had.get(id) !== cur.hashes[i]) changed.push(cur.parts[i]);
+  });
+  const gone = [...had.keys()].filter((id) => !here.has(id));
+  // A delta bigger than half the list saves little: the whole list (the client handles both).
+  if (changed.length * 2 > cur.ids.length + 1) return sendCached(req, res, body, undefined, cache);
+  return sendCached(req, res, { text: `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`, etag: body.etag }, undefined, cache);
 }
 
 const BODY_LIMIT = 1024 * 1024;

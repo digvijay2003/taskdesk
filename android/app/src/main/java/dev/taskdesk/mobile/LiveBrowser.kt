@@ -282,6 +282,9 @@ class LiveBrowser(private val api: Api, startUrl: String?, private val demo: Boo
     fun type(text: String) { if (text.isNotEmpty()) send(Live.text(text)) }
     fun key(name: String, shift: Boolean = false) = send(Live.key(name, shift))
 
+    /** The answer to the page's question ("Leave site?", alert, confirm, prompt): the page waits for it. */
+    fun answerDialog(d: LivePageDialog, accept: Boolean, text: String? = null) = send(Live.dialogAnswer(d, accept, text))
+
     /** Files for the page's file chooser, in pieces; none = the choice was cancelled. */
     fun sendFiles(files: List<Pair<String, ByteArray>>) {
         val ids = files.map { (name, data) ->
@@ -293,7 +296,7 @@ class LiveBrowser(private val api: Api, startUrl: String?, private val demo: Boo
     }
 
     companion object {
-        /** No read timeout: a quiet page sends nothing for a while. Pings keep the tailnet path open. */
+        /** No read timeout: a quiet page sends nothing for a while. Pings keep the network path open. */
         private val client: OkHttpClient by lazy {
             Api.http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
         }

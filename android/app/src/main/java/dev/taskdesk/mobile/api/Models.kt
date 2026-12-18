@@ -81,6 +81,8 @@ data class TaskItem(
     val createdAt: Double = 0.0,
     val channel: String? = null,
     val contextWindow: Int? = null,
+    /** Started from the system health notice ("Fix it", POST /api/system/fix). */
+    val systemFix: Boolean? = null,
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
@@ -95,14 +97,14 @@ data class TaskItem(
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class DoneTodo(val i: Int = 0, val text: String = "", val at: Double = 0.0)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
-    @Serializable data class Route(val pick: String? = null)
+    @Serializable data class Route(val pick: String? = null, val mode: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         /** `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed). */
         @Serializable data class Job(val cron: String = "", val id: String? = null, val title: String? = null, val prompt: String? = null, val about: String? = null, val nextRunAt: Double? = null, val paused: Double? = null, val last: Last? = null)
         @Serializable data class Last(val at: Double = 0.0, val end: String = "report", val text: String = "")
     }
     /** A Bot: its name and, on a shared server, its team, manager and who it asks (`notify`: manager | team). */
-    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null)
+    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null, val face: String? = null)
     /** `text` in English; a step's line also has its label `key` with `vars` (+ `sub`), shown in the app's language. */
     @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null, val key: String? = null, val vars: Map<String, String>? = null, val sub: LabelPart? = null) {
         /** The line in the app's language (web api.ts nowText): a step's key with its vars, else the text (a plan step's
@@ -134,6 +136,22 @@ data class TaskItem(
         }
 }
 
+/** A Linear issue referenced in a chat, with its live status (GET /api/tasks/:id/linear). */
+@Serializable data class LinearIssue(
+    val identifier: String = "",
+    val title: String = "",
+    val url: String = "",
+    val state: State = State(),
+    val assignee: String? = null,
+) {
+    @Serializable data class State(val name: String = "", val type: String = "", val color: String = "")
+}
+@Serializable data class LinearIssuesPage(val issues: List<LinearIssue> = emptyList())
+
+/** A ready provider offered on the limit banner ("Continue on {name}", GET /api/providers?offersFor=...). */
+@Serializable data class LimitOffer(val id: String = "", val name: String = "", val credit: Boolean? = null, val balance: String? = null)
+@Serializable data class LimitOffersPage(val offers: List<LimitOffer>? = null)
+
 @Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
     /** What picking it sends (web dock.ts): its reply, else its label. */
@@ -146,12 +164,12 @@ data class TaskItem(
 @Serializable data class Link(val label: String = "", val url: String = "")
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
-/** An approval card's page; `expires` when the site's request ends, `expired` when Taskdesk saw it end (web/approval.ts). */
+/** An approval card's page; `expires` when the site's request ends, `expired` when Dreamshift saw it end (web/approval.ts). */
 @Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
     /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
     fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
 }
-/** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
+/** "Dreamshift suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 /** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
 @Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
@@ -178,6 +196,20 @@ data class TaskItem(
 @Serializable data class AskPage(val question: String = "", val options: List<Option> = emptyList(), val multi: Boolean? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
 
+/** Decodes a JSON string primitive and returns null for null or non-string values (e.g. a status note's `action: { key, arg }` object). */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object LossyStringSerializer : kotlinx.serialization.KSerializer<String?> {
+    override val descriptor = kotlinx.serialization.json.JsonElement.serializer().descriptor
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): String? {
+        val d = decoder as? kotlinx.serialization.json.JsonDecoder ?: return decoder.decodeString()
+        val el = d.decodeJsonElement()
+        return (el as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
+
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
 data class ChatEvent(
@@ -192,7 +224,7 @@ data class ChatEvent(
     val context: String? = null,
     val options: List<Option>? = null,
     val answered: Boolean? = null,
-    /** The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk". */
+    /** The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift". */
     val byOrchestrator: Boolean? = null,
     val closed: String? = null,
     val deciding: Boolean? = null,
@@ -204,15 +236,17 @@ data class ChatEvent(
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
     val offer: Boolean? = null,
+    val shellBlocks: List<String>? = null,
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
-    /** A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts). */
+    /** A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts). */
     val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
+    @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,
     /** orchestrator notes: why it acted (shown only when the note is opened) */
     val reason: String? = null,
@@ -220,6 +254,7 @@ data class ChatEvent(
     val command: String? = null,
     val exitCode: Int? = null,
     val queued: Boolean? = null,
+    val sendingNow: Boolean? = null,
     val uuid: String? = null,
     val act: String? = null,
     val ref: Ref? = null,
@@ -238,11 +273,11 @@ data class ChatEvent(
     val mode: String? = null,
     val explain: Boolean? = null,
     val asks: Boolean? = null,
-    /** Taskdesk's note of a person's act (a merge): closes the done card like their message (web/dock.ts movesOn). */
+    /** Dreamshift's note of a person's act (a merge): closes the done card like their message (web/dock.ts movesOn). */
     val handover: Boolean? = null,
     val hidden: String? = null,
     val voice: VoiceMeta? = null,
-    /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */
+    /** Images and videos of a card (paths on the Dreamshift machine, read through /media?path=). */
     val media: List<String>? = null,
     /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
      *  slimEvents) for older apps; this one shows Task.plan. */
@@ -262,7 +297,7 @@ data class ChatEvent(
     val labelSub: LabelPart? = null,
     val icon: String? = null,
     val source: ToolSource? = null,
-    /** Status lines, errors and Taskdesk's messages in the person's place (web/noteitem.ts; Notes.kt): `labelKey` +
+    /** Status lines, errors and Dreamshift's messages in the person's place (web/noteitem.ts; Notes.kt): `labelKey` +
      *  `labelVars` above, `labelSubs` vars that are lines of their own (translated first), `icon` above and `tone`
      *  (info, retry, warn, danger: a warning and an error never fold). */
     val labelSubs: Map<String, NotePart>? = null,
@@ -298,10 +333,15 @@ data class ChatEvent(
      *  fields. Decoded only for now: the screens still read the older fields. An unknown or broken item reads as
      *  UnknownItem and never fails the chat. */
     val item: dev.taskdesk.mobile.gen.ChatItem? = null,
+    /** Emoji reactions on this message (web/reactions.ts): the person's and the agent's. */
+    val reactions: List<Reaction>? = null,
 )
 
 /** A part of a note (web/noteitem.ts NotePart): its key, vars and subs. */
 @Serializable data class NotePart(val key: String = "", val vars: Map<String, String>? = null, val subs: Map<String, NotePart>? = null)
+
+/** An emoji reaction on a chat message (web/reactions.ts). */
+@Serializable data class Reaction(val emoji: String = "", val by: String = "", val who: String? = null, val at: Double = 0.0)
 
 /** An i18n key with its vars (web/toolitem.ts LabelPart). */
 @Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
@@ -353,6 +393,9 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
 )
 
+@Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null)
+
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
     val name: String get() = path.trimEnd('/').substringAfterLast('/')
@@ -382,12 +425,30 @@ data class ChatEvent(
     }
 }
 
-/** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
+/** GET /api/mesh: is the Dreamshift network on, and the person's devices on it (server/mesh.ts). */
 @Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
 /** `place`: the place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.kt). */
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus). */
+@Serializable data class SystemStatus(
+    val free: Double = 0.0,
+    val total: Double = 0.0,
+    val low: Boolean = false,
+    val saveError: String? = null,
+    val cpu: Double = 0.0,
+    val cpuAvg: Double = 0.0,
+    val cpuHigh: Boolean = false,
+    val memUsed: Double = 0.0,
+    val memTotal: Double = 0.0,
+    val memLow: Boolean = false,
+) {
+    val hasProblem: Boolean get() = low || !saveError.isNullOrEmpty() || memLow || cpuHigh
+    /** "Disk full: cannot save" never hides. */
+    val canHide: Boolean get() = saveError.isNullOrEmpty()
+}
+
 /** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
  *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
 @Serializable data class LoadHistory(
@@ -432,6 +493,8 @@ data class ChatEvent(
     val incognito: Boolean? = null,
     /** New tasks are named in the app's language (web Settings › Profile); null: an older server that does not say it. */
     val namesInAppLanguage: Boolean? = null,
+    /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
+    val brandRevealed: Boolean? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
     @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
@@ -440,8 +503,8 @@ data class ChatEvent(
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
 
-/** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | sso | initials; `sso`: the sign-in account has a picture; `from`: whose (GitHub, Google; null from a server before it). */
-@Serializable data class ProfilePicture(val mode: String = "initials", val sso: Boolean = false, val from: String? = null)
+/** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | initials; `url`: the uploaded picture. */
+@Serializable data class ProfilePicture(val mode: String = "initials", val url: String? = null)
 
 /** Settings › Voice (GET /api/speech, server/routes/speech.ts): the person's own languages, dictionary and snippets. */
 @Serializable data class SpeechWord(val term: String = "", val aliases: List<String> = emptyList(), val learned: Boolean? = null)
@@ -532,7 +595,9 @@ data class ChatEvent(
     val cap: AccountUsage.Cap? = null,
     /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
     val subscription: Boolean? = null,
+    val caps: Caps? = null,
 ) {
+    @Serializable data class Caps(val liveMessages: Boolean? = null)
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
 
@@ -603,6 +668,7 @@ data class ChatEvent(
     val url: String? = null,
     val code: String? = null,
     val pasteCode: Boolean = false,
+    val verify: Boolean = false,
     val done: Boolean = false,
     val ok: Boolean = false,
     val error: String? = null,
@@ -750,6 +816,28 @@ data class ChatEvent(
 
 @Serializable data class TodosPage(val todos: List<OwnTodo> = emptyList(), val groups: List<TodoGroup> = emptyList())
 
+@Serializable data class BotAiLimit(val mode: String, val pct: Double? = null, val usd: Double? = null) {
+    val cap: Double? get() = if (mode == "subscription") pct else usd
+    fun body(): Map<String, Any?> = if (mode == "subscription") mapOf("mode" to mode, "pct" to pct)
+        else mapOf("mode" to mode, "usd" to usd)
+}
+
+@Serializable data class BotTrackedGoal(
+    val id: String, val metric: String, val unit: String, val target: Double,
+    val tracking: Boolean, val readings: List<Reading>,
+) {
+    @Serializable data class Reading(val value: Double? = null)
+    val latestValue: Double? get() = readings.lastOrNull { it.value != null }?.value
+}
+
+@Serializable data class BotTrackingPreview(val firstCheck: Long, val timeZone: String) {
+    fun firstCheckText(): String {
+        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        format.timeZone = java.util.TimeZone.getTimeZone(timeZone)
+        return format.format(java.util.Date(firstCheck)) + " · " + timeZone
+    }
+}
+
 /** One Bot with its stats (GET /api/bots, server bots.ts). */
 @Serializable data class BotStats(
     val id: String = "",
@@ -765,23 +853,50 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
+    /** Inbox manager stats (channel == "inbox", server/inboxmanager.ts). */
+    val ib: InboxStats? = null,
     /** AI use this week, information only. */
     val aiCost: Double? = null,
+    val aiSubPct: Double? = null,
+    val aiPaid: Double? = null,
+    val aiLimitState: String? = null,
 ) {
     /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`
      *  (other people), `manager` (null: the owner) and `notify` (manager | team) say who works with it and who it asks. */
     @Serializable data class Info(
         val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0,
         val company: String? = null, val unit: String? = null, val team: List<String>? = null, val manager: String? = null,
-        val notify: String? = null, val metric: Metric? = null,
-    )
+        val notify: String? = null, val metric: Metric? = null, val aiLimit: BotAiLimit? = null,
+        val goal: BotTrackedGoal? = null, val moreGoals: List<BotTrackedGoal>? = null,
+    ) {
+        val goals: List<BotTrackedGoal> get() = goal?.let { listOf(it) + moreGoals.orEmpty() }.orEmpty()
+    }
     /** The Bot's outcome in a few words (the first of its tiles). */
     @Serializable data class Metric(val text: String = "", val at: Double = 0.0)
     @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)
+    @Serializable data class InboxStats(
+        val on: Boolean = false, val waiting: Int = 0, val looked: Int = 0,
+        val archived: Int = 0, val drafts: Int = 0, val needs: Int = 0, val lastAt: Double? = null,
+    )
 }
 
 /** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
 @Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
+
+@Serializable data class ArchiveCounts(val total: Int? = null, val mine: Int? = null)
+
+/** A shared notification sound (server/routes/sounds.ts). */
+@Serializable data class SharedSound(
+    val id: String = "",
+    val name: String = "",
+    val by: String? = null,
+    val at: Long = 0,
+    val mine: Boolean = false,
+    val removable: Boolean = false,
+)
+
+/** What changed in the list since the one the app has (GET /api/tasks?delta=1, server/routes/router.ts jsonListBy). */
+@Serializable data class ListDelta(val changed: List<TaskItem> = emptyList(), val gone: List<String> = emptyList())
 
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
@@ -789,7 +904,7 @@ data class ChatEvent(
 @Serializable data class Switch(val on: Boolean = false)
 @Serializable data class NameReply(val name: String = "")
 
-/** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
+/** Bug reports to the Dreamshift team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
 @Serializable data class BugReportsPage(
     val sending: Boolean = true,
     val offers: Boolean = true,
@@ -836,6 +951,9 @@ data class ChatEvent(
     val otherAgents: List<String> = emptyList(),
     val actual: Breakdown? = null,
     val plansPending: Boolean = false,
+    /** The vendors whose plans are still being read (server routes/usage.ts `plansLoading`): their subscriptions are
+     *  missing from this answer, so their rows, the totals and the paid splits show as loading. */
+    val plansLoading: List<String> = emptyList(),
 ) {
     @Serializable data class Breakdown(val perDay: List<Day>, val perPerson: List<Share>, val perTask: List<Share>)
 
@@ -883,6 +1001,72 @@ data class ChatEvent(
     val version: VersionInfo? = null,
 )
 
+/** GET /api/server-security (server/routes/update.ts; admins only, 403 for anyone else): the hardening (`installed`) and
+ *  Server Security's `guard` (server/securityguard.ts `guardStatus`); POST /api/server-security/settings answers the
+ *  same. The web's and the iPhone's ServerSecurity. */
+@Serializable data class ServerSecurity(
+    val installed: Boolean = false,
+    val guard: Guard? = null,
+) {
+    /** `installed`: the root side is on the server (it comes with a server update). */
+    @Serializable data class Guard(
+        val installed: Boolean = false,
+        val settings: Settings = Settings(),
+        val scan: Scan? = null,
+        val updates: Updates? = null,
+        val actions: List<Action> = emptyList(),
+        val bot: Bot? = null,
+    )
+    /** `mode` off, basic (the base layer) or full (with the bot); `pausedUntil` ms, 0: not paused. */
+    @Serializable data class Settings(
+        val mode: String = "off",
+        val delayDays: Int = 3,
+        val rebootWindow: String = "04:00-06:00",
+        val emergency: Boolean = true,
+        val pausedUntil: Double = 0.0,
+        val chosenAt: Double? = null,
+        val chosenBy: String? = null,
+    )
+    /** The last scan in short: act and watch findings (at most 50), `stale` when older than 3 h. */
+    @Serializable data class Scan(
+        val at: Double = 0.0,
+        val ok: Boolean = true,
+        val errors: List<String> = emptyList(),
+        val counts: Counts = Counts(),
+        val host: Host? = null,
+        val ports: List<Port> = emptyList(),
+        val stale: Boolean = false,
+        val findings: List<Finding> = emptyList(),
+    )
+    @Serializable data class Counts(val act: Int = 0, val watch: Int = 0, val info: Int = 0, val kev: Int = 0, val exposed: Int = 0)
+    @Serializable data class Host(val kernel: String? = null, val newestKernel: String? = null, val rebootRequired: Boolean? = null, val aptSecurity: Int? = null, val aptOther: Int? = null)
+    @Serializable data class Port(val proto: String = "", val port: Int = 0, val exposure: String = "", val what: String? = null)
+    /** `level` act, watch or info; `kev` the CVEs on CISA's list of known exploited vulnerabilities. */
+    @Serializable data class Finding(
+        val id: String = "",
+        val kind: String = "host",
+        val target: String = "",
+        val image: String? = null,
+        val pkg: String = "",
+        val installed: String = "",
+        val fixed: List<String> = emptyList(),
+        val severity: String = "",
+        val cves: List<String> = emptyList(),
+        val cveCount: Int = 0,
+        val kev: List<String> = emptyList(),
+        val exposed: Boolean = false,
+        val why: String = "",
+        val level: String = "info",
+        val ignored: String? = null,
+    )
+    /** `now`: how many updates go in at once; `waiting` the ones held back by the safety delay until `until` (ms). */
+    @Serializable data class Updates(val at: Double? = null, val on: Boolean = false, val days: Int? = null, val now: Int = 0, val waiting: List<Waiting> = emptyList())
+    @Serializable data class Waiting(val pkg: String = "", val from: String? = null, val to: String? = null, val until: Double = 0.0)
+    /** One request to root's broker and its answer: done (`ok`) or refused, `message` why. */
+    @Serializable data class Action(val id: String = "", val at: Double = 0.0, val ok: Boolean = false, val action: String? = null, val by: String? = null, val reason: String? = null, val message: String = "")
+    @Serializable data class Bot(val taskId: String? = null)
+}
+
 /** GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
  *  server's channel and, when not, the warning and what to do about it; the iPhone's TrackReport. */
 @Serializable data class TrackReport(
@@ -896,11 +1080,11 @@ data class ChatEvent(
     val mismatch: Boolean get() = state == "mismatch"
 }
 
-/** GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel. */
+/** GET /api/version (server/serverversion.ts): the code this Dreamshift runs and how far it is behind its channel. */
 @Serializable data class VersionInfo(
     val mode: String? = null,
     val channel: String? = null,
-    /** The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
+    /** The Dreamshift version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
     val version: String? = null,
     val commit: String? = null,
     val at: Double? = null,
@@ -976,3 +1160,34 @@ data class ChatEvent(
 
 val ChatEvent.canDismissOffer: Boolean
     get() = offer == true && options.orEmpty().size >= 2 && commands.isNullOrEmpty()
+
+@Serializable data class BotTemplate(val id: String, val name: String, val job: String, val tagline: String, val area: String)
+
+/** GET / POST /api/keybindings (server/routes/settings.ts): the person's shortcuts across every device. */
+@Serializable
+data class KeybindingAction(
+    val id: String = "",
+    val group: String = "",
+    val label: String = "",
+    val note: String? = null,
+    val default: List<String> = emptyList(),
+    val keys: List<String> = emptyList(),
+    val changed: Boolean = false,
+    val fixed: String? = null,
+    val clashes: List<String> = emptyList(),
+)
+
+/** The keys are taken (POST /api/keybindings): nothing was saved; Settings asks, then sends again with `take`. */
+@Serializable
+data class KeybindingAsk(
+    val id: String = "",
+    val keys: String = "",
+    val taken: List<String> = emptyList(),
+)
+
+@Serializable
+data class KeybindingList(
+    val ask: KeybindingAsk? = null,
+    val keybindings: Map<String, String> = emptyMap(),
+    val actions: List<KeybindingAction> = emptyList(),
+)

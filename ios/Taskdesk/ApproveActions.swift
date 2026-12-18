@@ -11,7 +11,7 @@ enum ApproveActions {
 
     // MARK: Protected connectors (server/vault.ts)
 
-    /// Face ID reads the sign-in; it mints an access token at the provider (read only, or with writing), which goes to Taskdesk.
+    /// Face ID reads the sign-in; it mints an access token at the provider (read only, or with writing), which goes to Dreamshift.
     static func connector(api: API, _ g: VaultGrant, _ page: VaultPage) async -> Note? {
         // A connector whose key or sign-in stays on the server: Face ID, then the approval alone (nothing to mint).
         if let acc = page.accounts.first(where: { $0.id == g.account }), acc.isServerConnector {
@@ -29,7 +29,7 @@ enum ApproveActions {
             // The server knows the account, but not as a sign-in this app can open (a kind of connector newer than this
             // build): say to update the app, not that the account is missing.
             let known = page.accounts.contains { $0.id == g.account }
-            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, known ? tr("This request needs a newer Taskdesk app. Update the app and try again.") : tr("This account is not set up on this phone.")))
+            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, known ? tr("This request needs a newer Dreamshift app. Update the app and try again.") : tr("This account is not set up on this phone.")))
         }
         do {
             let write = g.mode == "write"
@@ -76,9 +76,9 @@ enum ApproveActions {
         g.kind == "change" && (g.shown == nil || g.shown.flatMap { $0.kind == "logins-change" ? ShownChange.lines($0) : nil } == nil)
     }
 
-    /// Face ID once, then each sealed token of the request opens here and goes to Taskdesk for this request only.
+    /// Face ID once, then each sealed token of the request opens here and goes to Dreamshift for this request only.
     static func login(api: API, _ g: LoginGrantItem, _ page: WebLoginsPage) async -> Note? {
-        // A token this phone knows as an item vault's (or its own token of a vault it added) never goes to Taskdesk,
+        // A token this phone knows as an item vault's (or its own token of a vault it added) never goes to Dreamshift,
         // whatever the request says: only on-request tokens are handed over (docs/logins.md).
         ItemVaults.learn(page)
         if let slug = ItemVaults.refused(page.person, Array((g.sealed ?? [:]).keys)) {
@@ -95,9 +95,9 @@ enum ApproveActions {
             var body: [String: Any] = ["rev": g.rev ?? 1]
             var afterChange: [String] = []
             if g.kind == "change" {
-                guard let s = shown, ShownChange.lines(s) != nil, let text = g.signText else { throw APIError.http(0, tr("This change has no text to sign: update Taskdesk on the server.")) }
+                guard let s = shown, ShownChange.lines(s) != nil, let text = g.signText else { throw APIError.http(0, tr("This change has no text to sign: update Dreamshift on the server.")) }
                 if let mine = try await changeHere(s, g, page: page, ctx: ctx) {
-                    // Made here with this phone's own token: only the outcome goes to Taskdesk.
+                    // Made here with this phone's own token: only the outcome goes to Dreamshift.
                     body["result"] = mine
                     // The list shows the change at once (the Mac may be offline): this phone reads it again.
                     if mine["ok"] as? Bool == true {
@@ -205,7 +205,7 @@ enum ApproveActions {
         return try await OnePassword.shared.change(vaults: vaults, change: change, secrets: secrets, before: before)
     }
 
-    /// Reads the lists of the vaults this iPhone holds a token for and sends them to Taskdesk (with a context that
+    /// Reads the lists of the vaults this iPhone holds a token for and sends them to Dreamshift (with a context that
     /// already passed Face ID). One line per vault.
     static func syncLists(api: API, page: WebLoginsPage, only: [String]?, ctx: LAContext) async -> (ok: Bool, lines: [String]) {
         guard let tokens = page.listTokens else { return (true, []) }
@@ -258,10 +258,10 @@ enum ApproveActions {
 
     // MARK: Failed (Face ID passed, the rest did not)
 
-    /// Requests whose failure Taskdesk says can be tried again (not after a rate limit or a broken sign-in), by path.
+    /// Requests whose failure Dreamshift says can be tried again (not after a rate limit or a broken sign-in), by path.
     private(set) static var retryable: Set<String> = []
 
-    /// Face ID passed but this phone could not do it (1Password, the network, the provider): Taskdesk ends the request
+    /// Face ID passed but this phone could not do it (1Password, the network, the provider): Dreamshift ends the request
     /// with why (never a denial; the agent is told it may ask again) and returns the text to show, readable
     /// (server/vaulterrors.ts). Offline, the phone's own error.
     static func failed(api: API, path: String, _ error: Error) async -> Note {
@@ -274,13 +274,13 @@ enum ApproveActions {
         return (false, text)
     }
 
-    /// The person's "Try again" after a failure: Taskdesk opens the same request once more. Returns the new request's
+    /// The person's "Try again" after a failure: Dreamshift opens the same request once more. Returns the new request's
     /// id, or the error to show.
     static func retry(api: API, path: String) async -> Result<String, Error> {
         do {
             let data = try await api.send("\(path)/retry", method: "POST", body: [:], timeout: 20)
             guard let id = ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["grant"] as? [String: Any])?["id"] as? String else {
-                throw APIError.http(0, tr("Taskdesk did not open the request again."))
+                throw APIError.http(0, tr("Dreamshift did not open the request again."))
             }
             retryable.remove(path)
             return .success(id)

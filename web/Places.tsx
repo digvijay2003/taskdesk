@@ -1,5 +1,5 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
-// A Taskdesk server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
+// A Dreamshift server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ariaKeys } from "./keys.ts";
 import { record } from './undo.ts';
@@ -10,7 +10,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge, Button, Kbd, SkeletonRows } from "./ui.tsx";
+import { Notice, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { inOverlay } from "./typing.ts";
@@ -23,7 +23,7 @@ export const AUTO = 'auto';
 /** "Same account and connectors as this Mac · 11.2 of 15.6 GB free · 4 CPUs" */
 export function placeSub(p: Place): string {
   if (p.id === AUTO)
-    return isServerMode() ? t('Taskdesk picks per chat: this server when it has room, else another place') : t('Taskdesk picks per chat: this computer when it needs your screen, browser or local files, else another place');
+    return isServerMode() ? t('Dreamshift picks per chat: this server when it has room, else another place') : t('Dreamshift picks per chat: this computer when it needs your screen, browser or local files, else another place');
   const s = p.status;
   if (!s.ok) return s.error ?? t('Not reachable');
   const parts = [p.id === 'mac' ? t('Runs here') : p.mac ? t('Your computer: its files, apps, Chrome and agent setup') : t('Same account and connectors as {where}', { where: t(here()) }), t('{free} of {total} GB free', { free: gb(s.memAvailableMb), total: gb(s.memTotalMb) })];
@@ -31,19 +31,15 @@ export function placeSub(p: Place): string {
   return parts.join(' · ');
 }
 
-/** The last list, so a screen that opens again (New task) shows its place pill at once, then refreshes. */
-let lastPlaces: Place[] | null = null;
 export function usePlaces(open = true) {
-  const [places, setPlacesState] = useState<Place[] | null>(lastPlaces);
-  const setPlaces = (next: Place[] | null | ((l: Place[] | null) => Place[] | null)) =>
-    setPlacesState((l) => (lastPlaces = typeof next === 'function' ? next(l) : next));
+  const [places, setPlaces] = useState<Place[] | null>(null);
   const load = (fresh = false) =>
     api
       .places(fresh)
       .then(setPlaces)
-      .catch(() => setPlacesState((p) => p ?? []));
+      .catch(() => setPlaces((p) => p ?? []));
   useEffect(() => {
-    if (open) void load();
+    if (open) void load(true);
   }, [open]);
   return { places, reload: load, setPlaces };
 }
@@ -114,13 +110,15 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
   };
   // A task runs on one place; Auto is for new tasks only.
   const places = task && all ? all.filter((p) => p.id !== AUTO) : all;
-  // Settings (no task): the server, then My devices: the Taskdesk network's devices and the computers and SSH machines that run
+  // Settings (no task): the server, then My devices: the Dreamshift network's devices and the computers and SSH machines that run
   // tasks, each machine once (devicegroups.ts). ⇧P for a task lists the places only.
   const grouped = !task;
   const [meshDevices, setMeshDevices] = useState<MeshDevice[]>([]);
+  // My devices waits for the network's devices too: "No device yet" only once both reads are back (a failure counts).
+  const [meshRead, setMeshRead] = useState(false);
   useEffect(() => {
     if (!grouped) return;
-    const load = () => api.mesh().then((r) => setMeshDevices(r.devices), () => {});
+    const load = () => api.mesh().then((r) => setMeshDevices(r.devices), () => {}).finally(() => setMeshRead(true));
     void load();
     const timer = setInterval(load, 10_000);
     return () => clearInterval(timer);
@@ -145,6 +143,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
     ];
   })();
   const list = entries.map((e) => e.place).filter((p): p is Place => !!p);
+  const devicesRead = places !== null && meshRead;
   // Multiplayer: places are the server's settings, the admin's (single-user: always).
   const admin = amAdmin();
 
@@ -259,7 +258,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
         </div>
         {(grouped ? (['server', 'devices'] as const) : (['places'] as const)).map((group) => {
           const rows = entries.filter((e) => e.group === group);
-          if (places !== null && group === 'devices' && rows.length === 0 && !admin) return null;
+          if (devicesRead && group === 'devices' && rows.length === 0 && !admin) return null;
           return (
             <div key={group} className="mgroup places-list" data-tip={task ? undefined : group === 'server' ? tr("The server's own network has one server; new chats run here unless you pick another place") : tr("Where new chats run")}>
               {group === 'server' && <div className="mgroup-head">{isServerMode() ? (hubLabel() === "This server" ? tr("Server") : hubLabel()) : tr("This computer")}</div>}
@@ -269,6 +268,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                   {tr("A move starts a new chat with a handover of the chat")}
                 </div>
               )}
+              {group === 'devices' && !devicesRead && rows.length === 0 && <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} leading="dot" trailing="badge" />}
               {places === null && group !== 'devices' && <SkeletonRows variant="settings" rows={2} label={tr("Checking the places…")} leading="dot" trailing="badge" />}
               {rows.map((e) => {
                 const p = e.place;
@@ -294,22 +294,67 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                   >
                     <div className="mrow-main">
                       {p?.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${ok ? '' : 'bad'}`} />}
-                      <span className="mrow-name">{serverText(e.name)}</span>
-                      {p && p.id === current && <Badge tone="now">{task ? tr('This chat') : tr('New chats')}</Badge>}
-                      {p && task && p.default && p.id !== current && <Badge>{tr("New chats")}</Badge>}
-                      {p && !p.status.ok && <Badge tone="bad">{tr("Not reachable")}</Badge>}
-                      {p && group === 'devices' && p.status.ok && <Badge>{tr("Runs agents")}</Badge>}
-                      <span className="mrow-fill" />
-                      <span className="mrow-usage">{p ? (p.id === AUTO ? tr('Picks per chat') : p.status.ok ? `${tr('{n} GB free', { n: gb(p.status.memAvailableMb) })} · ${p.tasks === 1 ? tr('1 chat') : tr('{n} chats', { n: p.tasks })}` : '') : d?.online ? tr('Online') : seen || tr('Offline')}</span>
-                      <span onClick={(ev) => ev.stopPropagation()}>
+                      {/* The name; under it only what is wrong (not reachable, red) or since when a device is away. */}
+                      <span className="icol-who">
+                        <span className="mrow-name">{serverText(e.name)}</span>
+                        {p && !p.status.ok ? (
+                          <span className="icol-sub bad" data-tip={p.status.error}>
+                            {tr('Not reachable')}
+                          </span>
+                        ) : !p && d && !d.online ? (
+                          <span className="icol-sub">{seen || tr('Offline')}</span>
+                        ) : null}
+                      </span>
+                      {/* Fixed columns: this chat runs here, new chats start here, runs agents (icons); free memory and
+                          running chats (small numbers). The tooltip says each. */}
+                      <span className="icol-cells">
+                        {task && (
+                          <span className={`icol ${p && p.id === current ? 'now' : ''}`} {...(p && p.id === current ? { 'data-tip': tr('This chat runs here'), role: 'img', 'aria-label': tr('This chat') } : {})}>
+                            {p && p.id === current && <I.check />}
+                          </span>
+                        )}
+                        {(() => {
+                          const starts = !!p && (task ? p.default : p.id === current);
+                          return (
+                            <span className={`icol ${starts ? 'now' : ''}`} {...(starts ? { 'data-tip': tr('New chats start here'), role: 'img', 'aria-label': tr('New chats') } : {})}>
+                              {starts && <I.plus />}
+                            </span>
+                          );
+                        })()}
+                        {grouped && (
+                          <span className="icol" {...(p && group === 'devices' && p.status.ok ? { 'data-tip': tr('Runs agents'), role: 'img', 'aria-label': tr('Runs agents') } : {})}>
+                            {p && group === 'devices' && p.status.ok && <I.play />}
+                          </span>
+                        )}
+                        {p?.id === AUTO ? (
+                          <span className="icol-num" data-tip={tr('Picks per chat')}>
+                            <I.sparkle />
+                          </span>
+                        ) : p && p.status.ok && typeof p.status.memAvailableMb === 'number' ? (
+                          <span className="icol-num" data-tip={tr('{n} GB free', { n: gb(p.status.memAvailableMb) })}>
+                            <I.memory />
+                            {tr('{n} GB', { n: Math.round(p.status.memAvailableMb / 1024) })}
+                          </span>
+                        ) : (
+                          <span className="icol-num" />
+                        )}
+                        {p && p.id !== AUTO && p.status.ok ? (
+                          <span className="icol-num" data-tip={p.tasks === 1 ? tr('1 chat') : tr('{n} chats', { n: p.tasks })}>
+                            <I.message />
+                            {p.tasks}
+                          </span>
+                        ) : (
+                          <span className="icol-num" />
+                        )}
+                      </span>
+                      <span className="icol" onClick={(ev) => ev.stopPropagation()}>
                         <RowMenu label={e.name} items={items} />
                       </span>
                     </div>
-                    {p && !p.status.ok && p.status.error && <div className="mrow-note bad">{p.status.error}</div>}
                   </div>
                 );
               })}
-              {group === 'devices' && places !== null && rows.length === 0 && <div className="mrow set-row muted">{tr("No device yet. Add your computer or your phone.")}</div>}
+              {group === 'devices' && devicesRead && rows.length === 0 && <div className="mrow set-row muted">{tr("No device yet. Add your computer or your phone.")}</div>}
               {adding && group === (grouped ? 'devices' : 'places') && (
             <div className="mrow">
               <div className="mrow-form models-edit place-add">
@@ -318,7 +363,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                   <Input id={`${uid}-name`} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
                 </Label>
                 {!isServerMode() && (
-                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).")}</p>
+                  <p className="muted">{tr("A place is one more machine for agents. A Dreamshift server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).")}</p>
                 )}
                 <Label htmlFor={`${uid}-ssh`}>
                   {tr("SSH host (alias from ~/.ssh/config or user@host)")}

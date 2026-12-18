@@ -5,7 +5,7 @@ import os
 private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "voice")
 
 /// One task's sends go one after the other, as in WhatsApp: a text typed while a voice message or a file still uploads
-/// reaches Taskdesk after it, so the chat's order is always the order things were sent (web/optimistic.ts
+/// reaches Dreamshift after it, so the chat's order is always the order things were sent (web/optimistic.ts
 /// afterPrevious, Android Store.inOrder). A failed send lets the next one go.
 @MainActor
 enum SendOrder {
@@ -24,13 +24,13 @@ enum SendOrder {
     }
 }
 
-/// Voice messages on their way to Taskdesk, as in WhatsApp: the person taps Send and is done. The recording uploads
-/// (POST /api/voice), then goes out as a reply or as a new task with its id; Taskdesk transcribes it afterwards, and the
+/// Voice messages on their way to Dreamshift, as in WhatsApp: the person taps Send and is done. The recording uploads
+/// (POST /api/voice), then goes out as a reply or as a new task with its id; Dreamshift transcribes it afterwards, and the
 /// chat's voice bubble shows the text when it is ready (server voice.ts).
 /// - Lives outside the task's screen: the upload goes on when the person leaves the chat.
 /// - Network errors are tried again a few times. When it still fails, the item stays as "Not sent" with Retry and
 ///   Delete, and its WAV stays on disk (also across an app restart), so a recording is never lost.
-/// - An item leaves when the chat from Taskdesk shows the message (`settle`), or a while after it was sent.
+/// - An item leaves when the chat from Dreamshift shows the message (`settle`), or a while after it was sent.
 @MainActor
 final class VoiceOutbox: ObservableObject {
     static let shared = VoiceOutbox()
@@ -50,7 +50,7 @@ final class VoiceOutbox: ObservableObject {
         let person: String?
         /// Set once the upload went through (the reply or the create can then be tried again without a new upload).
         var voiceId: String?
-        /// Taskdesk has the message; the item only waits for the chat to show it.
+        /// Dreamshift has the message; the item only waits for the chat to show it.
         var sent = false
         /// Why it was not sent; nil while it is on its way.
         var failed: String?
@@ -120,7 +120,7 @@ final class VoiceOutbox: ObservableObject {
 
     /// Takes a finished recording (Dictation.finishRecording) and sends it in the background. `onFail` runs when it
     /// finally failed (the caller puts back what it took away, e.g. an answered card).
-    /// `asText`: dictated text, sent before it was ready (DictationJobs.take): with Taskdesk transcribing, Taskdesk waits
+    /// `asText`: dictated text, sent before it was ready (DictationJobs.take): with Dreamshift transcribing, Dreamshift waits
     /// for the text; with Apple's speech to text on this phone, the phone makes it first. `voiceId`: already uploaded.
     func send(taskId: String, file: URL, typed: String, askId: String? = nil, newTask: Item.NewTask? = nil, store: Store,
               asText: Bool = false, heard: String = "", voiceId: String? = nil, onFail: (@MainActor (String) -> Void)? = nil) {
@@ -150,7 +150,7 @@ final class VoiceOutbox: ObservableObject {
         items.removeAll { $0.id == id }
     }
 
-    /// The chat from Taskdesk is in: the messages it shows leave the outbox.
+    /// The chat from Dreamshift is in: the messages it shows leave the outbox.
     func settle(taskId: String, events: [ChatEvent]) {
         let shown = Set(events.compactMap { $0.kind == "user" ? $0.voice?.id : nil })
         guard !shown.isEmpty else { return }
@@ -160,22 +160,19 @@ final class VoiceOutbox: ObservableObject {
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard var api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
-        // Recorded for another saved server than the one the app is on now: it goes there, with that server's token.
-        // A server on the Taskdesk network is reached only while the app is on it (one node at a time): it waits.
+        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        // Recorded for another saved server than the one the app is on now: a server on the Dreamshift network is
+        // reached only while the app is on it (one node at a time), so it waits.
         if let sid = items.first(where: { $0.id == id })?.sid, sid != api.pairing.id {
-            guard let p = Pairing.load(id: sid), p.mesh == nil else {
-                fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
-                return
-            }
-            api = API(pairing: p)
+            fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
+            return
         }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
             // In the task's send order: a message typed after this one waits for its upload (SendOrder).
             try await SendOrder.run(first.taskId) { try await self.deliver(id, api: api, store: store) }
             guard let it = items.first(where: { $0.id == id }) else { return }
-            // Taskdesk has the recording and the message: the local copy of the audio is no longer needed.
+            // Dreamshift has the recording and the message: the local copy of the audio is no longer needed.
             try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(it.file))
             update(id) { $0.sent = true }
             // The chat normally shows it within a second (settle); this is only for a screen that was closed. Text made on
@@ -198,7 +195,8 @@ final class VoiceOutbox: ObservableObject {
             guard !text.isEmpty else { throw APIError.http(0, tr("Nothing heard")) }
             if let n = it.newTask {
                 let taskId = it.taskId
-                _ = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId) }
+                let created = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId) }
+                store.finishStarting(taskId, task: created)
                 _ = await store.refresh()
             } else {
                 let taskId = it.taskId, askId = it.askId
@@ -217,9 +215,10 @@ final class VoiceOutbox: ObservableObject {
         guard let voiceId = it.voiceId else { return }
         if let n = it.newTask {
             let typed = it.typed, taskId = it.taskId, asText = it.asText == true
-            _ = try await Self.retrying {
+            let created = try await Self.retrying {
                 try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId, voiceText: asText, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId)
             }
+            store.finishStarting(taskId, task: created)
             _ = await store.refresh()
         } else {
             let typed = it.typed, taskId = it.taskId, askId = it.askId, asText = it.asText == true
@@ -270,7 +269,7 @@ final class VoiceOutbox: ObservableObject {
         }
     }
 
-    /// The recording's length (the bubble shows it at once; Taskdesk's own count replaces it).
+    /// The recording's length (the bubble shows it at once; Dreamshift's own count replaces it).
     static func seconds(of url: URL) -> Double {
         guard let f = try? AVAudioFile(forReading: url), f.fileFormat.sampleRate > 0 else { return 0 }
         return Double(f.length) / f.fileFormat.sampleRate

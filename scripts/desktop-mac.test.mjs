@@ -1,7 +1,7 @@
 // The pure parts of the macOS app build (scripts/desktop-mac.mjs). The build itself needs a Mac (lipo, ditto, plutil).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
+import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
 
 const buf = (n) => {
   const b = Buffer.alloc(4);
@@ -67,13 +67,18 @@ test('infoPlistEdits: the main executable is Taskdesk (the release checks it wit
   assert.equal(e.CFBundleShortVersionString.v, '1.2.3');
   assert.equal(e.CFBundleVersion.v, '1.2.3');
   assert.equal(e.CFBundleIconFile.v, 'Taskdesk.icns');
-  assert.deepEqual(JSON.parse(e.CFBundleURLTypes.v), [{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }]);
+  assert.deepEqual(JSON.parse(e.CFBundleURLTypes.v), [{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }]);
   assert.equal(e.CFBundleURLTypes.t, 'json');
   assert.ok(e.NSMicrophoneUsageDescription.v.length > 10);
   assert.ok(e.NSAppleEventsUsageDescription.v.length > 10);
   // The local network alert says why (#1283).
   assert.match(e.NSLocalNetworkUsageDescription.v, /local network/);
-  for (const [, t] of infoPlistEdits('1.2.3')) assert.ok(['string', 'json'].includes(t));
+  for (const [, t] of infoPlistEdits('1.2.3')) assert.ok(['string', 'json', 'bool'].includes(t));
+  // Shown as Dreamshift; CFBundleName stays Taskdesk: Electron finds its helpers by it (unlocalized).
+  assert.equal(e.CFBundleName.v, 'Taskdesk');
+  assert.equal(e.CFBundleDisplayName.v, 'Dreamshift');
+  assert.equal(e.LSHasLocalizedDisplayName.v, 'YES');
+  assert.equal(localizedNames(), '"CFBundleName" = "Dreamshift";\n"CFBundleDisplayName" = "Dreamshift";\n');
 });
 
 test('helperPlistEdits: each helper is named after its bundle', () => {

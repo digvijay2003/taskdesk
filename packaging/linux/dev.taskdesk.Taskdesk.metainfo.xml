@@ -3,30 +3,30 @@
   <id>dev.taskdesk.Taskdesk</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Taskdesk</name>
+  <name>Dreamshift</name>
   <summary>Background coding agents that work until they are done or need you</summary>
   <developer id="dev.taskdesk">
-    <name>Taskdesk contributors</name>
+    <name>Dreamshift contributors</name>
   </developer>
   <description>
     <p>
-      Taskdesk runs background Claude Code agents on your computer or a Linux server. One task is one agent session
+      Dreamshift runs background Claude Code agents on your computer or a Linux server. One task is one agent session
       that works until it is done or needs you, then asks with a card you answer from the desktop app, the browser
       or your phone.
     </p>
-    <p>The desktop app shows your Taskdesk server in a window and adds:</p>
+    <p>The desktop app shows your Dreamshift server in a window and adds:</p>
     <ul>
       <li>A menu entry and taskdesk:// links</li>
       <li>Start at sign-in</li>
-      <li>Joining the Taskdesk network with an invite link</li>
+      <li>Joining the Dreamshift network with an invite link</li>
       <li>Running tasks on this computer when the server is busy</li>
     </ul>
   </description>
   <launchable type="desktop-id">taskdesk.desktop</launchable>
   <icon type="remote" width="512" height="512">https://taskdesk.dev/icon.png</icon>
-  <url type="homepage">https://taskdesk.dev/</url>
+  <url type="homepage">https://dreamshift.dev/</url>
   <url type="bugtracker">https://github.com/taskdeskdev/taskdesk/issues</url>
-  <url type="help">https://taskdesk.dev/docs/</url>
+  <url type="help">https://dreamshift.dev/docs/</url>
   <url type="vcs-browser">https://github.com/taskdeskdev/taskdesk</url>
   <categories>
     <category>Development</category>
@@ -41,6 +41,7 @@
   <provides>
     <binary>taskdesk-desktop</binary>
     <mediatype>x-scheme-handler/taskdesk</mediatype>
+    <mediatype>x-scheme-handler/dreamshift</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
   <supports>

@@ -188,6 +188,17 @@ test('a FIFO is refused without blocking', async () => {
   fs.rmSync(fifo);
 });
 
+test('changes of a task folder below the repository top: its paths open in Files', async () => {
+  fs.writeFileSync(path.join(root, 'docs', 'a.md'), 'A changed\n');
+  const docs = path.join(root, 'docs');
+  const c = await changesOf(undefined, docs);
+  const p = c.files.find((f) => f.path.endsWith('a.md'))!.path;
+  assert.equal(p, 'a.md', 'relative to the task folder, as Files reads it');
+  assert.equal((await readPath(undefined, docs, p)).kind, 'file');
+  assert.match(c.diff, /^diff --git a\/a\.md b\/a\.md$/m);
+  execFileSync('git', ['-C', root, 'checkout', '-q', '--', 'docs/a.md']);
+});
+
 test('parseAll: NUL paths to a sorted list without ./ and doubles', async () => {
   const { parseAll } = await import('./taskfiles.ts');
   assert.deepEqual(parseAll('b.ts\0./a/x.md\0b.ts\0\0'), { paths: ['a/x.md', 'b.ts'], more: false });
@@ -206,4 +217,23 @@ test('the file list script keeps its exit codes and NUL-ended paths without GNU-
   const all = runScript(SCRIPTS.all, 'docs');
   assert.equal(all.code, 0);
   assert.match(all.out.toString(), /a\.md\0/);
+});
+
+test('the file list holds only files that are there: one renamed with mv or deleted with rm is gone at once', async () => {
+  const { allFiles } = await import('./taskfiles.ts');
+  const r = path.join(base, 'gone');
+  for (const f of ['src/app.ts', 'my notes.md', 'report-draft.md', 'notes/monday.md', 'notes/tuesday.md']) {
+    fs.mkdirSync(path.dirname(path.join(r, f)), { recursive: true });
+    fs.writeFileSync(path.join(r, f), 'x\n');
+  }
+  const g = (...a: string[]) => execFileSync('git', ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'ignore' });
+  g('init', '-q');
+  g('add', '.');
+  g('commit', '-qm', 'init');
+  // What an agent does in a turn: mv and rm -rf, not git mv or git rm. git's index keeps the old paths until a commit.
+  fs.renameSync(path.join(r, 'report-draft.md'), path.join(r, 'report.md'));
+  fs.rmSync(path.join(r, 'notes'), { recursive: true });
+  const all = await allFiles(undefined, r);
+  assert.deepEqual(all, { paths: ['my notes.md', 'report.md', 'src/app.ts'], more: false });
+  for (const p of all.paths) assert.equal((await readPath(undefined, r, p)).kind, 'file', `${p} opens`);
 });

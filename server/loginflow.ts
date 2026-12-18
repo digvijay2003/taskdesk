@@ -65,7 +65,7 @@ const describe = (c: Candidate) => `- ${c.meta.title} (${c.meta.hosts.join(', ')
  *  agent learns it up front, and nobody is asked to approve a fill that cannot happen. */
 export function passkeyOnly(name: string, titles: string[], host: string): string {
   const what = titles.length === 1 ? `"${titles[0]}" holds` : `The logins for ${host} (${titles.map((t) => `"${t}"`).join(', ')}) hold`;
-  return `${what} no username, password or one-time code in ${name}'s password manager (passkey only, or a "Sign in with …" entry), so there is nothing to fill and Taskdesk asks nobody. Sign in with the site's passkey instead (its "Sign in with a passkey" button; Taskdesk hands the passkey request to ${name}'s computer), or with its "Sign in with Google" (or Microsoft, Apple) button and then login_fill on the provider's page.`;
+  return `${what} no username, password or one-time code in ${name}'s password manager (passkey only, or a "Sign in with …" entry), so there is nothing to fill and Dreamshift asks nobody. Sign in with the site's passkey instead (its "Sign in with a passkey" button; Dreamshift hands the passkey request to ${name}'s computer), or with its "Sign in with Google" (or Microsoft, Apple) button and then login_fill on the provider's page.`;
 }
 
 /** Every item of the person's vaults that fits the host, best fit only (free vaults' lists are read when stale). */
@@ -132,7 +132,7 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
     for (const m of (want ? listMatch(v.index ?? [], want) : (v.index ?? [])).filter(hit)) rows.push(describe({ tier: 'request', vault: v.slug, vaultName: v.name, meta: m, score: 0 }));
   }
   const own = overviewOf(ctx.person);
-  if (own.length) notes.push(`Taskdesk vaults to save logins in with login_change (made at once): ${own.map((v) => `${v.slug} (${v.level === 'free' ? 'fills at once' : v.level === 'approval' ? 'asks first' : 'never for agents'})`).join(', ')}`);
+  if (own.length) notes.push(`Dreamshift vaults to save logins in with login_change (made at once): ${own.map((v) => `${v.slug} (${v.level === 'free' ? 'fills at once' : v.level === 'approval' ? 'asks first' : 'never for agents'})`).join(', ')}`);
   const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
   return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; passkey-only ones have nothing to fill (use the site's passkey or its "Sign in with …" button, no approval); on-request ones need ${ctx.name}'s approval on the phone or the Mac (Touch ID) (one approval covers this chat and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
 }
@@ -175,7 +175,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   const code = codeOf(s);
   if (kind === 'otp' && !code) {
     log('error', 'no otp');
-    return { text: `"${c.meta.title}" has no one-time-password field in the password manager, so Taskdesk cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
+    return { text: `"${c.meta.title}" has no one-time-password field in the password manager, so Dreamshift cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
   }
   const tabHost = allowed.host;
   // The form may send to the tab's own site (its registrable domain) or the item's hosts, nowhere else (loginfill.ts).
@@ -302,7 +302,7 @@ async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: strin
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the login for ${what.host}. Accept it; do not try another way to sign in there.` };
   if (after && after.state !== 'pending') return { text: endedText(ctx, after, kind === 'otp' ? 'login_otp' : 'login_fill'), isError: true };
-  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (login for ${what.site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call ${kind === 'otp' ? 'login_otp' : 'login_fill'} again.`, waiting: g.id };
+  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (login for ${what.site}). End your turn now with one short line saying so; Dreamshift sends you a message when ${ctx.name} decides, then call ${kind === 'otp' ? 'login_otp' : 'login_fill'} again.`, waiting: g.id };
 }
 
 /** What the agent learns when a request ended without a decision: a failed approval is not a denial. */
@@ -310,7 +310,7 @@ export function endedText(ctx: { name: string }, g: LoginGrant, tool: string): s
   const what = g.kind === 'card' ? 'card' : 'login';
   if (g.failedOn) {
     const where = g.failedOn === 'phone' ? 'phone' : 'computer';
-    return `${ctx.name} approved on the ${where}, but the ${where} could not fetch the ${what}: ${(g.error ?? 'unknown error').replace(/\.$/, '')}. This is not a denial.${g.retry === false ? ` Do not ask again before the time it names (or the fix it names); tell ${ctx.name} if you are stuck.` : ` You may call ${tool} again (Taskdesk asks ${ctx.name} again).`}`;
+    return `${ctx.name} approved on the ${where}, but the ${where} could not fetch the ${what}: ${(g.error ?? 'unknown error').replace(/\.$/, '')}. This is not a denial.${g.retry === false ? ` Do not ask again before the time it names (or the fix it names); tell ${ctx.name} if you are stuck.` : ` You may call ${tool} again (Dreamshift asks ${ctx.name} again).`}`;
   }
   return `The request ended without a ${what}${g.error ? ` (${g.error})` : ''}.`;
 }
@@ -325,7 +325,7 @@ function allCards(person: string) {
 /** `card_list`: the cards agents may ask for (on-request vaults only fill). */
 export function cardList(ctx: FlowCtx): FlowOut {
   const all = allCards(ctx.person);
-  if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Taskdesk (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
+  if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Dreamshift (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
   const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in the password manager${card.expHint ? ` (fields that could hold it: ${card.expHint})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
   return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval on the phone or the Mac (Touch ID) for one payment on one site.` };
 }
@@ -373,7 +373,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied this payment. Accept it; do not try another way to pay.` };
   if (after && after.state !== 'pending') return { text: endedText(ctx, after, 'card_fill'), isError: true };
-  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same amount, same submit). A call with another amount asks again.`, waiting: g.id };
+  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (card for ${site}). End your turn now with one short line saying so; Dreamshift sends you a message when ${ctx.name} decides, then call card_fill again (same card, same amount, same submit). A call with another amount asks again.`, waiting: g.id };
 }
 
 async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, submit: boolean, deps: FlowDeps): Promise<FlowOut> {
@@ -415,7 +415,7 @@ async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, s
   const lacking = cardLackingText(r.lacking ?? [], ctx.name, readNote(g, ctx));
   const other = (r.missing ?? []).filter((k) => !(r.lacking ?? []).some((l) => kindWord(l) === kindWord(k)));
   const missing = other.length ? ` Not filled: ${[...new Set(other.map(kindWord))].join(', ')}; check the form (screenshot) and tell ${ctx.name} if something is missing; this approval is used up.` : '';
-  const unfilled = r.unfilled?.length ? ` The form did not keep the ${[...new Set(r.unfilled.map(kindWord))].join(', ')} Taskdesk typed (a field with suggestions, e.g. an address search): click into that field itself and type it, then pick the suggestion.` : '';
+  const unfilled = r.unfilled?.length ? ` The form did not keep the ${[...new Set(r.unfilled.map(kindWord))].join(', ')} Dreamshift typed (a field with suggestions, e.g. an address search): click into that field itself and type it, then pick the suggestion.` : '';
   const sub = r.submitted ? ' The pay button was pressed: check the result on the page.' : submit && (r.lacking?.length || r.missing?.length) ? ' The pay button was not pressed because the form is not complete: complete it, then press it yourself.' : submit ? ' The pay button was not found: press it yourself if the form is complete.' : ' Not submitted: check the form, then press the pay button yourself.';
   return { text: `${parts}${lacking}${missing}${unfilled}${sub}` };
 }
@@ -429,7 +429,7 @@ const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T'
 export function readNote(g: Pick<LoginGrant, 'by' | 'decidedAt' | 'cardChangedAt' | 'card' | 'vaults'>, ctx: Pick<FlowCtx, 'name' | 'person'>): string {
   if (!g.decidedAt) return '';
   const vault = vaultsOf(ctx.person).find((v) => v.slug === g.card?.vault)?.name ?? g.card?.vault ?? '';
-  const who = g.by === 'mac' ? `${ctx.name}'s computer` : g.by === 'phone' ? `${ctx.name}'s phone` : 'Taskdesk';
+  const who = g.by === 'mac' ? `${ctx.name}'s computer` : g.by === 'phone' ? `${ctx.name}'s phone` : 'Dreamshift';
   const changed = g.cardChangedAt && !isNaN(Date.parse(g.cardChangedAt)) ? Date.parse(g.cardChangedAt) : 0;
   return `${who} read the card live from the password manager at ${utc(g.decidedAt)} (vault ${vault}, item_id ${g.card?.id ?? '?'}${changed ? `, item last changed in the password manager ${utc(changed)}` : ''}).${changed ? ` An edit made after ${utc(changed)} is not in this item: it went to another copy of the card (another vault or item) or was not saved; ${ctx.name} should edit exactly this item.` : ''}`;
 }
@@ -446,7 +446,7 @@ export function cardLackingText(lacking: string[], name: string, read = ''): str
 /** `login_change`: proposes one change of an item vault (create, edit, delete, move); the Mac makes it after an
  *  approval of exactly that change on the phone or the Mac (Touch ID). Waits up to 90 s for the answer. */
 export async function loginChange(ctx: FlowCtx, args: { reason?: string; op?: string; vault?: string; item_id?: string; to?: string; archive?: boolean; fields?: Record<string, unknown> }): Promise<FlowOut> {
-  // A Taskdesk vault (pwstore.ts): made at once, nothing is lost or shown; the activity row tells the person.
+  // A Dreamshift vault (pwstore.ts): made at once, nothing is lost or shown; the activity row tells the person.
   if (isOwnVault(ctx.person, args.vault)) {
     try {
       const r = agentChange(ctx.person, args);
@@ -475,6 +475,6 @@ export async function loginChange(ctx: FlowCtx, args: { reason?: string; op?: st
   if (now?.state === 'ended' && !now.by) return { text: `The change could not be made: ${now.result?.error ?? now.error ?? 'unknown error'}`, isError: true };
   if (now?.state === 'ended') return { text: `${ctx.name} approved it, but ${now.by === 'phone' ? 'the phone' : 'the Mac'} could not make the change: ${now.result?.error ?? now.error ?? 'unknown error'}.`, isError: true };
   if (now?.state === 'denied') return { text: `${ctx.name} denied this change. Do not try it another way.`, isError: true };
-  if (now?.state === 'approving') return { text: `${ctx.name} approved it; the change waits for ${now.by === 'phone' ? 'the phone' : 'the Mac (asleep or offline)'} and runs when it is back. End your turn; Taskdesk tells you the result.`, waiting: g.id };
-  return { text: `The change waits for ${ctx.name}'s approval on the phone or the Mac (Touch ID). End your turn with one short line; Taskdesk messages you when ${ctx.name} decides.`, waiting: g.id };
+  if (now?.state === 'approving') return { text: `${ctx.name} approved it; the change waits for ${now.by === 'phone' ? 'the phone' : 'the Mac (asleep or offline)'} and runs when it is back. End your turn; Dreamshift tells you the result.`, waiting: g.id };
+  return { text: `The change waits for ${ctx.name}'s approval on the phone or the Mac (Touch ID). End your turn with one short line; Dreamshift messages you when ${ctx.name} decides.`, waiting: g.id };
 }

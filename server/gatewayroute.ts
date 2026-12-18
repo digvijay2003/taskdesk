@@ -1,11 +1,10 @@
-// The person's connector gateway (kit/lib/gateway.mjs) for their own computer, through Taskdesk's web port. On
-// Tailscale the computer reaches the gateway directly at http://<MagicDNS name>:<port>. On the Taskdesk network
-// (docs/mesh.md) the desktop app's proxy reaches only the server's web port, and the gateway listens on loopback (and
-// tailnet addresses, which a mesh-only server has none of). So Taskdesk forwards
+// The person's connector gateway (kit/lib/gateway.mjs) for their own computer, through Dreamshift's web port. The
+// desktop app's proxy on the Dreamshift network (docs/mesh.md) reaches only the server's web port, and the gateway
+// listens on loopback only. So Dreamshift forwards
 //   /gateway/u/<person>/connectors and /gateway/u/<person>/mcp/<name>
-// to that person's own gateway on 127.0.0.1, and nothing else: only the person the request comes from (their mesh or
-// Tailscale login), only these two paths. The gateway still checks its bearer key (the gateway key) on every call, as
-// before; Taskdesk passes it on and never reads it.
+// to that person's own gateway on 127.0.0.1, and nothing else: only the person the request comes from (their Dreamshift
+// network login), only these two paths. The gateway still checks its bearer key (the gateway key) on every call, as
+// before; Dreamshift passes it on and never reads it.
 import http from 'node:http';
 
 const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[a-z0-9][a-z0-9-]*)\/?)$/;
@@ -46,7 +45,7 @@ const HOP = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'u
 /** Forwards the request to the gateway on 127.0.0.1 and streams the answer back (MCP answers may be server-sent events). */
 export function proxyGateway(req: http.IncomingMessage, res: http.ServerResponse, target: { port: number; path: string }) {
   const headers: http.OutgoingHttpHeaders = {};
-  // x-taskdesk-grant*: an approval's headers come only from Taskdesk itself (vaultmcp.ts, straight to 127.0.0.1), never
+  // x-taskdesk-grant*: an approval's headers come only from Dreamshift itself (vaultmcp.ts, straight to 127.0.0.1), never
   // from a client through here, so a client with the gateway key cannot pass off its own as an approval.
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k) && !k.startsWith('tailscale-') && !k.startsWith('x-taskdesk-grant')) headers[k] = v;
   headers.host = `127.0.0.1:${target.port}`;

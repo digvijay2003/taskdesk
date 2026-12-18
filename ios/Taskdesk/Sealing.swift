@@ -3,7 +3,7 @@ import Foundation
 
 /// What a sealed vault token is for (server/sealed.ts `SealPurpose`, docs/logins.md "Sealed tokens"). The purpose is
 /// part of the box's AAD, so a box opens only for the use it was sealed for:
-/// - `release`: an on-request vault's token. Opened after Face ID for one approval and handed to Taskdesk for that
+/// - `release`: an on-request vault's token. Opened after Face ID for one approval and handed to Dreamshift for that
 ///   request (the server's `sealed` of a request vault; resealed to the paired Mac's key for the same purpose).
 /// - `keep`: this phone's own read+write token of an item or free vault. Opened only to read, list or change 1Password
 ///   here; it never leaves the phone.
@@ -25,7 +25,7 @@ enum Sealing {
         var errorDescription: String? {
             switch self {
             case .badField: return tr("A sealed token names a person or vault with a line break.")
-            case .oldBox: return tr("A sealed token was made by an older Taskdesk. Set the vault up again.")
+            case .oldBox: return tr("A sealed token was made by an older Dreamshift. Set the vault up again.")
             case .damaged: return tr("A sealed token is damaged.")
             }
         }
@@ -47,7 +47,7 @@ enum Sealing {
         try sealRaw(plain, to: recipient, aad: try aad(purpose, person: person, vault: vault))
     }
 
-    /// The same ECIES with any AAD: the fields of Taskdesk's own vaults (PasswordShared.swift `PwCrypto`).
+    /// The same ECIES with any AAD: the fields of Dreamshift's own vaults (PasswordShared.swift `PwCrypto`).
     static func sealRaw(_ plain: Data, to recipient: P256.KeyAgreement.PublicKey, aad: Data) throws -> (epk: Data, box: Data) {
         let eph = P256.KeyAgreement.PrivateKey()
         let epk = eph.publicKey.x963Representation

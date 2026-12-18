@@ -235,7 +235,7 @@ test('more secret names; ordinary design files pass', () => {
   for (const n of ['design-tokens.json', 'tokens.css', 'report.json']) assert.ok(!pv.secretName(n), n);
 });
 
-test('fileTarget: path, file:// and a bare absolute path are files; web and Taskdesk addresses are not', async () => {
+test('fileTarget: path, file:// and a bare absolute path are files; web and Dreamshift addresses are not', async () => {
   const { fileTarget } = await import('./localbrowser.ts');
   assert.equal(fileTarget(undefined, '/x/a.html'), '/x/a.html');
   assert.equal(fileTarget('https://example.com', '/x/a.html'), '/x/a.html');
@@ -244,6 +244,20 @@ test('fileTarget: path, file:// and a bare absolute path are files; web and Task
   assert.equal(fileTarget('/local-browser/abc/index.html'), undefined);
   assert.equal(fileTarget('//example.com/a'), undefined);
   assert.equal(fileTarget('http://localhost:5173'), undefined);
-  assert.equal(fileTarget('https://host.tailXXXX.ts.net:8443'), undefined);
+  assert.equal(fileTarget('https://host.example.com:8443'), undefined);
   assert.equal(fileTarget(undefined), undefined);
+});
+
+test('a Markdown file saved with a UTF-8 byte order mark shows its first heading as a heading, and as the title', async () => {
+  fs.writeFileSync(path.join(work, 'site/bom.md'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# Grüße\n\nText\n')]));
+  const { body } = await get(pv.localBrowserUrlFor(task, 'site/bom.md'));
+  assert.match(body, /<h1[^>]*>Grüße<\/h1>/);
+  assert.match(body, /<title>Grüße<\/title>/);
+  assert.doesNotMatch(body, /\uFEFF/);
+});
+
+test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
+  fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
+  const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
+  assert.match(body, /<pre>Grüße aus Köln\r?\n/);
 });

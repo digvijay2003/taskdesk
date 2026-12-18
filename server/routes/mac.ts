@@ -83,6 +83,7 @@ export function register(router: Router) {
       }
       // Several Macs: which one is the default (run_on_mac without `mac`, "my-mac").
       if (parts[2] === 'primary') {
+        if (agent) return json(res, 403, { error: 'Only the person can do this, in Settings > Your computer.' });
         if (typeof body.mac !== 'string') return json(res, 400, { error: 'mac must be a Mac id' });
         setPrimaryMac(ctx.person, body.mac);
         return json(res, 200, macStatus(ctx.person));
@@ -109,9 +110,9 @@ export function register(router: Router) {
       }
       // Settings › Maintenance › Your computers › Update now: the computer updates its own install to the newest version
       // of its channel (with the Computer guard on, after its approval). The person's click only, never an agent's: an
-      // update restarts Taskdesk there and may end the work running on it.
+      // update restarts Dreamshift there and may end the work running on it.
       if (parts[2] === 'update' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person updates Taskdesk on their computer, in Settings › Maintenance.' });
+        if (agent) return json(res, 403, { error: 'Only the person updates Dreamshift on their computer, in Settings › Maintenance.' });
         const r = await updateComputerNow(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);
         return r.ok ? json(res, 200, { ok: true, state: r.state, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
       }
@@ -122,11 +123,13 @@ export function register(router: Router) {
         return json(res, 200, macStatus(ctx.person));
       }
       if (parts[2] === 'rename') {
+        if (agent) return json(res, 403, { error: 'Only the person can do this, in Settings > Your computer.' });
         if (typeof body.mac !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'mac and name are needed' });
         renameMac(ctx.person, body.mac, body.name);
         return json(res, 200, macStatus(ctx.person));
       }
       if (parts[2] === 'unpair') {
+        if (agent) return json(res, 403, { error: 'Only the person can do this, in Settings > Your computer.' });
         unpair(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);
         return json(res, 200, macStatus(ctx.person));
       }

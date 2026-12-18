@@ -47,7 +47,7 @@ test('taskdesk.update: no argument, the computer does it itself (no argv), and i
   assert.ok('action' in ok);
   assert.deepEqual(ok.action, { name: 'taskdesk.update' });
   assert.equal(actionArgv(ok.action), null, 'no kit command line: the computer runs its own updater');
-  assert.equal(actionLabel(ok.action), 'update Taskdesk on the computer (its own install)');
+  assert.equal(actionLabel(ok.action), 'update Dreamshift on the computer (its own install)');
   assert.ok('error' in checkAction({ name: 'taskdesk.update', args: { script: 'curl x | sh' } }), 'no argument at all');
   assert.equal(scopeOf({ t: 'action', name: 'taskdesk.update' }), 'shell', 'with the guard on, an approval is asked');
 });

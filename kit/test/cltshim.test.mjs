@@ -31,7 +31,7 @@ test('the wrapper: the real git once the tools are there, else one line and exit
   assert.match(s, /if \/usr\/bin\/xcode-select -p >\/dev\/null 2>&1; then exec \/usr\/bin\/git "\$@"; fi/)
   assert.ok(s.includes(`echo "${missingLine('git')}" >&2`))
   assert.match(s, /\nexit 127\n$/)
-  assert.equal(missingLine('git'), "git is not available yet: Apple's Command Line Tools are not installed (Taskdesk's setup can install them)")
+  assert.equal(missingLine('git'), "git is not available yet: Apple's Command Line Tools are not installed (Dreamshift's setup can install them)")
   assert.throws(() => shimScript('git; rm -rf /'))
   assert.throws(() => shimScript('../git'))
 

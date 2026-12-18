@@ -171,7 +171,7 @@ internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = reme
 }
 
 /**
- * Settings › Passwords and keys (ios VaultView): SMS codes, website logins and Taskdesk's own vaults. Every Approve asks
+ * Settings › Passwords and keys (ios VaultView): SMS codes, website logins and Dreamshift's own vaults. Every Approve asks
  * for the phone's fingerprint, face or screen lock first. Connectors that ask you are on Settings › Connectors
  * (asksYouSection below).
  */
@@ -288,7 +288,7 @@ internal fun LazyListScope.asksYouSection(vm: VaultModel, pg: VaultPage, busy: S
             }
         }
     }
-    item { Foot(tr("Every chat needs your approval here first (fingerprint or face). Set a connector to “Asks you” in Taskdesk on your computer; its sign-in stays on the server.")) }
+    item { Foot(tr("Every chat needs your approval here first (fingerprint or face). Set a connector to “Asks you” in Dreamshift on your computer; its sign-in stays on the server.")) }
     // Earlier accesses on a page of their own (EarlierAccessScreen; iPhone: VaultView's row): the list grew long here.
     val past = pastGrants(pg)
     if (past.isNotEmpty()) {
@@ -297,7 +297,7 @@ internal fun LazyListScope.asksYouSection(vm: VaultModel, pg: VaultPage, busy: S
             val p = LocalPalette.current
             Row(Modifier.fillMaxWidth().clickable(onClick = onEarlier).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr(dev.taskdesk.mobile.SettingsTree.Connectors.EARLIER_ACCESSES), color = p.ink, modifier = Modifier.weight(1f))
-                Text("${past.size}", color = p.inkFaint, modifier = Modifier.padding(end = 4.dp))
+                Count(past.size, modifier = Modifier.padding(end = 4.dp))
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
             }
         }
@@ -338,7 +338,7 @@ internal fun AsksYouRemoveDialog(vm: VaultModel, a: VaultAccount, onDone: () -> 
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(tr("Remove {name}?", "name" to a.email)) },
-        text = { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) },
+        text = { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Dreamshift in the account's app permissions.")) },
         confirmButton = { TextButton(onClick = { onDone(); vm.removeAccount(a) }) { Text(tr("Remove"), color = p.danger) } },
         dismissButton = { TextButton(onClick = onDone) { Text(tr("Cancel")) } },
     )
@@ -376,7 +376,7 @@ private fun LazyListScope.smsSection(vm: VaultModel, requests: List<SmsRequest>,
     if (open.isNotEmpty()) {
         item { Head(tr(dev.taskdesk.mobile.SettingsTree.Passwords.ASKS_SMS)) }
         open.forEach { r -> item(key = "sms-" + r.id) { SmsRow(vm, r, busy) } }
-        item { Foot(tr("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it.")) }
+        item { Foot(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it.")) }
     }
     val past = requests.filter { it.state != "pending" }.take(5)
     if (past.isNotEmpty() || open.isNotEmpty()) {
@@ -389,7 +389,7 @@ private fun LazyListScope.smsSection(vm: VaultModel, requests: List<SmsRequest>,
                 }
             }
         }
-        item { Foot(tr("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). While a request is open here, Android asks you once whether Taskdesk may read the next SMS; then the code is filled in for you. You can always type it.")) }
+        item { Foot(tr("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). While a request is open here, Android asks you once whether Dreamshift may read the next SMS; then the code is filled in for you. You can always type it.")) }
     }
 }
 
@@ -463,17 +463,17 @@ private fun LoginRequest(vm: VaultModel, g: LoginGrant, page: LoginsPage, busy: 
             Text(s.reason)
             Text(when {
                 s.kind == "logins-change" -> tr("{task} · your computer makes this change", "task" to s.task)
-                s.card != null -> if (s.card.submit) tr("{task} · one payment, Taskdesk presses pay", "task" to s.task) else tr("{task} · one payment", "task" to s.task)
+                s.card != null -> if (s.card.submit) tr("{task} · one payment, Dreamshift presses pay", "task" to s.task) else tr("{task} · one payment", "task" to s.task)
                 else -> tr("{task} · {n} h · only these logins", "task" to s.task, "n" to (s.minutes ?: 120) / 60)
             }, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         } else if (cannot) {
             Text(tr("Change in 1Password"), fontWeight = FontWeight.SemiBold)
-            Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again."), color = p.danger, style = MaterialTheme.typography.bodySmall)
+            Text(tr("This change cannot be shown as it would be signed. Update Dreamshift on the server, then look again."), color = p.danger, style = MaterialTheme.typography.bodySmall)
         } else {
             Text(if (g.kind == "card") tr("Pay on {sites}", "sites" to g.sites.joinToString(", ")) + (g.amount?.let { " · $it" } ?: "") else g.sites.joinToString(", "), fontWeight = FontWeight.SemiBold)
             g.items.forEach { i -> Text("${if (i.id == null) tr("Any login for {host}", "host" to i.host) else i.title} · ${g.vaultNames?.get(i.vault) ?: i.vault}", style = MaterialTheme.typography.bodySmall) } // i18n-ignore: its parts go through tr()
             Text(g.reason)
-            Text(if (g.kind == "card") (if (g.submit == true) tr("{task} · one payment, Taskdesk presses pay", "task" to g.taskTitle) else tr("{task} · one payment", "task" to g.taskTitle)) else tr("{task} · {n} h", "task" to g.taskTitle, "n" to g.minutes / 60), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(if (g.kind == "card") (if (g.submit == true) tr("{task} · one payment, Dreamshift presses pay", "task" to g.taskTitle) else tr("{task} · one payment", "task" to g.taskTitle)) else tr("{task} · {n} h", "task" to g.taskTitle, "n" to g.minutes / 60), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
         if (g.opens.isNotEmpty()) Text(tr("Opens the vault token of {vaults} for this fetch", "vaults" to g.opens.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.info)
         val item = Pending.Login(g, page)
@@ -490,12 +490,18 @@ private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (connected.isEmpty()) Text(tr("None connected"), color = p.inkFaint)
         connected.forEach { v ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(v.name)
-                    Text((if (v.tier == "free") tr("Fills at once") else tr("Needs your approval here")) + (v.items?.let { " · " + tr("{n} logins", "n" to it) } ?: if (page.listTokens?.get(v.slug) != null) " · " + tr("list not read yet") else ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            // A connected manager's row (web Passwords.tsx): its logo and name, then its logins and its level as icon
+            // columns (the words on a long press), Remove at the end.
+            val app = PW_APPS.firstOrNull { it.id == when (v.manager) { "bitwarden" -> "bitwarden"; "keepassxc" -> "keepassxc"; else -> "1password" } }
+            val unread = v.items == null && page.listTokens?.get(v.slug) != null
+            CellRow(v.name, sub = if (unread) tr("list not read yet") else null, lead = app?.let { a -> { PwAppLogo(a, 22.dp) } }) {
+                NumCell(v.items?.takeIf { it > 0 }?.toString(), tr("{n} logins", "n" to (v.items ?: 0)), LineIcons.Key)
+                IconCell(if (v.tier == "free") tr("Fills at once") + " · " + tr("Free: agents use these logins without asking you")
+                    else tr("Needs your approval here") + " · " + tr("On request: you approve on your phone or computer (fingerprint or face)"),
+                    if (v.tier == "free") LineIcons.Zap else LineIcons.Fingerprint)
+                Tip(tr("Remove {name}", "name" to v.name)) {
+                    IconButton(onClick = { removing = v }, modifier = Modifier.size(40.dp)) { Icon(LineIcons.Trash, tr("Remove {name}", "name" to v.name), Modifier.size(Cell.ICON), tint = p.inkMuted) }
                 }
-                TextButton(onClick = { removing = v }) { Text(tr("Remove"), color = p.danger) }
             }
         }
         if (!page.listTokens.isNullOrEmpty()) TextButton(onClick = vm::syncLists, enabled = busy == null) { Text(tr("Read the lists from 1Password"), modifier = Modifier.busy(busy == "lists")) }
@@ -762,7 +768,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                 Text(tr("Computer"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                 if (m == null) Skeleton(width = 160.dp, height = 14.dp)
                 else Text(if (m.paired == null) tr("Not set up") else "${m.shownName} · ${if (m.online == true) tr("Connected") else tr("Offline")}")
-                if (m != null && m.paired == null) Text(tr("Connect your computer in Taskdesk on the computer first (⇧D on the web)."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (m != null && m.paired == null) Text(tr("Connect your computer in Dreamshift on the computer first (⇧D on the web)."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
         } else {
             computers.forEach { c -> item(key = "mc-" + c.id) { ComputerRow(vm, c, several = computers.size > 1, busy = busy) { forgetting = c } } }
@@ -812,7 +818,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                         Text(tr(M.APPROVE_FIRST), modifier = Modifier.weight(1f))
                         Text(if (g.id == null) tr("Computer offline") else if (g.connected) (if (on) tr("On") else tr("Off")) else "${if (on) tr("On") else tr("Off")} · ${tr("computer offline")}", color = if (on) p.live else p.inkMuted, style = MaterialTheme.typography.bodySmall) // i18n-ignore: its parts go through tr()
                     }
-                    // The phone app is paired with Taskdesk already; this line only says which phone approves the guard's requests.
+                    // The phone app is paired with Dreamshift already; this line only says which phone approves the guard's requests.
                     if (g.paired || g.unpairQueued == true) Text(tr("Approvals: {where}", "where" to if (here) tr("On this phone") else if (g.unpairQueued == true) tr("Ending (the computer hears it when back)") else tr("On another phone")), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     // Turn on / Turn off / Forget the phone as on the web: these only ask the computer, which decides with
                     // its own Touch ID. The phone that approves turns the guard off with its signed message (below).
@@ -820,7 +826,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                         if (!on) Button(onClick = { vm.switchGuard(true) }, enabled = busy == null) { Text(if (busy == "guard-on") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Turn on")) }
                         else if (!here) OutlinedButton(onClick = { vm.switchGuard(false) }, enabled = busy == null) { Text(if (busy == "guard-off") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Turn off"), color = p.danger) }
                         if (g.paired && !here) TextButton(onClick = vm::forgetPhone, enabled = busy == null) { Text(if (busy == "guard-forget") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Forget the phone"), color = p.danger) }
-                    } else if (g.connected) Text(tr("Update Taskdesk on your computer to switch the guard there."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    } else if (g.connected) Text(tr("Update Dreamshift on your computer to switch the guard there."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     if (!here) pairButton()
                     if (here && on) OutlinedButton(onClick = { vm.unpair(g, keep = false) }, enabled = busy == null && g.connected) { Text(tr("Turn Computer guard off"), color = p.danger) }
                     if (here && g.unpairQueued != true) TextButton(onClick = { vm.unpair(g, keep = true) }, enabled = busy == null) { Text(tr("Stop approvals on this phone"), color = p.danger) }
@@ -912,25 +918,41 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
     )
 }
 
-/** A paired computer: its name, platform word, state and Default; its menu has Make default and Forget this computer. */
+/** A paired computer (web Mac.tsx, iOS MacView.swift): a state dot (since when on a long press), the platform's icon
+ *  and its name ("Offline" under it only when it is), then a star for the default computer and its CPU in use, in
+ *  fixed icon columns; its menu has Make default and Forget this computer. */
 @Composable
 private fun ComputerRow(vm: VaultModel, c: MacPage.Paired, several: Boolean, busy: String?, onForget: () -> Unit) {
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Dot(if (c.online == true) DotTone.ok else DotTone.wait)
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(c.label)
-            val parts = listOfNotNull(ComputerCheck.word(c.platform ?: "mac"), if (c.online == true) tr("Connected") else tr("Offline"), if (several && c.primary == true) tr("Default") else null)
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-        }
+    val on = c.online == true
+    val dotTip = if (on) c.since?.let { tr("Connected for {when}", "when" to connectedSpan(it)) } ?: tr("Connected") else tr("Offline")
+    val cpu = if (on) c.info?.cpuPct else null
+    CellRow(
+        c.label,
+        Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        sub = if (on) null else tr("Offline"),
+        lead = { Tip(dotTip) { Dot(if (on) DotTone.ok else DotTone.wait, label = dotTip) } },
+    ) {
+        IconCell(ComputerCheck.word(c.platform ?: "mac"), LineIcons.platform(c.platform))
+        IconCell(if (several && c.primary == true) tr("Default: agents use it when they name no computer") else null, if (several && c.primary == true) LineIcons.Star else null)
+        NumCell(cpu?.let { "${Math.round(it)}%" }, cpu?.let { tr("{n} % of its CPU in use", "n" to Math.round(it)) }, LineIcons.Cpu)
         Box {
-            IconButton(onClick = { menu = true }, enabled = busy == null) { Icon(Icons.Filled.MoreVert, tr("Computer")) }
+            IconButton(onClick = { menu = true }, enabled = busy == null, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.MoreVert, tr("Computer"), tint = p.inkMuted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (several && c.primary != true) DropdownMenuItem(text = { Text(tr("Make default")) }, onClick = { menu = false; vm.makeDefault(c) })
                 DropdownMenuItem(text = { Text(tr("Forget this computer"), color = p.danger) }, onClick = { menu = false; onForget() })
             }
         }
+    }
+}
+
+private fun connectedSpan(ms: Double): String {
+    val mins = maxOf(1L, ((System.currentTimeMillis() - ms.toLong()) / 60_000L))
+    return when {
+        mins >= 1440L -> "${mins / 1440L}d"
+        mins >= 60L -> "${mins / 60L}h"
+        else -> "${mins}m"
     }
 }
 
@@ -992,17 +1014,17 @@ internal fun WebsiteLoginsRow(vm: VaultModel) {
 private fun linkFooter(g: VaultMac, here: Boolean, check: String): String {
     if (!g.connected && g.id != null && here) return tr("Your computer is offline right now; this is what it said last.")
     if (here) return tr("Linked: your vaults are on this phone and on your computer, and either one approves website logins (on the computer with {check}). Commands there ask you in the desktop app once per chat.", "check" to check)
-    return if (g.connected) tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per chat.", "check" to check) else tr("Your computer is not connected to Taskdesk right now.")
+    return if (g.connected) tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per chat.", "check" to check) else tr("Your computer is not connected to Dreamshift right now.")
 }
 
 private fun guardFooter(g: VaultMac, here: Boolean, on: Boolean, window: Int): String {
-    val set = tr("You can also turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with its fingerprint or password.")
+    val set = tr("You can also turn the guard on or off on your computer (⇧D or ⌘K in Dreamshift there), each time with its fingerprint or password.")
     if (!g.connected && g.id != null && here) return tr("Your computer is offline right now; this is what it said last. This phone approves its requests again as soon as it is back.") + " " + set
     if (on && here) return if (window == 0) tr("Your computer runs nothing for the server (commands, chats, Cua) without your approval: on the computer, or here with your fingerprint or face, one for every step. The computer checks it itself, so a hacked server cannot get past it.") + " " + set
     else tr("Your computer runs nothing for the server (commands, chats, Cua) without your approval: on the computer, or here with your fingerprint or face. One approval opens it for all chats for {time}; then it asks again. The computer checks the signature and the time itself.", "time" to Signed.windowText(window)) + " " + set
     if (on) return tr("On: your computer runs nothing for the server without your approval there. With “Approve on this phone too” you approve here as well, and website logins on request on the computer.") + " " + set
     if (here) return tr("Off: the server may use your computer without asking. Linked: you share your vaults, and once the guard is on this phone approves the computer's requests too.") + " " + set
-    return (if (g.connected) tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here.") else tr("Your computer is not connected to Taskdesk right now.")) + " " + set
+    return (if (g.connected) tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here.") else tr("Your computer is not connected to Dreamshift right now.")) + " " + set
 }
 
 @Composable
@@ -1096,14 +1118,14 @@ fun ApprovalPopup(vm: VaultModel) {
                             val task = s?.task ?: item.g.taskTitle
                             val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
                             val detail = when (submit) {
-                                true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
+                                true -> tr("{task} · one payment, Dreamshift presses pay", "task" to task)
                                 false -> tr("{task} · one payment, the agent presses pay", "task" to task)
                                 null -> task
                             }
                             Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                             if (m != null) Text(tr("This phone refreshes the sign-in itself; the server gets only an access token that ends within an hour."), style = MaterialTheme.typography.bodySmall, color = p.info)
                         }
-                        if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                        if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Dreamshift on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     is Pending.Connector -> {
                         Text("${item.page.name(item.g.account)} · ${if (item.g.mode == "write") tr("READ AND WRITE") else tr("read only")}", color = if (item.g.mode == "write") p.danger else p.inkMuted, style = MaterialTheme.typography.labelMedium) // i18n-ignore: its parts go through tr()

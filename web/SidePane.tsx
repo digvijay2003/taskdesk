@@ -1,6 +1,6 @@
 // The task folder's Changes, its Files and the files opened from them: tabs of the right panel (RightPanel.tsx). A
 // markdown file shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { api, type AllFiles, type Changes, type FileHit, type FileList, type FileText } from "./api.ts";
 import { NO_FILES, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, type OpenFiles } from "./filetree.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -55,16 +55,19 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 
 function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: (p: string) => void }) {
   const tr = useT();
+  const list = crumbs(path);
   return (
-    <nav className="sp-crumbs" aria-label={tr("Path")}>
-      <Button variant="ghost" size="sm" onClick={() => onDir("")}>
-        {folder}
-      </Button>
-      {crumbs(path).map((c) => (
-        <span key={c.path}>
+    <nav className="sp-crumbs" aria-label={tr("Path")} title={path ? `${folder}/${path}` : folder}>
+      <span className={`sp-crumb${list.length === 0 ? " is-last" : ""}`}>
+        <Button variant="ghost" size="sm" onClick={() => onDir("")}>
+          <span className="sp-crumb-label">{folder}</span>
+        </Button>
+      </span>
+      {list.map((c, i) => (
+        <span key={c.path} className={`sp-crumb${i === list.length - 1 ? " is-last" : ""}`}>
           <span className="sp-sep">/</span>
-          <Button variant="ghost" size="sm" onClick={() => onDir(c.path)}>
-            {c.name}
+          <Button variant="ghost" size="sm" onClick={() => onDir(c.path)} title={c.path}>
+            <span className="sp-crumb-label">{c.name}</span>
           </Button>
         </span>
       ))}
@@ -124,10 +127,13 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
           <I.reload />
         </IconButton>
       </div>
-      {data.files.map((f) => {
+      {data.files.map((f, idx) => {
         const d = diffs.get(f.path);
         const shut = folded.has(f.path);
         const isFocused = !!focus && matchChangePath(f.path, focus.path);
+        const showAdds = !!d && (d.adds > 0 || d.dels === 0);
+        const showDels = !!d && (d.dels > 0 || d.adds === 0);
+        const hasBody = !!d || f.status === "??";
         return (
           <section
             key={f.path}
@@ -135,7 +141,8 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
               if (el) sectionRefs.current.set(f.path, el);
               else sectionRefs.current.delete(f.path);
             }}
-            className={`sp-diff${isFocused ? " sp-diff-focus" : ""}`}
+            style={{ "--sp-i": Math.min(idx, 7) } as CSSProperties}
+            className={`sp-diff${shut ? " is-shut" : ""}${isFocused ? " sp-diff-focus" : ""}`}
           >
             <header>
               <IconButton
@@ -159,22 +166,28 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
               <span className="sp-status">{tr(statusWord(f.status))}</span>
               {d && (
                 <>
-                  <span className="diff-add">+{d.adds}</span>
-                  <span className="diff-del">−{d.dels}</span>
+                  {showAdds && <span className="diff-add">+{d.adds}</span>}
+                  {showDels && <span className="diff-del">−{d.dels}</span>}
                 </>
               )}
             </header>
-            {!shut && d && (
-              <pre className="sp-lines">
-                {d.lines.map((l, i) => (
-                  <div key={i} className={`dl-${l.kind}`}>
-                    <span className="dl-mark">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                    {l.kind === "meta" ? tr(l.text) : l.text || " "}
-                  </div>
-                ))}
-              </pre>
+            {hasBody && (
+              <div className="sp-diff-body" aria-hidden={shut || undefined} inert={shut || undefined}>
+                <div className="sp-diff-inner">
+                  {d && (
+                    <pre className="sp-lines">
+                      {d.lines.map((l, i) => (
+                        <div key={i} className={`dl-${l.kind}`}>
+                          <span className="dl-mark">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+                          {l.kind === "meta" ? tr(l.text) : l.text || " "}
+                        </div>
+                      ))}
+                    </pre>
+                  )}
+                  {!d && f.status === "??" && <p className="sp-note muted sp-diff-note">{tr("New file, not added to git yet. Open it to see it.")}</p>}
+                </div>
+              </div>
             )}
-            {!shut && !d && f.status === "??" && <p className="sp-note muted">{tr("New file, not added to git yet. Open it to see it.")}</p>}
           </section>
         );
       })}
@@ -252,6 +265,28 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
   const [hits, setHits] = useState<{ q: string; hits: FileHit[]; more: boolean } | { q: string; error: string } | null>(null);
   const [seq, setSeq] = useState(0);
   const filterRef = useRef<HTMLInputElement>(null);
+  const fileTabsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!files.active) return;
+    const el = fileTabsRef.current?.querySelector<HTMLElement>(".sp-tab.on");
+    if (!el) return;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [files.active, files.open.length]);
+
+  const onFileTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const btns = Array.from(fileTabsRef.current?.querySelectorAll<HTMLButtonElement>(".sp-tab-name") ?? []);
+    const at = btns.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    const to = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = btns[(to + btns.length) % btns.length];
+    next.focus();
+    next.click();
+  };
 
   // A breadcrumb in the open file (or an older "show this folder") opens the tree down to that folder.
   useEffect(() => {
@@ -350,7 +385,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
                 <I.folder />
                 <span className="sp-name">{e.name}</span>
               </Button>
-              {on && <ul className="fv-tree">{tree(p, depth + 1)}</ul>}
+              {on && <ul className="fv-tree fv-branch">{tree(p, depth + 1)}</ul>}
             </li>
           );
         })}
@@ -410,10 +445,10 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
       <div className="fv-main">
         {files.open.length > 0 ? (
           <>
-            <div className="fv-tabs" role="tablist" aria-label={tr("Open files")}>
+            <div className="fv-tabs" role="tablist" aria-label={tr("Open files")} ref={fileTabsRef} onKeyDown={onFileTabKey}>
               {files.open.map((p) => (
                 <span key={p} className={`sp-tab${p === files.active ? " on" : ""}`}>
-                  <Button variant="ghost" size="sm" className="sp-tab-name" role="tab" aria-selected={p === files.active} onClick={() => open(p)} title={p}>
+                  <Button variant="ghost" size="sm" className="sp-tab-name" role="tab" aria-selected={p === files.active} tabIndex={p === files.active ? 0 : -1} onClick={() => open(p)} title={p}>
                     <I.code />
                     <span>{baseName(p)}</span>
                   </Button>
@@ -622,7 +657,7 @@ function Source({ text, glow, box }: { text: string; glow: number | null; box: R
   return (
     <div className="sp-source fv-source" ref={box} role="document">
       {lines.map((l, i) => (
-        <div key={i} data-line={i + 1} className={glow === i + 1 ? "glow" : undefined}>
+        <div key={i} data-line={i + 1} className={glow === i + 1 ? "fv-line glow" : "fv-line"}>
           <span className="fv-num">{i + 1}</span>
           <span className="fv-text">{l || " "}</span>
         </div>

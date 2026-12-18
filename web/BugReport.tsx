@@ -212,8 +212,8 @@ export function BugReport({
         </div>
         <p className="dialog-lede">
           {open.task
-            ? tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked; nothing you or the agent wrote in the chat goes along.")
-            : tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked.")}
+            ? tr("Goes to the Dreamshift team. Keys, emails, names and addresses are masked; nothing you or the agent wrote in the chat goes along.")
+            : tr("Goes to the Dreamshift team. Keys, emails, names and addresses are masked.")}
         </p>
         {(summary ?? open.crash) && (
           <p className="bug-summary">{summary ?? open.crash}</p>
@@ -229,7 +229,7 @@ export function BugReport({
               ? open.task || open.offer
                 ? tr("What were you doing? (optional)")
                 : tr("What happened, and what did you expect?")
-              : tr("What would make Taskdesk better for you?")
+              : tr("What would make Dreamshift better for you?")
           }
           maxLength={5000}
           rows={5}
@@ -301,9 +301,9 @@ export function BugReport({
                 gh && !gh.login
                   ? "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it signs you in to GitHub and changes no code. Via Email, it goes to {mail}, not public, with the screenshot."
                   : "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it changes no code. Via Email, it goes to {mail}, not public, with the screenshot.",
-                { repo: <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code>, mail: <code>support@taskdesk.dev</code> }, // i18n-ignore
+                { repo: <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code>, mail: <code>support@dreamshift.dev</code> }, // i18n-ignore
               )
-            : tn("Via Email, it goes to {mail}, not public.", { mail: <code>support@taskdesk.dev</code> }) /* i18n-ignore */}
+            : tn("Via Email, it goes to {mail}, not public.", { mail: <code>support@dreamshift.dev</code> }) /* i18n-ignore */}
         </p>
         {!sending && (
           <p className="hint">
@@ -326,7 +326,7 @@ export function BugReport({
             disabled={!ready}
             onClick={() => void send()}
             data-testid="bug-send"
-            title={onGithub ? tr("To support@taskdesk.dev, not public (⌘⇧↵)") : tr("To support@taskdesk.dev, not public (⌘↵)")}
+            title={onGithub ? tr("To support@dreamshift.dev, not public (⌘⇧↵)") : tr("To support@dreamshift.dev, not public (⌘↵)")}
           >
             {busy ? tr("Sending…") : tr("Report it (via Email)")}
           </Button>

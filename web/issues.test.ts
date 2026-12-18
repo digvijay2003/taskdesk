@@ -35,6 +35,7 @@ test('Mine offers only groups with visible rows, including ungrouped and recent 
   assert.deepEqual([...visibleGroupIds(mine(true), 100, 10)], ['work', 'none', 'recent']);
   assert.deepEqual([...visibleGroupIds(mine(false), 100, Infinity)], ['work', 'recent', 'old']);
   assert.equal(visibleGroupIds([], 100, 10).size, 0);
+  assert.deepEqual([...mineGroupIds([], 'mine', 'me', true, false, 100, 10, ['new', 'next'])!], ['new', 'next'], 'groups just made, still empty');
 });
 
 test('what each filter shows; what agents do never shows', () => {
@@ -71,13 +72,23 @@ test('simple sections: open ones by due date, soonest first, empty sections left
   assert.equal(othersShown([{ assignee: 'me' }, { assignee: 'bob' }], 'me'), true);
 });
 
+test('simple sections follow the clock: the same list a minute past a due time, and past midnight, sorts as its labels read', () => {
+  // The page passes its own once-a-minute clock (Issues.tsx), so these moves show while it stays open.
+  const t = (n: string, due: string) => ({ n, due, status: 'todo', at: 1 });
+  const list = [t('day', '2026-12-16'), t('late', '2026-12-16T23:50'), t('tomorrow', '2026-12-17T09:00'), t('week', '2026-12-23')];
+  const at = (d: Date) => dueSections(list, d.getTime()).map((s) => [s.bucket, s.items.map((i) => i.n)]);
+  assert.deepEqual(at(new Date(2026, 11, 16, 23, 49)), [['Today', ['day', 'late']], ['Next 7 days', ['tomorrow']], ['Later', ['week']]]);
+  assert.deepEqual(at(new Date(2026, 11, 16, 23, 51)), [['Overdue', ['late']], ['Today', ['day']], ['Next 7 days', ['tomorrow']], ['Later', ['week']]]);
+  assert.deepEqual(at(new Date(2026, 11, 17, 0, 1)), [['Overdue', ['day', 'late']], ['Today', ['tomorrow']], ['Next 7 days', ['week']]]);
+});
+
 test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount(items, 'me'), 1);
   assert.equal(myOpenCount(items, 'bob'), 1);
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
+import { addBodyFor, addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -164,6 +175,12 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.equal(doneWindowMs('14d'), RECENT_DONE_MS);
   assert.ok(recentEnough(done(99), now, doneWindowMs('all')), 'all keeps every done one');
   assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now, doneWindowMs('1d')), 'open ones show with any window');
+  // What AI agents may do with your to-dos (Settings › To-dos › AI agents): ask by default.
+  assert.equal(agentTodosOf(undefined), 'ask');
+  assert.equal(agentTodosOf('nope'), 'ask');
+  assert.equal(agentTodosOf('auto'), 'auto');
+  assert.equal(agentTodosOf('ask'), 'ask');
+  assert.equal(agentTodosOf('off'), 'off');
   assert.deepEqual(cleanHidden('labels,nope,due'), ['labels', 'due']);
   const def = { order: 'priority' as const, dir: 'asc' as const, listBy: 'status' as const, boardBy: 'who' as const, hidden: [] };
   assert.ok(!displayChanged(def));
@@ -171,6 +188,19 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.deepEqual(addFieldsFor({ kind: 'label', label: 'bug' }, 'me'), { status: 'todo', assignee: 'me', labels: ['bug'] });
   assert.deepEqual(addFieldsFor({ kind: 'label', label: NO_LABEL }, 'me'), { status: 'todo', assignee: 'me' });
   assert.deepEqual(addFieldsFor({ kind: 'fields', fields: { group: 'g1' } }, 'me'), { status: 'todo', assignee: 'me', group: 'g1' });
+});
+
+test('+ in a section or column sends all its target sets, the group too', () => {
+  const inGroup = { kind: 'fields', fields: { group: 'g1' } } as const;
+  const noGroup = { kind: 'fields', fields: {} } as const;
+  const mine = { title: 'Call', tidy: true, status: 'todo', assignee: 'me' };
+  assert.deepEqual(addBodyFor('Call', inGroup, 'me', 'all'), { ...mine, group: 'g1' });
+  assert.deepEqual(addBodyFor('Call', inGroup, 'me', 'g2'), { ...mine, group: 'g1' }, 'the section before the filter');
+  assert.deepEqual(addBodyFor('Call', noGroup, 'me', 'all'), mine);
+  assert.deepEqual(addBodyFor('Call', noGroup, 'me', 'none'), mine);
+  assert.deepEqual(addBodyFor('Call', { kind: 'priority', priority: 1 }, 'me', 'g2'), { ...mine, priority: 1, group: 'g2' }, 'another grouping: the filter');
+  assert.deepEqual(addBodyFor('Call', { kind: 'label', label: 'bug' }, 'me', 'all'), { ...mine, labels: ['bug'] });
+  assert.deepEqual(addBodyFor('Call', { kind: 'lane', lane: 'backlog' }, 'me', 'all'), { ...mine, status: 'backlog', assignee: null });
 });
 
 test('done ones go last in a group, last done first', async () => {
@@ -194,7 +224,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     names: { titles: string[]; titleOrder: string[]; labels: string[]; labelOrder: string[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
     lanes: { cases: { who: Who; team: boolean; lanes: string[]; people: string }[] };
-    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; expect: string[] | null }[] };
+    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
   };
   for (const m of c.moves) assert.deepEqual(dropFields(c.rows[0], m.by, m.from, m.to, m.name), m.expect);
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
@@ -216,7 +246,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
   const mg = c.mineGroups;
   const mgRows = mg.rows.map((r) => ({ ...r, doneAt: mg.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }));
   for (const m of mg.cases) {
-    const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000);
+    const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000, m.made);
     assert.deepEqual(ids && [...ids].sort(), m.expect, `group chips ${JSON.stringify(m)}`);
   }
 });
@@ -226,4 +256,14 @@ test('a drop into a label column tags the label as it is written ("Bug"), not as
   assert.deepEqual(dropFields(rows[2], 'label', NO_LABEL, 'bug', 'Bug'), { labels: ['Bug'] });
   assert.deepEqual(dropFields(rows[3], 'label', 'design', 'bug', 'Bug'), { labels: ['Bug'] }, 'swaps design for Bug');
   assert.deepEqual(dropFields(rows[1], 'label', 'bug', 'design', 'design'), { labels: ['design'] }, 'Bug goes, whatever its case');
+});
+
+test('Manage tags checks the name the server will save before offering Undo', () => {
+  const release = { name: 'Release notes' };
+  const other = { name: 'Review' };
+  const labels = [release, other];
+  assert.equal(duplicateLabel(labels, 'Release  notes'), true);
+  assert.equal(duplicateLabel(labels, '  RELEASE   notes ', other), true);
+  assert.equal(duplicateLabel(labels, 'release notes', release), false);
+  assert.equal(duplicateLabel(labels, 'New tag'), false);
 });

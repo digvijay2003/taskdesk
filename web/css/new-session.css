@@ -1,10 +1,8 @@
 /* new-session: loaded after styles.css (main.tsx imports every file in web/css). */
 /* New task view like Claude Code's start screen: a title top left, then one centered column (title, folder chips, composer, starters). */
 .new.ns { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0 28px 16px; }
-.ns-head { padding: 14px 0 0; font-size: var(--fs-sm); color: var(--ink-muted); }
-/* One centered column, like Claude Code's start screen: a title, the folder chips (recent first), the composer, and the
-   starters (Hire a Bot) as small chips below it. */
-.ns-center { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: 24px 0 8vh; }
+/* Top-aligned at the vertical center of New task so New task sits centered like before while switching to New bot keeps the top switch fixed in place. */
+.ns-center { flex: 1 0 auto; display: flex; align-items: flex-start; justify-content: center; padding: max(24px, calc(46vh - 148px)) 0 48px; }
 .ns-stack { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 .ns-title { margin: 0 0 4px; text-align: center; font-size: var(--fs-xl, 22px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .ns-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
@@ -14,3 +12,23 @@
 
 .chip-btn.ns-chip-input { width: 160px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); color: var(--ink); font-size: var(--fs-xs); box-shadow: none; cursor: text; outline: none; }
 .chip-btn.ns-chip-input:focus { border-color: var(--action); }
+
+/* New task / New bot Segmented switch in the New chat screen (matches sidebar .seg-row > .seg) */
+.ns-mode-bar { display: flex; justify-content: center; margin-bottom: 4px; }
+.ns-mode-bar > .seg { margin: 0; min-width: 240px; }
+.ns-mode-bar > .seg button { padding: 0 12px; gap: 5px; height: 30px; font-size: var(--fs-sm); }
+.ns-mode-bar > .seg button > svg:not(.rim) { width: 22px; height: 22px; } /* design-lint: allow match optical size of 28px BotFace rim icon in New task/New bot switch */
+
+.ns-mode-panel { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ns-mode-panel.from-right { animation: ns-from-right 260ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+  .ns-mode-panel.from-left { animation: ns-from-left 260ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+}
+@keyframes ns-from-right {
+  from { opacity: 0; transform: translateX(16px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ns-from-left {
+  from { opacity: 0; transform: translateX(-16px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}

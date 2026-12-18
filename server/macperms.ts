@@ -1,6 +1,6 @@
-// Cua Driver's macOS permissions (Mac mode): Accessibility and Screen Recording belong to CuaDriver.app, not to Taskdesk,
+// Cua Driver's macOS permissions (Mac mode): Accessibility and Screen Recording belong to CuaDriver.app, not to Dreamshift,
 // so only `cua-driver permissions status --json` knows them (read-only, never prompts). Used by the setup checklist's
-// "Computer use" item and by the first-start screen "Allow Taskdesk on this Mac" (`GET /api/mac-permissions`).
+// "Computer use" item and by the first-start screen "Allow Dreamshift on this Mac" (`GET /api/mac-permissions`).
 import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';

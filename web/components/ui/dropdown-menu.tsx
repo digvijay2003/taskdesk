@@ -1,4 +1,4 @@
-// shadcn's DropdownMenu on Taskdesk's tokens: Radix's menu (arrow keys, typeahead, Esc, focus back to the button,
+// shadcn's DropdownMenu on Dreamshift's tokens: Radix's menu (arrow keys, typeahead, Esc, focus back to the button,
 // collision handling, a portal) with the app's look: a small card, 30 px rows, an icon first, the key at the right.
 import type { ComponentProps } from "react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";

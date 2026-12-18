@@ -34,7 +34,7 @@ const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind; go: 
   // i18n-ignore
   { id: 'codex', label: 'ChatGPT', note: 'Plus or Pro plan.', kind: 'codex', go: 'Sign in with ChatGPT' },
   // i18n-ignore
-  { id: 'antigravity', label: 'Google Gemini', note: 'A Google account.', kind: 'antigravity', go: 'Sign in with Google' },
+  { id: 'antigravity', label: 'Google Gemini', note: '', kind: 'antigravity', go: 'Sign in with Google' },
   // i18n-ignore
   { id: 'openrouter', label: 'OpenRouter, or a model on this computer', note: 'Pay per use, or free with Ollama or LM Studio.', kind: 'openrouter', go: 'Continue' },
 ];
@@ -308,7 +308,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
                 {c.own ? c.label : tr(c.label)}
                 {i === 0 && <span className="tm-rec">{tr('Recommended')}</span>}
               </b>
-              <span>{c.own ? c.note : tr(c.note)}</span>
+              {c.note && <span>{c.own ? c.note : tr(c.note)}</span>}
             </span>
             <span className="tm-radio" aria-hidden />
           </Card>
@@ -319,7 +319,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   if (pick === 'computer' && offer)
     return <FromComputer offer={offer} onConnected={onConnected} onOther={() => choose('claude')} />;
   const c = { ...(CHOICES.find((x) => x.id === pick) ?? CHOICES[3]), label: LABEL[pick] };
-  // Only Claude needs Claude Code: without it, OpenRouter and local models run on Taskdesk's own agent loop.
+  // Only Claude needs Claude Code: without it, OpenRouter and local models run on Dreamshift's own agent loop.
   const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
   // A sign-in runs the provider's CLI: never before it is installed (it could only fail, "Login did not finish").
   const signInBlocked = !server && !!needsInstall;
@@ -333,7 +333,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
 
       {pick === 'claude' && server && (
         shared ? (
-          teamClaude ? <AddAccount openBrowser own={!admin} onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
+          teamClaude ? <AddAccount openBrowser connectorsByDefault own={!admin} onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
             <Button variant="primary" onClick={() => setTeamClaude(true)}>{tr('Sign in with Claude')}</Button>
           )
         ) : <p className="tm-note">{tr('A Claude account on this server is added by an admin. Every other provider you can connect here.')}</p>
@@ -345,7 +345,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <>
               {/* Claude needs Claude Code on this computer: picking Claude installs it right here (nothing is installed
                   up front any more), and the sign-in opens once it is there. Other engines link to their own installer. */}
-              <p className="tm-note">{tr('Claude needs Claude Code on this computer. Taskdesk installs it for you.')}</p>
+              <p className="tm-note">{tr('Claude needs Claude Code on this computer. Dreamshift installs it for you.')}</p>
               <InstallList only={['claude']} onReady={onConnected} autoStart quiet />
             </>
           ) : (

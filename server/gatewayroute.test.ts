@@ -1,4 +1,4 @@
-// The person's connector gateway through Taskdesk's web port (gatewayroute.ts): the Taskdesk network's way in.
+// The person's connector gateway through Dreamshift's web port (gatewayroute.ts): the Dreamshift network's way in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -48,7 +48,7 @@ test('proxyGateway passes the bearer key and the body on, streams the answer, ne
     assert.equal(seen.cookie, undefined);
     assert.equal(seen['x-taskdesk-net'], undefined);
     assert.equal(seen['tailscale-user-login'], undefined);
-    // An approval's headers come only from Taskdesk itself, never from a client through this route.
+    // An approval's headers come only from Dreamshift itself, never from a client through this route.
     assert.equal(seen['x-taskdesk-grant'], undefined);
     assert.equal(seen['x-taskdesk-grant-token'], undefined);
     assert.equal(seen.host, `127.0.0.1:${gport}`);

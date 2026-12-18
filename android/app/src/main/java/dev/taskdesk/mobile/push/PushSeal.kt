@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * End-to-end sealed notifications through the Taskdesk push relay (server/pushrelay.ts, push-relay/), like
+ * End-to-end sealed notifications through the Dreamshift push relay (server/pushrelay.ts, push-relay/), like
  * ios/Taskdesk/PushSeal.swift. The phone makes a random AES-256 key for each saved server and gives it only to that
  * server (POST /api/push, `key`); a blob opens only as a notification of the server whose key opened it, so one server
  * cannot make notifications of another. A server without the Firebase key of this app's project then seals the notification's data with it and sends

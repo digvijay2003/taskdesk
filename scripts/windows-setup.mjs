@@ -1,5 +1,5 @@
 // TaskdeskSetup.exe, the Windows download: the starter in scripts/windows-setup/TaskdeskSetup.cs around Squirrel's
-// Setup.exe (embedded as the resource SquirrelSetup.exe). Squirrel's setup alone, run again while Taskdesk is
+// Setup.exe (embedded as the resource SquirrelSetup.exe). Squirrel's setup alone, run again while Dreamshift is
 // installed, ends the app and installs everything anew, and two at once fail with "Installation has failed"; the
 // starter says "already being installed", or starts the installed app with --update-now (electron/main.cjs). Built by
 // scripts/build-desktop.mjs --installer with the .NET Framework's csc.exe (on every Windows 10/11); pure parts tested
@@ -26,10 +26,10 @@ export function infoSource(version) {
   const plain = fv.replace(/\.0$/, '');
   return [
     'using System.Reflection;',
-    '[assembly: AssemblyTitle("Taskdesk Setup")]',
-    '[assembly: AssemblyProduct("Taskdesk")]',
-    '[assembly: AssemblyCompany("Taskdesk")]',
-    '[assembly: AssemblyDescription("Installs Taskdesk")]',
+    '[assembly: AssemblyTitle("Dreamshift Setup")]',
+    '[assembly: AssemblyProduct("Dreamshift")]',
+    '[assembly: AssemblyCompany("Dreamshift")]',
+    '[assembly: AssemblyDescription("Installs Dreamshift")]',
     `[assembly: AssemblyVersion("${fv}")]`,
     `[assembly: AssemblyFileVersion("${fv}")]`,
     `[assembly: AssemblyInformationalVersion("${plain}")]`,

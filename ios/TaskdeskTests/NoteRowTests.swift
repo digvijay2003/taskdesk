@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// Taskdesk's own lines in the chat (NoteRow.swift) against shared/items/noteitem.cases.json, the same cases as
+/// Dreamshift's own lines in the chat (NoteRow.swift) against shared/items/noteitem.cases.json, the same cases as
 /// shared/items/noteitem.test.ts and the Android app's NoteRowTest: the line in English and German from the server's item.
 final class NoteRowTests: XCTestCase {
     func testCases() throws {
@@ -31,5 +31,28 @@ final class NoteRowTests: XCTestCase {
         XCTAssertEqual(Notes.text(e), "boom")
         XCTAssertEqual(Notes.tone(e), "danger")
         XCTAssertEqual(Notes.tone(ChatEvent(id: "s", at: 1, kind: "status", text: "x")), "info")
+    }
+
+    /// Status notes can carry a structured `action: { key, arg }` object while orchestrator notes use a string `action`.
+    func testActionDecodesBothObjectAndString() throws {
+        let raw = """
+        [
+          {
+            "id": "s1", "at": 1, "kind": "status", "text": "Out of credits.",
+            "action": { "key": "switchAccount" },
+            "item": { "id": "s1", "type": "notice", "at": 1, "status": "completed", "tone": "warn", "text": "Out of credits.", "action": { "key": "switchAccount" } }
+          },
+          { "id": "o1", "at": 2, "kind": "orchestrator", "action": "continue", "text": "Go on." }
+        ]
+        """
+        let decoded = try JSONDecoder().decode([ChatEvent].self, from: Data(raw.utf8))
+        XCTAssertEqual(decoded.count, 2)
+        XCTAssertNil(decoded[0].action)
+        if case .notice(let n) = decoded[0].item {
+            XCTAssertEqual(n.action?.key, .switchAccount)
+        } else {
+            XCTFail("expected notice item")
+        }
+        XCTAssertEqual(decoded[1].action, "continue")
     }
 }

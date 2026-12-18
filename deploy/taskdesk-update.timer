@@ -1,11 +1,11 @@
-# Checks for a new Taskdesk every 5 minutes (deploy/taskdesk-update.service). Installed by scripts/install-server.sh.
+# Checks for a new Dreamshift every 5 minutes (deploy/taskdesk-update.service). Installed by scripts/install-server.sh.
 [Unit]
-Description=Check for a new Taskdesk every 5 minutes
+Description=Check for a new Dreamshift every 5 minutes
 
 [Timer]
 OnBootSec=5min
 OnUnitInactiveSec=5min
-RandomizedDelaySec=60
+RandomizedDelaySec=15
 
 [Install]
 WantedBy=timers.target

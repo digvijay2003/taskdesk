@@ -47,8 +47,8 @@ test('the done card stays through side questions and Explain, and folds on a nor
   assert.equal(openDoneOf([user('a'), d, user('Now do Y', { hidden: 'rewound' })])?.id, d.id);
   // A system note (a restart) does not fold it.
   assert.equal(openDoneOf([user('a'), d, user('restarted', { by: 'system' })])?.id, d.id);
-  // The person merged another task into this one: Taskdesk's handover note moves the work on like their message.
-  assert.equal(openDoneOf([user('a'), d, user('[Taskdesk: the person merged …]', { by: 'system', handover: true })]), null);
+  // The person merged another task into this one: Dreamshift's handover note moves the work on like their message.
+  assert.equal(openDoneOf([user('a'), d, user('[Dreamshift: the person merged …]', { by: 'system', handover: true })]), null);
   // A question in the reply box the agent only answered (the service stamps it `asks`): the done card stays.
   assert.equal(openDoneOf([user('a'), d, user('Why X?', { asks: true }), ev({ kind: 'assistant', text: 'Because.' })])?.id, d.id);
 });
@@ -151,8 +151,17 @@ test('the open card folds to its line once the person sends something while it s
   assert.deepEqual(NO_FOLD, { fold: null, opened: null });
   assert.equal(foldLineText(done({ summary: '**Shipped** the fix.\n\nMore text.' }) as never), 'Done · Shipped the fix.');
   assert.equal(foldLineText(ask('Which `region`?') as never), 'Which region?');
-  assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Taskdesk suggests · Merge with X?');
-  assert.equal(foldLineText(ask('Sign in anyway?', { proposal: { kind: 'risky-login' } }) as never), 'Taskdesk warns · Sign in anyway?');
+  assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Dreamshift suggests · Merge with X?');
+  assert.equal(foldLineText(ask('Sign in anyway?', { proposal: { kind: 'risky-login' } }) as never), 'Dreamshift warns · Sign in anyway?');
+});
+
+test("the open card's folded line keeps the underscores of names, and a # or > inside the text", () => {
+  assert.equal(foldLineText(done({ summary: 'Fixed the `parse_date` helper in date_utils.ts.\n\n3 tests fixed.' }) as never), 'Done · Fixed the parse_date helper in date_utils.ts.');
+  assert.equal(foldLineText(ask('Should I rename `user_id` to `account_id` in MAX_RETRIES?') as never), 'Should I rename user_id to account_id in MAX_RETRIES?');
+  assert.equal(foldLineText(ask('#4512 is merged: close it if a > b?') as never), '#4512 is merged: close it if a > b?');
+  // The marks still go: emphasis, and a heading's # or a quote's > at the start of a line.
+  assert.equal(foldLineText(done({ summary: '## _Shipped_ the __fix__\n\nMore text.' }) as never), 'Done · Shipped the fix');
+  assert.equal(foldLineText(ask('> **Sign in** again?') as never), 'Sign in again?');
 });
 
 test('an answered card shows what the person picked and their note, or what they wrote', () => {
@@ -227,7 +236,7 @@ test('any message of the person below an open card takes the card off the screen
     assert.deepEqual(dockOf([a, m], true).asks, [], m.id);
     assert.deepEqual([...answeredBelow([a, m])], [a.id]);
   }
-  // Taskdesk's own messages (also another task's agent's note) and an Explain click keep it.
+  // Dreamshift's own messages (also another task's agent's note) and an Explain click keep it.
   for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('?', { explain: true })])
     assert.equal(dockOf([a, m], true).asks[0]?.id, a.id, m.id);
   // A card the agent puts up again after the message is open.

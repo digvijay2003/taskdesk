@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Heavy-job slots for agents whose shell Taskdesk cannot hook per call (Codex, Antigravity and the other ACP agents):
+# Heavy-job slots for agents whose shell Dreamshift cannot hook per call (Codex, Antigravity and the other ACP agents):
 # their turn gets BASH_ENV pointing here (server/heavy.ts `heavyEngineEnv`), so every `bash -c` / `bash -lc` they
 # start reads this file first, with the command in BASH_EXECUTION_STRING. A heavy command (kit/lib/heavymatch.mjs, the
 # same rule as the Claude Code hook) then takes a slot with heavy-slot before it runs; the shell holds the slot until

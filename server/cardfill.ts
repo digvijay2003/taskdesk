@@ -1,5 +1,5 @@
 // Types a credit card into a payment form of a server-browser tab over CDP (docs/logins.md, "Credit cards"). Like
-// loginfill.ts: Taskdesk's own mux client, an isolated world per frame (the page's scripts cannot see it), one function
+// loginfill.ts: Dreamshift's own mux client, an isolated world per frame (the page's scripts cannot see it), one function
 // call with the values as its argument, and only the kinds of fields filled come back, never a value.
 //
 // Payment forms keep their fields in cross-origin iframes (Stripe Elements, Braintree hosted fields, Adyen, Recurly,
@@ -10,7 +10,7 @@
 // (`location.ancestorOrigins`): the top page must be https on the site the approval named.
 //
 // Fields that format themselves (a number typed as "4242 4242 …", "MM / YY") may not take a value set from script:
-// the function says which ones did not end up with the right digits, and Taskdesk types those once more as text
+// the function says which ones did not end up with the right digits, and Dreamshift types those once more as text
 // (focus in the frame, `Input.insertText` on the tab), the way a person's keyboard would. The number and the code are
 // shown as dots afterwards (`-webkit-text-security`), so a screenshot of the form does not show them.
 import { randomBytes } from 'node:crypto';

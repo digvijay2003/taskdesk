@@ -1,4 +1,4 @@
-// The GitHub star prompt (web/StarPrompt.tsx): whether the person starred Taskdesk's repository, and the star itself,
+// The GitHub star prompt (web/StarPrompt.tsx): whether the person starred Dreamshift's repository, and the star itself,
 // through the GitHub CLI login on this machine (`gh`), like T3 Code stars through the server's GitHub account.
 // Multiplayer: `gh` runs as the person (their own login in their home), never as the service.
 import { execFile } from 'node:child_process';

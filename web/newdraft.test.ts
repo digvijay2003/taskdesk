@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { notStarted, openDraft, readWaiting, rescueStart, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { interruptedStart, notStarted, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -84,4 +84,31 @@ test('a failed start keeps its uploaded files with the waiting draft (#2970)', (
   saveWaiting([{ text: 'No files', project: null }]);
   assert.deepEqual(readWaiting(), [{ text: 'No files', project: null }]);
   saveWaiting([]);
+});
+
+test('reloading a pending start keeps the selected folder and already uploaded files', async () => {
+  saveDraft();
+  const image = { path: '/uploads/screen.png', image: true };
+  const doc = { path: '/uploads/notes.txt', image: false };
+  let finish!: (file: typeof doc) => void;
+  const first = new Promise<typeof doc>((resolve) => { finish = resolve; });
+  const files = startFiles([first, Promise.resolve(image), Promise.resolve(null)]);
+  await Promise.resolve();
+  const draft = { text: 'See [image #1]', project: null, folder: '~/repo', id: 'pending' };
+  saveWaiting(rescueStart([], interruptedStart(draft.id, draft.text, { folder: draft.folder, files })));
+  assert.deepEqual(openDraft(readWaiting()), { ...draft, files: [image] });
+  finish(doc);
+  assert.deepEqual(await files.settled, [doc, image]);
+  assert.deepEqual(files.uploaded(), [doc, image]);
+  saveWaiting([]);
+});
+
+test('reload rescues each start once even when two tasks have the same prompt and project', () => {
+  const first = { text: 'Run tests', project: null, id: 'aaaa1234' };
+  const second = { ...first, id: 'bbbb5678' };
+  const both = rescueStart([first], second);
+  assert.deepEqual(both, [first, second]);
+  assert.equal(rescueStart(both, second), both);
+  assert.deepEqual(notStarted(both, (id) => id === first.id), [second]);
+  assert.deepEqual(rescueStart([{ text: first.text, project: null }], second).at(-1), second);
 });

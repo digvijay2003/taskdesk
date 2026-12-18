@@ -63,7 +63,7 @@ test('safe volume paths only', () => {
   for (const bad of ['/', '/Volumes', '/Volumes/', '/Volumes/a/b', '/Volumes/..', '/Users/x', 7, null]) assert.equal(i.safeVolume(bad), null, String(bad));
 });
 
-test('conflict: a running Taskdesk is asked about, an old copy is replaced', () => {
+test('conflict: a running Dreamshift is asked about, an old copy is replaced', () => {
   assert.equal(i.conflictQuestion('exists'), true);
   const q = i.conflictQuestion('existsAndRunning');
   assert.equal(q.detail, 'Quit it and install the new one?');
@@ -72,11 +72,11 @@ test('conflict: a running Taskdesk is asked about, an old copy is replaced', () 
 
 test('window words per phase', () => {
   const ask = i.installState();
-  assert.equal(ask.title, 'Install Taskdesk');
-  assert.equal(ask.body, 'Taskdesk goes into your Applications folder, starts at login and updates itself.');
+  assert.equal(ask.title, 'Install Dreamshift');
+  assert.equal(ask.body, 'Dreamshift goes into your Applications folder, starts at login and updates itself.');
   assert.equal(ask.button, 'Install and open');
   assert.equal(i.installState({ phase: 'installing' }).button, null);
-  assert.match(i.installState({ phase: 'failed', error: 'No room.' }).body, /^No room\. Drag Taskdesk into your Applications folder/);
+  assert.match(i.installState({ phase: 'failed', error: 'No room.' }).body, /^No room\. Drag Dreamshift into your Applications folder/);
 });
 
 test('install page: a data URL that goes to the install and later addresses', () => {

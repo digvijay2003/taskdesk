@@ -71,7 +71,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Passkeys from Taskdesk's vaults in other apps and browsers (docs/passwords.md "Passkeys"; Credential Manager,
+ * Passkeys from Dreamshift's vaults in other apps and browsers (docs/passwords.md "Passkeys"; Credential Manager,
  * Android 14+). TaskdeskCredentials' entries open it: a sign-in with one passkey (or the site's list), or "Save to
  * <vault>" for a new passkey. First it checks who asks: a browser on Google's list of privileged browsers names the
  * page (its origin must fit the site), any other app must be allowed by the site's Digital Asset Links. Then the
@@ -101,7 +101,7 @@ class PasskeyActivity : ComponentActivity() {
 
         /** The page a privileged browser names, or null for an app. Throws for a browser not on the list. */
         fun browserOrigin(ctx: Context, info: CallingAppInfo): String? =
-            try { info.getOrigin(allowlist(ctx))?.trimEnd('/') } catch (_: Exception) { throw IllegalStateException(tr("{app} is not a browser Taskdesk trusts with passkeys.", "app" to FillActivity.appLabel(ctx, info.packageName))) }
+            try { info.getOrigin(allowlist(ctx))?.trimEnd('/') } catch (_: Exception) { throw IllegalStateException(tr("{app} is not a browser Dreamshift trusts with passkeys.", "app" to FillActivity.appLabel(ctx, info.packageName))) }
     }
 
     private val mode get() = intent.getStringExtra(MODE) ?: GET
@@ -205,7 +205,7 @@ class PasskeyActivity : ComponentActivity() {
     private suspend fun register(slug: String) {
         val info = info ?: return
         val req = req ?: return
-        check(req.algs.isEmpty() || -7 in req.algs) { tr("Taskdesk makes ES256 passkeys only, and this site does not take them.") }
+        check(req.algs.isEmpty() || -7 in req.algs) { tr("Dreamshift makes ES256 passkeys only, and this site does not take them.") }
         val (origin, pkg) = origin(info, req.rpId)
         val list = Passwords.list.value ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
         val v = Passwords.vault(slug) ?: throw IllegalStateException(tr("No such vault."))
@@ -219,7 +219,7 @@ class PasskeyActivity : ComponentActivity() {
         val r = Intent()
         PendingIntentHandler.setCreateCredentialResponse(r, CreatePublicKeyCredentialResponse(WebAuthn.registrationJson(p, pub, client, ad, att)))
         setResult(RESULT_OK, r)
-        Toast.makeText(this, if (waits) tr("Passkey saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name) else tr("Passkey saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (waits) tr("Passkey saved on this phone. It goes to {vault} when your Dreamshift answers.", "vault" to v.name) else tr("Passkey saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -261,11 +261,11 @@ class PasskeyActivity : ComponentActivity() {
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
             if (busy) { SkeletonRows(2); return@Column }
-            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Dreamshift › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
             if (mode == CREATE) {
                 val vaults = list?.vaults.orEmpty().filter { it.keep != null }
                 if (vaults.isEmpty() && refreshing) { SkeletonRows(3); return@Column }
-                if (vaults.isEmpty()) { Text(tr("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
+                if (vaults.isEmpty()) { Text(tr("No Dreamshift vault opens on this phone yet. Open Dreamshift › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
                 if (chosen == null || vaults.none { it.slug == chosen }) chosen = vaults.first().slug
                 if (req.userName.isNotEmpty()) Text(tr("Account: {name}", "name" to req.userName))
                 Text(tr("Vault"), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
@@ -283,7 +283,7 @@ class PasskeyActivity : ComponentActivity() {
             } else {
                 val shown = remember(list, loaded, req.rpId) { Passwords.passkeys(req.rpId) }
                 if (shown.isEmpty() && refreshing) SkeletonRows(2)
-                else if (shown.isEmpty()) Text(tr("No Taskdesk passkey for {site} on this phone.", "site" to req.rpId), color = p.inkMuted)
+                else if (shown.isEmpty()) Text(tr("No Dreamshift passkey for {site} on this phone.", "site" to req.rpId), color = p.inkMuted)
                 shown.forEach { r ->
                     Column(Modifier.fillMaxWidth().clickable { run { signIn(r.vault.slug, r.item.id) } }.padding(vertical = 10.dp)) {
                         Text(r.item.title, fontWeight = FontWeight.SemiBold)

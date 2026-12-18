@@ -10,7 +10,7 @@ import UserNotifications
 ///    runs `KeepSMSCodeIntent` with the message and its sender. The intent keeps only the code and the sender, on this
 ///    iPhone, for 10 minutes (`SMSInbox`); nothing leaves the phone.
 /// 2. The code field of a request (`textContentType(.oneTimeCode)`): iOS offers the SMS code above the keyboard.
-/// Only when an agent asked for a code and the person sends it here with Face ID does the code go to Taskdesk, for
+/// Only when an agent asked for a code and the person sends it here with Face ID does the code go to Dreamshift, for
 /// that one request (`/api/vault/sms/<id>/approve`, phone listener only).
 
 // MARK: - The code inside a message
@@ -88,7 +88,7 @@ enum SMSInbox {
 // Kept minimal on purpose: with a description, parameter descriptions, a parameter summary or isDiscoverable,
 // Xcode Cloud's "Preparing build for App Store Connect" step fails (Xcode 27.2, 01.12.2026, builds 1194–1199).
 struct KeepSMSCodeIntent: AppIntent {
-    static var title: LocalizedStringResource = "Keep SMS Code for Taskdesk" // i18n-ignore: the name the setup steps point to
+    static var title: LocalizedStringResource = "Keep SMS Code for Dreamshift" // i18n-ignore: the name the setup steps point to
     static var openAppWhenRun = false
 
     @Parameter(title: "Message") // i18n-ignore: AppIntent metadata (LocalizedStringResource)
@@ -106,7 +106,7 @@ struct KeepSMSCodeIntent: AppIntent {
     }
 
     /// An agent waits for a code right now: a notification that opens the request (one tap + Face ID). Nothing about
-    /// the code goes to Taskdesk here; it only reads its open requests.
+    /// the code goes to Dreamshift here; it only reads its open requests.
     private static func tellIfAsked(from: String?) async {
         guard let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 8),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -158,7 +158,7 @@ struct SMSSections: View {
                 ForEach(open) { r in row(r) }
                 if let note { ResultLabel(text: note.text, ok: note.ok) }
             } header: { Text(tr("Asks for an SMS code")) } footer: {
-                Text(tr("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it."))
+                Text(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it."))
             }
         }
         Section {
@@ -184,9 +184,9 @@ struct SMSSections: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(tr("1. Shortcuts › Automation › + › Message."))
             Text(tr("2. Message Contains: Code. Choose Run Immediately, then Next. (Add one more automation each for TAN and Bestätigung.)"))
-            Text(tr("3. New Blank Automation › add the action “Keep SMS Code for Taskdesk”."))
+            Text(tr("3. New Blank Automation › add the action “Keep SMS Code for Dreamshift”."))
             Text(tr("4. Message: Shortcut Input › Content. Sender: Shortcut Input › Sender. Done."))
-            Text(tr("The code stays on this phone for 10 minutes and goes to Taskdesk only when you send it here with {biometry}.", ["biometry": Biometry.name])).foregroundStyle(.secondary)
+            Text(tr("The code stays on this phone for 10 minutes and goes to Dreamshift only when you send it here with {biometry}.", ["biometry": Biometry.name])).foregroundStyle(.secondary)
         }
         .font(.footnote)
     }

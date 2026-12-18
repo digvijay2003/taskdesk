@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# taskdesk-backup: restic backups of a Taskdesk server to any restic repository (an S3-compatible bucket, SFTP, a
+# taskdesk-backup: restic backups of a Dreamshift server to any restic repository (an S3-compatible bucket, SFTP, a
 # local disk). Installed by scripts/server/backup.sh to /usr/local/sbin/taskdesk-backup; taskdesk-backup.timer runs
 # `taskdesk-backup run` daily.
 # Settings: /etc/taskdesk/backup.env (root 0600). Password: /etc/taskdesk/restic.pass (root 0600; keep a copy outside
@@ -27,7 +27,8 @@ TAG="${BACKUP_TAG:-taskdesk}"
 SECRETS_DIR="${TASKDESK_SECRETS_DIR:-/srv/taskdesk/secrets}"
 LAST_OK="${BACKUP_LAST_OK:-/var/lib/taskdesk-backup.last-ok}"
 [ -n "${RESTIC_REPOSITORY:-}" ] || { echo "RESTIC_REPOSITORY is empty in $ENV" >&2; exit 78; }
-repo_exists() { restic cat config >/dev/null 2>&1; }
+# --no-lock: a locked repository exists too.
+repo_exists() { restic cat config --no-lock >/dev/null 2>&1; }
 # restic's errors (its stderr in $1) are all files that were gone by the time it read them, and there is one.
 gone_only() { awk '/^error: / { if (/: no such file or directory$/) gone = 1; else other = 1 } END { exit !(gone && !other) }' "$1"; }
 
@@ -122,6 +123,9 @@ cmd="${1:-run}"
 case "$cmd" in
   init) if repo_exists; then echo "repository exists"; else restic init; fi ;;
   run)
+    # A run that a reboot or a kill cut off leaves its lock in the repository, and with it every later forget, prune or
+    # backup fails. unlock removes only locks whose process is gone.
+    restic unlock || true
     repo_exists || { echo "No repository yet: taskdesk-backup init" >&2; exit 1; }
     if [ -n "${BACKUP_PATHS:-}" ]; then
       # shellcheck disable=SC2086  # a list of paths
@@ -129,7 +133,7 @@ case "$cmd" in
     else
       set -- /srv/taskdesk/data /etc/taskdesk /home
       [ -d "$SECRETS_DIR" ] && set -- "$@" "$SECRETS_DIR"
-      # State outside those folders, where the server has it: the Taskdesk network (Headscale's database, keys and
+      # State outside those folders, where the server has it: the Dreamshift network (Headscale's database, keys and
       # certificates, the server's own node) and the other Antigravity sign-ins. TASKDESK_STATE_ROOT: for tests.
       for dir in /var/lib/headscale /var/lib/taskdesk-mesh /var/lib/taskdesk-accounts; do
         [ -d "${TASKDESK_STATE_ROOT:-}$dir" ] && set -- "$@" "${TASKDESK_STATE_ROOT:-}$dir"
@@ -175,7 +179,7 @@ case "$cmd" in
       restic prune $prune_args || echo "taskdesk-backup: prune failed (the backup itself is fine)" >&2
     fi
     if [ "$net_failed" = 1 ]; then
-      echo "taskdesk-backup: everything else is backed up, but not the Taskdesk network's database (see above)" >&2
+      echo "taskdesk-backup: everything else is backed up, but not the Dreamshift network's database (see above)" >&2
       exit 1
     fi
     ;;

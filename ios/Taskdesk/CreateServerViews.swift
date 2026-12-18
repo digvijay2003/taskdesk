@@ -12,11 +12,14 @@ struct SetupWizardView: View {
     @ObservedObject private var engine = PhoneSetupEngine.shared
     @State private var flow = SetupFlow.begin(SetupFlow.phone)
     @State private var started = false
-    @State private var scanning = false
+    /// An older build's pairing that no longer loads (`Pairing.hasOld`): the scan screen at once, with why.
+    @State private var scanning = Pairing.hasOld
 
     // S1: "I already have a server" open.
     @State private var ownOpen = false
     // S2 and S6: the marked answer (kept in the flow's answers once the person goes on).
+    @State private var wherePick = "rent"
+    @State private var ownChoice = "install"
     @State private var host = ""
     @State private var other = ""
     // S3: the key field, sent once to the engine and emptied; never kept anywhere else.
@@ -44,7 +47,7 @@ struct SetupWizardView: View {
         var note: String
     }
 
-    /// S2: the hosting companies Taskdesk rents a server at, with one line each (web/ServerWizard.tsx HOSTS).
+    /// S2: the hosting companies Dreamshift rents a server at, with one line each (web/ServerWizard.tsx HOSTS).
     private static let hosts: [Host] = [
         Host(id: "hetzner", name: "Hetzner", note: "Lowest price in Europe. Data centers in Germany and Finland, the US and Singapore."), // i18n-ignore: names; the notes go through tr
         Host(id: "digitalocean", name: "DigitalOcean", note: "Simple key setup. Data centers in North America, Europe, Asia and Australia."), // i18n-ignore
@@ -106,7 +109,7 @@ struct SetupWizardView: View {
             Button(tr("Connect")) { connect(offer) }
             Button(tr("Not now"), role: .cancel) {}
         } message: { offer in
-            Text(tr("Taskdesk at {control} ({ip}). Connect only to your own server.", ["control": offer.control, "ip": offer.ip]))
+            Text(tr("Dreamshift at {control} ({ip}). Connect only to your own server.", ["control": offer.control, "ip": offer.ip]))
         }
         .alert(tr("Cannot connect"), isPresented: Binding(get: { joinError != nil && flow.at == .progress }, set: { if !$0 { joinError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -189,6 +192,7 @@ struct SetupWizardView: View {
     @ViewBuilder private var screen: some View {
         switch flow.at {
         case .whereTo?: whereScreen
+        case .ownServer?: ownServerScreen
         case .host?: hostScreen
         case .hostKey?: keyScreen
         case .hostPlan?: planScreen
@@ -202,37 +206,17 @@ struct SetupWizardView: View {
         }
     }
 
-    /// S1: one clear recommendation; a server the person already has sits behind "I already have a server".
+    /// S1: choose between setting up a new server or using an existing server.
     private var whereScreen: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let pick = wherePick == "existing" ? "existing" : "rent"
+        return VStack(alignment: .leading, spacing: 16) {
             heading(tr("Your agents need a computer that never sleeps"),
-                    tr("Taskdesk rents a small server for you at a hosting company. It costs about $10 to $50 a month, depending on the company and size, and you pay them directly. Your agents keep working while your phone and computer are off."))
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "server.rack").foregroundStyle(Palette.ink)
-                    Text(tr("Set up a server for me")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Text(tr("Recommended")).font(.caption2.weight(.semibold)).foregroundStyle(Palette.live)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .overlay(Capsule().strokeBorder(Palette.live.opacity(0.5)))
-                }
-                numbered([tr("You pick a hosting company."), tr("You copy a key from your account there and paste it here."), tr("Taskdesk creates the server and sets it up. You only watch.")])
+                    tr("Dreamshift runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone."))
+            VStack(spacing: 10) {
+                SetupChoiceRow(selected: pick == "rent", title: tr("Set up a new server for me")) { wherePick = "rent" }
+                SetupChoiceRow(selected: pick == "existing", title: tr("I already have a server")) { wherePick = "existing" }
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).raisedCard()
-            SetupPrimaryButton(title: tr("Set up a server for me")) { go(SetupFlow.Answers(where: "rent")) }
-            DisclosureGroup(isExpanded: $ownOpen) {
-                VStack(spacing: 10) {
-                    SetupChoiceRow(selected: false, title: tr("Taskdesk is not on it yet"), subtitle: tr("A server you rent with Ubuntu on it (a VPS). You run one command on it, Taskdesk does the rest.")) {
-                        go(SetupFlow.Answers(where: "own"))
-                    }
-                    SetupChoiceRow(selected: false, title: tr("Taskdesk is already on it"), subtitle: tr("You set it up before and have an invite link from it.")) {
-                        go(SetupFlow.Answers(where: "invite"))
-                    }
-                }
-                .padding(.top, 10)
-            } label: {
-                Text(tr("I already have a server")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-            }
-            .tint(Palette.ink)
+            SetupPrimaryButton(title: tr("Continue")) { go(SetupFlow.Answers(where: pick)) }
             // Phone only (PHONE_WHY "where:demo"): a look at the app without a server.
             Button(tr("Try the demo")) { store.startDemo() }
                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
@@ -241,13 +225,27 @@ struct SetupWizardView: View {
         }
     }
 
-    /// S2: the hosting companies Taskdesk rents at, or another one.
+    /// S2b: existing server — install Dreamshift or connect to an existing installation.
+    private var ownServerScreen: some View {
+        let pick = ownChoice == "invite" ? "invite" : "install"
+        return VStack(alignment: .leading, spacing: 16) {
+            heading(tr("Is Dreamshift already on your server?"),
+                    tr("Choose whether you need to install Dreamshift on this server or connect to an existing installation."))
+            VStack(spacing: 10) {
+                SetupChoiceRow(selected: pick == "install", title: tr("Dreamshift is not on the server yet"), subtitle: tr("Install Dreamshift on an Ubuntu server you already rent. You run one command and Dreamshift does the rest."), badge: tr("Default")) { ownChoice = "install" }
+                SetupChoiceRow(selected: pick == "invite", title: tr("Dreamshift is already installed on my server"), subtitle: tr("You set it up before and have an invite link from it.")) { ownChoice = "invite" }
+            }
+            SetupPrimaryButton(title: tr("Continue")) { go(SetupFlow.Answers(ownServer: pick)) }
+        }
+    }
+
+    /// S2: the hosting companies Dreamshift rents at, or another one.
     private var hostScreen: some View {
         let rec = SetupFlow.recommendedHost(Self.tz)
         let ids = Self.hostsShown.map(\.id) + ["other"]
         let pick = ids.contains(host) ? host : (ids.contains(flow.answers.host ?? "") ? flow.answers.host! : rec)
         return VStack(alignment: .leading, spacing: 14) {
-            heading(tr(SetupFlow.screen(.host).title), tr("You rent the server there and pay them directly. Taskdesk does the setup."))
+            heading(tr(SetupFlow.screen(.host).title), tr("You rent the server there and pay them directly. Dreamshift does the setup."))
             ForEach(Self.hostsShown, id: \.id) { h in
                 SetupChoiceRow(selected: pick == h.id, title: h.name,
                                subtitle: h.id == "hetzner" && !SetupFlow.inEurope(Self.tz) ? tr("Lowest price in Europe, but much more expensive outside Europe.") : tr(h.note),
@@ -273,7 +271,7 @@ struct SetupWizardView: View {
         let name = companyName
         return VStack(alignment: .leading, spacing: 14) {
             heading(tr(SetupFlow.screen(.hostKey).title, ["company": name]),
-                    tr("Taskdesk rents the server in your {company} account. For that it needs an API key: a password that only lets Taskdesk manage servers there.", ["company": name]))
+                    tr("Dreamshift rents the server in your {company} account. For that it needs an API key: a password that only lets Dreamshift manage servers there.", ["company": name]))
             VStack(alignment: .leading, spacing: 10) {
                 stepLine(1, tr("Open {company} and sign in, or create a free account.", ["company": name]))
                 if let s = m?.tokenUrl, let u = URL(string: s), PhoneSetupRules.allowed(u) {
@@ -330,7 +328,7 @@ struct SetupWizardView: View {
         let ready = m?.step == "plan" && (setupKind ? !(m?.vpsId.isEmpty ?? true) : !(m?.tier.isEmpty ?? true) || !price.isEmpty)
         return VStack(alignment: .leading, spacing: 14) {
             heading(tr(SetupFlow.screen(.hostPlan).title),
-                    setupKind ? tr("Taskdesk sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", ["company": name]) : tr("The recommended size fits one person with several agents at once."))
+                    setupKind ? tr("Dreamshift sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", ["company": name]) : tr("The recommended size fits one person with several agents at once."))
             if let m, m.step == "plan" {
                 if setupKind {
                     if m.vps.isEmpty {
@@ -401,7 +399,7 @@ struct SetupWizardView: View {
                 Notice(tone: .warn) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("A server creation at {company} did not finish", ["company": p.providerName])).fontWeight(.semibold)
-                        Text(tr("It may have made a server. Taskdesk looks for that server before it makes a new one."))
+                        Text(tr("It may have made a server. Dreamshift looks for that server before it makes a new one."))
                     }
                 }
                 FlowLayout(spacing: 8) {
@@ -419,7 +417,7 @@ struct SetupWizardView: View {
         }
     }
 
-    /// The companies with steps (S6, S7): the ones Taskdesk rents at are on S2 already.
+    /// The companies with steps (S6, S7): the ones Dreamshift rents at are on S2 already.
     private var others: [SetupTexts.Provider] {
         (engine.texts?.providers ?? []).filter { !SetupFlow.rent.contains($0.id) }
     }
@@ -430,7 +428,7 @@ struct SetupWizardView: View {
         let ids = list.map(\.id) + ["agent"]
         let pick = ids.contains(other) ? other : (ids.contains(flow.answers.other ?? "") ? flow.answers.other! : (ids.first ?? "agent"))
         return VStack(alignment: .leading, spacing: 14) {
-            heading(tr(SetupFlow.screen(.hostOther).title), tr("You create the server there yourself, with a short setup text from Taskdesk. Or a coding agent does it for you."))
+            heading(tr(SetupFlow.screen(.hostOther).title), tr("You create the server there yourself, with a short setup text from Dreamshift. Or a coding agent does it for you."))
             if list.isEmpty { SkeletonRows(count: 3) }
             ForEach(list) { p in
                 SetupChoiceRow(selected: pick == p.id, title: p.id == "other" ? tr("Any other hosting company") : p.name,
@@ -451,8 +449,8 @@ struct SetupWizardView: View {
         let viaKey = SetupFlow.keySetup.contains(who) && flow.history.last != .hostKey
         return VStack(alignment: .leading, spacing: 14) {
             heading(tr(SetupFlow.screen(.manual).title, ["company": name]),
-                    p?.kind == "line" ? tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Taskdesk on its own.", ["company": name])
-                        : tr("You create the server in your {company} account. A short setup text makes it install Taskdesk on its own.", ["company": name]))
+                    p?.kind == "line" ? tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Dreamshift on its own.", ["company": name])
+                        : tr("You create the server in your {company} account. A short setup text makes it install Dreamshift on its own.", ["company": name]))
             if let p {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(p.steps.enumerated()), id: \.offset) { i, s in stepLine(i + 1, tr(s)) }
@@ -479,7 +477,7 @@ struct SetupWizardView: View {
                 if viaKey {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Bought a VPS there already?")).font(.footnote).foregroundStyle(Palette.inkMuted)
-                        Button(tr("Let Taskdesk set it up with an API key")) {
+                        Button(tr("Let Dreamshift set it up with an API key")) {
                             key = ""
                             sentKey = false
                             engine.open(provider: who)
@@ -503,13 +501,13 @@ struct SetupWizardView: View {
     private var commandScreen: some View {
         let line = engine.texts?.line ?? ""
         return VStack(alignment: .leading, spacing: 14) {
-            heading(tr(SetupFlow.screen(.command).title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Taskdesk; you watch the progress here."))
+            heading(tr(SetupFlow.screen(.command).title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Dreamshift; you watch the progress here."))
             if line.isEmpty {
                 Skeleton(height: 56, radius: 10)
             } else {
                 paste(tr("The command"), line, copyLabel: copied == "line" ? tr("Copied") : tr("Copy command")) { copy(line, "line") }
             }
-            Text(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup.")).font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup.")).font(.caption).foregroundStyle(Palette.inkFaint)
             Text(tr("This screen moves on by itself once your server starts the install.")).font(.caption).foregroundStyle(Palette.inkFaint)
             SetupPrimaryButton(title: tr(SetupFlow.screen(.command).primary), disabled: line.isEmpty) { go() }
         }
@@ -523,7 +521,7 @@ struct SetupWizardView: View {
     private var agentScreen: some View {
         let prompt = engine.texts?.prompt ?? ""
         return VStack(alignment: .leading, spacing: 14) {
-            heading(tr(SetupFlow.screen(.agent).title), tr("Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Taskdesk on it."))
+            heading(tr(SetupFlow.screen(.agent).title), tr("Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Dreamshift on it."))
             if prompt.isEmpty {
                 Skeleton(height: 120, radius: 10)
             } else {
@@ -555,9 +553,10 @@ struct SetupWizardView: View {
             } else if let w {
                 WatchView(watch: w, copied: Binding(get: { copied == "help" }, set: { copied = $0 ? "help" : "" }))
             } else if let m, creatingNow || m.step == "done" {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    StatusMark(.working, size: .inline)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("Renting the server at {company}", ["company": m.providerName])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).shimmer()
+                        Text(tr("Renting the server at {company}", ["company": m.providerName])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         if !m.busy.isEmpty { Text(m.busyShown).font(.footnote).foregroundStyle(Palette.inkMuted) }
                     }
                 }
@@ -568,9 +567,10 @@ struct SetupWizardView: View {
                     Button(tr("Try again")) { jump(.hostPlan, commit: true) }.font(.subheadline.weight(.semibold))
                 }
             } else {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    StatusMark(.working, size: .inline)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("Waiting for your server")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).shimmer()
+                        Text(tr("Waiting for your server")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                         Text(tr("It reports here a minute or two after it started.")).font(.footnote).foregroundStyle(Palette.inkMuted)
                     }
                 }
@@ -621,7 +621,7 @@ struct SetupWizardView: View {
                 .font(.subheadline.weight(.semibold))
                 .disabled(joining)
             if let joinError { Text(joinError).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled) }
-            Text(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Taskdesk network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", ["cmd": "sudo taskdesk-join"]))
+            Text(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Dreamshift network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", ["cmd": "sudo taskdesk-join"]))
                 .font(.caption).foregroundStyle(Palette.inkFaint)
             SetupPrimaryButton(title: joining ? tr("Connecting…") : tr(SetupFlow.screen(.invite).primary),
                                disabled: invite.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, busy: joining) { joinInvite() }
@@ -632,8 +632,10 @@ struct SetupWizardView: View {
 
     private func joinInvite() {
         guard !joining else { return }
-        guard let url = URL(string: invite.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
-            joinError = tr("Not a Taskdesk connection code")
+        let url = URL(string: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let url, Pairing.isOldCode(url) { joinError = Pairing.oldCodeText; return }
+        guard let url, let p = Pairing.from(url: url) else {
+            joinError = tr("Not a Dreamshift connection code")
             return
         }
         joinError = nil
@@ -648,7 +650,7 @@ struct SetupWizardView: View {
     private func connect(_ offer: PhoneSetupEngine.JoinOffer) {
         guard let url = URL(string: offer.code), let p = Pairing.from(url: url) else {
             engine.join = nil
-            joinError = tr("Not a Taskdesk connection code")
+            joinError = tr("Not a Dreamshift connection code")
             return
         }
         joining = true
@@ -675,8 +677,7 @@ struct SetupWizardView: View {
 
     private func stepLine(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(Palette.inkMuted)
-                .frame(width: 20, height: 20).overlay(Circle().strokeBorder(Palette.line))
+            Count(n, size: .step).firstLineCentered(.subheadline)
             Text(text).font(.subheadline).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -758,7 +759,7 @@ struct WatchView: View {
     @ViewBuilder private func icon(_ status: String) -> some View {
         switch status {
         case "done": StatusMark(.done, size: .inline)
-        case "running": ShimmerMark()
+        case "running": StatusMark(.working, size: .inline)
         case "failed": StatusMark(.failed, size: .inline)
         default: StatusMark(.todo, size: .inline)
         }

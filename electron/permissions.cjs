@@ -1,4 +1,4 @@
-// The macOS permissions Taskdesk.app itself uses, for the first-start screen "Allow Taskdesk on this Mac".
+// The macOS permissions Taskdesk.app itself uses, for the first-start screen "Allow Dreamshift on this Mac".
 //   Accessibility     paste dictated text into other apps
 //   Input Monitoring  see the fn key (dictation)
 //   Microphone        dictation
@@ -32,7 +32,7 @@ function describe(raw) {
 /**
  * Whether the Mac's fn helper (native/fnkey.swift) runs: only on a Mac while the person's voice input is on (Settings ›
  * Behavior). It never asks macOS for a permission by itself, and its start checks only Input Monitoring, never
- * Accessibility: AXIsProcessTrusted() alone puts Taskdesk into the Accessibility list (#1426).
+ * Accessibility: AXIsProcessTrusted() alone puts Dreamshift into the Accessibility list (#1426).
  */
 const wantsFnHelper = ({ platform, voiceOff = false, quitting = false }) => platform === 'darwin' && !voiceOff && !quitting;
 

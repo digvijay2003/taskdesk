@@ -209,7 +209,7 @@ export function useServers(name: string): Servers {
   return useMemo(() => ({ ...view, desktop: !!app, available: !inert, switchTo, remove, canRemove, add, adding, closeAdd, addAddress, confirmUi }), [view, app, inert, switchTo, remove, canRemove, add, adding, closeAdd, addAddress, confirmUi]);
 }
 
-/** The browser's "Add server…": the address of another Taskdesk server; the page then goes there. */
+/** The browser's "Add server…": the address of another Dreamshift server; the page then goes there. */
 export function AddServerDialog({ servers }: { servers: Servers }) {
   const t = useT();
   const [value, setValue] = useState("");
@@ -222,7 +222,7 @@ export function AddServerDialog({ servers }: { servers: Servers }) {
     <Dialog className="srv-add" onClose={servers.closeAdd}>
       <form onSubmit={submit}>
         <h2>{t("Add server")}</h2>
-        <p className="dialog-lede">{t("The address of another Taskdesk server, as you open it in this browser. This browser keeps it in its list of servers.")}</p>
+        <p className="dialog-lede">{t("The address of another Dreamshift server, as you open it in this browser. This browser keeps it in its list of servers.")}</p>
         <Input autoFocus value={value} onChange={(e) => (setValue(e.target.value), setError(null))} placeholder="https://taskdesk.example.com" aria-label={t("Server address")} spellCheck={false} aria-invalid={!!error || undefined} />
         {error && <p className="srv-add-error" role="alert">{error}</p>}
         <div className="dialog-bar">
@@ -251,7 +251,7 @@ export function serverCommands(servers: Servers, t: (k: string, v?: Record<strin
         hint: s.host && s.host !== s.name ? s.host : undefined,
         run: () => servers.switchTo(s.id),
       })),
-    ...(servers.available ? [{ id: "add-server", label: t("Add server…"), group: "Servers", hint: t("Another Taskdesk server; it joins your list"), run: servers.add }] : []),
+    ...(servers.available ? [{ id: "add-server", label: t("Add server…"), group: "Servers", hint: t("Another Dreamshift server; it joins your list"), run: servers.add }] : []),
   ];
 }
 

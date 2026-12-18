@@ -14,8 +14,16 @@
 .pr-coach-head button { background: none; border: 0; padding: 2px 4px; border-radius: var(--radius-2xs); color: color-mix(in srgb, var(--pill-ink) 70%, transparent); font: inherit; letter-spacing: 0; text-transform: none; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .pr-coach-head button:hover { background: color-mix(in srgb, var(--pill-ink) 10%, transparent); }
 .pr-coach kbd { background: transparent; color: var(--pill-ink); border-color: color-mix(in srgb, var(--pill-ink) 35%, transparent); }
-.pr-coach-say { font-size: var(--fs-lg); font-weight: 600; line-height: 23px; }
+.pr-coach-say { margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: 23px; }
+.pr-coach-head > span { margin-right: auto; margin-left: 10px; }
+.pr-coach-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.pr-coach .pr-coach-actions .ghost { color: var(--pill-ink); }
+.pr-coach .pr-coach-actions .ghost:hover { background: color-mix(in srgb, var(--pill-ink) 10%, transparent); }
+.pr-coach .pr-coach-actions .primary { color: var(--pill-bg); background: var(--pill-ink); border-color: var(--pill-ink); }
 .pr-coach-keys { display: flex; align-items: center; gap: 8px; }
+.pr-coach .pr-key { display: inline-flex; height: auto; padding: 2px; margin: -2px; border: 0; border-radius: var(--radius-lg); background: transparent; cursor: pointer; }
+.pr-key:active { transform: translateY(2px); }
+.pr-key:focus-visible { outline: 2px solid var(--pill-ink); outline-offset: 3px; }
 .pr-coach kbd.keycap { color: var(--pill-bg); background: var(--pill-ink); border-color: var(--line); }
 .pr-or { font-size: var(--fs-xs); color: color-mix(in srgb, var(--pill-ink) 60%, transparent); }
 .pr-coach-why, .pr-coach-miss { margin: 0; font-size: var(--fs-xs); line-height: 18px; color: color-mix(in srgb, var(--pill-ink) 70%, transparent); }
@@ -28,7 +36,7 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs
 @keyframes keycap { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 0%, transparent); } 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 30%, transparent); } }
 @media (max-width: 640px) {
   .practice-coach .pr-coach { left: 12px; right: 12px; width: auto; bottom: 76px; padding: 12px 14px; gap: 8px; }
-  .pr-coach-why { display: none; }
+  .pr-coach:not(.pr-intro) .pr-coach-why { display: none; }
   .pr-coach kbd.keycap { min-width: 40px; height: 40px; font-size: var(--fs-lg); }
 }
 @media (prefers-reduced-motion: reduce) { kbd.keycap, .pr-coach.shake { animation: none; } }

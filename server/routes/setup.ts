@@ -2,14 +2,14 @@
 //   GET  /api/setup-items              { platform, items: [definition + state], open } for the person
 //   POST /api/setup-items/<id>         { action: done|undone|skip|decline|unskip|start, note? } (decline: "no, not needed"; unskip clears skip and decline; start: running in background): `by` is "agent" when a task's agent
 //                                      calls it (the `api` tool), else "person"
-//   POST /api/setup-items/agent        { ids? }: starts the "Set up Taskdesk" task with the open, not skipped items
+//   POST /api/setup-items/agent        { ids? }: starts the "Set up Dreamshift" task with the open, not skipped items
 //                                      (or only `ids`); a second click while it works opens it again
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
-//   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Dreamshift after it worked
 //   GET  /api/github/login/<id>        { code, url, done, ok }: that sign-in's one-time code (the phone apps, no terminal view)
 //   GET  /api/github/app               the GitHub App the sign-in uses { slug, clientId, own, installUrl, signedIn }
-//   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Taskdesk Agents (the
+//   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Dreamshift Agents (the
 //                                      person only; another app drops the old sign-in: { signedOut: true })
 //   POST /api/github/logout            signs the person out of GitHub (gh and the app's token; the person only, never an
 //                                      agent): { signedOut, login, left }
@@ -23,7 +23,7 @@ import { DEMO, json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
-import { MODE, isServer } from '../mode.ts';
+import { MODE, cloudAccountUrl, isServer } from '../mode.ts';
 import { getProvider, listProviders, shownProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
@@ -42,7 +42,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, cloudFirstName, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -51,13 +51,14 @@ import { featuresOf } from '../../web/features.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
-import { capsFor, setupBase } from './system.ts';
+import { setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, githubLogout, setGithubApp } from '../github.ts';
 import { openTerminal, terminalOutput } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
+import { kitLink } from '../kitcmd.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -112,7 +113,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
-    iphone: phoneState({ listener: ui.mobile, mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),
+    iphone: phoneState({ mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),
     whatsapp: wa,
     desktop: stored.desktopAt ? { ok: true, detail: 'Desktop app seen' } : { ok: false },
     mail: mailState(person, s.connections),
@@ -124,7 +125,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   if (platform === 'server') {
     out.logins = loginsState(vaultsOf(isMultiplayer() ? (person ?? '') : ''));
     const sec = serverSecurity();
-    out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
+    out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the Dreamshift network' : sec.ssh === 'public' ? 'public' : 'off'}` } : { ok: false };
     const mac = macStatus(person);
     out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${computerLabel(mac.pending)} waits for your OK (⇧D)` } : { ok: false };
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
@@ -132,7 +133,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
-    // macOS attribute app access to Taskdesk, and its notice came in the middle of the first-start tour.
+    // macOS attribute app access to Dreamshift, and its notice came in the middle of the first-start tour.
     out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }
@@ -140,8 +141,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
 }
 
 async function checklist(ctx: Ctx) {
-  const caps = capsFor(ctx);
-  const items = phoneItemFor(itemsFor(platform), { listener: caps.mobile, mesh: caps.mesh });
+  const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   return {
     platform,
@@ -176,7 +176,7 @@ async function cuaState(connector: boolean): Promise<Detected> {
 /** Each person's setup start still on its way (the checks take a moment). */
 const setupStarts = new Map<string, Promise<unknown>>();
 
-/** Starts the "Set up Taskdesk" task with the open, not skipped items (or only `want`); the open one while it works.
+/** Starts the "Set up Dreamshift" task with the open, not skipped items (or only `want`); the open one while it works.
  *  One start at a time per person: a second click waits for the first and gets its task. */
 function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
   const key = ctx.person ?? '';
@@ -206,11 +206,11 @@ async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: T
   const task = createTask({
     prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
-    title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
+    title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Dreamshift',
     ...origin(ctx),
   });
   saveStored(ctx.person, { ...loadStored(ctx.person), task: task.id });
-  // A Taskdesk line, not the person's message: the chat shows only its first line, not the whole brief.
+  // A Dreamshift line, not the person's message: the chat shows only its first line, not the whole brief.
   void send(task.id, task.prompt, 'continue', 'system', undefined, { person: ctx.person ?? null, origin: { kind: 'automation', jobId: 'setup' } });
   broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
   return { task };
@@ -248,14 +248,17 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
 // Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
 const macHere = platform === 'mac' && process.platform === 'darwin';
 /** The kit's command for Cua Driver's connector: install.sh's link, else the one on the PATH (the desktop app's own). */
-const kitCommand = () => (fs.existsSync(path.join(os.homedir(), '.local/bin/taskdesk')) ? path.join(os.homedir(), '.local/bin/taskdesk') : 'taskdesk');
+const kitCommand = () => kitLink() ?? 'dreamshift';
 /** Demo mode: when the made-up install started (installer.ts `demoStatus`). */
 let demoInstallAt: number | null = null;
 const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere, isServer());
 const tourFinished = () => getSettings().onboardedAt !== null;
 const tourView = (person: string | null) => {
   const t = loadTour(person);
-  return view(t, stepsOf(t), tourFinished());
+  const cloud = !!cloudAccountUrl();
+  const finished = tourFinished();
+  const firstName = cloud && !finished && !t.marks.hello ? cloudFirstName(person) : undefined;
+  return view(t, stepsOf(t), finished, cloud, firstName);
 };
 const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
 class Refused extends Error {
@@ -333,6 +336,12 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   // An outside agent over plain HTTP (Claude Code in a terminal) says so with `by: "agent"`; a task's agent is known.
   const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
   let t = loadTour(person);
+  if (body.action === 'welcome') {
+    if (cloudAccountUrl() && !tourFinished() && !t.cloudWelcomeAt) {
+      saveTour(person, { ...t, cloudWelcomeAt: Date.now() });
+    }
+    return tourView(person);
+  }
   if (body.action === 'steps') {
     const steps = cleanSteps(body.steps, macHere, isServer());
     if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere, isServer()).join(', ')}`, 400);
@@ -342,7 +351,9 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   if (body.action === 'finish') {
     const then = body.then === 'agent' ? 'agent' : 'none';
     // The same end as the tour's own: onboarded, then (with a ready model) the setup task.
-    saveSettings({ onboardedAt: Date.now() });
+    // A fresh install completing onboarding on v0.6.0+ starts directly as Dreamshift (no rebrand reveal needed).
+    const firstOnboard = getSettings().onboardedAt === null;
+    saveSettings({ onboardedAt: Date.now(), ...(firstOnboard ? { brandRevealed: true } : {}) });
     t = { ...t, finishedAt: Date.now(), finishedBy: by, then };
     delete t.task;
     let note: string | undefined;
@@ -384,7 +395,7 @@ export function register(router: Router) {
     }
     return false;
   });
-  // "Install what Taskdesk needs" (installer.ts): Claude Code, the GitHub CLI and on a Mac Cua Driver, on this computer.
+  // "Install what Dreamshift needs" (installer.ts): Claude Code, the GitHub CLI and on a Mac Cua Driver, on this computer.
   //   GET  /api/install   { items: [{id, title, about, state, error?}], running, progress, now, log, ready }
   //   POST /api/install   { only?: ["claude"] }  starts what is missing (failed ones again; the optional "clt" only by name); answers the status
   router.add(async (_ctx, req, res, url) => {
@@ -394,7 +405,7 @@ export function register(router: Router) {
       if (method === 'POST') demoInstallAt ??= Date.now();
       return json(res, 200, demoStatus(demoInstallAt));
     }
-    if (isServer()) return json(res, 404, { error: 'On a server its admin installs what Taskdesk needs.' });
+    if (isServer()) return json(res, 404, { error: 'On a server its admin installs what Dreamshift needs.' });
     if (method === 'GET') return json(res, 200, installStatus());
     if (method === 'POST') {
       const body = await readBody(req);
@@ -435,7 +446,7 @@ export function register(router: Router) {
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
     if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
-    // `star`: the "Star Taskdesk on GitHub" tickbox next to the button (ticked by default, the person can untick it):
+    // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
     const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
     const person = ctx.person ?? null;
@@ -449,7 +460,7 @@ export function register(router: Router) {
     trackTerminal(id, ctx.person);
     return json(res, 200, { terminalId: id });
   });
-  // Which GitHub App the sign-in uses (Settings › Connectors › GitHub): Taskdesk Agents, or the person's own (self-hosting). A change
+  // Which GitHub App the sign-in uses (Settings › Connectors › GitHub): Dreamshift Agents, or the person's own (self-hosting). A change
   // is the person's own click (it signs them out when the token belongs to the other app), never an agent's.
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -531,9 +542,9 @@ export function register(router: Router) {
     const person = ctx.person ?? null;
     if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });
     broadcast({ type: 'create-server', preset, ...(person ? { person } : {}) });
-    return json(res, 200, { ok: true, preset, note: 'Sent to the open desktop app: its window now shows Create my server. The person picks or confirms the provider there and pastes the API token on that page (never in the chat). If the window still shows Taskdesk, the desktop app is older than this call: walk them through docs/deploy.md instead.' });
+    return json(res, 200, { ok: true, preset, note: 'Sent to the open desktop app: its window now shows Create my server. The person picks or confirms the provider there and pastes the API token on that page (never in the chat). If the window still shows Dreamshift, the desktop app is older than this call: walk them through docs/deploy.md instead.' });
   });
 }
 
 const NO_DESKTOP =
-  'Create my server is a page of the Taskdesk desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';
+  'Create my server is a page of the Dreamshift desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';

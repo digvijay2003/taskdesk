@@ -18,16 +18,16 @@ export const DE_SERVERS: Record<string, string> = {
   'Manage servers…': 'Server verwalten…',
   'Server address': 'Serveradresse',
   'Current': 'Aktuell',
-  'Another Taskdesk server; it joins your list': 'Ein weiterer Taskdesk-Server; er kommt in deine Liste',
+  'Another Dreamshift server; it joins your list': 'Ein weiterer Dreamshift-Server; er kommt in deine Liste',
   'Connect to another server with its join code or address': 'Mit einem weiteren Server verbinden, per Beitrittscode oder Adresse',
-  'Open another Taskdesk server in this browser': 'Einen weiteren Taskdesk-Server in diesem Browser öffnen',
+  'Open another Dreamshift server in this browser': 'Einen weiteren Dreamshift-Server in diesem Browser öffnen',
   'Forget this server on this device; nothing on it is deleted': 'Diesen Server auf diesem Gerät vergessen; auf ihm wird nichts gelöscht',
   'The server this app shows. Add server… opens the start page with the address field; Cancel there keeps this one.':
     'Der Server, den diese App zeigt. „Server hinzufügen…“ öffnet die Startseite mit dem Adressfeld; „Abbrechen“ dort behält diesen.',
   'Every server this device was connected to. Switch with ⌥⌘1 to ⌥⌘9 or G S; the list stays on this device.':
     'Jeder Server, mit dem dieses Gerät verbunden war. Wechsle mit ⌥⌘1 bis ⌥⌘9 oder G S; die Liste bleibt auf diesem Gerät.',
-  'The address of another Taskdesk server, as you open it in this browser. This browser keeps it in its list of servers.':
-    'Die Adresse eines weiteren Taskdesk-Servers, so wie du ihn in diesem Browser öffnest. Dieser Browser behält ihn in seiner Serverliste.',
+  'The address of another Dreamshift server, as you open it in this browser. This browser keeps it in its list of servers.':
+    'Die Adresse eines weiteren Dreamshift-Servers, so wie du ihn in diesem Browser öffnest. Dieser Browser behält ihn in seiner Serverliste.',
   "Type the server's address.": 'Gib die Adresse des Servers ein.',
   'This is not a web address.': 'Das ist keine Webadresse.',
   'The address must start with https:// or http://.': 'Die Adresse muss mit https:// oder http:// beginnen.',
@@ -39,4 +39,5 @@ export const DE_SERVERS: Record<string, string> = {
   // The ? help (web/dialogs.tsx)
   'Switch server: your saved servers': 'Server wechseln: deine gespeicherten Server',
   'Switch to your first to ninth saved server': 'Zu deinem ersten bis neunten gespeicherten Server wechseln',
+  'Open your first to ninth chat or Bot (hold ⌘ to see numbers)': 'Ersten bis neunten Chat oder Bot öffnen (⌘ gedrückt halten für Nummern)',
 };

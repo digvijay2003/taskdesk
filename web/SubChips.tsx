@@ -29,7 +29,7 @@ const LONG_PRESS = 350;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (el: HTMLElement): Box => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 
-export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; /** Each provider's switch mode: "auto" (Taskdesk moves a task there by itself) or "ask" (only after you approve). */ modeOf?: (id: string) => SwitchMode; onMode?: (id: string, mode: SwitchMode) => void; onOrder: (ids: string[]) => void }) {
+export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; /** Each provider's switch mode: "auto" (Dreamshift moves a task there by itself) or "ask" (only after you approve). */ modeOf?: (id: string) => SwitchMode; onMode?: (id: string, mode: SwitchMode) => void; onOrder: (ids: string[]) => void }) {
   const tr = useT();
   const list = useRef<HTMLOListElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -210,7 +210,7 @@ export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, on
                 variant={modeOf(id) === "ask" ? "outline" : "ghost"}
                 className="msub-mode"
                 aria-pressed={modeOf(id) === "ask"}
-                tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead.")}
+                tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Dreamshift switch to it automatically.") : tr("Dreamshift switches to it automatically. Click to ask first instead.")}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => onMode(id, modeOf(id) === "ask" ? "auto" : "ask")}
               >

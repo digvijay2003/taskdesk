@@ -1,6 +1,6 @@
-// Taskdesk site reports (Cloudflare Worker). A Taskdesk server reports a site that refused its browser when a person
-// ticked "Report to Taskdesk" on the blocked-site card (server/siteblock.ts, server/sitereport.ts). The maintainers read
-// the counts per site and decide by PR which sites go on Taskdesk's list (server/hardsites.json, docs/hard-sites.md).
+// Dreamshift site reports (Cloudflare Worker). A Dreamshift server reports a site that refused its browser when a person
+// ticked "Report to Dreamshift" on the blocked-site card (server/siteblock.ts, server/sitereport.ts). The maintainers read
+// the counts per site and decide by PR which sites go on Dreamshift's list (server/hardsites.json, docs/hard-sites.md).
 // Nothing is approved here: the Worker only counts.
 //
 // It keeps per (site, server, how, exit): counts and two times, 180 days. `server` is an HMAC of the site with the
@@ -60,7 +60,7 @@ function sameText(a, b) {
   return diff === 0;
 }
 
-/** The counts per site, newest first: different servers, those that were blocked through a home IP, and by whom. */
+/** The counts per site, newest first: different servers, those that were blocked through a residential IP, and by whom. */
 export async function tally(db, now = Date.now()) {
   const { results } = await db.prepare('SELECT site, server, how, exit, listed, first, last FROM reports WHERE last > ?').bind(now - KEEP_MS).all();
   const by = new Map();

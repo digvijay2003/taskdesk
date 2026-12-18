@@ -64,7 +64,7 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
 function Mark({ i }: { i: SetupItemView }) {
   const tr = useT();
   // One look for every done item, whoever ticked it: the line under the item says who did it.
-  if (i.state === "running") return <Skeleton shape="circle" role="status" aria-hidden={false} aria-label={tr("Running in background")} />;
+  if (i.state === "running") return <StatusMark state="working" label={tr("Running in background")} />;
   return <StatusMark state={i.state === "done" ? "done" : i.state === "skipped" ? "skipped" : i.state === "declined" ? "canceled" : "todo"} />;
 }
 
@@ -105,7 +105,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
               </span>
               <b>{tr(i.title)}</b>
               {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
-              {i.state === "running" && <span className="sr-opt td-shimmer-text">{tr("running")}</span>}
+              {i.state === "running" && <span className="sr-opt">{tr("running")}</span>}
               {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
               {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
             </CollapsibleTrigger>
@@ -130,14 +130,16 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
           </div>
           <CollapsibleContent className="sr-more">
             <p>{tr(i.about)}</p>
-            {i.state !== "todo" && <p className={i.state === "running" ? "td-shimmer-text" : i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
+            {i.state !== "todo" && <p className={i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
             {i.state === "todo" && (
               <>
-                <ol className="sc-steps">
-                  {i.manual.steps.map((st) => (
-                    <li key={st}>{tr(st)}</li>
-                  ))}
-                </ol>
+                {i.manual.steps.length > 0 && (
+                  <ol className="sc-steps">
+                    {i.manual.steps.map((st) => (
+                      <li key={st}>{tr(st)}</li>
+                    ))}
+                  </ol>
+                )}
                 <div className="sc-actions">
                   {i.manual.terminal && (
                     <Button variant="primary" size="sm" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
@@ -146,7 +148,16 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                   )}
                   {i.manual.terminal === "github" && <StarTick on={star} onChange={setStar} />}
                   {i.manual.open && !i.manual.terminal && (
-                    <Button size="sm" onClick={() => !onOpenSection(i.manual.open!) && flash(tr("{title}: follow the steps above.", { title: tr(i.title) }))}>
+                    // An item without steps (the phone app) is walked through on the page its button opens: the main action.
+                    <Button
+                      size="sm"
+                      variant={i.manual.steps.length ? undefined : "primary"}
+                      tip={i.manual.open === "add-phone" ? tr("Opens Settings › Environments › Add phone: get the app, then scan the code") : undefined}
+                      onClick={() =>
+                        !onOpenSection(i.manual.open!) &&
+                        flash(i.manual.steps.length ? tr("{title}: follow the steps above.", { title: tr(i.title) }) : tr("{title}: ask the agent in this chat.", { title: tr(i.title) }))
+                      }
+                    >
                       {tr(i.manual.label)}
                     </Button>
                   )}
@@ -178,7 +189,8 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
           </span>
         </h3>
         <div className="sc-count">
-          {progressLine(p)}
+          {/* No "0 of 0 done" before the checklist is known: the count shimmers with the list below. */}
+          {data === null ? <Skeleton className="sk-meta sk-w-3" /> : progressLine(p)}
         </div>
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>

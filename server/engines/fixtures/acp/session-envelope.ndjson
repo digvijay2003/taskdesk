@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-acp-env","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-acp-env","update":{"sessionUpdate":"config_option_update","configOptions":[]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-acp-env","update":{"sessionUpdate":"session_info_update","title":"Canary check"}}}
+{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"sess-acp-env","toolCall":{"toolCallId":"tc-1"},"options":[]}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-acp-env","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ACP envelope ok."}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-acp-env","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}}

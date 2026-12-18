@@ -1,21 +1,22 @@
 // Cards that close by themselves once the step they wait for worked (a sign-in, an OAuth consent, a CLI login).
 //
-// The person should not have to come back and click "Signed in" or "Done" when Taskdesk can see it worked. Two ways:
+// The person should not have to come back and click "Signed in" or "Done" when Dreamshift can see it worked. Two ways:
 // - `command`: the agent's ask_user `watch`, a shell command that exits 0 once the step worked (`gh auth status`,
-//   `taskdesk doctor`, a curl with the new key). Taskdesk runs it as the task's person every few seconds while the
+//   `taskdesk doctor`, a curl with the new key). Dreamshift runs it as the task's person every few seconds while the
 //   card is open.
-// - `browser`: a server-browser sign-in card (ask_user `browser`). Taskdesk looks at the task's tab: once it was on a
+// - `browser`: a server-browser sign-in card (ask_user `browser`). Dreamshift looks at the task's tab: once it was on a
 //   sign-in page and then stays on a page that is no sign-in page, the sign-in is through.
 // Either way the card is answered and the agent gets a message to check the result and go on; the card's own button
-// stays for the cases Taskdesk cannot see.
+// stays for the cases Dreamshift cannot see.
 //
-// Agents often forget `watch`. When a card has neither, Taskdesk derives one from the card itself (`deriveWatch`, kept
+// Agents often forget `watch`. When a card has neither, Dreamshift derives one from the card itself (`deriveWatch`, kept
 // as `derived`), only for steps it can check positively, as the card's owner:
 // - `taskdesk secret set NAME` as every command on the card: the key is stored (or replaced) after the card came up,
 //   seen in the key store's list (never its value);
 // - a connector sign-in or key (a link to Settings › Connectors, `taskdesk login <name>`, or a card with a sign-in
-//   phrase that names a connector; shared servers): the connector was seen signed out (or failing twice in a row)
-//   while the card was open and works now, or its key was stored since;
+//   phrase that names a connector; shared servers): the connector was seen signed out or with a key missing (or
+//   failing twice in a row) while the card was open and works now with all its keys, or its key was stored since and
+//   none is missing;
 // - an AI provider sign-in (its own sign-in command on the card, or a link to Settings › AI providers and its name):
 //   the provider was seen not signed in while the card was open and is now (account and key lists only);
 // - a sign-in link (server): the task's server-browser tab was on that site's sign-in page and then left the sign-in
@@ -31,16 +32,16 @@ export type CardWatch = {
   /** The person the card was put up for: the command only ever runs as them (a Bot handed over to someone else
    *  never runs it as the new owner). */
   owner?: string | null;
-  /** Taskdesk derived this watch from the card (the agent gave no `watch` or `browser`). */
+  /** Dreamshift derived this watch from the card (the agent gave no `watch` or `browser`). */
   derived?: DerivedWatch;
-  /** When Taskdesk saw it work. */
+  /** When Dreamshift saw it work. */
   done?: number;
 };
 
 /** A key by name, in a service other than taskdesk when `--service` says so. */
 export type SecretRef = { name: string; service?: string };
 
-/** What Taskdesk watches by itself on a card without `watch` (deriveWatch). */
+/** What Dreamshift watches by itself on a card without `watch` (deriveWatch). */
 export type DerivedWatch = {
   /** `taskdesk secret set [--service S] NAME` on the card: each key stored (or replaced) after the card came up. Only
    *  when every command on the card is such a command (else the card waits for more than the keys). */
@@ -65,7 +66,7 @@ export function checkEvery(age: number): number {
   return 60_000;
 }
 
-/** Taskdesk stops watching this long after the card came up (the button still works). */
+/** Dreamshift stops watching this long after the card came up (the button still works). */
 export const WATCH_MS = 3 * 3_600_000;
 export const WATCH_POLL_MS = 10_000;
 /** One run of a watch command may take this long. */
@@ -82,7 +83,7 @@ export function parseWatch(raw: unknown): string | { error: string } {
   return cmd;
 }
 
-/** The open cards Taskdesk still watches. */
+/** The open cards Dreamshift still watches. */
 export function watchedCards(events: ChatEvent[], now = Date.now()): WatchedAsk[] {
   return events.filter((e): e is WatchedAsk => {
     if (e.kind !== 'ask') return false;
@@ -191,7 +192,8 @@ function flagValue(words: string[], i: number, flag: string): string | undefined
   return undefined;
 }
 
-const isTaskdesk = (w: string | undefined) => !!w && /(^|\/)taskdesk$/.test(w);
+/** The kit's command under either name (dreamshift, and taskdesk until kit/lib/cliname.mjs CLI_COMPAT_UNTIL and in old cards). */
+const isTaskdesk = (w: string | undefined) => !!w && /(^|\/)(?:taskdesk|dreamshift)$/.test(w);
 
 /** The keys one shell part stores with `taskdesk secret set [--service S] NAME`, or null when it is no such part. */
 function secretSetOf(w: string[]): SecretRef | null {
@@ -209,7 +211,7 @@ export function secretsSet(commands: { command: string; where?: string }[] = [])
   const out = new Map<string, SecretRef>();
   if (!commands.length) return [];
   for (const c of commands) {
-    // A command for the person's computer stores the key there, not where this Taskdesk looks.
+    // A command for the person's computer stores the key there, not where this Dreamshift looks.
     if (c.where === 'mac') return [];
     const parts = shellWords(c.command);
     let found = false;
@@ -251,7 +253,7 @@ export function names(text: string, name: string): boolean {
   return new RegExp(`(^|[^A-Za-z0-9_-])${esc}($|[^A-Za-z0-9_-])`, 'i').test(text);
 }
 
-/** A watch Taskdesk can keep by itself for a card that has none, or null. Never for a card that asks for a choice or
+/** A watch Dreamshift can keep by itself for a card that has none, or null. Never for a card that asks for a choice or
  *  values (options, a form, several pages, a written answer, an offer, an approval): only a card that waits for a
  *  step. */
 export function deriveWatch(c: CardShape, opts: { server: boolean; /** connector states can be read here (a shared server) */ connectors?: boolean }): DerivedWatch | null {
@@ -267,7 +269,7 @@ export function deriveWatch(c: CardShape, opts: { server: boolean; /** connector
     // Nothing reads connector states here: no connector watch.
   } else if (named.length) out.connectors = named;
   else if (links.some((l) => CONNECTORS_LINK.test(l.url)) || words) out.connectors = [];
-  // A provider's own sign-in command (matched against the providers' sign-in commands, not one of Taskdesk's), or a
+  // A provider's own sign-in command (matched against the providers' sign-in commands, not one of Dreamshift's), or a
   // link to Settings › AI providers (then by name).
   const otherCommands = (c.commands ?? []).some((x) => x.where !== 'mac' && shellWords(x.command).some((w) => w.length && !isTaskdesk(w[0])));
   if (links.some((l) => ACCOUNTS_LINK.test(l.url)) || otherCommands) out.providers = true;
@@ -299,16 +301,16 @@ export function commandKey(cmd: string): string {
 /** What the agent reads when a watch command passed. */
 export const commandNote = (ask: Pick<AskEv, 'question'>, cmd: string, out: string, who: string) => {
   const line = out.trim().split('\n').filter(Boolean).pop()?.slice(0, 300);
-  return `[Taskdesk] The card "${ask.question}" is answered by itself: your watch \`${cmd.length > 200 ? `${cmd.slice(0, 200)}…` : cmd}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
+  return `[Dreamshift] The card "${ask.question}" is answered by itself: your watch \`${cmd.length > 200 ? `${cmd.slice(0, 200)}…` : cmd}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
 };
 
 /** What the agent reads when the server browser's sign-in went through. */
 export const browserNote = (ask: Pick<AskEv, 'question'>, tab: { url: string; title?: string }, who: string) =>
-  `[Taskdesk] The card "${ask.question}" is answered by itself: ${who}'s sign-in tab in the server browser left the sign-in pages and now shows ${tab.url}${tab.title ? ` ("${tab.title.slice(0, 120)}")` : ''}. The card is closed. Check in the server browser that the sign-in worked, then continue; if it did not, put the card up again.`;
+  `[Dreamshift] The card "${ask.question}" is answered by itself: ${who}'s sign-in tab in the server browser left the sign-in pages and now shows ${tab.url}${tab.title ? ` ("${tab.title.slice(0, 120)}")` : ''}. The card is closed. Check in the server browser that the sign-in worked, then continue; if it did not, put the card up again.`;
 
 /** What the agent reads when a derived watch saw the step work. */
 export const derivedNote = (ask: Pick<AskEv, 'question'>, saw: string) =>
-  `[Taskdesk] The card "${ask.question}" is answered by itself: ${saw}. The card is closed. Check the result and continue; if it did not work, put the card up again.`;
+  `[Dreamshift] The card "${ask.question}" is answered by itself: ${saw}. The card is closed. Check the result and continue; if it did not work, put the card up again.`;
 
 /** A connector as the derived watch sees it: its state on Connectors and the keys it uses (names, service taskdesk). */
 export type ConnectorSeen = { name: string; state: 'ok' | 'needs-login' | 'expired' | 'error'; keys?: string[] };
@@ -344,7 +346,7 @@ export type WatchDeps = {
   connectors?: (taskId: string) => Promise<ConnectorSeen[] | null>;
   /** The AI providers (cheap: names and static sign-in commands). */
   providers?: (taskId: string) => ProviderSeen[];
-  /** Whether a provider is signed in for the owner now, from what Taskdesk keeps (no key value, no network, never
+  /** Whether a provider is signed in for the owner now, from what Dreamshift keeps (no key value, no network, never
    *  through another member's grant); null: cannot tell for this provider. */
   provider?: (taskId: string, id: string) => Promise<boolean | null>;
 };
@@ -430,7 +432,7 @@ async function checkDerived(d: WatchDeps, taskId: string, ask: WatchedAsk, w: De
   // Every key the card's commands store is there now (stored after the card came up).
   if (w.secrets?.length && w.secrets.every((k) => stored(k.name, k.service))) {
     const names = w.secrets.map((k) => (k.service ? `${k.service}/${k.name}` : k.name));
-    return derivedNote(ask, `${who} stored the ${plural(names.length, 'key', 'keys')} ${list(names)} (Taskdesk saw ${plural(names.length, 'it', 'them')} in the key store; it did not read the value), so ${who} did the step`);
+    return derivedNote(ask, `${who} stored the ${plural(names.length, 'key', 'keys')} ${list(names)} (Dreamshift saw ${plural(names.length, 'it', 'them')} in the key store; it did not read the value), so ${who} did the step`);
   }
   if (w.connectors && d.connectors && !st.noConnector) {
     const rows = await d.connectors(taskId);
@@ -442,18 +444,22 @@ async function checkDerived(d: WatchDeps, taskId: string, ask: WatchedAsk, w: De
       const mine = w.connectors.length ? w.connectors : rows.filter((r) => names(text, r.name)).map((r) => r.name);
       // The card names no connector the person has: no need to ask the kit again every few seconds.
       if (!mine.length) st.noConnector = true;
-      const keyed = mine.map(row).find((r) => r?.keys?.some((k) => stored(k)));
-      if (keyed) return derivedNote(ask, `${who} stored a new key for the connector \`${keyed.name}\` (${list(keyed.keys!.filter((k) => stored(k)))}; Taskdesk saw it in the key store, it did not read the value)`);
+      // A connector that uses keys works only once each of them is in the key store, as Connectors counts it ("Key
+      // missing"): its state is `ok` either way, and `taskdesk add` saves it before it asks for the key. In the store
+      // at all is the same list read with no time (since 0); cannot tell (null) is no missing key.
+      const lacking = new Set(mine.filter((n) => row(n)?.keys?.some((k) => d.secretSince?.(taskId, k, 0) === false)));
+      const keyed = mine.map(row).find((r) => r && !lacking.has(r.name) && r.keys?.some((k) => stored(k)));
+      if (keyed) return derivedNote(ask, `${who} stored a new key for the connector \`${keyed.name}\` (${list(keyed.keys!.filter((k) => stored(k)))}; Dreamshift saw it in the key store, it did not read the value)`);
       for (const n of mine) {
         const r = row(n);
-        if (!r || r.state === 'needs-login' || r.state === 'expired') st.connectors.add(n);
+        if (!r || r.state === 'needs-login' || r.state === 'expired' || lacking.has(n)) st.connectors.add(n);
         else if (r.state === 'error') {
           const k = (st.errors.get(n) ?? 0) + 1;
           st.errors.set(n, k);
           if (k >= ERROR_READS) st.connectors.add(n);
         } else st.errors.delete(n);
       }
-      const armed = mine.filter((n) => st.connectors.has(n)).map((n) => ({ name: n, ok: row(n)?.state === 'ok' }));
+      const armed = mine.filter((n) => st.connectors.has(n)).map((n) => ({ name: n, ok: row(n)?.state === 'ok' && !lacking.has(n) }));
       if (armed.length && armed.every((r) => r.ok)) return derivedNote(ask, `the ${plural(armed.length, 'connector', 'connectors')} ${list(armed.map((r) => r.name))} ${plural(armed.length, 'works', 'work')} now (Connectors showed ${plural(armed.length, 'it', 'them')} not signed in while the card was open), so ${who} signed in`);
     }
   }

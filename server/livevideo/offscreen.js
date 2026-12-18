@@ -1,4 +1,4 @@
-// The capture of the viewed tab and one WebRTC connection per viewer. Commands come from Taskdesk as td.* calls;
+// The capture of the viewed tab and one WebRTC connection per viewer. Commands come from Dreamshift as td.* calls;
 // messages for a viewer (offer, ICE candidates) go back through the binding taskdeskVideo (Runtime.addBinding).
 // Best practice for screen content: contentHint "detail" (keeps text sharp, lowers the frame rate first when the
 // link is slow), H.264 first (hardware decode on the iPhone), Chrome's own bandwidth estimation and adaptation.

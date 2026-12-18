@@ -1,5 +1,5 @@
 // A local HTTP proxy that forwards to one upstream HTTP proxy and adds its login, so the server browser needs no proxy
-// password (Taskdesk's exits are URLs without credentials, TASKDESK_BROWSER_EXITS). Typical use: a residential or ISP
+// password (Dreamshift's exits are URLs without credentials, TASKDESK_BROWSER_EXITS). Typical use: a residential or ISP
 // proxy as the "careful" exit for sites with hard bot checks. Plain Node, no dependencies.
 //
 // Installed by scripts/server/browser-exit.sh to /usr/local/lib/taskdesk/proxy-forward.mjs and run by

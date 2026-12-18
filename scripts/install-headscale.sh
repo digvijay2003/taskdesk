@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs one pinned Headscale (the coordination server of the Taskdesk network, docs/mesh.md) root-owned to
+# Installs one pinned Headscale (the coordination server of the Dreamshift network, docs/mesh.md) root-owned to
 # /usr/local/bin/headscale, checked against its SHA-256. scripts/server/mesh.sh runs it; run it alone to update:
 #
 #   sudo ./scripts/install-headscale.sh

@@ -14,7 +14,7 @@ const sealed = await import('./sealed.ts');
 const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
 const { FILL_FN, sameSiteFrame } = await import('./loginfill.ts');
-const { _personOf, _openRequests, _phoneOnly } = await import('./routes/sitelogins.ts');
+const { _personOf, _openRequests, _phoneOnly, _macGuards, _failedApprovals } = await import('./routes/sitelogins.ts');
 
 // ---------- fakes ----------
 
@@ -649,7 +649,7 @@ test('review fixes: the approval is the one the phone showed, a deny during the 
   sl.requestLogin({ person: 'alice', taskId: 't20', taskTitle: 'x', reason: 'bank too', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
   await assert.rejects(sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, shown, fakeOp), /changed/);
   assert.equal(sl.getLoginGrant(q.grant.id)!.state, 'pending');
-  // Deny while Taskdesk fetches: no secrets stay.
+  // Deny while Dreamshift fetches: no secrets stay.
   const slow: import('./onepass.ts').OpRunner = async (t, a) => (sl.denyLogin('alice', q.grant.id), fakeOp(t, a));
   const g = await sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, sl.getLoginGrant(q.grant.id)!.rev, slow);
   assert.equal(g.state, 'denied');
@@ -720,8 +720,8 @@ test('the browser scrubs a filled password from everything agents get (evaluate,
   internal.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {} }));
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(got.length && got.every((x) => !x.includes(PASSWORD)), 'the agent never gets it');
-  assert.ok(got.some((x) => x.includes('[filled by Taskdesk]')));
-  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Taskdesk itself is not scrubbed');
+  assert.ok(got.some((x) => x.includes('[filled by Dreamshift]')));
+  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Dreamshift itself is not scrubbed');
   // The sent form: URL-encoded body text and its bytes.
   const form = `user=bot&password=${encodeURIComponent(PASSWORD)}`;
   t.emit('message', JSON.stringify({ method: 'Network.requestWillBeSent', sessionId: agent.browserSession, params: { request: { postData: form, postDataEntries: [{ bytes: Buffer.from(form).toString('base64') }] } } }));
@@ -729,7 +729,7 @@ test('the browser scrubs a filled password from everything agents get (evaluate,
   assert.ok(!last.includes(encodeURIComponent(PASSWORD)) && !last.includes('postDataEntries'));
 });
 
-test('setup routes refuse requests that start on the server itself (tailscale serve names the node owner)', async () => {
+test('setup routes refuse requests that start on the server itself (they act as nobody)', async () => {
   const { fromThisMachine } = await import('./identity.ts');
   const req = (xff?: string, unix = true) => ({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { server: { address: () => (unix ? '/run/taskdesk/http.sock' : { port: 1 }) } } }) as never;
   const mine = new Set(['100.64.0.34']);
@@ -781,6 +781,7 @@ test('a failed approval on the phone is not a denial: the agent learns why and m
   assert.equal(failed.endedBy, 'error');
   assert.equal(failed.failedOn, 'phone');
   assert.equal(failed.retry, true);
+  assert.ok(_failedApprovals('alice').some((r) => r.id === g.id && r.error.length > 0), 'failed retryable approval shows on the web card');
   const r = await p;
   assert.ok(r.isError);
   assert.doesNotMatch(r.text, /denied the login|do not try another way/i);
@@ -795,12 +796,23 @@ test('a failed approval on the phone is not a denial: the agent learns why and m
   assert.equal(again.state, 'pending');
   assert.deepEqual(again.items, g.items);
   assert.equal(again.retryOf, g.id);
+  assert.equal(_failedApprovals('alice').some((r) => r.id === g.id), false, 'retried failure leaves the failed list');
   assert.equal(sl.retryLogin('alice', g.id).id, again.id);
   // Only a failed request can be tried again, and only by its person.
   assert.throws(() => sl.retryLogin('bob', g.id));
   sl.denyLogin('alice', again.id);
   assert.throws(() => sl.retryLogin('alice', again.id), /cannot be tried again/);
   assert.equal(b.state.fills.length, 0);
+});
+
+test('a failed approval marked non-retryable is hidden and refused by retryLogin', async () => {
+  await setup();
+  const q = sl.requestLogin({ person: 'alice', taskId: 't32', taskTitle: 'x', reason: 'bank', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  const failed = sl.failLogin('alice', q.grant.id, '1Password: item is not in an active state');
+  assert.equal(failed.retry, false);
+  assert.equal(_failedApprovals('alice').some((r) => r.id === failed.id), false, 'not offered in the failed list');
+  assert.throws(() => sl.retryLogin('alice', failed.id), /cannot be tried again/);
+  assert.equal(sl.loginGrantsOf('alice').filter((x) => x.retryOf === failed.id).length, 0);
 });
 
 test('a 1Password rate limit pauses the vault: login_fill and card_fill say so at once and ask nobody', async () => {
@@ -943,7 +955,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
 
-  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  // A server with a residential IP (here its own settings name the careful exit, like Dreamshift Cloud) never warns again.
   process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
   try {
     const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });

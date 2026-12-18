@@ -1,4 +1,4 @@
-// Taskdesk's own agent loop (agentloop.ts) against a fake OpenAI-compatible server: a turn with tool calls, resume of
+// Dreamshift's own agent loop (agentloop.ts) against a fake OpenAI-compatible server: a turn with tool calls, resume of
 // a session, a failed tool, compaction near the context window, and the provider glue (loopturn.ts, ownLoop).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -436,14 +436,14 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   const cut = await fakeServer([{ text: 'Half an ans', finish: 'length' }]);
   const c = await runLoop(base(cut.url, 'cut'), 'long', 'loop-cut');
   await cut.close();
-  assert.match(c.lastText, /^Half an ans\n\n\[Taskdesk: this answer was cut/);
+  assert.match(c.lastText, /^Half an ans\n\n\[Dreamshift: this answer was cut/);
   // A cut answer with a tool call ends the turn too: the call may be incomplete, so it never runs (#2388).
   const cutCall = await fakeServer([{ text: 'Half', calls: [{ name: 'Bash', args: { command: 'true' } }], finish: 'length' }]);
   let ran = 0;
   const cc = await runLoop({ ...base(cutCall.url, 'cut-call'), onTool: () => void ran++ }, 'long', 'loop-cut-call');
   await cutCall.close();
   assert.equal(ran, 0);
-  assert.match(cc.lastText, /^Half\n\n\[Taskdesk: this answer was cut/);
+  assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
 });
 
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
@@ -612,6 +612,26 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   const r = await runBuiltin('Bash', { command: 'echo partial; kill -TERM $$' }, { cwd: dir });
   assert.equal(r.isError, true);
   assert.match(r.text, /partial.*SIGTERM/s);
+});
+
+test('Write and Edit refuse malformed arguments before changing a file, but allow an empty string', async () => {
+  const file_path = path.join(dir, 'notes.txt');
+  const before = 'active active';
+  fs.writeFileSync(file_path, before);
+  for (const [tool, input] of [
+    ['Write', {}],
+    ['Write', { content: null }],
+    ['Edit', { old_string: before }],
+    ['Edit', { old_string: 'active', new_string: 'done', replace_all: 'false' }],
+  ] as const) {
+    const result = await runBuiltin(tool, { file_path, ...input }, { cwd: dir });
+    assert.equal(result.isError, true);
+    assert.equal(fs.readFileSync(file_path, 'utf8'), before);
+  }
+  await runBuiltin('Edit', { file_path, old_string: ' active', new_string: '' }, { cwd: dir });
+  assert.equal(fs.readFileSync(file_path, 'utf8'), 'active');
+  await runBuiltin('Write', { file_path, content: '' }, { cwd: dir });
+  assert.equal(fs.readFileSync(file_path, 'utf8'), '');
 });
 
 test('Edit refuses Latin-1 without changing the file', async () => {

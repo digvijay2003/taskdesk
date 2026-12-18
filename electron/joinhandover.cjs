@@ -45,7 +45,7 @@ function disarmHandover(dataDir = dataDirOf()) {
   } catch {}
 }
 
-/** Whether this join moves a setup: the app showed a Taskdesk service on this computer (not another server). */
+/** Whether this join moves a setup: the app showed a Dreamshift service on this computer (not another server). */
 function movesSetup({ url, mesh }) {
   if (mesh) return false;
   try {
@@ -89,18 +89,18 @@ async function moveSetup({ local, server, serverHeaders = {}, localKey = '', ser
   let bundle = null;
   try {
     const r = await call(fetchImpl, `${local}/api/join-handover/bundle`, { headers: localKey ? { [HANDOVER_HEADER]: localKey } : {}, timeoutMs: Math.min(timeoutMs, 60_000) });
-    if (r.status === 404) return { state: 'skipped', why: 'this computer’s Taskdesk is older (no move)' };
-    if (r.status !== 200 || !r.json || r.json.v !== 1) return { state: 'failed', why: `this computer’s Taskdesk answered ${r.status}${r.json?.error ? `: ${r.json.error}` : ''}` };
+    if (r.status === 404) return { state: 'skipped', why: 'this computer’s Dreamshift is older (no move)' };
+    if (r.status !== 200 || !r.json || r.json.v !== 1) return { state: 'failed', why: `this computer’s Dreamshift answered ${r.status}${r.json?.error ? `: ${r.json.error}` : ''}` };
     bundle = r.json;
   } catch (err) {
-    return { state: 'skipped', why: `no Taskdesk service on this computer (${err?.name === 'TimeoutError' ? 'timed out' : 'not reachable'})` };
+    return { state: 'skipped', why: `no Dreamshift service on this computer (${err?.name === 'TimeoutError' ? 'timed out' : 'not reachable'})` };
   }
   log(`read the setup of this computer (${bundle.task ? `setup session with ${bundle.task.events?.length ?? 0} messages` : 'no setup session'}${bundle.kit ? ', connectors and memory' : ''})`);
   let out;
   try {
     const r = await call(fetchImpl, `${server}/api/join-handover`, { method: 'POST', headers: serverHeaders, body: { bundle }, timeoutMs });
     bundle = null;
-    if (r.status === 404) return { state: 'skipped', why: 'the server’s Taskdesk is older (no move); Import from your computer there brings it over' };
+    if (r.status === 404) return { state: 'skipped', why: 'the server’s Dreamshift is older (no move); Import from your computer there brings it over' };
     if (r.status !== 200 || !r.json) return { state: 'failed', why: `the server answered ${r.status}${r.json?.error ? `: ${r.json.error}` : ''}` };
     out = r.json;
   } catch (err) {

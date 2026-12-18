@@ -1,17 +1,22 @@
 // GET /api/server-update: how this server updates itself (serverupdate.ts) and how far it is behind the newest
-// Taskdesk (serverversion.ts, `version`). POST: update now (everyone of the server), switch the channel or automatic updates (an
+// Dreamshift (serverversion.ts, `version`). POST: update now (everyone of the server), switch the channel or automatic updates (an
 // admin, or their agent through the `api` tool). Server mode only.
 // GET /api/version: the code this service runs and how far it is behind (both modes; the desktop app asks it to tell
 // an old server apart: a server without this route predates it), and its update channel.
 // GET /api/track?platform=ios|android&build=<n>&source=store|testflight: one track, SERVER = DESKTOP = MOBILE (track.ts):
 // the server's channel, whether that phone build can be on it, and what to do when it can not.
-// GET /api/devices: the Taskdesk version and channel of this server (or computer) and of every device of the person
+// GET /api/devices: the Dreamshift version and channel of this server (or computer) and of every device of the person
 // heard from in 30 days (devices.ts). POST /api/devices/seen {kind: desktop, id, name, version, build, channel}: a
 // desktop app's own report.
 // POST /api/update-channel {channel}: a computer's own channel (Mac mode; the file update-mac.sh follows). A server
 // switches through POST /api/server-update.
 // GET /api/server-security: the security hardening of this server (serversecurity.ts): firewall, updates, fail2ban,
 // how SSH is reached, the ports that listen.
+// Server Security (securityguard.ts): GET /api/server-security has `guard` (settings, last scan, updates, actions, bot);
+// GET /api/server-security/findings every finding; POST /api/server-security/settings {mode, delayDays, rebootWindow,
+// emergency, pauseHours} (the person only; an agent puts the three-choice card up, 202); POST /api/server-security/action {action, args, reason} leaves a request for
+// root's broker (an agent counts as the bot; open-port and start-container from an agent put a card up, 202);
+// GET /api/server-security/action/<id> root's answer.
 // GET /api/server-dictation: local speech to text on this server (serverdictation.ts): whether whisper.cpp works here and
 // the last install. POST {action: install}: an admin asks root to build whisper.cpp, download its model and turn it on
 // (scripts/server/dictation.sh); an agent puts a card up instead (202), applied on an admin's click. Server mode only. POST {action: check|apply|undo|confirm, closeSsh?}: an admin (or their
@@ -20,12 +25,15 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
+import { LOCAL_AGENT, byAgent } from '../ctx.ts';
+import { getTask } from '../store.ts';
 import { publicPeople } from '../people.ts';
 import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
 import { versionInfo } from '../serverversion.ts';
 import { dictationRequest, proposeDictation, requestDictation, serverDictation } from '../serverdictation.ts';
 import { PERSON_ONLY, SECURITY_ACTIONS, proposeSecurity, requestSecurity, securityRequest, serverSecurity, type SecurityAction } from '../serversecurity.ts';
+import { PERSON_ONLY_ACTIONS, actionRequest, actionResult, applyGuardSettings, guardInstalled, guardOverview, proposeGuardAction, proposeGuardMode, readScan, requestAction, settingsPatch } from '../securityguard.ts';
 import { knownBuilds, phoneChannels, trackReport, type Platform, type Source } from '../track.ts';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
@@ -87,6 +95,7 @@ export function register(router: Router) {
     }
     if (parts[1] === 'update-channel' && parts.length === 2 && method === 'POST') {
       if (isServer()) return json(res, 404, { error: 'A server switches its channel in Settings › Maintenance › Server updates (POST /api/server-update).' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the owner of this computer can change its update channel.' });
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only the owner of this computer can change its update channel.' });
       const channel = channelOf((await readBody(req)).channel);
       if (!channel) return json(res, 400, { error: 'channel must be stable, beta or edge' });
@@ -94,17 +103,58 @@ export function register(router: Router) {
       setComputerChannel(channel);
       return json(res, 200, { mode: 'mac', channel, ...versionInfo(channel) });
     }
+    // Server Security (securityguard.ts, docs/server-security.md): settings, every finding, actions through root's broker.
+    if (parts[1] === 'server-security' && (parts.length === 3 || (parts.length === 4 && parts[2] === 'action'))) {
+      if (!isServer()) return json(res, 404, { error: 'Server Security runs on a server only.' });
+      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can see or change its security.' });
+      const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+      const task = agentTask ? getTask(agentTask) : undefined;
+      const canPropose = task && (task.owner ?? null) === ctx.person;
+      if (parts[2] === 'findings' && parts.length === 3 && method === 'GET') return json(res, 200, { scan: readScan() });
+      if (parts[2] === 'action' && parts.length === 4 && method === 'GET') {
+        const r = actionResult(parts[3]!);
+        return json(res, 200, r ?? { id: parts[3], pending: true });
+      }
+      if (method !== 'POST') return false;
+      if (parts[2] === 'settings') {
+        // The person's own choice (Settings, or Taskdesk's card): an agent only puts that card up (202).
+        if (agentTask) {
+          if (!canPropose) return json(res, 403, { error: 'Only the person changes Server Security.' });
+          return json(res, 202, { asked: true, note: proposeGuardMode(task.id) });
+        }
+        const patch = settingsPatch(await readBody(req));
+        if (typeof patch === 'string') return json(res, 400, { error: patch });
+        await applyGuardSettings(patch, ctx.person ?? null);
+        return json(res, 200, { ...serverSecurity(), guard: guardOverview() });
+      }
+      if (parts[2] === 'action' && parts.length === 3) {
+        const r = actionRequest(await readBody(req));
+        if (typeof r === 'string') return json(res, 400, { error: r });
+        if (!guardInstalled()) return json(res, 409, { error: 'Server Security is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now).' });
+        if (agentTask && PERSON_ONLY_ACTIONS.includes(r.action)) {
+          if (!canPropose) return json(res, 403, { error: 'Only the person takes this step.' });
+          return json(res, 202, { asked: true, note: proposeGuardAction(task.id, r) });
+        }
+        // An agent is always the bot to root (its narrower rules); the person's own click is the person.
+        const id = requestAction(r, agentTask ? 'bot' : 'person', ctx.person ?? null);
+        return json(res, 202, { id, pending: true, note: `Root checks it now: GET /api/server-security/action/${id} gives the result.` });
+      }
+      return false;
+    }
     if (parts[1] === 'server-security' && parts.length === 2) {
       if (!isServer()) return json(res, 404, { error: 'Only a server is hardened this way.' });
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can see or change its security.' });
-      if (method === 'GET') return json(res, 200, serverSecurity());
+      if (method === 'GET') return json(res, 200, { ...serverSecurity(), guard: guardOverview() });
       if (method !== 'POST') return false;
       const a = securityRequest(await readBody(req));
       if (!SECURITY_ACTIONS.includes(a as SecurityAction)) return json(res, 400, { error: a });
       // Closing public SSH, opening it again and the confirmation: the person's own click. An agent gets a card up.
       if (PERSON_ONLY.includes(a as SecurityAction) && (ctx.actor.kind === 'agent' || ctx.via)) {
-        if (ctx.actor.kind !== 'agent' || ctx.via) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
-        return json(res, 202, { asked: true, note: proposeSecurity(ctx.actor.taskId, a as SecurityAction) });
+        // The api tool sets `via` to the task id (an agent's call), so `via` is the agent here, never a reason to refuse.
+        const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+        // An agent of no known task (LOCAL_AGENT, or an id with no task) has no chat to put the card in.
+        if (!agentTask || agentTask === LOCAL_AGENT || !getTask(agentTask)) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
+        return json(res, 202, { asked: true, note: proposeSecurity(agentTask, a as SecurityAction) });
       }
       if (!serverSecurity().installed) {
         return json(res, 409, { error: 'The security hardening is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now), or run once as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply' });
@@ -132,7 +182,7 @@ export function register(router: Router) {
       return json(res, 200, { ...serverDictation(), admin: true });
     }
     if (parts[1] !== 'server-update' || parts.length !== 2) return false;
-    if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Taskdesk › Update Now.' });
+    if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Dreamshift › Update Now.' });
     if (method === 'GET') {
       const s = serverUpdate();
       const admin = isAdmin(ctx);
@@ -150,7 +200,7 @@ export function register(router: Router) {
     const s = serverUpdate();
     if (!s.installed) {
       return json(res, 409, {
-        error: 'Automatic updates are not set up on this server yet. Run once as root: sudo /opt/taskdesk-deploy/scripts/update-server.sh (or the install-server.sh of your checkout); after that every update goes through Taskdesk.',
+        error: 'Automatic updates are not set up on this server yet. Run once as root: sudo /opt/taskdesk-deploy/scripts/update-server.sh (or the install-server.sh of your checkout); after that every update goes through Dreamshift.',
       });
     }
     requestUpdate(r);

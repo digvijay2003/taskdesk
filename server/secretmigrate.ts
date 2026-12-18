@@ -83,7 +83,7 @@ export async function moveKeys(person: string, opts: { port: number; kit?: { jso
   const prev = moveStateOf(person);
   try {
     let results: ImportResult[] = [];
-    // The server's own copies first: for a provider key in both places the one Taskdesk used wins.
+    // The server's own copies first: for a provider key in both places the one Dreamshift used wins.
     if (!isMultiplayer()) {
       ensureLocalLink(opts.port);
       // A one-person server kept provider keys in its env file: they move too (the file is read only).
@@ -117,13 +117,13 @@ export async function moveKeys(person: string, opts: { port: number; kit?: { jso
 
 /**
  * At the start: every kit link is checked at once (the address may have changed: another port, a new key), items of
- * Taskdesk's own services that an earlier move put into the vaults go, and after `delayMs` every person whose move
+ * Dreamshift's own services that an earlier move put into the vaults go, and after `delayMs` every person whose move
  * is not done yet moves.
  */
 export function startSecretMoves(port: number, delayMs = 20_000) {
   for (const p of isMultiplayer() ? listPeople().map((x) => x.id) : ['']) {
     const n = purgeSecretsOf(p, new Set(OWN_SERVICES));
-    if (n) console.log(`[secrets] ${p || 'single'}: removed ${n} item(s) of Taskdesk's own services from the vaults`);
+    if (n) console.log(`[secrets] ${p || 'single'}: removed ${n} item(s) of Dreamshift's own services from the vaults`);
   }
   if (!linksAllowed(port)) return;
   if (!isMultiplayer()) {

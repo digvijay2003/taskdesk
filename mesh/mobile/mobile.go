@@ -1,4 +1,4 @@
-// Package mobile is the Taskdesk network for the phone apps, built with gomobile (an .xcframework for iOS, an .aar for
+// Package mobile is the Dreamshift network for the phone apps, built with gomobile (an .xcframework for iOS, an .aar for
 // Android). Only simple types cross the boundary. The app keeps the returned secret in memory and sends it as the
 // X-Taskdesk-Net header on every request to the returned local address. No VPN profile or entitlement: the node is
 // userspace and carries only the app's own traffic.

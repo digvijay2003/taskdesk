@@ -23,7 +23,7 @@ class ApprovalFaceTest {
 
     @Test fun sourceNamesVaultAndManagerOnce() {
         assertEquals("Work · 1Password", Approve.source(listOf("Work" to "onepassword")))
-        assertEquals("Private · Taskdesk, Team · Bitwarden", Approve.source(listOf("Private" to "taskdesk", "Private" to "taskdesk", "Team" to "bitwarden")))
+        assertEquals("Private · Dreamshift, Team · Bitwarden", Approve.source(listOf("Private" to "taskdesk", "Private" to "taskdesk", "Team" to "bitwarden")))
         assertEquals("Old", Approve.source(listOf("Old" to null)))
         assertNull(Approve.source(emptyList()))
     }

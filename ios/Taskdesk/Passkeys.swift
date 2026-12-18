@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-// Passkeys in Taskdesk's own vaults (docs/passwords.md "Passkeys"), the part the app and its AutoFill extension share:
+// Passkeys in Dreamshift's own vaults (docs/passwords.md "Passkeys"), the part the app and its AutoFill extension share:
 // the sealed `passkey` field's JSON (pwstore.ts `Passkey`), and WebAuthn as a passkey provider does it: the
 // authenticator data, the "none" attestation of a new passkey and the ES256 signature of a sign-in. The reference is
 // server/webauthn.ts; PasskeyTests matches server/passkey.cases.json byte for byte. Android has the same in
@@ -80,14 +80,14 @@ enum PwWebAuthn {
         var errorDescription: String? {
             switch self {
             case .badKey: return tr("This passkey's key is damaged.")
-            case .unsupported: return tr("Taskdesk makes ES256 passkeys only, and this site does not take them.")
+            case .unsupported: return tr("Dreamshift makes ES256 passkeys only, and this site does not take them.")
             case let .otherSite(rp): return tr("This passkey belongs to {site}, not to this site.", ["site": rp])
             case .otherPasskey: return tr("The site asked for another passkey.")
             }
         }
     }
 
-    /// Taskdesk's AAGUID (server/webauthn.ts AAGUID).
+    /// Dreamshift's AAGUID (server/webauthn.ts AAGUID).
     static let aaguid = Data([0xE7, 0xDD, 0x41, 0x94, 0x41, 0xB1, 0x43, 0xA8, 0xBF, 0x5D, 0xA2, 0x27, 0x12, 0xA8, 0x58, 0x3E])
     /// User present + verified (Face ID), backup eligible + backed up (synced through the vault).
     static let signFlags: UInt8 = 0x1D

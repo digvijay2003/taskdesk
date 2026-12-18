@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Design tokens: design/tokens.json is the one source of Taskdesk's colors, sizes, radii, type, layers and motion.
+// Design tokens: design/tokens.json is the one source of Dreamshift's colors, sizes, radii, type, layers and motion.
 //
 //   node scripts/tokens.mjs           write web/tokens.css from design/tokens.json
 //   node scripts/tokens.mjs --check   CI (pnpm design:check): web/tokens.css is up to date, and the phone apps'
@@ -41,11 +41,10 @@ export function renderCss(t) {
     line(light, '  '),
     '  color-scheme: light;',
     '}',
-    '@media (prefers-color-scheme: dark) {',
-    '  :root {',
-    line(dark, '    '),
-    '    color-scheme: dark;',
-    '  }',
+    '/* Dark: <html data-theme="dark"> (web/theme.ts: the Appearance choice or the system). :where keeps the weight of :root. */',
+    ':root:where([data-theme="dark"]) {',
+    line(dark, '  '),
+    '  color-scheme: dark;',
     '}',
     '',
   ].join('\n')

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cksec-')))
 const KIT = path.join(root, '.config', 'taskdesk')
 process.env.HOME = root
@@ -45,7 +45,7 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
-test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+test("the link to Dreamshift and the gateway's key are not handed out by secret get", () => {
   sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
   for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
     const r = kit(['secret', 'get', name])
@@ -81,6 +81,10 @@ test('checks: by prefix or by secret-checks.json; result recorded without the va
   assert.equal(seen.length, 2)
   const down = await chk.checkSecret('example-pay', 'secret', { f: async () => { throw new Error('offline') } })
   assert.equal(down.ok, null, 'unreachable is unknown, not broken')
+  // A rate limit or an outage says nothing about the key: unknown, and the last check's failure is not made up.
+  const busy = await chk.checkSecret('example-pay', 'secret', { f: async () => new Response(JSON.stringify({ error: { message: 'Too many requests' } }), { status: 429 }) })
+  assert.deepEqual([busy.ok, busy.status, busy.detail], [null, 429, 'Stripe could not check it now (429: Too many requests); try again later'])
+  assert.equal((await chk.checkSecret('example-pay', 'secret', { f: async () => new Response('<html>Bad gateway</html>', { status: 502 }) })).ok, null)
   const items = sec.listItems()
   assert.equal(items.find(i => i.service === 'example-cdn').check.ok, false)
   assert.ok(items.find(i => i.service === 'example-cdn').updatedAt, 'a check keeps the stored date')
@@ -91,7 +95,14 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
   const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
   assert.equal(what('sk-or-v1-0123456789abcdef'), 'OpenRouter')
   assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
-  assert.equal(what('sk-ant-api03-0123456789abcdefghij'), null, 'an Anthropic key is not sent to OpenAI')
+  assert.equal(what('sk-ant-api03-0123456789abcdefghij'), 'Anthropic', 'an Anthropic key goes to Anthropic, never to OpenAI')
+  assert.equal(what('sk-ant-oat01-0123456789abcdefghij'), null, "a Claude subscription's sign-in token is no API key")
+  assert.equal(what('gsk_0123456789abcdefghijKLMNOPqrst'), 'Groq')
+  assert.equal(what('xai-0123456789abcdefghijKLMNOPqrst'), 'xAI')
+  assert.equal(what('hf_0123456789abcdefghijKLMNOPqrst'), 'Hugging Face')
+  // Anthropic takes the key in x-api-key with its API version, never as a bearer token.
+  const ant = chk.checkFor('x', 'y', 'sk-ant-api03-abc', {})
+  assert.deepEqual(chk.headersFor(ant, 'sk-ant-api03-abc'), { accept: 'application/json', 'user-agent': 'taskdesk-secret-check', 'anthropic-version': '2023-06-01', 'x-api-key': 'sk-ant-api03-abc' })
   assert.equal(what('pat-eu1-0123-4567'), 'HubSpot')
   assert.equal(what('cal_live_0123abcd'), 'Cal.com')
   assert.equal(what('KEY0123456789ABCDEF0123456789_abc'), 'Telnyx')
@@ -101,6 +112,29 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
   assert.equal(chk.hasCheck('example-h', 'token'), true)
   assert.equal(chk.hasCheck('example-h', 'other'), false)
   assert.equal(chk.hasCheck('example-h', 'missing'), false)
+})
+
+test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', () => {
+  const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
+  assert.equal(what(`sk-${'0123456789abcdef'.repeat(2)}`), null, 'DeepSeek: sk- and 32 hex digits')
+  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
+})
+
+test('verdict: what an answer says about a key, the same for the kit and the server', () => {
+  const stripe = chk.checkFor('x', 'y', 'sk_test_abc', {})
+  const resend = chk.checkFor('x', 'y', 're_abc', {})
+  const slack = chk.checkFor('x', 'y', 'xoxb-abc', {})
+  const v = (c, status, j = null) => chk.verdict(c, status, j)
+  assert.deepEqual(v(stripe, 200), { ok: true, detail: 'Stripe accepted it' })
+  assert.deepEqual(v(stripe, 401, { error: { message: 'Invalid API Key provided' } }), { ok: false, detail: 'Stripe refused it (401: Invalid API Key provided)' })
+  assert.equal(v(stripe, 403).ok, true, 'a restricted Stripe key')
+  assert.equal(v(resend, 401, { name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }).ok, true)
+  assert.equal(v(resend, 401, { message: 'API key is invalid' }).ok, false)
+  assert.equal(v(slack, 200, { ok: false, error: 'invalid_auth' }).detail, 'Slack refused it (200: invalid_auth)')
+  assert.equal(v(slack, 200, { ok: true }).ok, true)
+  for (const status of [429, 500, 502, 503, 529]) assert.equal(v(stripe, status).ok, null, `${status} is unknown`)
+  assert.equal(v(stripe, 404).ok, false)
+  assert.deepEqual(chk.unreachable(stripe, Object.assign(new Error('t'), { name: 'TimeoutError' })), { ok: null, detail: 'Stripe not reachable (timeout)' })
 })
 
 test('login state: a failed renewal is kept on the login and shown until it works again', async () => {

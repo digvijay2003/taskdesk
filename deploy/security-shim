@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keychain look-alike for a Taskdesk server (Linux has no macOS Keychain). Installed by scripts/install-server.sh
+# Keychain look-alike for a Dreamshift server (Linux has no macOS Keychain). Installed by scripts/install-server.sh
 # (TASKDESK_MULTIPLAYER=1) to /usr/local/bin/security. Read-only: the one call agents and runbooks use,
 #   security find-generic-password -s <service> -a <account> -w
 # answered from the calling user's taskdesk key store (~/.config/taskdesk/secrets.json, 600), where the Mac's
@@ -18,8 +18,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$s" ] && [ -n "$a" ] && [ "$w" = 1 ] || { echo "security (taskdesk): need -s <service> -a <account> -w" >&2; exit 2; }
-kit=/opt/taskdesk/kit/bin/taskdesk
-[ -x "$kit" ] || { echo "security (taskdesk): no Taskdesk in /opt/taskdesk/kit" >&2; exit 44; }
+kit=/opt/taskdesk/kit/bin/dreamshift
+[ -x "$kit" ] || { echo "security (taskdesk): no Dreamshift in /opt/taskdesk/kit" >&2; exit 44; }
 # Exit 44 like macOS when the item is not there. A newline at the end, like `security -w`.
 v="$("$kit" secret get "$a" --service "$s" 2>/dev/null)" || { echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2; exit 44; }
 printf '%s\n' "$v"

@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# Sets up Taskdesk on a fresh Ubuntu 24.04 server (TASKDESK_MODE=server). Run as root from a checkout of this repo:
+# Sets up Dreamshift on a fresh Ubuntu 24.04 server (TASKDESK_MODE=server). Run as root from a checkout of this repo:
 #
 #   sudo ./scripts/install-server.sh
 #
 # Safe to run again at any time. Updates come by themselves afterwards: it sets up a timer that runs
 # scripts/update-server.sh --auto every 5 minutes, and admins update from the app (⇧U); TASKDESK_AUTO_UPDATE=0 keeps
 # it off. It installs the tools (git, ffmpeg, Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's system
-# libraries, Google Chrome for the server browser, Tailscale), creates the user `taskdesk` and /srv/taskdesk, copies
-# this checkout to /srv/taskdesk/app, builds it and installs the systemd unit deploy/taskdesk.service. It never signs in anywhere: `tailscale up`, the Claude token, `gh auth login` and
-# `tailscale serve` are printed at the end as steps for you.
+# libraries, Google Chrome for the server browser, and the `tailscale` package as the engine of the server's own
+# Dreamshift network node), creates the user `taskdesk` and /srv/taskdesk, copies this checkout to /srv/taskdesk/app,
+# builds it and installs the systemd unit deploy/taskdesk.service. It never signs in anywhere: the Dreamshift network
+# (scripts/server/mesh-first.sh), the Claude token and `gh auth login` are printed at the end as steps for you.
 #
-# Skip parts with SKIP_DOCKER=1, SKIP_TAILSCALE=1 or SKIP_SYSTEMD=1 (for example in a container without systemd).
+# The `tailscale` package is only the engine of the Dreamshift network node (taskdesk-mesh.service runs /usr/sbin/tailscaled
+# in userspace, scripts/server/mesh.sh). Tailscale as a way in is gone (TAS-298): the install never signs in, never
+# keeps the system `tailscaled` it just installed running, and a system `tailscaled` that already ran here (for
+# anything else) is left exactly as it is.
+#
+# Skip parts with SKIP_DOCKER=1, SKIP_MESH_ENGINE=1 or SKIP_SYSTEMD=1 (for example in a container without systemd).
 #
 # TASKDESK_MULTIPLAYER=1 sets up several people (each person's agents run as their own td-* user through sudo and the
 # root wrapper taskdesk-as): it installs the wrapper (deploy/taskdesk-as → /usr/local/libexec/taskdesk-as), its
@@ -20,15 +26,16 @@
 # installs keep NoNewPrivileges=yes. People are added with scripts/add-person.sh.
 #
 # The service also listens on two unix sockets in /run/taskdesk (written into /etc/taskdesk/env once, unless set):
-# TASKDESK_SOCKET=/run/taskdesk/http.sock for `tailscale serve` (the only way in for several people, and it keeps
+# TASKDESK_SOCKET=/run/taskdesk/http.sock for the Dreamshift network node's serve (the only way in for several people, and it keeps
 # other local users from acting as the owner) and TASKDESK_ADMIN_SOCKET=/run/taskdesk/admin.sock for the server's own
 # scripts (doctor-server.sh). TASKDESK_SOCKETS=0 leaves the env file alone.
 #
 # Optional server pieces (off by default; each is its own script in scripts/server/, which you can also run alone, with
 # --dry-run to see what it would change):
 #   WITH_HARDEN=1       scripts/server/harden.sh: automatic updates, journald cap, sysctl, swap, SSH keys only, ufw
-#                       (closing public SSH is a separate step: harden.sh --lockdown, after Tailscale works)
-#   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Taskdesk, the agents, Docker and each person
+#                       (closing public SSH is a separate step: harden.sh --lockdown, once SSH over the Dreamshift
+#                       network works)
+#   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Dreamshift, the agents, Docker and each person
 #   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
 #   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
 #   WITH_DICTATION=1    whisper.cpp built from a pinned release and its model (checked by SHA-256). Off by default:
@@ -39,6 +46,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
 USER_NAME=taskdesk
 HOME_DIR=/home/$USER_NAME
 BASE=/srv/taskdesk
@@ -63,6 +72,15 @@ step() { printf '\n%s\n' "$1"; }
 as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" ELECTRON_SKIP_BINARY_DOWNLOAD=1 "$@"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
+# compat:mesh-engine (scripts/install-server-skip.test.mjs runs this block)
+# SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Dreamshift network node's engine). Its old name SKIP_TAILSCALE=1
+# keeps working until 2027-03-31 (TAS-298); after that date it no longer counts: then delete it here and in the test.
+mesh_engine_skipped() {
+  [ "${SKIP_MESH_ENGINE:-0}" = 1 ] && return 0
+  [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270331 ] && return 0
+  return 1
+}
+# compat:mesh-engine end
 # user_dir MODE PATH...: a folder the service user owns, made as root without following a link. The service user can
 # put a link where such a folder (or a folder above it) should be; `install -d -o` would then chown the link's target
 # (e.g. /etc) to them. So: work from inside the parent (cd -P, the parent must be no link either), leave a link in the
@@ -133,7 +151,7 @@ step "Checking this server"
 # /srv/taskdesk/app. The second one waits, then installs its own checkout.
 exec 9>/run/lock/taskdesk-install.lock
 if ! flock -n 9; then
-  warn "another Taskdesk install runs: waiting for it"
+  warn "another Dreamshift install runs: waiting for it"
   flock 9
 fi
 [ "$(uname)" = Linux ] || fail "This script is for Linux. On a Mac use ./scripts/install.sh."
@@ -218,7 +236,7 @@ bg_stop() { local p; for p in "${JOB_PID[@]}"; do kill_tree "$p"; done; rm -rf "
 trap bg_stop EXIT
 
 step "System packages"
-# Every apt repository that is missing goes in first (NodeSource, GitHub CLI, Docker, Tailscale), then one
+# Every apt repository that is missing goes in first (NodeSource, GitHub CLI, Docker, the mesh engine), then one
 # `apt-get update` and one `apt-get install` for everything: each repository used to bring its own update and install.
 # --no-install-recommends leaves out desktop extras (video drivers, GTK themes, man pages); the recommends the tools
 # here use are named: xauth, xfonts-base and libgl1-mesa-dri for Xvfb, openssh-client and less for git, pigz and
@@ -238,6 +256,11 @@ PKGS=(ca-certificates curl gnupg git jq rsync sudo acl unzip build-essential pyt
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
 [ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
 have keepassxc-cli || PKGS+=(keepassxc)
+# pkgs:backup-sqlite3 (scripts/server-backup.test.mjs runs this block)
+# sqlite3: taskdesk-backup (set up by scripts/server/backup.sh) dumps the Dreamshift network's database with it, and an
+# update brings the new taskdesk-backup (below) but runs no backup.sh.
+[ ! -f /usr/local/sbin/taskdesk-backup ] || have sqlite3 || PKGS+=(sqlite3)
+# pkgs:backup-sqlite3 end
 node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
 if ! node_ok; then
   apt_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key /etc/apt/keyrings/nodesource.asc || fail "NodeSource's signing key did not download."
@@ -256,10 +279,10 @@ if [ "${SKIP_DOCKER:-0}" != 1 ] && ! have docker; then
   PKGS+=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin pigz xz-utils)
   DOCKER_NEW=1
 fi
-# Tailscale's own repository, the way its install script sets it up on Ubuntu and Debian; anything else (or a release
-# Tailscale has no repository for yet) runs that script in the Tailscale step below.
+# The mesh engine (the tailscale package) from Tailscale's own repository, the way its install script sets it up on
+# Ubuntu and Debian; anything else (or a release Tailscale has no repository for yet) runs that script in the step below.
 TS_NEW=0
-if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
+if ! mesh_engine_skipped && ! have tailscale; then
   TS_NEW=script
   case "${ID:-}" in ubuntu | debian)
     if [ -n "${VERSION_CODENAME:-}" ] \
@@ -270,8 +293,10 @@ if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
     fi ;;
   esac
 fi
-apt_update
-apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
+if [ "$(dpkg-query -W -f='${Status}\n' "${PKGS[@]}" 2>/dev/null | grep -c '^install ok installed$' || true)" -lt "${#PKGS[@]}" ]; then
+  apt_update
+  apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
+fi
 ok "git, curl, jq, rsync, acl, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
 # The folders the units and tmpfiles below go to (a container without systemd has none of them).
 install -d -m 0755 /etc/systemd/system /etc/tmpfiles.d
@@ -282,7 +307,7 @@ bg_start op cli_job install-op.sh
 bg_start bw cli_job install-bw.sh
 bg_start agy cli_job install-agy.sh
 # Google Chrome stable on amd64 (its .deb adds Google's apt repo, so updates come with apt); installed in the server
-# browser step. Google builds no Linux arm64 Chrome: there Taskdesk uses Playwright's Chromium.
+# browser step. Google builds no Linux arm64 Chrome: there Dreamshift uses Playwright's Chromium.
 CHROME_DEB=""
 if [ "$ARCH" = amd64 ] && ! have google-chrome-stable; then
   CHROME_DEB="$JOBS/google-chrome-stable_current_amd64.deb"
@@ -290,11 +315,15 @@ if [ "$ARCH" = amd64 ] && ! have google-chrome-stable; then
 fi
 
 step "Node $NODE_MAJOR and pnpm"
-node_ok || fail "Node $(node -v 2>/dev/null) is too old: Taskdesk needs 22.18 or newer."
+node_ok || fail "Node $(node -v 2>/dev/null) is too old: Dreamshift needs 22.18 or newer."
 [ "$(command -v node)" = /usr/bin/node ] || warn "node is $(command -v node); deploy/taskdesk.service starts /usr/bin/node."
 ok "Node $(node -v)"
 PNPM_VERSION="$(jq -r '.packageManager // "pnpm@10"' "$ROOT/package.json" | sed 's/^pnpm@//; s/+.*//')"
-if ! have pnpm || [ "$(pnpm -v 2>/dev/null)" != "$PNPM_VERSION" ]; then npm install -g --silent "pnpm@$PNPM_VERSION" >/dev/null; fi
+if ! have pnpm || [ "$(pnpm -v 2>/dev/null)" != "$PNPM_VERSION" ]; then
+  pnpm_cutoff="$(date -u -d '3 days ago' +%FT%TZ)"
+  npm install -g --before="$pnpm_cutoff" "pnpm@$PNPM_VERSION" >/dev/null \
+    || fail "Could not install pnpm $PNPM_VERSION from releases published by $pnpm_cutoff."
+fi
 ok "pnpm $(pnpm -v)"
 
 step "GitHub CLI"
@@ -309,30 +338,31 @@ else
 fi
 getent group docker >/dev/null || groupadd docker
 
-step "Tailscale"
-if [ "${SKIP_TAILSCALE:-0}" = 1 ]; then
-  warn "skipped (SKIP_TAILSCALE=1)"
-elif [ "$TS_NEW" = script ]; then
-  TS_LOG="$(mktemp)"
-  wait_apt
-  curl -fsSL https://tailscale.com/install.sh | sh >"$TS_LOG" 2>&1 || { cat "$TS_LOG"; fail "Tailscale did not install."; }
-  rm -f "$TS_LOG"
-  ok "Tailscale installed (not signed in: see the steps at the end)"
-elif [ "$TS_NEW" = apt ]; then
-  if systemd_up; then systemctl enable --now tailscaled >/dev/null 2>&1 || true; fi
-  ok "Tailscale installed (not signed in: see the steps at the end)"
+step "Dreamshift network engine"
+# A package installed here starts the system tailscaled by itself (its postinst, or Tailscale's script): Dreamshift does
+# not use it (its node is taskdesk-mesh.service), so a freshly installed one is stopped and disabled again. A tailscaled
+# that was already on this machine before (TS_NEW=0: used for anything else) is never touched.
+if mesh_engine_skipped; then
+  warn "skipped (SKIP_MESH_ENGINE=1): the Dreamshift network (scripts/server/mesh.sh) needs it"
 else
-  ok "Tailscale $(tailscale version 2>/dev/null | head -1)"
+  if [ "$TS_NEW" = script ]; then
+    TS_LOG="$(mktemp)"
+    wait_apt
+    curl -fsSL https://tailscale.com/install.sh | sh >"$TS_LOG" 2>&1 || { cat "$TS_LOG"; fail "The Dreamshift network's engine (the tailscale package) did not install."; }
+    rm -f "$TS_LOG"
+  fi
+  if [ "$TS_NEW" != 0 ] && systemd_up; then systemctl disable --now tailscaled >/dev/null 2>&1 || true; fi
+  ok "tailscale $(tailscale version 2>/dev/null | head -1) (the Dreamshift network node's engine; no sign-in)"
 fi
 
 step "needrestart"
 # Ubuntu's needrestart (auto mode, or unattended-upgrades) would restart these units after a library update, at any
-# time of day: that stops every working task and agent. Taskdesk restarts itself with its deploys; a library update
+# time of day: that stops every working task and agent. Dreamshift restarts itself with its deploys; a library update
 # takes effect at the next deploy or reboot.
 if [ -d /etc/needrestart ]; then
   install -d -m 0755 /etc/needrestart/conf.d
   cat >/etc/needrestart/conf.d/50-taskdesk.conf <<'NR'
-# Written by Taskdesk's install-server.sh: never restart Taskdesk, its gateways or its agents (td-*) automatically.
+# Written by Taskdesk's install-server.sh: never restart Dreamshift, its gateways or its agents (td-*) automatically.
 $nrconf{override_rc}{qr(^taskdesk)} = 0;
 $nrconf{override_rc}{qr(^td-)} = 0;
 NR
@@ -345,24 +375,25 @@ step "User $USER_NAME and folders"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
 usermod -aG docker "$USER_NAME"
 user_dir 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
-# run/: the Mac's shared Taskdesk Chrome arrives here as a Unix socket (SSH reverse tunnel), only for taskdesk.
+# run/: the Mac's shared Dreamshift Chrome arrives here as a Unix socket (SSH reverse tunnel), only for taskdesk.
 user_dir 0700 "$BASE/run"
 user_dir 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
 install -d -o root -g root -m 0700 "$ETC"
 if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<'ENV'
-# Taskdesk server secrets. root:root 0600; systemd reads it for taskdesk.service. Restart the service after a change:
+# Dreamshift server secrets. root:root 0600; systemd reads it for taskdesk.service. Restart the service after a change:
 #   sudo systemctl restart taskdesk
 # Claude accounts: one long-lived token per account from `claude setup-token` (run it as the taskdesk user, signed in
 # to that account in the browser). LABEL: letters, digits, _. New tasks use the first (or the one picked in ⇧A); at a
-# usage limit Taskdesk moves new tasks to the next account (TASKDESK_ACCOUNT_AUTOSWITCH=off turns that off).
+# usage limit Dreamshift moves new tasks to the next account (TASKDESK_ACCOUNT_AUTOSWITCH=off turns that off).
 # TASKDESK_ACCOUNT_WORK_TOKEN=
 # TASKDESK_ACCOUNT_WORK_EMAIL=you@example.com
 # TASKDESK_ACCOUNT_WORK_PLAN=Team
 # TASKDESK_ACCOUNT_PERSONAL_TOKEN=
 # TASKDESK_ACCOUNTS=WORK,PERSONAL   (optional order, commas or spaces, any case; else alphabetical)
 # With only one account, CLAUDE_CODE_OAUTH_TOKEN= works too.
-# The name `tailscale serve` forwards, for example taskdesk.example-tailnet.ts.net (comma list):
+# More names the service answers on besides localhost (comma list); scripts/server/mesh.sh adds the server's Dreamshift
+# network name:
 TASKDESK_PUBLIC_HOSTS=
 # The server browser (⇧B): Chrome with saved sign-ins for agents and the live view. On by default.
 # TASKDESK_BROWSER=off                  (no server browser)
@@ -378,7 +409,7 @@ TASKDESK_PUBLIC_HOSTS=
 # TASKDESK_VAULT_GOOGLE_CLIENT_ID=
 # TASKDESK_VAULT_MICROSOFT_CLIENT_ID=
 # Push notifications for the iPhone app: sudo ./scripts/push-key.sh writes TASKDESK_SECRET_APNS_KEY and its ids.
-# Provider and Linear keys, by the key name Taskdesk shows (⇧A):
+# Provider and Linear keys, by the key name Dreamshift shows (⇧A):
 # TASKDESK_SECRET_OPENROUTER_API_KEY=
 # TASKDESK_SECRET_LINEAR_API_KEY=
 ENV
@@ -405,7 +436,7 @@ claude_job() {
 }
 bg_start claude claude_job
 
-step "Taskdesk app in $APP"
+step "Dreamshift app in $APP"
 if [ "$ROOT" != "$APP" ]; then
   rsync -a --delete --exclude node_modules --exclude dist --exclude dist.next --exclude dist.old \
     --exclude 'skills/ui-walkthrough/node_modules' "$ROOT/" "$APP/"
@@ -419,9 +450,17 @@ if [ -e "$SKILL" ] && [ "$(readlink "$SKILL" 2>/dev/null)" != "$APP/skills/ui-wa
 else
   ln -sfn "$APP/skills/ui-walkthrough" "$SKILL"
   chown -h "$USER_NAME:$USER_NAME" "$SKILL"
-  (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
+  if [ ! -f "$APP/skills/ui-walkthrough/node_modules/.package-lock.json" ] || [ "$APP/skills/ui-walkthrough/package.json" -nt "$APP/skills/ui-walkthrough/node_modules/.package-lock.json" ]; then
+    (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
+  fi
 fi
-chromium_job() { cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null; }
+PW_STAMP="$HOME_DIR/.cache/ms-playwright/.taskdesk-ui-walkthrough.sha256"
+PW_WANT="$(sha256sum "$APP/skills/ui-walkthrough/package-lock.json" "$APP/skills/ui-walkthrough/package.json" 2>/dev/null | sha256sum | cut -d' ' -f1 || true)"
+PW_READY=0
+if [ -n "$PW_WANT" ] && [ "$(cat "$PW_STAMP" 2>/dev/null || true)" = "$PW_WANT" ] && compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null; then
+  PW_READY=1
+fi
+chromium_job() { [ "$PW_READY" = 1 ] && return 0; cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null; }
 bg_start chromium chromium_job
 # The exact Go of mesh/go.mod for the native helpers (Service step), downloaded now: native_install finds it there.
 GO_CACHE=/var/cache/taskdesk-go
@@ -462,7 +501,18 @@ kit_changes="$(rsync -rlpt --checksum --delete --chown=root:root --chmod=u+rwX,g
   --exclude test --exclude '.DS_Store' "$APP/kit/" "$KIT_DIR/" | grep -cE '^(>|c|\*deleting)' || true)"
 chown -R root:root "$KIT_DIR"
 chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
-ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
+# The command on everyone's PATH: dreamshift, and its old name taskdesk until 2027-06-30 (CLI_COMPAT_UNTIL in
+# kit/lib/cliname.mjs); after that date the old link goes. A file at either path that is not our link stays.
+if { [ ! -e /usr/local/bin/dreamshift ] && [ ! -L /usr/local/bin/dreamshift ]; } || [ "$(readlink /usr/local/bin/dreamshift)" = "$KIT_DIR/bin/dreamshift" ]; then
+  ln -sfn "$KIT_DIR/bin/dreamshift" /usr/local/bin/dreamshift
+else
+  warn "/usr/local/bin/dreamshift is not Taskdesk's: left as it is (run $KIT_DIR/bin/dreamshift)"
+fi
+if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
+  ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
+elif [ "$(readlink /usr/local/bin/taskdesk 2>/dev/null)" = "$KIT_DIR/bin/taskdesk" ]; then
+  rm -f /usr/local/bin/taskdesk
+fi
 install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
 # Heavy-job slots (server/heavy.ts, kit/bin/heavy-slot): one folder every person's user can lock in, made again at
 # every boot. Sticky, and root makes the slot files (people only open them to read, for flock), so no user can plant a
@@ -485,7 +535,7 @@ if systemd_up; then
   if [ -f "$ETC/kit.people" ]; then
     while IFS= read -r u; do
       [[ $u =~ ^td-[a-z0-9-]+$ ]] || continue
-      "$APP/scripts/person-gateway.sh" "$u" || warn "Taskdesk for $u: see above"
+      "$APP/scripts/person-gateway.sh" "$u" || warn "Dreamshift for $u: see above"
     done <"$ETC/kit.people"
   fi
   # Single person: the agents run as $USER_NAME and use its own gateway (its ~/.config/taskdesk/gateway.json). It runs
@@ -494,7 +544,7 @@ if systemd_up; then
   # person's data), and its gateway.json would hold the first person's port.
   if [ -f "$HOME_DIR/.config/taskdesk/gateway.json" ] && [ ! -f "$DROPIN" ] && [ "${TASKDESK_MULTIPLAYER:-}" != 1 ] \
     && [ ! -f "$DATA/people.json" ]; then
-    "$APP/scripts/person-gateway.sh" "$USER_NAME" || warn "Taskdesk for $USER_NAME: see above"
+    "$APP/scripts/person-gateway.sh" "$USER_NAME" || warn "Dreamshift for $USER_NAME: see above"
   fi
   # New kit code: the running gateways load it with a restart (a few seconds without connectors).
   if [ "$kit_changes" != 0 ]; then
@@ -506,18 +556,25 @@ fi
 
 step "Headless Chromium (ui-walkthrough skill) and its system libraries"
 # Playwright runs its own `apt-get update`, so a package mirror in the middle of a sync fails it too: try again, and
-# keep the system libraries of an earlier install when it still fails.
+# keep the system libraries of an earlier install when it still fails. Once installed for the current lockfile, skip apt.
 deps_ok=0
-for try in 1 2 3 4; do
-  wait_apt
-  if (cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null); then deps_ok=1; break; fi
-  [ "$try" -lt 4 ] && { warn "Playwright's system libraries: apt failed (a package mirror out of sync?), try $((try + 1)) of 4 in 30s"; sleep 30; }
-done
+if [ "$PW_READY" = 1 ]; then
+  deps_ok=1
+else
+  for try in 1 2 3 4; do
+    wait_apt
+    if (cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null); then deps_ok=1; break; fi
+    [ "$try" -lt 4 ] && { warn "Playwright's system libraries: apt failed (a package mirror out of sync?), try $((try + 1)) of 4 in 30s"; sleep 30; }
+  done
+fi
 if [ "$deps_ok" != 1 ]; then
   compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null || fail "Playwright's system libraries could not be installed (see above)"
   warn "Playwright's system libraries not updated this time: the ones from the last install stay"
 fi
 bg_wait chromium || fail "Playwright's Chromium did not download (see above)"
+if [ "$deps_ok" = 1 ] && [ -n "$PW_WANT" ] && compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null; then
+  printf '%s\n' "$PW_WANT" >"$PW_STAMP" && chown "$USER_NAME:$USER_NAME" "$PW_STAMP" 2>/dev/null || true
+fi
 ok "Playwright Chromium and its system libraries"
 
 step "Server browser (Chrome for the agents and the live view)"
@@ -601,7 +658,7 @@ fi
 
 step "Service"
 install -m 0644 "$APP/deploy/taskdesk.service" "$UNIT"
-# The unix sockets (TASKDESK_SOCKET for tailscale serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
+# The unix sockets (TASKDESK_SOCKET for the Dreamshift network node's serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
 # in the env file stays. The service makes them in /run/taskdesk (RuntimeDirectory, below).
 SOCK_DIR=/run/taskdesk
 if [ "${TASKDESK_SOCKETS:-1}" != 0 ]; then
@@ -620,7 +677,7 @@ native_install() {
   if [ -z "${NATIVE_GO:-}" ]; then
     # Downloaded in the background since the app step; a failed download is tried once more right here.
     bg_wait go || warn "Go did not download in the background (see above): trying again"
-    NATIVE_GO=$( (ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
+    NATIVE_GO=$( (export ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
   fi
   [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
   tmp=$(mktemp /usr/local/libexec/.$name.XXXXXX) log=$(mktemp)
@@ -776,7 +833,7 @@ fi
 step "Automatic updates"
 # A timer runs scripts/update-server.sh --auto every 5 minutes as root, and at once when an admin asks in the app (the
 # service leaves $DATA/update/now; the path unit starts the update). So after this one install as root, every later
-# update goes through Taskdesk: nobody needs a root shell, and the service itself never gets root.
+# update goes through Dreamshift: nobody needs a root shell, and the service itself never gets root.
 # It updates a root-owned deploy checkout: this one when root owns it (bootstrap.sh: /opt/taskdesk-deploy), else a
 # clone of its origin in /opt/taskdesk-deploy (a person's own clone and its branches are never touched).
 # TASKDESK_AUTO_UPDATE=0 turns the timer off (the app's switch only pauses it; Update now still works then).
@@ -860,6 +917,24 @@ elif [ -n "${UPD_DIR:-}" ]; then
     || warn "could not start taskdesk-security.path: systemctl status taskdesk-security.path"
   # The app shows the state from the first look on.
   [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
+  install -d -m 0755 /etc/systemd/system/apt-daily-upgrade.service.d
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security-apt.conf" >/etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
+  chmod 0644 /etc/systemd/system/apt-daily-upgrade.service.d/90-taskdesk-security.conf
+  # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
+  # Its broker: the only way the Server Security bot or the app changes something (requests checked as root).
+  user_dir 0750 "$DATA/security/requests"
+  trust_person=0
+  [ -f "$DROPIN" ] && trust_person=1
+  for u in taskdesk-security-scan.service taskdesk-security-scan.timer taskdesk-security-broker.service taskdesk-security-broker.path; do
+    sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
+    chmod 0644 "/etc/systemd/system/$u"
+  done
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-security-scan.timer >/dev/null 2>&1 \
+    && ok "Server Security scan every hour (only while it is on in the app)" \
+    || warn "could not start taskdesk-security-scan.timer: systemctl status taskdesk-security-scan.timer"
+  systemctl enable --now taskdesk-security-broker.path >/dev/null 2>&1 \
+    || warn "could not start taskdesk-security-broker.path: systemctl status taskdesk-security-broker.path"
 else
   info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
 fi
@@ -899,34 +974,27 @@ fi
 step "Installed server commands"
 "$APP/scripts/server/refresh-commands.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/refresh-commands.sh failed (see above)"
 
-TS_NAME=""
-if have tailscale; then TS_NAME="$( (tailscale status --json 2>/dev/null || true) | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"; fi
-
 step "Left for you"
 cat <<STEPS
-  Steps 1, 3 and 4 (and you as the first person) in one go: sudo $APP/scripts/server/tailnet.sh
-  1. Join the tailnet (opens a sign-in link; Tailscale SSH lets you close public SSH later):
-       sudo tailscale up --ssh
+  1. The Dreamshift network (your devices' only way in; Headscale on 443/tcp and 3478/udp of this server), you as the
+     first person and an invite link with a QR code for the desktop or phone app:
+       sudo $APP/scripts/server/mesh-first.sh
+     A new invite link any time: sudo taskdesk-join
   2. A Claude token per Claude account (sign in to that account in the browser it opens; the token is shown once):
        sudo -u $USER_NAME -H $HOME_DIR/.local/bin/claude setup-token
      then put each into $ENV_FILE as TASKDESK_ACCOUNT_<LABEL>_TOKEN=... (and _EMAIL=, _PLAN=):
        sudoedit $ENV_FILE
-  3. The tailnet name into $ENV_FILE as TASKDESK_PUBLIC_HOSTS=${TS_NAME:-<this machine>.<tailnet>.ts.net}
-     and restart: sudo systemctl restart taskdesk
-  4. Put the web UI on the tailnet (HTTPS, tailnet only), to the service's unix socket:
-       sudo tailscale serve --bg --https=443 unix:$SOCK_DIR/http.sock
-     (only with TASKDESK_SOCKETS=0, single-user: http://127.0.0.1:$PORT)
-     Open https://${TS_NAME:-<this machine>.<tailnet>.ts.net}/ from a device in the tailnet.
-  5. GitHub for the agents (a fine-grained token for the repos they may change):
+  3. GitHub for the agents (a fine-grained token for the repos they may change):
        sudo -u $USER_NAME -H gh auth login
-  6. Check everything:
+  4. Check everything:
        sudo $APP/scripts/doctor-server.sh
-  7. Optional, the phone app for iPhone or Android (after step 1; or ⇧I in the web UI):
-       sudo -u $USER_NAME -H $APP/scripts/mobile-pair.sh
-  8. The server browser is on: open Taskdesk, press ⇧B (live view) and sign in where the agents need a login.
-     Passkey sites: sign in on the Mac's Taskdesk Chrome and use "Send login to server" there (SETUP.md).
-  9. Several people: run this once more with TASKDESK_MULTIPLAYER=1, then for each person
-       sudo $APP/scripts/add-person.sh <id> --login <their Tailscale login> [--admin]
- 10. Optional (SETUP.md, "Server"): scripts/server/harden.sh (then --lockdown once SSH over Tailscale works),
+  5. Optional, the phone app for iPhone or Android: make a phone code in Settings › Environments › Dreamshift network on a
+     device that is in already.
+  6. The server browser is on: open Dreamshift, press ⇧B (live view) and sign in where the agents need a login.
+     Passkey sites: sign in on your computer's Dreamshift Chrome and use "Send login to server" there (SETUP.md).
+  7. Several people: run this once more with TASKDESK_MULTIPLAYER=1, then for each person
+       sudo $APP/scripts/add-person.sh <id> [--admin]
+     and give them an invite link: sudo taskdesk-join <id>
+  8. Optional (SETUP.md, "Server"): scripts/server/harden.sh (then --lockdown once SSH over the Dreamshift network works),
      limits.sh, auto-reboot.sh, backup.sh, browser-exit.sh.
 STEPS

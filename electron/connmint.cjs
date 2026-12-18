@@ -21,20 +21,20 @@ function fieldAad(person, vault, item, field) {
   return Buffer.from(`taskdesk-pw/v1\n${person}\n${vault}\n${item}\n${field}`, 'utf8');
 }
 
-/** A Taskdesk vault token (`tdv_…`, server/pwstore.ts tokenOf): its person, vault, private key and public key. */
+/** A Dreamshift vault token (`tdv_…`, server/pwstore.ts tokenOf): its person, vault, private key and public key. */
 function vaultKey(token) {
   const s = String(token ?? '').trim();
-  if (!s.startsWith('tdv_')) throw new Error('Not a Taskdesk vault token.');
+  if (!s.startsWith('tdv_')) throw new Error('Not a Dreamshift vault token.');
   let c;
   try {
     c = JSON.parse(Buffer.from(s.slice(4), 'base64url').toString('utf8'));
   } catch {
-    throw new Error('Not a Taskdesk vault token.');
+    throw new Error('Not a Dreamshift vault token.');
   }
-  if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Taskdesk vault token.');
+  if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Dreamshift vault token.');
   let priv = Buffer.from(c.k, 'base64url');
   if (priv.length >= 28 && priv.length < 32) priv = Buffer.concat([Buffer.alloc(32 - priv.length), priv]);
-  if (priv.length !== 32) throw new Error('Not a Taskdesk vault token.');
+  if (priv.length !== 32) throw new Error('Not a Dreamshift vault token.');
   const e = createECDH('prime256v1');
   e.setPrivateKey(priv);
   return { person: c.p, vault: c.v, priv, publicKey: e.getPublicKey().toString('base64') };

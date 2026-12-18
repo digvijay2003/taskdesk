@@ -77,7 +77,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Reads the agents' images and videos and the voice recordings from the Taskdesk (`/media`, with the phone's token),
+ * Reads the agents' images and videos and the voice recordings from the Dreamshift (`/media`, with the phone's token),
  * images kept in memory, videos and recordings in the app's cache folder.
  */
 class MediaLoader(private val api: Api?, private val cacheDir: File) {
@@ -291,7 +291,7 @@ private fun VideoPage(path: String) {
     }
 }
 
-/** A voice message's recording: play / pause, read from the Taskdesk on the first tap. */
+/** A voice message's recording: play / pause, read from the Dreamshift on the first tap. */
 @Composable
 fun VoicePlay(id: String, seconds: Double?) {
     val p = LocalPalette.current
@@ -319,7 +319,7 @@ fun VoicePlay(id: String, seconds: Double?) {
         }
     }.padding(vertical = 2.dp)) {
         if (loading) ShimmerMark(size = 18.dp)
-        else Icon(if (playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = p.ink, modifier = Modifier.size(20.dp))
+        else Icon(if (playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = p.ink, modifier = Modifier.size(IconSize.row))
         Text(
             seconds?.let { tr("Voice message · {time}", "time" to "%d:%02d".format(it.toInt() / 60, it.toInt() % 60)) } ?: tr("Voice message"),
             style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(start = 6.dp),

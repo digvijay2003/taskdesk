@@ -58,7 +58,7 @@ class SettingsTreeTest {
         val german = dir.listFiles { f -> f.name.startsWith("de-") && f.name.endsWith(".json") }!!
             .fold(mutableMapOf<String, String>()) { acc, f -> acc.apply { putAll(I18n.parse(f.readText())) } }
         // Names stay as written in every language.
-        val missing = SettingsTree.keys.filter { it !in german && it !in setOf("GitHub", "Taskdesk") }
+        val missing = SettingsTree.keys.filter { it !in german && it !in setOf("GitHub", "Dreamshift") }
         assertEquals("German missing for", emptyList<String>(), missing)
     }
 }

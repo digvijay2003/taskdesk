@@ -1,6 +1,6 @@
-// The drag helper next to System Settings (macOS): when Taskdesk opens a Privacy pane for a permission, the native
+// The drag helper next to System Settings (macOS): when Dreamshift opens a Privacy pane for a permission, the native
 // helper native/allowpanel.swift (built into the app as `taskdesk-allow`) shows a small floating panel beside the
-// Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag, the step, Cancel. It follows the Settings
+// Settings window: "Turn on Dreamshift" (drag it in when it is missing), a Dreamshift icon to drag, the step, Cancel. It follows the Settings
 // window, hides while Settings is not in front or a password sheet is up, and closes once the switch is on.
 //
 // The pure rules live here and are mirrored one to one in the Swift file: the deep link per permission, where the panel
@@ -124,7 +124,7 @@ function press(state, button) {
  * The helper's arguments. `target`: the app bundle the person drags (Taskdesk.app, or CuaDriver.app for Cua Driver's
  * permissions), `name` its name in the panel, `listed` the kinds it is in the list for already, `cua` the cua-driver
  * binary when the switches belong to Cua Driver (the helper then reads them with `cua-driver permissions status`,
- * since a check in the helper itself would read Taskdesk's own).
+ * since a check in the helper itself would read Dreamshift's own).
  */
 function helperArgs({ kinds, target, name, listed = [], cua = null }) {
   const steps = orderSteps(kinds);
@@ -149,7 +149,7 @@ function parseEvent(line) {
   }
 }
 
-/** The kinds of AllowMac's buttons the helper takes for Taskdesk itself (Microphone has macOS' own prompt instead). */
+/** The kinds of AllowMac's buttons the helper takes for Dreamshift itself (Microphone has macOS' own prompt instead). */
 const SELF_KINDS = ['accessibility', 'inputMonitoring'];
 /** Cua Driver's two permissions (CuaDriver.app). */
 const CUA_KINDS = ['accessibility', 'screenRecording'];

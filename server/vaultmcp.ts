@@ -1,13 +1,13 @@
 // A task's way to its person's protected connectors (vault.ts): /vaultmcp/<task>/<connector> on the 127.0.0.1 port,
-// with the task's token like /mcp/<task>. Taskdesk passes it to the session in place of the connector (runner.ts).
+// with the task's token like /mcp/<task>. Dreamshift passes it to the session in place of the connector (runner.ts).
 //
 // initialize, ping and tools/list go straight to the person's gateway (it answers them without any access). A tool
 // call needs an approval of this task for this connector: read-only tools a read approval, the others one with
-// writing. Without one, Taskdesk asks the person (vault.ts request: a push, the sheet when the app opens) and waits
+// writing. Without one, Dreamshift asks the person (vault.ts request: a push, the sheet when the app opens) and waits
 // up to 45 s; then the call goes to the gateway with the approval's access token, and is logged for the phone.
-// A kit connector at "Asks you" (vault.ts `kitAccountsOf`) is served the same way; its approval's token is Taskdesk's
+// A kit connector at "Asks you" (vault.ts `kitAccountsOf`) is served the same way; its approval's token is Dreamshift's
 // own, and the gateway runs the call with the key or sign-in the kit keeps. Its sign-in sealed to the person's devices
-// (connseal.ts): the approval opened it on one of them, and Taskdesk hands it to the gateway once per approval
+// (connseal.ts): the approval opened it on one of them, and Dreamshift hands it to the gateway once per approval
 // (POST /u/<person>/grant, loopback, never in a header or a file); a gateway that restarted since asks for it again.
 import { getPerson, isMultiplayer } from './people.ts';
 import { getTask } from './store.ts';
@@ -159,7 +159,7 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
   if (grant?.cred && code === MINT_NEEDED) {
     const g = getGrant(grant.id);
     const { remintFor } = await import('./connseal.ts');
-    if (!g || !(await remintFor(g))) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `${connector}: the access ran out and the device that approved it did not refresh it. Call the tool again: Taskdesk asks for a new approval.` } } as Msg;
+    if (!g || !(await remintFor(g))) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `${connector}: the access ran out and the device that approved it did not refresh it. Call the tool again: Dreamshift asks for a new approval.` } } as Msg;
     const now = accessOf(grant.id);
     if (!now?.cred) return first;
     const next = { ...grant, cred: now.cred };
@@ -260,14 +260,14 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${accountLabel(account)}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);
     }
-    let g: Grant | undefined = activeGrant(taskId, account.id, mode);
+    let g: Grant | undefined = activeGrant(taskId, account.id, mode, personId);
     if (!g) {
       // Ask (unless this task asked already: parallel calls share that one request), then wait for the answer.
-      const open = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
+      const open = pendingGrant(taskId, account.id, mode, personId) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector}. Accept it; do not try another way to reach ${account.kind === 'connector' ? 'it' : account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
-      if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on their phone or computer (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
+      if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on their phone or computer (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Dreamshift sends you a message when they decide, then call the tool again.`);
       g = after;
     }
     const access = accessOf(g.id);
@@ -294,8 +294,8 @@ export function askAhead(taskId: string, connectorOrEmail: string, reason: strin
   if (!v) throw new Error(`"${connectorOrEmail}" is not a connector of this chat that asks you. Those that ask you: ${taskVaults(task).map((c) => (c.account.kind === 'connector' ? c.name : `${c.name} (${c.account.email})`)).join(', ') || 'none'}.`);
   const { account, person: personId } = v;
   const mode: Mode = opts.write ? 'write' : 'read';
-  const have = activeGrant(taskId, account.id, mode);
+  const have = activeGrant(taskId, account.id, mode, personId);
   if (have) return { grant: have, account, vault: v, already: true };
-  const g = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason, minutes: opts.minutes });
+  const g = pendingGrant(taskId, account.id, mode, personId) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason, minutes: opts.minutes });
   return { grant: g, account, vault: v, already: false };
 }

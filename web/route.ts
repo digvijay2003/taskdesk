@@ -39,6 +39,10 @@ const RENAMED: Record<string, string> = {
   // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
   // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
   github: "connector-github",
+  // Settings › Agent browser › Home IP and › Network exit per site became one page, Residential IP (2026-12). Their old
+  // addresses go after 2027-06-30 (tested in route.test.ts).
+  "home-ip": "residential-ip",
+  "browser-sites": "residential-ip",
 };
 const section = (s: string) => RENAMED[s] ?? s;
 const word = /^[A-Za-z0-9_-]+$/;
@@ -105,7 +109,7 @@ export function routeHash(r: Route): string {
   }
 }
 
-/** A link to one of Taskdesk's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
+/** A link to one of Dreamshift's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
  *  open): its section, else null. Such a link opens Settings beside the chat, never a page in the local browser. */
 export function settingsSection(url: string | undefined): string | null {
   if (!url?.startsWith("#/settings")) return null;

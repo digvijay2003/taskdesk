@@ -1,4 +1,4 @@
-// Work streams: each task is one work stream of its person. Taskdesk keeps them few and clear without an overview
+// Work streams: each task is one work stream of its person. Dreamshift keeps them few and clear without an overview
 // session. Two tasks of a person that are really one work stream (both change files on the same feature branch of a
 // repository, around the same time) get one "Merge?" card; a task that holds meaningfully different work can propose
 // a split ("Split?" card, the `propose_split` tool). Nothing happens without the person's click: Merge hands one
@@ -193,7 +193,7 @@ const INFO_KEEP = 3600_000;
  *  gets its card a minute later. */
 const FRESH_PER_CHECK = 40;
 const infoKey = (t: Pick<Task, 'id' | 'title' | 'cwd'>) => `${eventsRev(t.id)}|${t.cwd}|${t.title}`;
-const hasWorkInfo = (t: Pick<Task, 'id' | 'title' | 'cwd'>, now: number) => {
+export const hasWorkInfo = (t: Pick<Task, 'id' | 'title' | 'cwd'>, now: number) => {
   const have = infoCache.get(t.id);
   return !!have && have.key === infoKey(t) && now - have.at < INFO_KEEP;
 };
@@ -233,7 +233,7 @@ export function proposeMerge(newer: Task, older: Task, reason: string, now = Dat
   addEvent(newer.id, {
     kind: 'ask',
     question: `Merge with “${older.title}”?`,
-    context: `This chat and “${older.title}” look like one work stream: ${reason}. **Merge**: this chat hands its state (goal, what is done, what is open, branch) over to “${older.title}” and is archived; nothing is lost. **Keep separate**: Taskdesk does not ask again for these two.`,
+    context: `This chat and “${older.title}” look like one work stream: ${reason}. **Merge**: this chat hands its state (goal, what is done, what is open, branch) over to “${older.title}” and is archived; nothing is lost. **Keep separate**: Dreamshift does not ask again for these two.`,
     options: [
       { label: 'Merge', reply: 'merge' },
       { label: 'Keep separate', reply: 'keep' },
@@ -242,14 +242,14 @@ export function proposeMerge(newer: Task, older: Task, reason: string, now = Dat
     commands: [],
     proposal,
   });
-  addEvent(older.id, { kind: 'status', text: `Same work stream as “${newer.title}”? ${reason[0].toUpperCase()}${reason.slice(1)}. Taskdesk asks there whether to merge the two.` });
+  addEvent(older.id, { kind: 'status', text: `Same work stream as “${newer.title}”? ${reason[0].toUpperCase()}${reason.slice(1)}. Dreamshift asks there whether to merge the two.` });
   const s = load();
   s.proposed[pairKey(newer.id, older.id)] = now;
   save();
 }
 
 /** Why a merge card closes by itself when its pair no longer meets the rule. */
-export const STALE_MERGE = 'Taskdesk no longer sees these two as one work stream';
+export const STALE_MERGE = 'Dreamshift no longer sees these two as one work stream';
 
 /** Collisions among each person's tasks that are not archived, while at least one of the two works. Open merge cards
  *  whose pair is no longer one work stream (an older rule made them, the other task is gone) close. */
@@ -334,7 +334,7 @@ export function handover(t: Task, events: ChatEvent[] = getEvents(t.id)): string
 /** The message the surviving task gets. `unread`: the messages the other task's agent had not read yet. */
 export function mergeMessage(gone: Task, survivor: Task, events?: ChatEvent[], unread: string[] = []): string {
   const waiting = unread.length ? `\n\nThese messages were still waiting there; no agent has read them yet:\n\n${unread.join('\n\n')}` : '';
-  return `[Taskdesk: the person merged the chat “${gone.title}” (${gone.id}) into this one; that chat is archived. Its state:\n${handover(gone, events)}\nYou own both work streams now. Check the branch and files above before you go on, finish its open work as part of yours, and ask the person if the two goals conflict.]${waiting}`;
+  return `[Dreamshift: the person merged the chat “${gone.title}” (${gone.id}) into this one; that chat is archived. Its state:\n${handover(gone, events)}\nYou own both work streams now. Check the branch and files above before you go on, finish its open work as part of yours, and ask the person if the two goals conflict.]${waiting}`;
 }
 
 // ---- Split proposals ----
@@ -350,7 +350,7 @@ export function proposeSplit(task: Task, p: { title: string; brief: string; reas
   addEvent(task.id, {
     kind: 'ask',
     question: `Split “${title}” into its own chat?`,
-    context: `${p.reason.trim()}\n\nThe new chat's brief: ${p.brief.trim()}\n\n**Split**: Taskdesk starts that chat in the same folder; this chat leaves that part to it. **Keep together**: it stays here.`,
+    context: `${p.reason.trim()}\n\nThe new chat's brief: ${p.brief.trim()}\n\n**Split**: Dreamshift starts that chat in the same folder; this chat leaves that part to it. **Keep together**: it stays here.`,
     options: [
       { label: 'Split', reply: 'split' },
       { label: 'Keep together', reply: 'together' },
@@ -371,7 +371,7 @@ export function proposeMacMove(task: Task, macName: string): { ok: boolean; text
   addEvent(task.id, {
     kind: 'ask',
     question: `Move this chat to your ${cw} ${macName}?`,
-    context: `The agent wants to go on on ${macName}: its session then runs there, with that ${cw}'s files, apps, Chrome and your Claude setup. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on your ${cw} (while Taskdesk there is connected). **Stay here**: it goes on on the server.`,
+    context: `The agent wants to go on on ${macName}: its session then runs there, with that ${cw}'s files, apps, Chrome and your Claude setup. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on your ${cw} (while Dreamshift there is connected). **Stay here**: it goes on on the server.`,
     options: [
       { label: `Move to my ${cw}`, reply: 'move' },
       { label: `Always run on my ${cw}`, reply: 'move-always', description: `Move it, and from now on your agents' commands for your ${cw} and moves to it run without asking (⇧D to switch off)` },
@@ -381,7 +381,7 @@ export function proposeMacMove(task: Task, macName: string): { ok: boolean; text
     commands: [],
     proposal: { kind: 'move', place: 'my-mac' },
   });
-  return { ok: true, text: `Asked the person on a card whether this chat may move to ${macName}. End your turn now without ask_user or report_done: when they allow it, Taskdesk goes on there with this chat. Commit and push what the next session needs first.` };
+  return { ok: true, text: `Asked the person on a card whether this chat may move to ${macName}. End your turn now without ask_user or report_done: when they allow it, Dreamshift goes on there with this chat. Commit and push what the next session needs first.` };
 }
 
 /** "Keep together": the card is answered and the part is remembered for this task. */

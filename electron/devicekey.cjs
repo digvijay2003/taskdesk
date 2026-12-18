@@ -164,7 +164,7 @@ function readAsk(m) {
   };
 }
 
-const MANAGERS = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Taskdesk' };
+const MANAGERS = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Dreamshift' };
 /** "Work · 1Password": each vault once, with its password manager when known (server/macprompt.ts sourceOf). */
 const sourceOf = (vaults) => [...new Set(vaults.map((v) => [v.name, v.manager ? MANAGERS[v.manager] : undefined].filter(Boolean).join(' · ')))].join(', ');
 /** Does a login's title only repeat its site ("Salesforce" for salesforce.com)? (server/macprompt.ts repeatsSite) */
@@ -187,16 +187,16 @@ function askText(a) {
   const sites = a.sites.join(', ');
   if (a.kind === 'card') {
     return {
-      title: a.amount ? L('Taskdesk: pay {amount} on {sites}?', { amount: a.amount, sites }) : L('Taskdesk: pay on {sites}?', { sites }),
-      info: (a.submit ? L('One payment, Taskdesk presses pay') : L('One payment, the agent presses pay')) + '\n' + dot([a.items.map((i) => i.title).join(', '), a.taskTitle, source]),
+      title: a.amount ? L('Dreamshift: pay {amount} on {sites}?', { amount: a.amount, sites }) : L('Dreamshift: pay on {sites}?', { sites }),
+      info: (a.submit ? L('One payment, Dreamshift presses pay') : L('One payment, the agent presses pay')) + '\n' + dot([a.items.map((i) => i.title).join(', '), a.taskTitle, source]),
     };
   }
   const time = a.minutes % 60 === 0 ? L('{n} h', { n: a.minutes / 60 }) : L('{n} min', { n: a.minutes });
   // A connector's sign-in or a key: no site, nothing typed into a page.
-  if (a.mint?.reveal) return { title: L('Taskdesk: hand the {name} back to the server?', { name: a.mint.name }), info: [L('Every chat can then use it without asking.'), dot([a.reason, source])].filter(Boolean).join('\n') };
-  if (a.kind === 'secret') return { title: L('Taskdesk: let an agent use {sites}?', { sites }), info: [dot([a.taskTitle, time, source]), a.mint ? L('This computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.') : ''].filter(Boolean).join('\n') };
+  if (a.mint?.reveal) return { title: L('Dreamshift: hand the {name} back to the server?', { name: a.mint.name }), info: [L('Every chat can then use it without asking.'), dot([a.reason, source])].filter(Boolean).join('\n') };
+  if (a.kind === 'secret') return { title: L('Dreamshift: let an agent use {sites}?', { sites }), info: [dot([a.taskTitle, time, source]), a.mint ? L('This computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.') : ''].filter(Boolean).join('\n') };
   const extra = a.items.filter((i) => !repeatsSite(i.title, [...a.sites, i.host])).map((i) => i.title).join(', ');
-  return { title: L('Taskdesk: sign you in to {sites}?', { sites }), info: [extra, dot([a.taskTitle, time, source])].filter(Boolean).join('\n') };
+  return { title: L('Dreamshift: sign you in to {sites}?', { sites }), info: [extra, dot([a.taskTitle, time, source])].filter(Boolean).join('\n') };
 }
 
 function readShare(m) {
@@ -601,7 +601,7 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
     },
     /** Pairing, step 1 (the phone's commitment): this computer's key (made now if there is none) and a nonce. */
     pairBegin(commit) {
-      if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Taskdesk on the phone.' };
+      if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Dreamshift on the phone.' };
       let loginsKey = null;
       try {
         loginsKey = keyStore.ensure();
@@ -621,12 +621,12 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
       } catch (e) {
         return { ok: false, error: e.message };
       }
-      if (!o || now() - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the phone (update Taskdesk there if it stays so).' };
+      if (!o || now() - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the phone (update Dreamshift there if it stays so).' };
       if (!isPairNonce(nonce) || pairCommit(publicKey, nonce) !== o.commit) return { ok: false, error: 'The key does not fit the pairing that was started: start again on the phone.' };
       const code = pairCode(publicKey, o.loginsKey, nonce, o.macNonce);
       const yes = await presence
         .plain({
-          title: L('Taskdesk: link your phone?'),
+          title: L('Dreamshift: link your phone?'),
           info: `${L('Your phone shows a code. Click Link only when it is exactly this one:')}\n\n${code}\n\n${L('Then your phone and this computer share the vaults that ask you, and both approve.')}`,
           button: L('Link'),
           signal: timed(300_000),
@@ -668,7 +668,7 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
       const names = req.vaults.map((v) => `• ${v.name}`).join('\n');
       const yes = await presence
         .confirm({
-          title: L('Taskdesk: give your phone these vaults?'),
+          title: L('Dreamshift: give your phone these vaults?'),
           info: `${L('Your phone is linked with this computer. These vaults are only on this computer so far:')}\n\n${names}\n\n${L('Your phone then gets its own copy: it shows them, opens them and approves their logins too. Nothing is readable on the server.')}`,
           button: L('Give'),
           signal: timed(290_000),

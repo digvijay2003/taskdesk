@@ -1,7 +1,7 @@
 // Cua Driver (github.com/trycua/cua) on this computer, kept by the desktop app, so agents can use its apps in the
 // background: on a Windows PC `cua_pc` for the server's agents, on a Mac `cua_mac` (the server's agents through the
 // Mac's own service, server/macagent.ts) and the Mac's own tasks. Windows: started by main.cjs while the app shows a
-// Taskdesk server (computeragent.cjs). Mac: started by main.cjs in the app from the download (the disk image), which
+// Dreamshift server (computeragent.cjs). Mac: started by main.cjs in the app from the download (the disk image), which
 // has no scripts/install.sh; a Mac that runs a checkout keeps its driver with install.sh and scripts/cua-maintain.sh.
 //
 //   - Missing: installed. Present: once a day, updated to the newest stable release (`cua-driver-rs-v<x.y.z>`, the
@@ -9,7 +9,7 @@
 //     supply-chain rule), never an older one.
 //   - Windows: the release's own zip of exactly that version for this PC (`cua-driver-rs-<v>-windows-<arch>.zip`),
 //     checked against the release's SHA256SUMS and GitHub's digest of both files, unpacked by .NET's ZipFile (it
-//     refuses entries outside the folder) into a folder of Taskdesk's own (%LOCALAPPDATA%\Taskdesk\cua-driver\<version>),
+//     refuses entries outside the folder) into a folder of Dreamshift's own (%LOCALAPPDATA%\Taskdesk\cua-driver\<version>),
 //     and used only when every .exe in it carries a valid Authenticode signature of Cua AI, Inc. (as trycua's
 //     install.ps1 checks). No script of trycua runs: install.ps1 loads a helper module from the cua.ai website,
 //     unpinned and unchecked. No admin, no UAC prompt, no daemon (a bare `cua-driver mcp` owns its runtime on
@@ -150,14 +150,14 @@ function checkEntries(listing, top) {
 /**
  * The version in an app's Info.plist (CFBundleShortVersionString of the XML plist trycua ships), or null. The Mac reads
  * the installed driver's version here: the check at every app start never runs anything inside /Applications/CuaDriver.app
- * (#1425: macOS counts what Taskdesk's children do there as Taskdesk changing another developer's app).
+ * (#1425: macOS counts what Dreamshift's children do there as Dreamshift changing another developer's app).
  */
 function plistVersion(xml) {
   const v = /<key>\s*CFBundleShortVersionString\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/.exec(String(xml ?? ''))?.[1];
   return v && parse(v) ? v : null;
 }
 
-/** After macOS refused to let Taskdesk replace the app (App Management), no automatic update for this long. */
+/** After macOS refused to let Dreamshift replace the app (App Management), no automatic update for this long. */
 const BLOCKED_WAIT_MS = 30 * DAY;
 /** Whether the automatic update waits because macOS refused the last one (App Management): one notice, not one a day. */
 const updateBlocked = (state, now = Date.now()) => Number(state?.blocked) > 0 && now - Number(state.blocked) < BLOCKED_WAIT_MS && Number(state.blocked) <= now;
@@ -190,7 +190,7 @@ function windowsBin(env = process.env) {
   return env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') : null;
 }
 
-/** Taskdesk's own folder for the driver: one folder per version, `current` names the .exe in use. */
+/** Dreamshift's own folder for the driver: one folder per version, `current` names the .exe in use. */
 function ownRoot(env = process.env, paths = path) {
   return env.LOCALAPPDATA ? paths.join(env.LOCALAPPDATA, 'Taskdesk', 'cua-driver') : null;
 }
@@ -235,7 +235,7 @@ function unpackCommand(zip, dest, env = process.env) {
   };
 }
 
-/** Cua Driver sends no telemetry from Taskdesk's runs (as the Mac's own service does). */
+/** Cua Driver sends no telemetry from Dreamshift's runs (as the Mac's own service does). */
 const TELEMETRY_OFF = { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' };
 
 /** What the person turned off: TASKDESK_CUA=0 everything, TASKDESK_CUA_UPDATE=0 the updates. */
@@ -256,7 +256,7 @@ const readText = (p) => {
 };
 
 /**
- * The driver here: Windows the one Taskdesk keeps (`current`, only a path inside its own folder), else one trycua's
+ * The driver here: Windows the one Dreamshift keeps (`current`, only a path inside its own folder), else one trycua's
  * installer put there; a Mac ~/.local/bin/cua-driver (or Homebrew's) with /Applications/CuaDriver.app (as
  * server/installer.ts counts it); Linux a `cua-driver` on the PATH or in ~/.local/bin. null when none.
  */
@@ -496,9 +496,9 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
         try {
           fs.renameSync(dest, backup);
         } catch (e) {
-          // macOS' App Management: replacing another developer's app needs the person's switch for Taskdesk (System
+          // macOS' App Management: replacing another developer's app needs the person's switch for Dreamshift (System
           // Settings › Privacy & Security › App Management). It refused and showed its notice: no new try every day.
-          if (e?.code === 'EPERM' || e?.code === 'EACCES') throw Object.assign(new Error(`macOS did not let Taskdesk replace ${dest} (App Management): ${e.message}`), { blocked: true });
+          if (e?.code === 'EPERM' || e?.code === 'EACCES') throw Object.assign(new Error(`macOS did not let Dreamshift replace ${dest} (App Management): ${e.message}`), { blocked: true });
           throw e;
         }
         moved = true;
@@ -595,7 +595,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       .catch((e) => {
         const s = readState();
         writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}) });
-        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Taskdesk under Privacy & Security › App Management lets the next one through' : 'trying again tomorrow'})`);
+        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Dreamshift under Privacy & Security › App Management lets the next one through' : 'trying again tomorrow'})`);
         return { did: 'failed', error: String(e?.message || e) };
       })
       .finally(() => (busy = null));

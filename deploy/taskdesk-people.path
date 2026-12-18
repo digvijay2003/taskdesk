@@ -2,7 +2,7 @@
 # (server/addperson.ts) and this starts deploy/taskdesk-people.service at once, which reads it and removes the file.
 # Installed by scripts/install-server.sh.
 [Unit]
-Description=Taskdesk new person asked for in the app
+Description=Dreamshift new person asked for in the app
 
 [Path]
 PathExists=@DATA@/people/request.json

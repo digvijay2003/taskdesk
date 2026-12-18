@@ -1,4 +1,4 @@
-// shadcn's Popover on Taskdesk's tokens: a small card next to its button (pickers, filters, InfoTip's help text, a
+// shadcn's Popover on Dreamshift's tokens: a small card next to its button (pickers, filters, InfoTip's help text, a
 // menu with a search field). Radix keeps it on screen, closes it on Esc or a click outside and gives focus back.
 import type { ComponentProps } from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";

@@ -1,7 +1,7 @@
 // The public side of published pages (server/publish.ts): a small web server that serves only
 // <published>/<key>/v<n>.html and nothing else. It runs as its own unit, taskdesk-pages.service, on the server's
 // public address (default port 8443), and sees only the published folder (the unit hides the rest of /srv/taskdesk).
-// It imports nothing from Taskdesk: no tasks, no people, no keys.
+// It imports nothing from Dreamshift: no tasks, no people, no keys.
 //
 //   GET /p/<key>/      the newest version          GET /p/<key>/v<n>   that version
 //   anything else      404

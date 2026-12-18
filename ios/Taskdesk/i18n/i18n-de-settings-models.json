@@ -47,7 +47,7 @@
   "% of 5 h": "% von 5 h",
   "Weekly cap in percent": "Wochengrenze in Prozent",
   "% of the week": "% der Woche",
-  "Empty: no cap, up to the limit": "Leer: keine Grenze, bis zum Limit",
+  "Empty, 0 or 100: no cap, up to the limit": "Leer, 0 oder 100: keine Grenze, bis zum Limit",
   "Shared with": "Geteilt mit",
   "Provider": "Anbieter",
   "Favourite models": "Lieblingsmodelle",
@@ -97,6 +97,7 @@
   "Signed in.": "Angemeldet.",
   "Enter this one-time code on the page:": "Gib diesen Einmalcode auf der Seite ein:",
   "Paste the code from the sign-in page:": "Füge den Code von der Anmeldeseite ein:",
+  "Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again.": "Bestätige dein Google-Konto im Browser (Google bittet dich ggf., einen QR-Code mit dem Handy zu scannen) und prüfe dann erneut.",
   "Waiting for sign-in to finish…": "Warte auf den Abschluss der Anmeldung…",
   "Use first": "Zuerst verwenden",
   "Add a Codex account": "Codex-Konto hinzufügen",
@@ -108,7 +109,7 @@
   "Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first.": "Abos und API-Keys sind gleichberechtigt. Automatic geht diese Liste von oben nach unten, und wenn einer aufgebraucht ist, übernimmt der nächste, der automatisch wechselt. Bei einem, der erst fragt, hält es an; nach deiner Freigabe geht es in dieser Reihenfolge weiter. Abos wechseln standardmäßig automatisch, API-Keys fragen zuerst.",
   "Ask first": "Zuerst fragen",
   "Auto": "Auto",
-  "Asks first before it is used. Click to let Taskdesk switch to it automatically.": "Fragt, bevor er benutzt wird. Tippen, damit Taskdesk automatisch darauf wechselt.",
-  "Taskdesk switches to it automatically. Click to ask first instead.": "Taskdesk wechselt automatisch darauf. Tippen, damit es stattdessen zuerst fragt.",
+  "Asks first before it is used. Click to let Dreamshift switch to it automatically.": "Fragt, bevor er benutzt wird. Tippen, damit Dreamshift automatisch darauf wechselt.",
+  "Dreamshift switches to it automatically. Click to ask first instead.": "Dreamshift wechselt automatisch darauf. Tippen, damit es stattdessen zuerst fragt.",
   "Use for new chats": "Für neue Chats verwenden"
 }

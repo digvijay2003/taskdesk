@@ -1,7 +1,7 @@
 {
-  "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
+  "about": "One Settings for every Dreamshift app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
   "accountSelection": { "label": "Use for new chats", "badge": "In use", "on": ["web", "ios", "android"] },
-  "groups": ["Preferences", "AI agents", "Connections", "Taskdesk"],
+  "groups": ["Preferences", "AI agents", "Connections", "Dreamshift"],
   "profile": { "id": "profile", "label": "Profile settings", "sub": "", "on": ["web", "ios", "android"] },
   "sections": [
     { "id": "behavior", "label": "Chats", "group": "Preferences", "on": ["web", "ios", "android"] },
@@ -21,10 +21,10 @@
     { "id": "browser", "label": "Agent browser", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "chats", "label": "Messenger apps", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "webhooks", "label": "Webhooks", "group": "Connections", "on": ["web", "ios", "android"] },
-    { "id": "mac", "label": "Your computer", "group": "Taskdesk", "on": ["web", "ios", "android"] },
-    { "id": "places", "label": "Environments", "group": "Taskdesk", "on": ["web", "ios", "android"] },
-    { "id": "care", "label": "Maintenance", "group": "Taskdesk", "on": ["web", "ios", "android"] },
-    { "id": "people", "label": "Team", "group": "Taskdesk", "on": ["web", "ios", "android"] }
+    { "id": "mac", "label": "Your computer", "group": "Dreamshift", "on": ["web", "ios", "android"] },
+    { "id": "places", "label": "Environments", "group": "Dreamshift", "on": ["web", "ios", "android"] },
+    { "id": "care", "label": "Maintenance", "group": "Dreamshift", "on": ["web", "ios", "android"] },
+    { "id": "people", "label": "Team", "group": "Dreamshift", "on": ["web", "ios", "android"] }
   ],
   "pages": {
     "profile": [
@@ -57,6 +57,7 @@
     ],
     "todos": [
       { "title": "View", "rows": [{ "label": "Show in the sidebar" }, { "label": "To-do style" }, { "label": "Show done ones" }] },
+      { "title": "AI agents", "rows": [{ "label": "Add and edit to-dos" }] },
       { "title": "Groups", "rows": [] },
       { "title": "Bring in to-dos", "rows": [{ "label": "Import to-dos" }] }
     ],
@@ -95,6 +96,7 @@
     "app": [
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
+        { "label": "Appearance", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
         { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
       ] },
@@ -194,8 +196,7 @@
     "browser": [
       { "title": "", "rows": [
         { "label": "Live view" },
-        { "label": "Home IP" },
-        { "label": "Network exit per site" },
+        { "label": "Residential IP" },
         { "label": "Sign out after each chat" }
       ] },
       { "title": "Your Chrome", "rows": [
@@ -215,7 +216,7 @@
     ],
     "connector-github": [
       { "title": "", "rows": [{ "label": "Signed in" }, { "label": "GitHub App" }, { "label": "Repositories" }] },
-      { "title": "Use your own GitHub App", "rows": [{ "label": "Your own GitHub App" }, { "label": "App slug" }, { "label": "Client ID" }, { "label": "Back to Taskdesk Agents" }] }
+      { "title": "Use your own GitHub App", "rows": [{ "label": "Your own GitHub App" }, { "label": "App slug" }, { "label": "Client ID" }, { "label": "Back to Dreamshift Agents" }] }
     ],
     "webhooks": [
       { "title": "New webhook URL", "rows": [] },
@@ -271,6 +272,14 @@
         { "label": "Updates", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Update settings", "rows": [] },
+      { "title": "Server security", "rows": [
+        { "label": "Who takes care of it", "on": ["web", "ios", "android"] },
+        { "label": "Last scan", "on": ["web", "ios", "android"] },
+        { "label": "Safety delay for updates", "on": ["web", "ios", "android"] },
+        { "label": "Act at once on known exploited vulnerabilities the internet reaches", "on": ["web", "ios", "android"] },
+        { "label": "Reboot window", "on": ["web", "ios", "android"] },
+        { "label": "Open the Server Security bot", "on": ["web", "ios", "android"] }
+      ] },
       { "title": "Automatic repairs", "rows": [
         { "label": "Nightly check-up", "on": ["web", "ios", "android"] },
         { "label": "Last check-up", "on": ["web", "ios", "android"] }
@@ -284,8 +293,8 @@
       ] },
       { "title": "Advanced", "rows": [
         { "label": "Repair failures at once", "on": ["web", "ios", "android"] },
-        { "label": "Send problems to the Taskdesk team", "on": ["web", "ios", "android"] },
-        { "label": "Offer a report when Taskdesk hits an error", "on": ["web", "ios", "android"] }
+        { "label": "Send problems to the Dreamshift team", "on": ["web", "ios", "android"] },
+        { "label": "Offer a report when Dreamshift hits an error", "on": ["web", "ios", "android"] }
       ] }
     ],
     "usage": [

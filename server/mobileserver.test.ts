@@ -12,6 +12,13 @@ test('the phone may read the version and the server updates, and ask for an upda
   assert.equal(allowed('GET', ['api', 'server-update', 'x']), false);
 });
 
+test('the phone may read and configure Server Security in Maintenance', () => {
+  assert.equal(allowed('GET', ['api', 'server-security']), true);
+  assert.equal(allowed('POST', ['api', 'server-security', 'settings']), true);
+  assert.equal(allowed('POST', ['api', 'server-security']), false);
+  assert.equal(allowed('POST', ['api', 'server-security', 'action']), false);
+});
+
 test('the phone may manage places like the web (the route checks admin)', () => {
   assert.equal(allowed('GET', ['api', 'places']), true);
   assert.equal(allowed('POST', ['api', 'places']), true);

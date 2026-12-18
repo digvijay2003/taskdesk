@@ -119,7 +119,7 @@ struct LoadView: View {
         if a.verdict == "collecting" {
             VStack(alignment: .leading, spacing: 4) {
                 Text(tr("Collecting")).font(.subheadline.weight(.semibold))
-                Text(tr("Taskdesk needs 6 hours of samples before it judges {machine} ({n} min so far).", ["machine": machine, "n": Int(s.minutes)])).font(.subheadline)
+                Text(tr("Dreamshift needs 6 hours of samples before it judges {machine} ({n} min so far).", ["machine": machine, "n": Int(s.minutes)])).font(.subheadline)
             }
         } else {
             let head = a.verdict == "upgrade" ? tr("Upgrade recommended") : a.verdict == "watch" ? tr("Watch it") : tr("Big enough")
@@ -184,9 +184,6 @@ struct LoadView: View {
     }
 
     private func legend(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).foregroundStyle(.secondary)
-        }
+        DotLabel(text: text, color: color, style: .caption).foregroundStyle(.secondary)
     }
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stderrTail, withStderrTail } from './stderrtail.ts';
 
-test('a bare exit of a session Taskdesk spawned gets its stderr, in the SDK format', () => {
+test('a bare exit of a session Dreamshift spawned gets its stderr, in the SDK format', () => {
   const t = stderrTail();
   t.add('\x1b[31mError: EACCES: permission denied, open \'/x/.claude.json\'\x1b[0m\n');
   assert.equal(

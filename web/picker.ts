@@ -2,7 +2,7 @@
 // element of the page, clicks it, and the reply box gets it as an image chip (its screenshot) plus a short description
 // the agent reads (selector, component and source file when the page tells, size, main styles, HTML).
 //
-// `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Taskdesk's
+// `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Dreamshift's
 // own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
 // no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
 // <style>: the overlay is styled through CSSOM and constructed style sheets).
@@ -60,7 +60,7 @@ export type PickOptions = { stop?: boolean; accent?: string };
 
 /**
  * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or the area they
- * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Taskdesk stops it
+ * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Dreamshift stops it
  * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
@@ -199,8 +199,15 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         break;
       }
       let p = e.tagName.toLowerCase();
-      const test = e.getAttribute('data-testid') || e.getAttribute('data-test') || e.getAttribute('data-cy');
-      if (test) p += `[data-testid="${test.replace(/"/g, '\\"')}"]`;
+      let test: [string, string] | null = null;
+      for (const a of ['data-testid', 'data-test', 'data-cy']) {
+        const v = e.getAttribute(a);
+        if (v) {
+          test = [a, v];
+          break;
+        }
+      }
+      if (test) p += `[${test[0]}="${test[1].replace(/[\\"]/g, '\\$&')}"]`;
       else {
         const cls = Array.from(e.classList).filter((c) => /^[a-zA-Z_-][\w-]*$/.test(c) && c.length < 40 && !madeUp(c)).slice(0, 2);
         if (cls.length) p += `.${cls.map(esc).join('.')}`;

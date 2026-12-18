@@ -1,5 +1,5 @@
 // The chat's typed item (shared/contracts/chatitem.schema.json) of one stored event: `toItem(event)`. Pure, never
-// throws, for every event kind Taskdesk ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
+// throws, for every event kind Dreamshift ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
 // The server sends it as the event's `item`, next to the event's older fields (dual-write on the wire); stored events
 // never change on disk. Old events get it on read from what they hold (labels from toolItem/noteItem/stepNote/
 // activityItem, the same rules as the older fields); new events also carry what the engines say where they are made
@@ -8,11 +8,13 @@
 import type { Action, ChatItem, ItemStatus, Origin, OriginKind, Part, Phase, RequestStatus, Tone } from '../contracts/chatitem.gen.ts';
 import { ACTION_KEY_VALUES, ITEM_STATUS_VALUES, ORIGIN_KIND_VALUES, PHASE_VALUES, TONE_VALUES } from '../contracts/chatitem.gen.ts';
 import { parseInput, splitMcp, toolArgs, toolItem, type ToolItem } from './toolitem.ts';
-import { noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
+import { fillNoteEnglish, noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
 import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
+import { infoSummary } from './infosummary.ts';
+import { THINK_MAX } from './thinking.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -24,6 +26,8 @@ export type ToItemOptions = {
   liveSince?: number;
   /** At most this much of an output or an edit's text (default ITEM_OUTPUT_MAX); the phones get less. */
   outputMax?: number;
+  /** At most this much of a thought's text (default THINK_MAX); the phones get less. */
+  thinkMax?: number;
 };
 
 /** How much of a step's output, a command's output and an edit's old and new text an item carries (the full output
@@ -163,7 +167,8 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
     case 'think': {
       const ms = num(input.ms);
       const text = str(ev.result);
-      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, max).text, durationMs: ms });
+      const thinkMax = o.thinkMax ?? THINK_MAX;
+      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, thinkMax).text, durationMs: ms });
     }
     case 'command': {
       const command = toolArgs({ name, input: ev.input }).command ?? str(ev.cmd) ?? pick('command', 'cmd') ?? t.label;
@@ -216,7 +221,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
   }
 }
 
-/** The label fields of a note (status line, error, Taskdesk's message): by key when stored (direct tone/icon lookup,
+/** The label fields of a note (status line, error, Dreamshift's message): by key when stored (direct tone/icon lookup,
  *  no English regex), else English-match backfill (`noteItem`) for old stored events. */
 function noteLabel(ev: ItemEvent) {
   const text = str(ev.text) ?? '';
@@ -239,6 +244,16 @@ function noteLabel(ev: ItemEvent) {
   return { tone, label: clean({ labelKey: n.labelKey, vars: n.labelVars && Object.keys(n.labelVars).length ? n.labelVars : undefined, subs: partMap(n.labelSubs as Record<string, NotePart> | undefined), label: text || undefined, icon }) };
 }
 
+function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone) {
+  const { labelKey, vars, subs } = label;
+  const detail = kind === 'user' ? text.split('\n')[0].trim() : text.trim();
+  const shown = labelKey ? fillNoteEnglish(labelKey, vars, subs) : detail;
+  return {
+    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone }),
+    detail: shown !== detail && detail ? detail : undefined,
+  };
+}
+
 /** A notice's optional button action, validated against the contract. */
 function actionOf(x: unknown): Action | undefined {
   if (!isObj(x)) return undefined;
@@ -249,7 +264,7 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Taskdesk: a scheduled run\b|\[Taskdesk care:|\[Taskdesk Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Dreamshift: a scheduled run\b|\[Dreamshift care:|\[Dreamshift Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {
@@ -286,8 +301,10 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
   switch (ev.kind) {
     case 'user': {
       const origin = originOf(ev);
-      const note = origin.kind === 'taskdesk' ? noteLabel(ev).label : {};
-      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note, label: undefined, text: str(ev.text) ?? '', origin, queued: ev.queued === true || undefined });
+      const note = origin.kind === 'taskdesk' ? noteLabel(ev) : undefined;
+      const text = str(ev.text) ?? '';
+      const presentation = note ? noticePresentation('user', text, note.label, note.tone) : undefined;
+      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note?.label, ...presentation, label: undefined, text, origin, queued: ev.queued === true || undefined });
     }
     case 'assistant':
       return clean({ ...base(ev, 'assistant_message', 'completed'), text: str(ev.text) ?? '', phase: valid<Phase>(PHASE_VALUES, ev.phase) });
@@ -321,11 +338,14 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     }
     case 'status': {
       const n = noteLabel(ev);
-      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, tone: n.tone, text: str(ev.text) ?? '', action: actionOf(ev.action) });
+      const text = str(ev.text) ?? '';
+      const presentation = noticePresentation('status', text, n.label, n.tone);
+      const action = actionOf(ev.action) ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
+      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, ...presentation, tone: n.tone, text, action });
     }
     case 'error': {
       const n = noteLabel(ev);
-      return clean({ ...base(ev, 'error', 'completed'), ...n.label, text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
+      return clean({ ...base(ev, 'error', 'completed'), ...n.label, summaryKey: infoSummary('error', str(ev.text) ?? '', { labelKey: n.label.labelKey }), text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
     }
     case 'compact': {
       const step = typeof ev.labelKey === 'string' ? { labelKey: ev.labelKey, icon: str(ev.icon), sizeKey: str(ev.sizeKey), sizeVars: strMap(ev.sizeVars) } : stepNote(ev as Parameters<typeof stepNote>[0]);
@@ -351,6 +371,7 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return clean({
         ...base(ev, 'activity', 'completed'),
         labelKey: a.labelKey,
+        summaryKey: infoSummary('activity', str(ev.text) ?? '', { act: str(ev.act) }),
         vars: a.labelVars && Object.keys(a.labelVars).length ? a.labelVars : undefined,
         subs: partMap(a.labelSubs),
         icon: a.icon,
@@ -399,6 +420,8 @@ export type WithItemsOptions = ToItemOptions & {
   archived?: boolean;
   /** Whether the task is currently showing the login-expired limit banner (hides duplicate login-expired status/error rows). */
   limitLogin?: boolean;
+  /** Whether the task is currently showing any limit banner (hides duplicate limit status/error rows). */
+  limitBanner?: boolean;
 };
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
@@ -508,7 +531,7 @@ function foldRowsOf(list: ItemEvent[], items: (ChatItem | null)[]): { visibleIdx
       at: num(ev.at),
       by: kind === 'command' ? 'you' : str(ev.by),
       act: activity ? str(ev.act) : undefined,
-      ...((activity && ev.act === 'stop') || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
+      ...((activity && (ev.act === 'stop' || ev.act === 'overlap')) || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
       queued: ev.queued === true,
       cardQ: !!ev.cardQ,
       ...(tone ? { tone } : {}),
@@ -564,7 +587,7 @@ function applyKeep(list: ItemEvent[], items: (ChatItem | null)[], o: WithItemsOp
  *  `requestStatus` on cards and server-computed `keep` on finished turns. Rows the chat leaves out (hiddenrows.ts:
  *  Codex's hook-trust warning, the agent's note that echoes a usage-limit move) are not in the result. */
 export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}): (E & { item?: ChatItem })[] {
-  const list = shownRows(all, { limitLogin: o.limitLogin });
+  const list = shownRows(all, { limitLogin: o.limitLogin, limitBanner: o.limitBanner });
   const evs = list as ItemEvent[];
   const items = evs.map((ev) => toItem(ev, o));
   applyRequestStatus(evs, items, o.archived === true);
@@ -653,6 +676,7 @@ export function itemOptsOf(task: { busy?: boolean; status?: string; pending?: st
     liveSince: live && typeof task.turnStartedAt === 'number' ? task.turnStartedAt : undefined,
     archived: task.status === 'archived',
     limitLogin: task.pending === 'limit' && task.status === 'input' && !!task.limitLogin,
+    limitBanner: task.pending === 'limit' && task.status === 'input',
     ...extra,
   };
 }

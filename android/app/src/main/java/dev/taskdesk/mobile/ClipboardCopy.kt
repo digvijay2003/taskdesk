@@ -17,7 +17,7 @@ object ClipboardCopy {
         if (text.isEmpty() || (!again && id in done)) return false
         done += id
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-        cm.setPrimaryClip(ClipData.newPlainText("Taskdesk", text))
+        cm.setPrimaryClip(ClipData.newPlainText("Dreamshift", text))
         return true
     }
 }

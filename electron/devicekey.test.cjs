@@ -174,9 +174,9 @@ test('the person\'s yes: the dialog, then Windows Hello where it is set up; Linu
     setImmediate(() => (p.stdout.emit('data', Buffer.from('Verified\r\n')), p.emit('close', 0)));
     return p;
   };
-  assert.equal(await dk.runHello('ask', 'Taskdesk: login for "; rm -rf /', { spawnImpl: fake }), 'Verified');
+  assert.equal(await dk.runHello('ask', 'Dreamshift: login for "; rm -rf /', { spawnImpl: fake }), 'Verified');
   assert.match(seen.bin, /WindowsPowerShell.v1\.0.powershell\.exe$/);
-  assert.equal(seen.env.TASKDESK_HELLO_TEXT, 'Taskdesk: login for "; rm -rf /');
+  assert.equal(seen.env.TASKDESK_HELLO_TEXT, 'Dreamshift: login for "; rm -rf /');
   assert.ok(!seen.args.join(' ').includes('rm -rf'));
 });
 
@@ -190,7 +190,7 @@ test('a release: the dialog says what opens, a yes opens the box, a no and anoth
     assert.equal(r.presence, platform === 'windows' ? 'hello' : 'dialog');
     const answer = (m) => new Promise((resolve) => assert.ok(d.ask(m, resolve)));
     assert.deepEqual(await answer(askMsg(r.publicKey, 'alice', 'bank')), { id: 'login_aaaaaaaaaaaa', rev: 1, ok: true, tokens: { bank: 'tok' } });
-    assert.equal(asked[0].title, 'Taskdesk: sign you in to bank.example.com?');
+    assert.equal(asked[0].title, 'Dreamshift: sign you in to bank.example.com?');
     assert.match(asked[0].info, / · Bank$/, 'the dialog names the vault it opens');
     assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb'))).ok, false);
     // A keep box handed in as a release opens nothing, even after a yes.

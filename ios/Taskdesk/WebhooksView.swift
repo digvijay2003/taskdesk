@@ -54,7 +54,7 @@ struct WebhooksView: View {
         Form {
             if privateBase {
                 Section {
-                    Text(tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")).foregroundStyle(.orange)
+                    Text(tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")).foregroundStyle(.orange)
                 }
             }
             if let created {
@@ -65,7 +65,7 @@ struct WebhooksView: View {
                     Button(tr("Copy curl")) { copy("curl -X POST '\(created.url)' -H 'Content-Type: application/json' -d '{\"title\":\"CI failed\",\"text\":\"Build #42 failed on main\"}'", tr("curl example copied")) } // i18n-ignore: a command
                     Button(tr("Done")) { self.created = nil }
                 } header: { Text(tr(W.newURL)) } footer: {
-                    Text(tr("This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token."))
+                    Text(tr("This secret URL is shown once. Copy it now — Dreamshift stores only a hash of the token."))
                 }
             }
             Section {
@@ -97,7 +97,7 @@ struct WebhooksView: View {
                     Button(tr(W.newWebhook)) { adding = true }
                 }
             } header: { Text(tr(W.active)) } footer: {
-                Text(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name)."))
+                Text(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
             }
             if adding {
                 Section {

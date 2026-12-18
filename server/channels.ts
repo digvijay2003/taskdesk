@@ -1,4 +1,4 @@
-// The person's chat with their Taskdesk agent from the messengers they already use: WhatsApp, Telegram, Slack,
+// The person's chat with their Dreamshift agent from the messengers they already use: WhatsApp, Telegram, Slack,
 // Discord, email and iMessage. This file is the shared core; each messenger is one adapter (whatsapp.ts,
 // telegram.ts, slack.ts, discord.ts, email.ts, imessage.ts) that only connects, receives and sends.
 //
@@ -28,7 +28,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
-import { uploadsDir, writeUnique } from './routes/media.ts';
+import { MEDIA_MAX, MEDIA_TYPES, mediaProblem, mediaReadableFor, uploadsDir, writeUnique } from './routes/media.ts';
 import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
@@ -57,7 +57,7 @@ export interface Channel {
   label: string;
   /** Whether this server runs the adapter at all. */
   available(): boolean;
-  /** Whether the person's link is up: their messages arrive and Taskdesk can answer. */
+  /** Whether the person's link is up: their messages arrive and Dreamshift can answer. */
   live(person: string | null): boolean;
   /** Whether the person set this messenger up (also while it reconnects). */
   linked(person: string | null): boolean;
@@ -65,6 +65,9 @@ export interface Channel {
   format(md: string): string;
   /** The longest text of one message; longer text is cut at paragraphs. */
   maxLen: number;
+  /** The file types it sends (default: MEDIA_TYPES) and the largest file in bytes (default: MEDIA_MAX). */
+  mediaTypes?: string[];
+  mediaMax?: number;
   /** Whether choices show as buttons. */
   buttons?: boolean;
   send(person: string | null, msg: OutMsg): Promise<void>;
@@ -167,7 +170,7 @@ export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> 
 
 /** A messenger's secret: secret.json with its keys from the vaults. A key still only in secret.json (from before the
  *  vaults) moves there at this read; the file's copy is read until OLD_STORES_UNTIL, unless the vaults have that key
- *  (at a level Taskdesk itself cannot open: then the messenger waits) or it was deleted there. Pure but for the
+ *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Pure but for the
  *  stores; tested in secrets.test.ts. */
 export function withKeys<S extends object>(id: ChannelId, p: string | null, file: S | null): S | null {
   const map = MESSENGER_KEYS[id];
@@ -274,11 +277,19 @@ export function claimCode(id: ChannelId, owner: string | null, text: string, now
 
 // ---------- text ----------
 
-/** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url). */
+/** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
+export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1');
+
+/** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
+ *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does). */
 export function toChatText(md: string): string {
+  const code: string[] = [];
+  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
   return md
-    .replace(/\r/g, '')
-    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+    .replace(/[\r\u0000]/g, '')
+    .replace(/```[\s\S]*?```/g, aside)
+    .replace(/`([^`\n]+)`/g, aside)
+    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
@@ -286,7 +297,8 @@ export function toChatText(md: string): string {
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
     .replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .trim()
+    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
 }
 
 /** Markdown without any marks, for messengers that show none (iMessage, an email's plain part). */
@@ -326,9 +338,12 @@ export function chunks(text: string, max = 3500): string[] {
     if (cut < max / 2) cut = pairSafe(rest, max);
     if (cut < 1) cut = rest.length;
     let part = rest.slice(0, cut).trim();
-    rest = rest.slice(cut).trim();
-    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     const fence = openFence(part);
+    const after = rest.slice(cut);
+    // In a code block, cut at a line end, the next line keeps its indent (Python and YAML need it): only the blank
+    // lines at the cut go. Anywhere else, and after a cut at a space, the spaces at the cut go too.
+    rest = fence !== null && after.startsWith('\n') ? after.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd() : after.trim();
+    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     if (fence !== null && rest) {
       const tag = fence.length <= 32 ? fence : '';
       const reopened = '```' + tag + '\n' + rest;
@@ -369,11 +384,11 @@ export function langOf(person: string | null): Language {
   }
 }
 
-/** Taskdesk's own words to the person's chat (a command's answer, a notice), in their app language: German from
+/** Dreamshift's own words to the person's chat (a command's answer, a notice), in their app language: German from
  *  web/i18n/de/server.ts. Never the agent's text, which goes out as it is. */
 export const ownWords = (person: string | null, text: string): string => serverTextIn(langOf(person), text);
 
-/** A question card as one message (markdown). With `buttons` the hint says to tap. Taskdesk's own words (the hints,
+/** A question card as one message (markdown). With `buttons` the hint says to tap. Dreamshift's own words (the hints,
  *  "Reply with one line each") follow `lang` (German from web/i18n/de/server.ts); the agent's words stay as they are.
  *  `repeat`: the agent's text right before already asked it (`repeatsAsk`), so only the hint and what waits elsewhere
  *  go out, and the person does not read the same question twice. */
@@ -395,17 +410,17 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
-  if (ev.commands?.length) lines.push(`_${tr('Commands run from the Taskdesk app.')}_`);
-  if (ev.approval) lines.push('', `🔑 ${ev.approval.label ? tr(`${ev.approval.label} waits in the Taskdesk app.`) : tr('A passkey approval waits in the Taskdesk app.')}`);
-  if (ev.browser) lines.push('', `🔐 ${tr('A sign-in waits in the Taskdesk live view:')} ${ev.browser}`);
+  if (ev.commands?.length) lines.push(`_${tr('Commands run from the Dreamshift app.')}_`);
+  if (ev.approval) lines.push('', `🔑 ${ev.approval.label ? tr(`${ev.approval.label} waits in the Dreamshift app.`) : tr('A passkey approval waits in the Dreamshift app.')}`);
+  if (ev.browser) lines.push('', `🔐 ${tr('A sign-in waits in the Dreamshift live view:')} ${ev.browser}`);
   for (const l of ev.links ?? []) lines.push(linkLine(l, tr));
   return lines.join('\n').trim();
 }
 
 /**
  * A card's link as a messenger may send it (docs/mesh.md, "Pages and links"): a share link becomes the app's deep link
- * (`taskdesk://netshare/<id>`, it opens in the phone app); a page of the server itself, its tailnet or Taskdesk
- * network name, or localhost is left out (no phone opens it from a messenger); public links stay.
+ * (`taskdesk://netshare/<id>`, it opens in the phone app); a page of the server itself, its Dreamshift network
+ * name, or localhost is left out (no phone opens it from a messenger); public links stay.
  */
 export function messengerLink(url: string, hosts: string[] = [...publicHosts(), meshName() ?? '']): string | null {
   const r = routeLink(url, { mesh: true, hosts: hosts.filter(Boolean) });
@@ -424,7 +439,7 @@ export function messengerLink(url: string, hosts: string[] = [...publicHosts(), 
 
 const linkLine = (l: { label: string; url: string }, tr: (s: string) => string) => {
   const url = messengerLink(l.url);
-  return url ? `🔗 ${l.label}: ${url}` : `🔗 ${l.label} ${tr('(open it in the Taskdesk app)')}`;
+  return url ? `🔗 ${l.label}: ${url}` : `🔗 ${l.label} ${tr('(open it in the Dreamshift app)')}`;
 };
 
 /** A done card as one message (markdown), its own words in `lang` like cardAsk. */
@@ -459,7 +474,7 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
   return null;
 }
 
-/** The event right before `id`, past the orchestrator's and Taskdesk's own rows. */
+/** The event right before `id`, past the orchestrator's and Dreamshift's own rows. */
 function eventBefore(events: ChatEvent[], id: string): ChatEvent | null {
   const i = events.findIndex((e) => e.id === id);
   for (let j = (i < 0 ? events.length : i) - 1; j >= 0; j--) {
@@ -470,13 +485,13 @@ function eventBefore(events: ChatEvent[], id: string): ChatEvent | null {
   return null;
 }
 
-/** Whether the event comes right after the open question card (only the orchestrator's and Taskdesk's own rows between). */
+/** Whether the event comes right after the open question card (only the orchestrator's and Dreamshift's own rows between). */
 export function afterOpenAsk(events: ChatEvent[], id: string): boolean {
   const e = eventBefore(events, id);
   return e?.kind === 'ask' && openAsk([e])?.id === e.id;
 }
 
-/** The agent's text right before the event (only the orchestrator's and Taskdesk's own rows between), if any. */
+/** The agent's text right before the event (only the orchestrator's and Dreamshift's own rows between), if any. */
 export function textBefore(events: ChatEvent[], id: string): string | null {
   const e = eventBefore(events, id);
   return e?.kind === 'assistant' ? e.text : null;
@@ -686,7 +701,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
         if (again.status < 400) return;
       }
       console.error(`[chat] reply failed: ${JSON.stringify(res.body)}`);
-      return say(person, ownWords(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`));
+      return say(person, ownWords(person, `⚠️ Dreamshift could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`));
     } finally {
       inboundNow.delete(task.id);
     }
@@ -697,7 +712,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const id = (res.body as { id?: string })?.id;
   if (res.status >= 400 || !id) {
     console.error(`[chat] new chat failed: ${JSON.stringify(res.body)}`);
-    return say(person, ownWords(person, `⚠️ Taskdesk could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`));
+    return say(person, ownWords(person, `⚠️ Dreamshift could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`));
   }
   writeChatState(person, { taskId: id });
 }
@@ -706,8 +721,22 @@ export async function deliver(person: string | null, text: string, voice?: strin
 
 const queues = new Map<string, Promise<void>>();
 
+/** Fails when `c` would leave one of these files out: the same rule its `send` reads them by. */
+function checkMedia(person: string | null, c: Channel, media: string[]) {
+  const types = c.mediaTypes ?? MEDIA_TYPES;
+  const max = c.mediaMax ?? MEDIA_MAX;
+  const bad = media.filter((f) => !types.includes(path.extname(f).toLowerCase()) || !mediaReadableFor(person, f, max));
+  if (!bad.length) return;
+  const names = (files: string[]) => files.map((f) => `"${f}"`).join(', ');
+  const locked = bad.filter((f) => mediaProblem(f) === 'unreadable');
+  throw new Error(
+    `Nothing was sent: ${c.label} cannot send ${names(bad)}. media takes absolute paths of existing ${types.join('/')} files the person may see, at most ${max / 1_000_000} MB each, under ~/ui-walkthroughs or ~/.taskdesk/uploads. ${locked.length ? `Dreamshift may not read ${names(locked)}: run chmod g+r on it. ` : ''}Copy or convert the file, or send the text without it.`,
+  );
+}
+
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
-/** `strict`: the returned promise fails when this message did not go out (the queue goes on either way). */
+/** `strict`: the returned promise fails when this message did not go out (the queue goes on either way), and a file the
+ *  messenger cannot send stops the whole message. */
 export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean } = {}): Promise<void> {
   const key = keyOf(person);
   const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
@@ -716,6 +745,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
       if (o.strict) throw new Error('No messenger is connected');
       return;
     }
+    if (o.strict) checkMedia(person, c, media);
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
@@ -727,7 +757,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
   return o.strict ? job : safe;
 }
 
-/** One line from Taskdesk itself to the person's chat while a messenger is up (logins.ts: a connector that broke);
+/** One line from Dreamshift itself to the person's chat while a messenger is up (logins.ts: a connector that broke);
  *  nothing otherwise. It goes past the chat task: the agent does not see it. */
 export async function notifyChat(person: string | null, text: string): Promise<void> {
   if (!chatLive(person)) return;
@@ -747,9 +777,9 @@ export async function react(person: string | null, emoji: unknown, to?: unknown)
 }
 
 /** A message to the person's chat on purpose (a scheduled run's alert or summary). "[re #12]" quotes. */
-export async function sendText(person: string | null, text: unknown, media?: unknown): Promise<{ ok: true }> {
+export async function sendText(person: string | null, text: unknown, files: unknown = []): Promise<{ ok: true }> {
   if (typeof text !== 'string' || !text.trim() || text.length > 20_000) throw new Error('text: the message (1 to 20000 characters)');
-  const files = Array.isArray(media) ? media.filter((f): f is string => typeof f === 'string') : [];
+  if (!Array.isArray(files) || !files.every((f): f is string => typeof f === 'string')) throw new Error('media: a list of absolute paths');
   if (!chatLive(person)) throw new Error('No messenger is connected');
   // A message the messenger refused is an error for the caller (a scheduled run's alert), never "sent".
   await say(person, text, files, { strict: true });
@@ -787,7 +817,7 @@ export function startChannels() {
       const text = m.event.text.trim();
       if (!text) return;
       appendChat(person, { at: m.event.at, from: 'person', text });
-      void say(person, `💻 In Taskdesk: ${text}`, [], { log: false });
+      void say(person, `💻 In Dreamshift: ${text}`, [], { log: false });
       return;
     }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).

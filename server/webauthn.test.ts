@@ -1,4 +1,4 @@
-// Passkeys in Taskdesk's vaults (pwstore.ts `passkey`, webauthn.ts): the store keeps them sealed, agents cannot touch
+// Passkeys in Dreamshift's vaults (pwstore.ts `passkey`, webauthn.ts): the store keeps them sealed, agents cannot touch
 // them, and the WebAuthn the phones do matches the reference. server/passkey.cases.json is made here once (then fixed,
 // like pwfield.cases.json) and opened by ios/TaskdeskTests/PasskeyTests.swift and android PasskeysTest.kt.
 import { test } from 'node:test';

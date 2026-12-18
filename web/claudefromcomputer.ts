@@ -8,9 +8,7 @@ export function offerChoice(o: ClaudeOffer): { label: string; note: string; go: 
   const computer = o.computer.name;
   return {
     label: t("Use Claude from {computer}", { computer }),
-    note: o.email
-      ? t("You are signed in to Claude Code on {computer} as {email}. Taskdesk makes a key for this server there; you confirm once in the browser on {computer}.", { computer, email: o.email })
-      : t("You are signed in to Claude Code on {computer}. Taskdesk makes a key for this server there; you confirm once in the browser on {computer}.", { computer }),
+    note: o.email ?? '',
     go: t("Use Claude from {computer}", { computer }),
   };
 }

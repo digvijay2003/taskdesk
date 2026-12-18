@@ -135,7 +135,7 @@ async function waitForVersion(commit) {
     }
     await sleep(1_000);
   } while (Date.now() < ends);
-  throw new Error(`Taskdesk did not report ${commit.slice(0, 12)} within 90 seconds (${last})`);
+  throw new Error(`Dreamshift did not report ${commit.slice(0, 12)} within 90 seconds (${last})`);
 }
 
 // The old release writes its own task and card formats. No agent turn or provider account is needed.
@@ -216,7 +216,7 @@ async function main(args) {
   run(`${DEPLOY}/scripts/update-server.sh`, [], {
     cwd: DEPLOY,
     stdio: 'inherit',
-    env: { PATH: process.env.PATH, HOME: '/root', UPDATE_FROM: DEPLOY, UPDATE_REF: candidate, DEPLOY_BRANCH: '1', RESTART_NOW: '1', TASKDESK_AUTO_UPDATE: '0', SKIP_DOCKER: '1', SKIP_TAILSCALE: '1', WITH_DICTATION: '0' },
+    env: { PATH: process.env.PATH, HOME: '/root', UPDATE_FROM: DEPLOY, UPDATE_REF: candidate, DEPLOY_BRANCH: '1', RESTART_NOW: '1', TASKDESK_AUTO_UPDATE: '0', SKIP_DOCKER: '1', SKIP_MESH_ENGINE: '1', WITH_DICTATION: '0' },
   });
   assert.equal(readFileSync('/etc/taskdesk/deployed-commit', 'utf8').trim(), candidate, 'the updater must deploy the candidate');
   await waitForVersion(candidate);

@@ -1,6 +1,6 @@
 # Packaging
 
-Package manager manifests for the Taskdesk desktop app, kept here so the release workflow can bump them from each
+Package manager manifests for the Dreamshift desktop app, kept here so the release workflow can bump them from each
 `desktop-v*` release (its `SHA256SUMS` lists every file). Nothing here is used by the build; submitting to an outside
 repository is a separate step per target, listed below with its gate.
 
@@ -63,7 +63,7 @@ sums once it is in homebrew-cask.
 ## Flathub
 
 No manifest here on purpose. Flathub's requirements (checked 2026-12-08) say a person writes the manifest and opens the
-submission, open source apps must be built from source, simple web wrappers are rejected, and software that needs daily updates must not be published. The desktop app shows a Taskdesk
+submission, open source apps must be built from source, simple web wrappers are rejected, and software that needs daily updates must not be published. The desktop app shows a Dreamshift
 server in a window and is released several times a day, so a Flathub submission would need a person to write the
 manifest (building Electron from source with the Flatpak Electron base app) and to argue its desktop integration.
 

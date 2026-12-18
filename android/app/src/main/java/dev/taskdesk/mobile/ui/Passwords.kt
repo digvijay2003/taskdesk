@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,35 +66,50 @@ import dev.taskdesk.mobile.vault.Totp
 import dev.taskdesk.mobile.vault.VaultModel
 import kotlinx.coroutines.delay
 
+/** A vault level's one line (web PasswordVaults.tsx LEVEL). */
+internal fun vaultLevelTip(l: String): String = when (l) {
+    "free" -> tr("Agents use these logins without asking you. The key is on this server.")
+    "approval" -> tr("A chat asks you first, on your phone or computer (face or fingerprint)")
+    else -> tr("Only you, on your own devices")
+}
+
 /** What a vault holds, in one line. */
 internal fun counts(v: PwVault): String = listOfNotNull(
     if (v.logins == 1) tr("1 login") else tr("{n} logins", "n" to v.logins),
     v.cards.takeIf { it > 0 }?.let { if (it == 1) tr("1 card") else tr("{n} cards", "n" to it) },
+    v.passkeys.takeIf { it > 0 }?.let { tr("{n} passkeys", "n" to it) },
     v.notes.takeIf { it > 0 }?.let { if (it == 1) tr("1 note") else tr("{n} notes", "n" to it) },
 ).joinToString(" · ")
 
 /**
- * Settings › Passwords and keys: the person's Taskdesk vaults (docs/passwords.md). A tap opens one (its own page),
- * and the last row turns Taskdesk on as this phone's password service for other apps and browsers.
+ * Settings › Passwords and keys: the person's Dreamshift vaults (docs/passwords.md). A tap opens one (its own page),
+ * and the last row turns Dreamshift on as this phone's password service for other apps and browsers.
  */
 internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> Unit) {
     if (list == null || !list.available) return
     item { Head(tr(dev.taskdesk.mobile.SettingsTree.Passwords.VAULTS)) }
-    if (list.vaults.isEmpty()) item { Foot(tr("No Taskdesk vaults yet. Make one in Settings › Passwords and keys.")) }
+    if (list.vaults.isEmpty()) item { Foot(tr("No Dreamshift vaults yet. Make one in Settings › Passwords and keys.")) }
     list.vaults.forEach { v ->
         item(key = "pw-" + v.slug) {
-            val p = LocalPalette.current
-            Row(Modifier.fillMaxWidth().clickable { onOpen(v.slug) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(v.name)
-                    Text("${PwLevel.label(v.level)} · ${counts(v)}" + (if (v.keep == null) " · " + tr("not on this phone") else ""), style = MaterialTheme.typography.bodySmall, color = if (v.keep == null) p.danger else p.inkFaint)
-                }
-                Text("›", color = p.inkFaint)
+            // A vault's row (web PasswordVaults.tsx VaultList): its name, then its counts, sync and level as icon columns
+            // (the words on a long press); the whole row opens it. Text under the name only when it is not on this phone.
+            CellRow(v.name, Modifier.clickable { onOpen(v.slug) }.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                sub = if (v.keep == null) tr("not on this phone") else v.from?.error, bad = v.keep == null || v.from?.error != null) {
+                NumCell(v.logins.takeIf { it > 0 }?.toString(), tr("{n} logins", "n" to v.logins), LineIcons.Key)
+                NumCell(v.cards.takeIf { it > 0 }?.toString(), tr("{n} cards", "n" to v.cards), LineIcons.Card)
+                NumCell(v.passkeys.takeIf { it > 0 }?.toString(), tr("{n} passkeys", "n" to v.passkeys), LineIcons.Passkey)
+                NumCell(v.notes.takeIf { it > 0 }?.toString(), tr("{n} notes", "n" to v.notes), LineIcons.Note)
+                val f = v.from
+                if (f?.sync == true) IconCell(if (f.error != null) tr("Kept in sync with {name} · the last copy failed", "name" to f.vault) else tr("Kept in sync with {name}", "name" to f.vault),
+                    if (f.error != null) LineIcons.Warn else LineIcons.Refresh, if (f.error != null) CellTone.BAD else CellTone.NONE)
+                else IconCell(null, null)
+                LevelCell(v.level, PwLevel.label(v.level) + " · " + vaultLevelTip(v.level))
+                Icon(LineIcons.Chevron, null, Modifier.size(14.dp), tint = LocalPalette.current.inkFaint)
             }
         }
     }
     // Secrets (docs/secrets.md): keys for programs live on the web page; their approvals come here.
-    item { Foot(tr("Keys and tokens for agents, connectors and models are on Settings › Passwords and keys › Keys in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
+    item { Foot(tr("Keys and tokens for agents, connectors and models are on Settings › Passwords and keys › Keys in Dreamshift on your computer or the web. Keys that ask you are approved here.")) }
 }
 
 private fun autofillOn(ctx: Context): Boolean = runCatching { ctx.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
@@ -101,7 +117,7 @@ private fun credentialsOn(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 34 &
     ctx.getSystemService(android.credentials.CredentialManager::class.java)?.isEnabledCredentialProviderService(ComponentName(ctx, TaskdeskCredentials::class.java)) == true
 }.getOrDefault(false)
 
-/** Where the person turns Taskdesk on as the phone's password service (autofill; Android 14+: passwords and passkeys). */
+/** Where the person turns Dreamshift on as the phone's password service (autofill; Android 14+: passwords and passkeys). */
 private fun openFillSettings(ctx: Context, credentials: Boolean) {
     val i = if (credentials && Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_CREDENTIAL_PROVIDER).setData(Uri.parse("package:" + ctx.packageName))
     else Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:" + ctx.packageName))
@@ -120,8 +136,8 @@ internal fun FillServiceRow() {
         Text(
             when {
                 !Passwords.usable() -> tr("Set up website logins above first: the vaults open with this phone's own key.")
-                auto || cred -> if (cred && !auto) tr("On (passwords and passkeys). Apps and browsers suggest your Taskdesk logins; each fill asks for your fingerprint or face.") else tr("On. Apps and browsers suggest your Taskdesk logins; each fill asks for your fingerprint or face.")
-                else -> tr("Apps and browsers can fill from your Taskdesk vaults. Each fill asks for your fingerprint or face.")
+                auto || cred -> if (cred && !auto) tr("On (passwords and passkeys). Apps and browsers suggest your Dreamshift logins; each fill asks for your fingerprint or face.") else tr("On. Apps and browsers suggest your Dreamshift logins; each fill asks for your fingerprint or face.")
+                else -> tr("Apps and browsers can fill from your Dreamshift vaults. Each fill asks for your fingerprint or face.")
             },
             style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
         )
@@ -132,7 +148,7 @@ internal fun FillServiceRow() {
     }
 }
 
-/** A Taskdesk vault on the phone: open it (the approval), its items, and its level. Closes again when the page goes. */
+/** A Dreamshift vault on the phone: open it (the approval), its items, and its level. Closes again when the page goes. */
 @Composable
 fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
     val list by Passwords.list.collectAsState()
@@ -226,7 +242,7 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                 }
             }
         }
-        item { Foot(tr("Open shows the logins on this phone after your fingerprint or face; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Taskdesk keeps earlier versions.")) }
+        item { Foot(tr("Open shows the logins on this phone after your fingerprint or face; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Dreamshift keeps earlier versions.")) }
     }
     shown?.let { i ->
         ItemDialog(
@@ -393,7 +409,7 @@ private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean,
                 if (secrets) OutlinedTextField(notes, { notes = it }, label = { Text(tr("Notes")) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 else Text(tr("Saved and sealed. Open the vault to see them."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 OutlinedTextField(folder, { folder = it }, label = { Text(tr("Folder (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                item?.versions?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) tr("1 earlier version kept in Taskdesk.") else tr("{n} earlier versions kept in Taskdesk.", "n" to n), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                item?.versions?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) tr("1 earlier version kept in Dreamshift.") else tr("{n} earlier versions kept in Dreamshift.", "n" to n), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
             }
         },
         confirmButton = {
@@ -611,7 +627,7 @@ private fun LevelDialog(v: PwVault, current: String, onDismiss: () -> Unit, onPi
                     }
                 }
                 Spacer(Modifier.size(4.dp))
-                if (PwLevel.rank(pick) < PwLevel.rank(current)) Text(tr("Less protection: this phone opens the vault's key with your fingerprint or face and hands it to your Taskdesk for this change."), style = MaterialTheme.typography.bodySmall, color = p.danger)
+                if (PwLevel.rank(pick) < PwLevel.rank(current)) Text(tr("Less protection: this phone opens the vault's key with your fingerprint or face and hands it to your Dreamshift for this change."), style = MaterialTheme.typography.bodySmall, color = p.danger)
             }
         },
         confirmButton = { TextButton(onClick = { onPick(pick) }, enabled = pick != current) { Text(tr("Change")) } },

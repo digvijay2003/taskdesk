@@ -4,7 +4,7 @@
 //   POST /api/care/settings                {repair?, reports?, nightly?}: the person or their own agents
 //   POST /api/care/failures/<id>           {cause?, note?, fixed?, report?: {url}}: what a repair or the nightly run found
 //   GET  /api/care/failures/<id>/report    the masked report of a failure (what an upstream issue may hold)
-//   POST /api/care/failures/<id>/send      sends that report privately to the Taskdesk team (no GitHub login); only
+//   POST /api/care/failures/<id>/send      sends that report privately to the Dreamshift team (no GitHub login); only
 //                                          while upstream reports are on
 //   POST /api/care/nightly                 {summary}: what the nightly care run did
 import type { Router } from './router.ts';

@@ -1,17 +1,17 @@
 // The sign-ins right after the move from the person's computer (routes/joinhandover.ts): Claude Code and GitHub work on
 // the server at once, without the person hunting for them. The moved setup session cannot run its agent before a
-// Claude account is there, so Taskdesk itself starts both sign-ins and puts ONE card into the session:
+// Claude account is there, so Dreamshift itself starts both sign-ins and puts ONE card into the session:
 //
 //   Claude  the shared server's own account flow (`claude setup-token`, startAddAccount in accounts.ts) for the account
 //           the computer was signed in with: the person opens the link (they are signed in on claude.ai in their own
 //           browser: one Authorize click) and pastes the code it shows into the card's text field. The code goes to
 //           the flow, never to an agent; once the account is in, the session goes on (resumeOnServerAccount).
-//   GitHub  Taskdesk's GitHub App login as the person (`taskdesk github login`, a device code) in a terminal of the
+//   GitHub  Dreamshift's GitHub App login as the person (`taskdesk github login`, a device code) in a terminal of the
 //           task: the card shows the one-time code and github.com/login/device; it finishes by itself on Authorize.
 //
 // Not copied from the computer: Claude Code's own login and the GitHub App login both rotate their refresh tokens
 // (two machines that renew one login sign each other out), and a plain GitHub CLI token would reach every repository,
-// which Taskdesk does not allow (kit/lib/github.mjs `onlyAppLogin` signs it out on the server within 30 minutes).
+// which Dreamshift does not allow (kit/lib/github.mjs `onlyAppLogin` signs it out on the server within 30 minutes).
 // Long-lived setup-token accounts of the computer move without a click (adoptMovedAccount in accounts.ts).
 import type { Ctx } from './ctx.ts';
 import { getPerson } from './people.ts';

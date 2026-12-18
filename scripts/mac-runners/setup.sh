@@ -19,7 +19,7 @@ install -d "$dest" "$units"
 install -m 0755 "$here/status.sh" "$dest/status.sh"
 cat >"$units/taskdesk-mac-runners.service" <<UNIT
 [Unit]
-Description=Taskdesk: label mac-runner:ready while a team Mac runner is idle
+Description=Dreamshift: label mac-runner:ready while a team Mac runner is idle
 [Service]
 Type=oneshot
 Environment=PATH=$PATH
@@ -27,7 +27,7 @@ ExecStart=$dest/status.sh
 UNIT
 cat >"$units/taskdesk-mac-runners.timer" <<UNIT
 [Unit]
-Description=Taskdesk: check the team Mac runners every 2 min
+Description=Dreamshift: check the team Mac runners every 2 min
 [Timer]
 OnBootSec=1min
 OnUnitActiveSec=2min

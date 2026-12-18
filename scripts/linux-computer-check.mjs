@@ -20,7 +20,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const srv = http.createServer((_q, r) => r.end('<!doctype html><title>Taskdesk</title><div id="root">stand-in</div>'));
+const srv = http.createServer((_q, r) => r.end('<!doctype html><title>Dreamshift</title><div id="root">stand-in</div>'));
 const wss = new WebSocketServer({ noServer: true });
 srv.on('upgrade', (req, sock, head) => {
   if (req.url !== '/macchannel' || req.headers.origin) return sock.destroy();

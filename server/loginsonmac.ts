@@ -23,7 +23,7 @@ let run: OpRunner = runOp;
 let guardOn = (person: string | null, macId?: string | null) => !!macGuardOf(person, macId)?.on;
 export const _setGuardOn = (fn: typeof guardOn) => void (guardOn = fn);
 /** Whether the computer's approvals count. A Mac (Touch ID): with the Computer guard on (no agent can swap the helper
- *  there), or with a key bound to Taskdesk's signed helper (no other program can use the key; docs/logins.md "Bound to
+ *  there), or with a key bound to Dreamshift's signed helper (no other program can use the key; docs/logins.md "Bound to
  *  the signed helper"). A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs): always, since
  *  the app there enforces the same line itself: while it holds the key it runs no command of the server unasked, also
  *  when the server marks a job "without asking" (computeragent.cjs allowedHere; docs/logins.md "Windows and Linux"). */

@@ -27,7 +27,7 @@ function data() {
     { id: '4', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Merge PR #1.' },
     { id: '5', at: at(50), kind: 'done', summary: 'Merged.' },
     { id: '6', at: at(60), kind: 'user', by: 'person', person: 'bob', text: 'Still broken on iPhone' },
-    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Taskdesk service restarted while you were working.' },
+    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Dreamshift service restarted while you were working.' },
     { id: '8', at: at(62), kind: 'user', by: 'person', person: 'bob', text: 'status?' },
     { id: '9', at: at(70), kind: 'ask', question: 'Approve this text?' },
   ])
@@ -61,6 +61,22 @@ test('extract: a copied events folder adds events once (dedupe by id)', () => {
   const d = data()
   const copy = path.join(d, 'copy'); fs.cpSync(path.join(d, 'events'), copy, { recursive: true })
   assert.equal(extract(d, ['--events', copy]).eps.length, 4)
+})
+
+test('extract: a <task-notification> push is not counted as the person interrupting', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-'))
+  fs.mkdirSync(path.join(d, 'events'))
+  fs.writeFileSync(path.join(d, 'tasks.json'), JSON.stringify([{ id: 'a', title: 'Watch a build', owner: 'bob', cwd: '/x' }]))
+  fs.writeFileSync(path.join(d, 'events', 'a.jsonl'), [
+    { id: '1', at: at(0), kind: 'user', by: 'person', person: 'bob', text: 'Watch the build and tell me' },
+    { id: '2', at: at(5), kind: 'user', by: 'person', person: 'bob', text: '<task-notification><task-id>x</task-id><summary>Monitor event: build finished</summary></task-notification>' },
+    { id: '3', at: at(10), kind: 'user', by: 'person', person: 'bob', text: 'cool, ship it' },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n')
+  const { eps, m } = extract(d)
+  // the push is skipped outright: it neither becomes its own episode nor counts as an interjection
+  assert.deepEqual(eps.map((e) => e.reply ?? e.text), ['cool, ship it'])
+  assert.equal(m.interjections, 1)
+  assert.equal(m.personMsgs, 1)
 })
 
 test('ledger: counts patterns over days, a fixed pattern that comes back is regressed', () => {

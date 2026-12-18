@@ -34,7 +34,7 @@ test("updateView: the Mac's git download shows its percent", () => {
 });
 
 test("updateView: the ends", () => {
-  assert.equal(updateView({ where: "server", phase: "latest" }).line, "Taskdesk is up to date on this server");
+  assert.equal(updateView({ where: "server", phase: "latest" }).line, "Dreamshift is up to date on this server");
   const failed = updateView({ where: "mac", phase: "failed", message: "Could not fetch" });
   assert.equal(failed.tone, "failed");
   assert.equal(failed.detail, "Could not fetch");

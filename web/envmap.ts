@@ -1,12 +1,12 @@
 // Settings › Environments (web/Environments.tsx): the pure parts, tested in envmap.test.ts with envmap.cases.json; the
 // iPhone (ios/Taskdesk/EnvMap.swift, EnvMapTests) and Android (android/…/EnvMap.kt, EnvMapTest) run the same cases.
-// One list of every machine you have: the server, your computers and phones on the Taskdesk network, and the machines
-// agents reach over SSH. The map draws the Taskdesk network as one area with the Taskdesk service host at its centre;
+// One list of every machine you have: the server, your computers and phones on the Dreamshift network, and the machines
+// agents reach over SSH. The map draws the Dreamshift network as one area with the Dreamshift service host at its centre;
 // an SSH environment sits outside it, its line marked "SSH". The list under the map groups the same devices.
 
 /** A place where agents run, as GET /api/places has it (web/api.ts Place). */
 export type MapPlace = { id: string; name: string; ssh?: string; mac?: boolean; default: boolean; tasks: number; status: { ok: boolean; error?: string } };
-/** A device of the Taskdesk network, as GET /api/mesh has it (web/api.ts MeshDevice). */
+/** A device of the Dreamshift network, as GET /api/mesh has it (web/api.ts MeshDevice). */
 export type MapMeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; place?: string | null; kind?: "phone" | "computer" | "server"; self?: boolean };
 /** A server this device keeps in its list (ServerSwitch.tsx, the phone apps' saved servers). */
 export type MapServer = { id: string; name: string; host: string; current: boolean };
@@ -15,7 +15,7 @@ export type EnvKind = "server" | "computer" | "phone" | "ssh";
 /** Working: tasks run there. Online: reachable, idle. Offline: not reachable. Unknown: a saved server this device
  *  does not show (nobody asked it), so no state badge. */
 export type EnvState = "working" | "online" | "offline" | "unknown";
-/** Inside the Taskdesk network's area, outside it with an SSH line, or only in the list (another saved server). */
+/** Inside the Dreamshift network's area, outside it with an SSH line, or only in the list (another saved server). */
 export type EnvWhere = "net" | "ssh" | "list";
 
 export type EnvDevice = {
@@ -24,7 +24,7 @@ export type EnvDevice = {
   name: string;
   state: EnvState;
   tasks: number;
-  /** the device you use Taskdesk on */
+  /** the device you use Dreamshift on */
   me: boolean;
   /** its name on the network ("alex-macbook") when that is not already its name; the map's This device card shows
    *  `netName ?? name` under "This device" */
@@ -47,7 +47,7 @@ export type EnvInput = {
   places: MapPlace[];
   devices: MapMeshDevice[];
   servers: MapServer[];
-  /** what the place "mac" (the service this app talks to) is to you: this device itself (Taskdesk on this
+  /** what the place "mac" (the service this app talks to) is to you: this device itself (Dreamshift on this
    *  computer), a server, or a computer you paired (the phone apps on a Mac) */
   hub: "me" | "server" | "computer";
   /** the hub's name when there is no place for it yet */
@@ -55,6 +55,12 @@ export type EnvInput = {
   /** this device when the network does not name it (a browser, an older server, no network): its kind and a name */
   client: { kind: "computer" | "phone"; name: string };
 };
+
+/** What saving an SSH place keeps from it (rename, undo remove): its folder and custom Claude binary path. */
+export function placeSaveBody(p: { id?: string; ssh?: string; home?: string; claude?: string }, name: string): { id?: string; name: string; ssh: string; home?: string; claude?: string } | null {
+  if (!p.ssh) return null;
+  return { ...(p.id ? { id: p.id } : {}), name, ssh: p.ssh, ...(p.home ? { home: p.home } : {}), ...(p.claude ? { claude: p.claude } : {}) };
+}
 
 const AUTO = "auto";
 const HUB = "mac";
@@ -90,7 +96,7 @@ export function envDevices(input: EnvInput): EnvDevice[] {
     out.push(d);
   }
 
-  // The person's devices on the Taskdesk network; one that is their computer running tasks is that place, once.
+  // The person's devices on the Dreamshift network; one that is their computer running tasks is that place, once.
   const used = new Set<string>();
   for (const m of input.devices) {
     const p = m.place ? own.find((x) => x.id === m.place) : undefined;
@@ -171,7 +177,7 @@ export type MapLayout = {
 export const CARD_H = 56;
 
 /**
- * The Taskdesk service host sits at the centre, with network devices in columns on either side.
+ * The Dreamshift service host sits at the centre, with network devices in columns on either side.
  * SSH environments sit outside the network area, on the right when wide and below when narrow.
  */
 export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {

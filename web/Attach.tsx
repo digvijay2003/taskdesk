@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startFiles } from './newdraft.ts';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refNextTo, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
-import { CloseX, IconButton } from "./ui.tsx";
+import { Count, CloseX, IconButton } from "./ui.tsx";
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
@@ -97,7 +98,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     return before;
   }, []);
 
-  /** An element picked without a screenshot (out of view, or a page Taskdesk cannot take a picture of): a chip only. */
+  /** An element picked without a screenshot (out of view, or a page Dreamshift cannot take a picture of): a chip only. */
   const addPick = useCallback((pick: Picked) => {
     const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setItems((list) => [...list, { key, name: pick.selector, size: 0, pick, pickOnly: true }]);
@@ -208,8 +209,10 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
    *  back with its text (`restore`). Call it before `clear`. */
   const settledFiles = () => {
     const live = items.filter((it) => !it.error && !it.pickOnly);
-    const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
-    return Promise.all(pending).then((got) => live.flatMap((it, i) => (got[i] ? [{ path: got[i]!.path, image: !!it.preview }] : [])));
+    return startFiles(live.map(async (it) => {
+      const file = await (it.upload ?? uploads.current.get(it.key));
+      return file ? { path: file.path, image: !!it.preview } : null;
+    }));
   };
 
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
@@ -282,7 +285,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
               >
                 <img src={it.preview} alt="" draggable={false} />
               </button>
-              <span className="attach-tile-n" aria-hidden="true">{n + 1}</span>
+              <Count className="attach-tile-n" aria-hidden>{n + 1}</Count>
               {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
               <IconButton size="sm" className="close-x attach-tile-x" onClick={() => remove(it.key)} tip={tr('Remove')} label={tr('Remove {name}', { name: it.name })}>
                 <I.close />

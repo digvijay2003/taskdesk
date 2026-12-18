@@ -17,7 +17,7 @@
 # What it backs up (BACKUP_PATHS): /srv/taskdesk/data (tasks, chats, uploads, the server browser's sign-ins, people),
 # /srv/taskdesk/secrets (when present: free vault decryption keys and server-managed tokens),
 # /etc/taskdesk (the env file with tokens and keys, the lists), /home (each person's ~/.claude, ~/.config/taskdesk
-# with connector logins and keys, ~/Source), and where present the Taskdesk network (/var/lib/headscale: its devices,
+# with connector logins and keys, ~/Source), and where present the Dreamshift network (/var/lib/headscale: its devices,
 # keys and certificates, its database as a consistent sqlite3 dump in /var/backups/taskdesk/headscale instead of the
 # live file; /var/lib/taskdesk-mesh: the server's node) and /var/lib/taskdesk-accounts. Rebuildable things
 # stay out (backup-excludes: node_modules, caches, worktrees, browser caches, incognito boxes). The app itself (/srv/taskdesk/app) is not backed up: install-server.sh
@@ -26,7 +26,7 @@
 #
 # Restore (SETUP.md "Backups and restore"): install-server.sh on the new server, the same backup.env and restic.pass,
 # then `sudo taskdesk-backup restore latest /` (or `--include` single folders; each person's files get the ids that
-# person has on the new server), then install-server.sh again, and on the Taskdesk network scripts/server/mesh.sh.
+# person has on the new server), then install-server.sh again, and on the Dreamshift network scripts/server/mesh.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -51,7 +51,7 @@ step "Settings and password"
 [ -d "$ETC" ] || run install -d -o root -g root -m 0700 "$ETC"
 if [ ! -f "$ENVF" ]; then
   write_file "$ENVF" 0600 <<'EOF'
-# Taskdesk backups (scripts/server/backup.sh, taskdesk-backup). root:root 0600. After a change run backup.sh again.
+# Dreamshift backups (scripts/server/backup.sh, taskdesk-backup). root:root 0600. After a change run backup.sh again.
 #
 # Where: any restic repository. An S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO, ...):
 #   RESTIC_REPOSITORY=s3:https://<endpoint>/<bucket>/restic

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One search rule for every list in Taskdesk (docs/search.md), the port of web/search.ts: fold, terms, matches, score
+/// One search rule for every list in Dreamshift (docs/search.md), the port of web/search.ts: fold, terms, matches, score
 /// and highlight. SearchMatchTests runs every case of web/search.cases.json, the same cases the web and Android run;
 /// change the three together. Offsets are UTF-16 units, like the web's and Android's.
 enum SearchMatch {

@@ -81,3 +81,13 @@ test('safeTokenEndpoint: https anywhere, http on this machine only', () => {
   assert.equal(gw.safeTokenEndpoint('https://u:p@a.example.com/token'), false)
   assert.equal(gw.safeTokenEndpoint('nope'), false)
 })
+
+test('a refresh that fails before its first await does not leave the login stuck: the next one runs', async () => {
+  let reads = 0
+  const login = { accessToken: 'at-old', refreshToken: 'rt-1', clientId: 'cid', expiresAt: Date.now() - 1000, tokenEndpoint: 'https://auth.svc.example.com/token' }
+  // The second read (inside the refresh) finds no login: it throws at once.
+  const store = { name: 'alice', dir: path.join(root, 'stuck'), logins: () => (++reads === 2 ? {} : { svc: login }), saveLogin: () => {}, secret: () => null }
+  const c = { type: 'http', url: 'https://mcp.svc.example.com/mcp' }
+  await assert.rejects(gw.accessToken(store, 'svc', c, { f }), /the login was removed/)
+  assert.equal(await gw.accessToken(store, 'svc', c, { f }), 'at-2')
+})

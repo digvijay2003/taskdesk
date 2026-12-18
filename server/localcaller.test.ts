@@ -24,7 +24,7 @@ const SELF = 500;
 const rules = (o: Partial<Rules> = {}): Rules => ({ self: SELF, personTerminals: new Set(), knownTask: (id) => id === 't1', agentDirs: ['/home/me/.taskdesk', '/home/me/Library/Application Support/Taskdesk/chrome-profile'], ...o });
 const procs = (...list: Partial<ProcInfo>[]) => new Map(list.map((p) => [p.pid!, { ppid: 1, task: null, cmd: 'x', ...p } as ProcInfo]));
 
-test('the person: not started by Taskdesk, no task of it, no agent browser (the desktop app, a browser, their own terminal)', () => {
+test('the person: not started by Dreamshift, no task of it, no agent browser (the desktop app, a browser, their own terminal)', () => {
   const t = procs({ pid: 10, ppid: 1, cmd: '/Applications/Taskdesk.app/Contents/MacOS/Taskdesk' }, { pid: 11, ppid: 10, cmd: 'Taskdesk Helper --type=utility --user-data-dir=/home/me/Library/Application Support/Taskdesk' });
   assert.deepEqual(lc.classify([11], t, rules()), { kind: 'person', pid: 11 });
   // Terminal.app → zsh → curl
@@ -32,12 +32,12 @@ test('the person: not started by Taskdesk, no task of it, no agent browser (the 
   assert.equal(lc.classify([22], term, rules()).kind, 'person');
 });
 
-test('started by Taskdesk: an agent, with the nearest task of this service', () => {
+test('started by Dreamshift: an agent, with the nearest task of this service', () => {
   const t = procs({ pid: SELF, ppid: 1 }, { pid: 30, ppid: SELF, task: 't1', cmd: 'claude --output-format stream-json' }, { pid: 31, ppid: 30, task: 't1', cmd: 'bash' }, { pid: 32, ppid: 31, task: null, cmd: 'curl' });
-  assert.deepEqual(lc.classify([32], t, rules()), { kind: 'agent', task: 't1', why: 'started by Taskdesk', pid: 32 });
+  assert.deepEqual(lc.classify([32], t, rules()), { kind: 'agent', task: 't1', why: 'started by Dreamshift', pid: 32 });
   // env -u TASKDESK_TASK all the way: still below the service, an agent without a task.
   const bare = procs({ pid: SELF, ppid: 1 }, { pid: 33, ppid: SELF }, { pid: 34, ppid: 33 });
-  assert.deepEqual(lc.classify([34], bare, rules()), { kind: 'agent', task: null, why: 'started by Taskdesk', pid: 34 });
+  assert.deepEqual(lc.classify([34], bare, rules()), { kind: 'agent', task: null, why: 'started by Dreamshift', pid: 34 });
   assert.deepEqual(ctxOfCaller(lc.classify([34], bare, rules())), { ...LOCAL_CTX, via: LOCAL_AGENT });
 });
 
@@ -54,7 +54,7 @@ test('a terminal the person opened in the app: their own, even below the service
   assert.equal(lc.classify([51], t, rules()).kind, 'agent');
 });
 
-test('a browser Taskdesk runs for agents is an agent, also when the page is the app itself; the person\'s Chrome is not', () => {
+test('a browser Dreamshift runs for agents is an agent, also when the page is the app itself; the person\'s Chrome is not', () => {
   const chrome = (dir: string) => procs({ pid: 60, ppid: 1, cmd: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=${dir} --remote-debugging-port=0` }, { pid: 61, ppid: 60, cmd: 'Google Chrome Helper --type=utility' });
   assert.equal(lc.classify([61], chrome('/home/me/Library/Application Support/Taskdesk/chrome-profile'), rules()).kind, 'agent');
   assert.equal(lc.classify([61], chrome('/home/me/.taskdesk/relogin-chrome'), rules()).kind, 'agent');
@@ -63,7 +63,7 @@ test('a browser Taskdesk runs for agents is an agent, also when the page is the 
   assert.equal(lc.agentBrowser('chrome --user-data-dir=/home/me/.taskdesk', ['/home/me/.taskdesk/']), true);
 });
 
-test('Linux: a process in the service\'s own cgroup was started by Taskdesk, even after a double fork without the variable', () => {
+test('Linux: a process in the service\'s own cgroup was started by Dreamshift, even after a double fork without the variable', () => {
   const t = procs({ pid: 70, ppid: 1, cgroup: '/system.slice/taskdesk.service' }, { pid: 71, ppid: 1, cgroup: '/system.slice/taskdesk-browser.service/chrome' }, { pid: 72, ppid: 1, cgroup: '/user.slice/user-1000.slice/session-3.scope' });
   const r = rules({ agentCgroups: ['/system.slice/taskdesk.service', '/system.slice/taskdesk-browser.service'] });
   assert.equal(lc.classify([70], t, r).kind, 'agent');
@@ -184,6 +184,14 @@ test('no process holds the connection (another user, gone): an agent, not kept',
   assert.equal((await lc.callerOf(sock, () => rules(), o)).kind, 'person');
 });
 
+test('trustRoot: only when asked and only for root (the network node on a single-user server)', async () => {
+  const none = (owner: number) => async () => ({ peers: [] as number[], procs: new Map<number, ProcInfo>(), owner });
+  const o = (owner: number, trustRoot?: boolean) => ({ platform: 'linux' as const, lookup: none(owner), trustRoot });
+  assert.equal((await lc.callerOf(fakeSock(), () => rules(), o(0, true))).kind, 'person');
+  assert.equal((await lc.callerOf(fakeSock(), () => rules(), o(0))).kind, 'agent');
+  assert.equal((await lc.callerOf(fakeSock(), () => rules(), o(1234, true))).kind, 'agent');
+});
+
 test('WSL: a connection through the localhost relay (socket of root) stays an agent and the log says why (#2148)', async () => {
   // Windows' browser and a Windows program an agent starts through interop both come in as root: never trusted.
   let owner: number | undefined = 0;
@@ -283,7 +291,7 @@ test('Linux: a child of the service (its own pid as `self`) is an agent of the t
   try {
     const ctx = JSON.parse(await call(port, { ...baseEnv, TASKDESK_TASK: 'task-a' }).out);
     assert.deepEqual(ctx, { ...LOCAL_CTX, via: 'task-a' });
-    // Without the variable: still started by "Taskdesk" (this test process), an agent of no known task.
+    // Without the variable: still started by "Dreamshift" (this test process), an agent of no known task.
     assert.deepEqual(JSON.parse(await call(port, baseEnv).out), { ...LOCAL_CTX, via: LOCAL_AGENT });
   } finally {
     s.close();

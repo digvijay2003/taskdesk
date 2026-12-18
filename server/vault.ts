@@ -3,7 +3,7 @@
 // Microsoft account whose refresh token is in the person's phone, code name protected) is on its way out: nothing adds
 // new ones, existing ones keep working until PHONE_ACCOUNTS_UNTIL and move to the server with `movedToServer`.
 //
-// A task's session gets a phone-held connector through Taskdesk's own endpoint (/vaultmcp/<task>/<connector>,
+// A task's session gets a phone-held connector through Dreamshift's own endpoint (/vaultmcp/<task>/<connector>,
 // vaultmcp.ts). Its tools list freely; the first tool call (or `protected_access`, to ask ahead with a reason) asks
 // the person: a push, and the approval sheet as soon as the app opens. Approve on the phone (Face ID) mints a
 // short-lived access token at the provider, read only or read and write, and posts it to the phone listener. The
@@ -105,7 +105,7 @@ function savedClient(provider: ProviderId): string {
 }
 
 /**
- * The phone-held kind (a Google or Microsoft account whose sign-in an older Taskdesk kept on the phone) goes after
+ * The phone-held kind (a Google or Microsoft account whose sign-in an older Dreamshift kept on the phone) goes after
  * this day (CLAUDE.md "Renames keep the old name working"; tested in vaultmove.test.ts): nothing adds one any more,
  * Google and Microsoft sign in on the server (Settings › Connectors) with all three levels. Until then an existing
  * one still works (approve mints its access on the phone with `providers`, TASKDESK_VAULT_GOOGLE_CLIENT_ID /
@@ -116,7 +116,7 @@ function savedClient(provider: ProviderId): string {
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30';
 
 /** The providers the phones mint a phone-held account's access with, until PHONE_ACCOUNTS_UNTIL (env var, a client
- *  an admin saved before, or Taskdesk Cloud's file). */
+ *  an admin saved before, or Dreamshift Cloud's file). */
 /** `platform`: the phone that signs in. The Android app has its own redirects (docs/android.md, "Protected"):
  *  Microsoft msauth.<Android package>://auth, Google the reversed id of an iOS-type client (its own, else the iPhone's). */
 export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' | 'android' = 'ios'): ProviderConfig[] {
@@ -128,7 +128,7 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
     signInScope: `${IDENTITY[id]} ${SCOPES[id].read[0]}`,
     accessScope: { read: SCOPES[id].read[0] },
   });
-  // Without an app of its own a Taskdesk Cloud server uses the Cloud's (the operator's
+  // Without an app of its own a Dreamshift Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/microsoft.json `phone`, docs/cloud-clients.md; never in the repository); a self-hosted server
   // has none unless an admin sets one. `off` (or TASKDESK_MICROSOFT_CLIENT=off) turns Microsoft off here.
   const ownMs = env.TASKDESK_VAULT_MICROSOFT_CLIENT_ID?.trim();
@@ -143,12 +143,12 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
       tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
       // The app's MSAL redirect: msauth.<bundle id>://auth (the bundle id is the push topic).
       redirectUri: android
-        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.taskdesk.mobile'}://auth`
+        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.dreamshift.mobile'}://auth`
         : env.TASKDESK_VAULT_MICROSOFT_REDIRECT?.trim() || `msauth.${env.TASKDESK_APNS_TOPIC?.trim() || 'dev.taskdesk.mobile'}://auth`,
       ...cfg('microsoft'),
       authorizeExtra: { prompt: 'select_account' },
     });
-  // Without a client of its own a Taskdesk Cloud server uses the Cloud's (the operator's
+  // Without a client of its own a Dreamshift Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/google.json `phone`, docs/cloud-clients.md; never in the repository, Google's terms);
   // a self-hosted server has none unless an admin sets one. `off` (or TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
   const own = (android && env.TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID?.trim()) || env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
@@ -229,7 +229,7 @@ const tokens = new Map<string, { token: string; scope?: string; cred?: Cred }>()
 export type Cred = { v: number; minted?: { accessToken: string; expiresAt: number; scope?: string; account?: string }; keys?: Record<string, string>; /** what the connector was when sealed (kit/lib/credseal.mjs defOf) */ def?: string };
 /** connseal.ts: links a new request of a sealed connector to a key request on the person's devices (its id), or null
  *  for a connector whose credential the kit keeps. */
-let linker: ((g: Grant) => string | null) | null = null;
+let linker: ((g: Grant, again?: boolean) => string | null) | null = null;
 export const setLinker = (fn: typeof linker) => (linker = fn);
 /** The tokens of approvals that just ended, for two minutes (`tokenOk`). Memory only. */
 const endedTokens = new Map<string, { token: string; at: number }>();
@@ -350,7 +350,7 @@ function connectorName(provider: ProviderId, email: string, label?: unknown, tak
   return name;
 }
 
-/** Tests only: a phone-held account as an older Taskdesk added it after the sign-in on the phone (nothing adds one
+/** Tests only: a phone-held account as an older Dreamshift added it after the sign-in on the phone (nothing adds one
  *  any more; PHONE_ACCOUNTS_UNTIL). `taken`: connector names the person has already. */
 export function _addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
   if (provider !== 'microsoft' && provider !== 'google') throw new Error('Unknown provider.');
@@ -405,7 +405,7 @@ export function movedToServer(person: string, connector: string): Account | unde
 }
 
 /** The kit's connectors now (`gateway status`): a phone-held account whose kit connector is no longer phone-held (the
- *  move went through in the kit, but Taskdesk stopped before it noted it) is moved here too, so it never shadows the
+ *  move went through in the kit, but Dreamshift stopped before it noted it) is moved here too, so it never shadows the
  *  server's own connector. */
 export function settleMoved(person: string, kit: { name: string; protected?: unknown }[]): number {
   let n = 0;
@@ -440,6 +440,9 @@ export function grantsOf(person: string): Grant[] {
   return mine.filter((g) => g.state === 'pending' || g.state === 'active' || over.has(g)).reverse();
 }
 
+/** The newest connector request that waited for this key request. */
+export const grantOfLogin = (person: string, loginId: string) => load().grants.findLast((g) => g.person === person && g.linked === loginId);
+
 /** Snapshot after the synchronous key handoff. A consumed key alone says nothing about connector access. */
 export function connectorResults(person: string, loginId: string) {
   sweep();
@@ -462,19 +465,19 @@ export function accountOfConnector(person: string, connector: string): Account |
   return CONNECTOR.test(connector) ? allAccountsOf(person).find((a) => a.connector === connector) : undefined;
 }
 
-/** The task's active grant for this account that covers the mode (write covers read). */
-export function activeGrant(taskId: string, accountId: string, mode: Mode): Grant | undefined {
+/** The task's active grant for this person's account that covers the mode (write covers read). */
+export function activeGrant(taskId: string, accountId: string, mode: Mode, person: string): Grant | undefined {
   sweep();
-  return load().grants.find((g) => g.taskId === taskId && g.account === accountId && g.state === 'active' && (mode === 'read' || g.mode === 'write') && tokens.has(g.id));
+  return load().grants.find((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'active' && (mode === 'read' || g.mode === 'write') && tokens.has(g.id));
 }
 
-/** The task's open request for this account that covers the mode, if any. */
-export function pendingGrant(taskId: string, accountId: string, mode: Mode): Grant | undefined {
+/** The task's open request for this person's account that covers the mode, if any. */
+export function pendingGrant(taskId: string, accountId: string, mode: Mode, person: string): Grant | undefined {
   sweep();
-  return load().grants.find((g) => g.taskId === taskId && g.account === accountId && g.state === 'pending' && (mode === 'read' || g.mode === 'write'));
+  return load().grants.find((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'pending' && (mode === 'read' || g.mode === 'write'));
 }
 
-export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number }): Grant {
+export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
   const reason = input.reason.trim().slice(0, 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
@@ -498,7 +501,7 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
   };
   // A sealed connector: its key request first (it may refuse: too many requests of the task).
   if (input.account.kind === 'connector' && linker) {
-    const to = linker(g);
+    const to = linker(g, input.again);
     if (to) g.linked = to;
   }
   load().grants.push(g);
@@ -621,11 +624,12 @@ export function retry(person: string, grantId: string, now = Date.now()): Grant 
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
-  const open = load().grants.find((x) => x.retryOf === g.id && x.state === 'pending');
+  // Also the agent's own next request, when it asked again first.
+  const open = load().grants.find((x) => x.state === 'pending' && x.person === person && x.taskId === g.taskId && x.account === g.account && x.mode === g.mode);
   if (open) return open;
   const account = allAccountsOf(person).find((a) => a.id === g.account);
   if (!account) throw new Error('This account is no longer set up.');
-  const copy = request({ person, taskId: g.taskId, taskTitle: g.taskTitle, account, mode: g.mode, reason: g.reason, minutes: g.minutes });
+  const copy = request({ person, taskId: g.taskId, taskTitle: g.taskTitle, account, mode: g.mode, reason: g.reason, minutes: g.minutes, again: true });
   copy.retryOf = g.id;
   save();
   return copy;

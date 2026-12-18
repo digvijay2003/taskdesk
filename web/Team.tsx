@@ -1,5 +1,5 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
-// the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
+// the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Dreamshift
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
 import { Embedded, Surface, keyAway } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
@@ -9,7 +9,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
+import { StepNumber, Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -139,11 +139,11 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: {
  *  not an admin adds their own account, always with their claude.ai connectors (they cannot add shared accounts). */
 /** `upgrade`: an account already here gets a full sign-in, so it brings the person's claude.ai connectors (their own
  *  account alone becomes the full login; a shared one stays as it is and the person gets an account of their own next to it). */
-export function AddAccount({ again, upgrade, openBrowser = false, dialog = false, own = false, onDone, onCancel }: { again?: TeamAccount; upgrade?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
+export function AddAccount({ again, upgrade, openBrowser = false, dialog = false, own = false, connectorsByDefault = false, onDone, onCancel }: { again?: TeamAccount; upgrade?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; connectorsByDefault?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const tr = useT();
   const [email, setEmail] = useState('');
   // A full login of the person's own account: their tasks then get their claude.ai connectors (server/claudelogin.ts).
-  const [connectors, setConnectors] = useState(own || !!upgrade);
+  const [connectors, setConnectors] = useState(own || !!upgrade || connectorsByDefault);
   const connectorsId = useId();
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
@@ -285,7 +285,7 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
       {flow && state === 'url' && flow.url && (
         <>
           <div className="team-add-step">
-            <span className="team-step-n">1</span>
+            <StepNumber n={1} />
             <span className="team-step-text">{tr("Open Claude’s sign-in page and allow access with the account you want to add.")}</span>
             {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
             <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
@@ -296,7 +296,7 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
             <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
-            <span className="team-step-n">2</span>
+            <StepNumber n={2} />
             <span className="team-step-text">{tr("Paste the code it shows:")}</span>
           </div>
           <div className="team-keyform">

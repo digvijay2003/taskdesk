@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Taskdesk Bots: concept</title>
+<title>Dreamshift Bots: concept</title>
 <style>
   :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e6e8ee; --dim:#9aa1ae; --acc:#7aa2ff; --ok:#4cc38a; --warn:#f0b44c; --bad:#ef6b6b; }
   * { box-sizing:border-box; }
@@ -60,7 +60,7 @@
 <body>
 
 <section id="loop">
-  <h1>Taskdesk Bots: a chat that never ends</h1>
+  <h1>Dreamshift Bots: a chat that never ends</h1>
   <p class="sub">A chat has an end. A Bot has a job. It wakes up, looks at its job, does what is necessary, and goes back to sleep. You hear from it only when something is new or it needs you.</p>
   <div class="loop">
     <svg class="arrows" viewBox="0 0 1120 560">
@@ -84,7 +84,7 @@
   <div class="grid" style="grid-template-columns:1fr 1fr">
     <div class="card"><span class="k">Guard 1 · Budget</span>
       <div class="bar"><i style="width:62%"></i></div>
-      <span style="font-size:13px">$31 of $50 this week · from Taskdesk's usage log (cost per chat + its workers). At 80%: a card "more budget?". At 100%: it sleeps until the week resets.</span></div>
+      <span style="font-size:13px">$31 of $50 this week · from Dreamshift's usage log (cost per chat + its workers). At 80%: a card "more budget?". At 100%: it sleeps until the week resets.</span></div>
     <div class="card"><span class="k">Guard 2 · Autonomy level</span>
       <div class="ladder"><div>0 · Watch &amp; tell</div><div>1 · Propose (PR, draft)</div><div class="on">2 · Merge on green</div><div>3 · Deploy</div></div>
       <span style="font-size:13px;color:var(--dim)">You promote a Bot after it earns trust. Everything above its level becomes a card.</span></div>
@@ -92,14 +92,14 @@
 </section>
 
 <section id="anatomy">
-  <h2>Anatomy of a Bot (all from parts Taskdesk has today)</h2>
+  <h2>Anatomy of a Bot (all from parts Dreamshift has today)</h2>
   <div class="grid">
     <div class="card field"><b>🪪 Name, face, job</b><span><i>bot.md</i> in its folder: who it is, what outcome it owns ("keep master green"), what it must never do. Read at every wake-up.</span></div>
     <div class="card field"><b>📏 Metric</b><span>A shell check that prints a number or state (red builds, open Sentry issues, outdated packages). Today's <i>gate</i>, plus history so we can draw a trend.</span></div>
     <div class="card field"><b>⏰ Triggers</b><span>Cron + gate (exists). Later: webhooks (GitHub, Linear, Sentry, Slack) that wake it at once instead of polling.</span></div>
     <div class="card field"><b>💬 Desk (one chat)</b><span>One long chat with you, like the WhatsApp chat: a new session per day, journal + open threads injected. You talk to the Bot, not to a run.</span></div>
     <div class="card field"><b>🧠 Memory</b><span>Its own folder: <i>memory/</i>, <i>journal.md</i>, <i>threads.md</i>. Replaces today's 2 KB state file of a scheduled chat. Nightly dream refines it.</span></div>
-    <div class="card field"><b>👷 Workers</b><span>Normal Taskdesk chats it starts (child of the Bot, own worktree, same connectors). Their cost counts to the Bot's budget. You can open any of them.</span></div>
+    <div class="card field"><b>👷 Workers</b><span>Normal Dreamshift chats it starts (child of the Bot, own worktree, same connectors). Their cost counts to the Bot's budget. You can open any of them.</span></div>
     <div class="card field"><b>💶 Budget</b><span>$ per week (list-price equivalent, as in Settings › AI cost). Wake-ups and workers stop at the cap.</span></div>
     <div class="card field"><b>🔑 Autonomy + connectors</b><span>Level 0–3 and the connectors it may use. Owner: the person who made it (team-owned Bots later).</span></div>
     <div class="card field"><b>📊 Stats line</b><span>Shipped (PRs, fixes) · spent · stuck since · last action · metric trend. One line in the list, the full page on click.</span></div>
@@ -107,7 +107,7 @@
 </section>
 
 <section id="mock">
-  <h2>How it looks in Taskdesk (sketch, demo data)</h2>
+  <h2>How it looks in Dreamshift (sketch, demo data)</h2>
   <div class="mock">
     <div class="side">
       <h3>Bots</h3>

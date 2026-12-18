@@ -13,7 +13,7 @@
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
 // 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
-//    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
+//    window is laid out (DMG_LAYOUT: "Drag Dreamshift into Applications" on assets/dmg/background.png and @2x, the app
 //    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
 //    bridge for installed apps of the earlier universal releases.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
@@ -32,7 +32,7 @@
 //    other program can use it. Without the profile it is signed like the rest (no group: its key stays in the key
 //    file, and approvals on that computer need the Computer guard). Arm64 and x64 also publish the signed helper on its
 //    own, TaskdeskLogins-<stamp>-darwin-<arch>.zip (stamp: the first 12 hex of native/loginskey.swift's SHA-1, what
-//    install.sh compares), so a computer that runs Taskdesk from a checkout uses the same signed helper.
+//    install.sh compares), so a computer that runs Dreamshift from a checkout uses the same signed helper.
 //
 // The pure parts (argument lists, parsers, the order, the feed) are exported and tested in scripts/mac-sign.test.mjs.
 import { spawnSync } from 'node:child_process';

@@ -1,8 +1,8 @@
-# The Taskdesk network's coordination server (Headscale, docs/mesh.md). Written by scripts/server/mesh.sh.
+# The Dreamshift network's coordination server (Headscale, docs/mesh.md). Written by scripts/server/mesh.sh.
 # Public on 443/tcp (control, the relay over HTTPS, Let's Encrypt TLS-ALPN) and 3478/udp (STUN); the node: 41642/udp; its CLI socket only for
-# root and the group headscale (the Taskdesk service).
+# root and the group headscale (the Dreamshift service).
 [Unit]
-Description=Taskdesk network (Headscale)
+Description=Dreamshift network (Headscale)
 After=network-online.target
 Wants=network-online.target
 

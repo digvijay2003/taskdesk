@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** GET /api/devices (server/devices.ts `SeenDevice`): one device of the person, its Taskdesk version and channel;
+/** GET /api/devices (server/devices.ts `SeenDevice`): one device of the person, its Dreamshift version and channel;
  *  `channels`: where a phone build can be when it is not known for sure. */
 @Serializable data class SeenDevice(
     val id: String = "",
@@ -65,7 +65,7 @@ object CareRules {
 
     /** id, label, tip; the web's REPORT_CHOICES. Label and tip in the app's language (a getter: they follow a change). */
     val reports: List<Triple<String, String, String>> get() = listOf(
-        Triple("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
+        Triple("issue", tr("Issue"), tr("A GitHub issue for each problem in Dreamshift itself, masked, after a search for the same one (default)")),
         Triple("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
     )
 
@@ -182,7 +182,7 @@ object CareRules {
         "app" -> tr("Building the desktop app again…")
         "finishing" -> tr("Setting up connectors and tools…")
         "ready" -> tr("The new version is installed")
-        "latest" -> tr("Taskdesk is up to date")
+        "latest" -> tr("Dreamshift is up to date")
         else -> tr("The update stopped")
     }
 
@@ -217,7 +217,7 @@ object CareRules {
         if (f.phase in ENDED) {
             val done = f.phase != "failed"
             val title = if (f.phase == "latest") tr("Up to date") else if (done) tr("Updated{version}", "version" to version) else tr("Update failed")
-            val text = if (f.phase == "latest") (if (server) tr("Taskdesk is up to date on this server") else tr("Taskdesk is up to date on this computer"))
+            val text = if (f.phase == "latest") (if (server) tr("Dreamshift is up to date on this server") else tr("Dreamshift is up to date on this computer"))
                 else if (done) (if (f.where == "windows") tr("Restarting into the new version…") else tr("The new version loads in a moment")) else lineOf("failed")
             return UpdateProgressView(title, text, f.message, 100.0, false, if (done) "done" else "failed", steps.map { UpdateProgressView.Step(stepLabel(it.first), if (done) "done" else "todo") })
         }

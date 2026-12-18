@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes one person from a shared Taskdesk server (multiplayer): the other half of add-person.sh. Run as root:
+# Removes one person from a shared Dreamshift server (multiplayer): the other half of add-person.sh. Run as root:
 #
 #   sudo ./scripts/remove-person.sh <id> [--dry-run]
 #
@@ -12,14 +12,14 @@
 #     device signs in as them any more once the service reads the file again (step 7).
 #  2. Stops and disables their connector gateway, taskdesk-gateway@td-<id>.
 #  3. Takes td-<id> off /etc/taskdesk/people.allow (the wrapper runs no task as them any more), kit.people and
-#     people.sudo, deletes /etc/sudoers.d/td-<id> when Taskdesk wrote it (add-person.sh --sudo) and the service's
+#     people.sudo, deletes /etc/sudoers.d/td-<id> when Dreamshift wrote it (add-person.sh --sudo) and the service's
 #     drop-in for their home (taskdesk.service.d/person-td-<id>.conf, add-person.sh; from the service's next start).
 #  4. Ends everything that still runs as td-<id> (task units, terminals, rootless Docker) and turns linger off.
 #  5. Locks the Linux user (no password).
-#  6. On a Taskdesk network server: takes their devices off the network and deletes their Headscale user.
+#  6. On a Dreamshift network server: takes their devices off the network and deletes their Headscale user.
 #  7. Only when step 1 changed people.json: restarts the service so it reads the file (working tasks resume).
 # What stays: /home/td-<id> with everything in it and the locked Linux user td-<id>, so nothing of theirs is lost, and
-# their tasks and chats in Taskdesk (admins can still open them). Delete the home when nobody needs it any more:
+# their tasks and chats in Dreamshift (admins can still open them). Delete the home when nobody needs it any more:
 #   sudo userdel -r td-<id>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -82,7 +82,7 @@ if [ -f "/etc/sudoers.d/$U" ]; then
     run rm -f "/etc/sudoers.d/$U"
     ok "/etc/sudoers.d/$U deleted"
   else
-    warn "/etc/sudoers.d/$U was not written by Taskdesk: left as it is"
+    warn "/etc/sudoers.d/$U was not written by Dreamshift: left as it is"
   fi
 fi
 PERSON_DROPIN="${TASKDESK_DROPIN_DIR:-/etc/systemd/system/taskdesk.service.d}/person-$U.conf"
@@ -117,7 +117,7 @@ if id "$U" >/dev/null 2>&1; then
   ok "$U locked (home /home/$U kept; the app gives a new person of the same name another id, so it never gets these files)"
 fi
 
-step "6. Taskdesk network"
+step "6. Dreamshift network"
 if [ -f "$HS_CONFIG" ] && have headscale; then
   hs() { headscale -c "$HS_CONFIG" "$@"; }
   LOGIN="$ID@taskdesk.invalid"
@@ -128,9 +128,9 @@ if [ -f "$HS_CONFIG" ] && have headscale; then
   done
   HS_UID="$(hs users list -o json 2>/dev/null | jq -r --arg u "$LOGIN" '.[]? | select(.name == $u) | .id' 2>/dev/null | head -n 1 || true)"
   if [[ $HS_UID =~ ^[0-9]+$ ]]; then run hs users destroy --identifier "$HS_UID" --force >/dev/null 2>&1 || warn "could not delete the Headscale user $LOGIN"; fi
-  ok "no device of $ID on the Taskdesk network"
+  ok "no device of $ID on the Dreamshift network"
 else
-  ok "no Taskdesk network here"
+  ok "no Dreamshift network here"
 fi
 
 step "7. Service"
@@ -143,6 +143,6 @@ fi
 
 step "Kept"
 cat <<KEPT
-  /home/$U and the locked Linux user $U, and $ID's tasks and chats in Taskdesk. When nobody needs the files any more:
+  /home/$U and the locked Linux user $U, and $ID's tasks and chats in Dreamshift. When nobody needs the files any more:
     sudo userdel -r $U
 KEPT

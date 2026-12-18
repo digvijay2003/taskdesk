@@ -43,7 +43,7 @@ test('runs: ticks and clicks give the same visibility and events', () => {
 });
 
 test('helper arguments: steps in order, listed only for those steps, Cua Driver check', () => {
-  assert.deepEqual(p.helperArgs({ kinds: ['accessibility'], target: '/Applications/Taskdesk.app', name: 'Taskdesk' }), ['--steps', 'accessibility', '--app', '/Applications/Taskdesk.app', '--name', 'Taskdesk']);
+  assert.deepEqual(p.helperArgs({ kinds: ['accessibility'], target: '/Applications/Taskdesk.app', name: 'Dreamshift' }), ['--steps', 'accessibility', '--app', '/Applications/Taskdesk.app', '--name', 'Dreamshift']);
   assert.deepEqual(
     p.helperArgs({ kinds: ['screenRecording', 'accessibility'], target: '/Applications/CuaDriver.app', name: 'Cua Driver', listed: ['accessibility', 'inputMonitoring'], cua: '/Users/a/.local/bin/cua-driver' }),
     ['--steps', 'accessibility,screenRecording', '--app', '/Applications/CuaDriver.app', '--name', 'Cua Driver', '--listed', 'accessibility', '--cua', '/Users/a/.local/bin/cua-driver'],

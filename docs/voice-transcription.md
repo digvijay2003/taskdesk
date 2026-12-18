@@ -1,6 +1,6 @@
 # Voice transcription
 
-How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Haiku on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
+How Dreamshift turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Haiku on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
 
 Maintainers: how the cloud models were picked and tested is in [maintainers/voice-transcription.md](maintainers/voice-transcription.md).
 
@@ -11,16 +11,16 @@ Maintainers: how the cloud models were picked and tested is in [maintainers/voic
 | **A model on this machine** | A downloaded speech model run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the `transcribe-cpp` npm package, prebuilt for macOS, Windows and Linux x64/arm64) in a worker process (`server/speech/`). | Nothing |
 | **Apple speech** (Mac, macOS 26) | Apple's on-device `SpeechAnalyzer` through the helper `~/.taskdesk/bin/taskdesk-applespeech` (`native/applespeech.swift`, built by `install.sh`). The iPhone app has the same choice for its own mic (iOS 26). | Nothing |
 | **Cloud** | OpenAI, OpenRouter, xAI, ElevenLabs, or your own OpenAI-compatible server (speaches/faster-whisper, LocalAI, vLLM), with your key. | The recording |
-| **Automatic** (default) | Apple speech where it runs (a Mac on macOS 26; the person's language must be one Apple has), else a downloaded model when there is one, else what Taskdesk did before (table below). The order per platform is `automaticEngines` in `server/speech/prefs.ts`. | Depends |
+| **Automatic** (default) | Apple speech where it runs (a Mac on macOS 26; the person's language must be one Apple has), else a downloaded model when there is one, else what Dreamshift did before (table below). The order per platform is `automaticEngines` in `server/speech/prefs.ts`. | Depends |
 | **Off** | Nothing; the mic is hidden. | |
 
 ## On your own device
 
-When Taskdesk runs on a server, Settings › Voice has two parts: this device and the Taskdesk server.
+When Dreamshift runs on a server, Settings › Voice has two parts: this device and the Dreamshift server.
 
-- **This Mac** (the desktop app on a Mac): *Transcribe with › On this Mac › Apple Speech* makes the text of a dictation (hold fn, the reply box's mic) on the Mac with Apple's built-in speech to text (macOS 26). The audio stays on the Mac; only the text goes to Taskdesk for your dictionary, the filler words and the clean-up. Your other devices keep the server's choice. The phone app has the same choice for its own mic (Behavior › Voice).
+- **This Mac** (the desktop app on a Mac): *Transcribe with › On this Mac › Apple Speech* makes the text of a dictation (hold fn, the reply box's mic) on the Mac with Apple's built-in speech to text (macOS 26). The audio stays on the Mac; only the text goes to Dreamshift for your dictionary, the filler words and the clean-up. Your other devices keep the server's choice. The phone app has the same choice for its own mic (Behavior › Voice).
 - **Microphone**: your microphones in your order; voice input uses the first one that is connected. Kept per device (this browser, or the desktop app).
-- **Taskdesk server**: what the server keeps for all your devices: its engine, Silence filtering, Remove filler words, Clean up transcripts and your dictionary.
+- **Dreamshift server**: what the server keeps for all your devices: its engine, Silence filtering, Remove filler words, Clean up transcripts and your dictionary.
 
 ## Local models
 
@@ -41,9 +41,9 @@ Measured on an 8-core server CPU (no GPU): Canary 180M Flash about 0.7 s, Parake
 Every engine's text gets the same fixes:
 
 - **Silence filtering**: silence and noise are dropped before the model hears them (Silero VAD for local models, a loudness check before a cloud call), so no words are invented for them.
-- **Your dictionary**: names and words in your spelling, with aliases ("task desk" → Taskdesk). Local models that support it also get the words as vocabulary.
+- **Your dictionary**: names and words in your spelling, with aliases ("task desk" → Dreamshift). Local models that support it also get the words as vocabulary.
 - **Remove filler words**: um, uh, äh and the like, without a model.
-- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new chats): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). Codex or Antigravity as the main provider, or a failed call: the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). Haiku is faster and cheaper than Sonnet and enough for this work.
+- **Clean-up**: a language model fixes punctuation and false starts, never translates. It runs on a cheap model of the person's main provider (the default for new chats): Haiku on Claude, the cheap open model on OpenRouter, the chosen model of Ollama, LM Studio or a custom endpoint (`mainCleanupModel` in `server/speech/llm.ts`). When that call fails, then the cheap model of the next provider set to switch automatically in the person's order (subscriptions by default; `autoCleanupModels`), else the earlier path (the local Qwen model on a Mac, else OpenAI with the server's key). Haiku is faster and cheaper than Sonnet and enough for this work.
 
 **Hardware** picks itself (GPU when there is one, the model leaves memory 15 minutes after the last use); an admin can change it through `POST /api/speech/machine`.
 

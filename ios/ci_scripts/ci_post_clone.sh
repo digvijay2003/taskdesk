@@ -7,7 +7,7 @@ cd "$CI_PRIMARY_REPOSITORY_PATH/ios"
 brew install xcodegen >/dev/null
 # The 1Password SDK the app runs (pinned and checked against pnpm-lock.yaml).
 "$CI_PRIMARY_REPOSITORY_PATH/scripts/onepassword-sdk-ios.sh"
-# The Taskdesk network (mesh/mobile built with gomobile and the pinned Go of mesh/go.mod).
+# The Dreamshift network (mesh/mobile built with gomobile and the pinned Go of mesh/go.mod).
 "$CI_PRIMARY_REPOSITORY_PATH/scripts/mesh-ios.sh"
 # Team and bundle id: the Xcode Cloud product's own (CI_TEAM_ID, CI_BUNDLE_ID); TASKDESK_TEAM and TASKDESK_BUNDLE_ID in
 # the workflow's environment override them.

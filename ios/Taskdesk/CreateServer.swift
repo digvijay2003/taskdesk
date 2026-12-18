@@ -32,7 +32,7 @@ final class PhoneSetupEngine: NSObject, ObservableObject, WKScriptMessageHandler
     @Published private(set) var hasSetup: Bool
     /// Counts up each time the flow says the person left it (Back on the provider list, Cancel).
     @Published private(set) var left = 0
-    /// The texts of a server Taskdesk does not rent (the wizard's S6–S9, `setupStart`): each hosting company's steps and
+    /// The texts of a server Dreamshift does not rent (the wizard's S6–S9, `setupStart`): each hosting company's steps and
     /// setup text, the one command and the coding agent's prompt, for the setup token being watched.
     @Published private(set) var texts: SetupTexts?
 
@@ -122,7 +122,7 @@ final class PhoneSetupEngine: NSObject, ObservableObject, WKScriptMessageHandler
     private func load() {
         guard let url = Bundle.main.url(forResource: "phonesetup.bundle", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8) else {
-            failure = tr("This build cannot create a server. Update Taskdesk (TestFlight).")
+            failure = tr("This build cannot create a server. Update Dreamshift (TestFlight).")
             return
         }
         let cfg = WKWebViewConfiguration()
@@ -289,7 +289,7 @@ enum PhoneSetupRules {
 
     /// "Copy for my agent": a short plain text about a setup that stopped or needs a firewall fix (English: an agent reads it).
     static func agentText(_ w: WatchState) -> String {
-        var lines = ["Taskdesk server setup (phone app): \(w.phase)", w.title] // i18n-ignore: for an agent
+        var lines = ["Dreamshift server setup (phone app): \(w.phase)", w.title] // i18n-ignore: for an agent
         if !w.body.isEmpty { lines.append(w.body) }
         if let s = w.server, !s.ip.isEmpty || !s.providerName.isEmpty {
             lines.append("Server: \([s.providerName, s.ip, s.meshHost].filter { !$0.isEmpty }.joined(separator: ", "))") // i18n-ignore: for an agent
@@ -424,7 +424,7 @@ struct CreateModel: Equatable {
     }
 }
 
-/// phonesetup.cjs `texts`: the setup wizard's texts for a server Taskdesk does not rent (S6–S9). English; the app
+/// phonesetup.cjs `texts`: the setup wizard's texts for a server Dreamshift does not rent (S6–S9). English; the app
 /// translates the steps.
 struct SetupTexts: Equatable {
     struct Provider: Equatable, Identifiable {

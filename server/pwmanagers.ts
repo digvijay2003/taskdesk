@@ -1,4 +1,4 @@
-// Password managers for website logins (sitelogins.ts, docs/logins.md "Other password managers"). Taskdesk itself does
+// Password managers for website logins (sitelogins.ts, docs/logins.md "Other password managers"). Dreamshift itself does
 // not care where a login comes from: a vault is read by one of these managers with one credential ("token") and gives
 // login items (title, hosts, username hint), their secrets (username, password, TOTP secret) and credit cards. The
 // tiers, approvals, sealing to the iPhone, the fill and every check stay the same for every manager.
@@ -10,7 +10,7 @@
 //                password, through the `bw` CLI (bitwarden.ts). A "vault" is a folder, collection or organization.
 //   keepassxc    A KeePass database file (.kdbx) the server can read, its password (and key file), through
 //                `keepassxc-cli` (keepassxc.ts). A "vault" is a group.
-//   taskdesk     Taskdesk's own vaults (pwstore.ts, docs/passwords.md): the items live on this server, each field
+//   taskdesk     Dreamshift's own vaults (pwstore.ts, docs/passwords.md): the items live on this server, each field
 //                sealed to the vault's public key; the token (`tdv_…`) is the vault's private key. The default way.
 //
 // A token says its manager: 1Password's start with `ops_`, the others are `<prefix>_` + base64url of a small JSON
@@ -32,13 +32,15 @@ export type Manager = {
   label: string;
   listItems(token: string, scope: string): Promise<ItemMeta[]>;
   getItem(token: string, scope: string, id: string): Promise<{ meta: ItemMeta | null; secrets: ItemSecrets }>;
+  /** Every login with its secrets in one read, for a copy of the whole vault (Bitwarden: each read is a sign-in). */
+  getItems?(token: string, scope: string): Promise<{ meta: ItemMeta | null; secrets: ItemSecrets }[]>;
   listCards(token: string, scope: string): Promise<CardMeta[]>;
   getCard(token: string, scope: string, id: string): Promise<{ meta: CardMeta | null; secrets: CardSecrets | null }>;
-  /** Taskdesk's own vaults only: the values of these secrets (kind `secret`, pwstore.ts), for an approved key. */
+  /** Dreamshift's own vaults only: the values of these secrets (kind `secret`, pwstore.ts), for an approved key. */
   getSecrets?(token: string, ids: string[]): Promise<Map<string, { name: string; value: string }>>;
 };
 
-export const LABELS: Record<ManagerId, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Taskdesk' };
+export const LABELS: Record<ManagerId, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Dreamshift' };
 const PREFIX: Record<Exclude<ManagerId, 'onepassword'>, string> = { bitwarden: 'bw', keepassxc: 'kpx', taskdesk: 'tdv' };
 
 export const isManagerId = (v: unknown): v is ManagerId => typeof v === 'string' && (MANAGER_IDS as string[]).includes(v);

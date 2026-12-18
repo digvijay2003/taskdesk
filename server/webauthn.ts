@@ -5,10 +5,10 @@
 // `readRegistration`) the tests check them with. The server itself never holds an opened passkey.
 import { createECDH, createHash, createPrivateKey, createPublicKey, createSign, createVerify, type KeyObject } from 'node:crypto';
 
-/** Taskdesk's AAGUID: sites that list passkey providers show "Taskdesk" for passkeys made here. */
+/** Dreamshift's AAGUID: sites that list passkey providers show "Dreamshift" for passkeys made here. */
 export const AAGUID = 'e7dd4194-41b1-43a8-bf5d-a22712a8583e';
 export const FLAGS = { UP: 0x01, UV: 0x04, BE: 0x08, BS: 0x10, AT: 0x40 } as const;
-/** A passkey kept in Taskdesk's vaults: user present and verified (Face ID / fingerprint), synced (backup eligible
+/** A passkey kept in Dreamshift's vaults: user present and verified (Face ID / fingerprint), synced (backup eligible
  *  and backed up). */
 export const SIGN_FLAGS = FLAGS.UP | FLAGS.UV | FLAGS.BE | FLAGS.BS;
 export const MAKE_FLAGS = SIGN_FLAGS | FLAGS.AT;

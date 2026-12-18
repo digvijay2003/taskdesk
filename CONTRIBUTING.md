@@ -1,8 +1,8 @@
-# Contributing to Taskdesk
+# Contributing to Dreamshift
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
-You do not need to write code to help: **an issue is enough.** The Taskdesk team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
+You do not need to write code to help: **an issue is enough.** The Dreamshift team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
 - **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
 - **Bugs and ideas:** open an issue with the templates.
@@ -11,7 +11,7 @@ You do not need to write code to help: **an issue is enough.** The Taskdesk team
 
 ## Report with your agent (the preferred way)
 
-Taskdesk is built with coding agents, and the easiest way to report a bug or an idea is to let one do it. In Taskdesk, Report a bug (⇧Q) › Take it to GitHub, or Report it on an error card, starts a chat that does the steps below with your GitHub login. Any other agent can follow them too:
+Dreamshift is built with coding agents, and the easiest way to report a bug or an idea is to let one do it. In Dreamshift, Report a bug (⇧Q) › Take it to GitHub, or Report it on an error card, starts a chat that does the steps below with your GitHub login. Any other agent can follow them too:
 
 1. Search open and closed issues and pull requests first. Already there: add what is new as a comment instead of a new issue.
 2. Open the issue with the matching template (bug report or feature request), with steps to reproduce, expected and actual behavior, versions and relevant error details.
@@ -20,7 +20,7 @@ Taskdesk is built with coding agents, and the easiest way to report a bug or an 
 
 If you decide to contribute a fix separately, see [Pull requests](#pull-requests).
 
-Taskdesk can also send a report privately to the team (Send privately); use that for anything you do not want in public.
+Dreamshift can also send a report privately to the team (Send privately); use that for anything you do not want in public.
 
 ## First run (Linux or macOS, about 5 minutes)
 
@@ -34,15 +34,15 @@ pnpm build                      # the web UI into dist/
 env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
 ```
 
-On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build), so it needs Python 3, make and a C++ compiler: `sudo apt install build-essential python3` on Debian and Ubuntu.
+On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build), so it needs Python 3, make and a C++ compiler: `sudo apt install build-essential python3` on Debian and Ubuntu, `sudo dnf install make gcc-c++ python3` on Fedora. It also needs `node-gyp`, which corepack's pnpm brings; with another pnpm, `npm i -g node-gyp` first (otherwise the build stops with `node-gyp: command not found`).
 
-Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `pnpm typecheck` and `pnpm test` (about a minute) need nothing else: most issues need no Mac and no model login.
+Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `pnpm typecheck` and `pnpm test` (about a minute) need no Mac and no model login. Some tests call `jq`, `openssl`, `sqlite3`, `cmp` and `ps`, which a minimal install or a container may lack: `sudo apt install jq openssl sqlite3 diffutils procps` or `sudo dnf install jq openssl sqlite diffutils procps-ng`. Run the tests as a normal user, not root: a few check file ownership and fail as root.
 
 Looking for something to start with? Issues labelled [good first issue](https://github.com/taskdeskdev/taskdesk/labels/good%20first%20issue) are small and name the files to look at. Comment on one so nobody else picks it, and ask in the issue when you are stuck.
 
 ## Develop
 
-You need Node 22.18 or newer and pnpm (`pnpm install`, then `pnpm typecheck` and `pnpm test` work on Linux and macOS alike). For the full app with live reload you need macOS and Claude Code with a login. Set up once with `./scripts/install.sh` (see [SETUP.md](SETUP.md)). Taskdesk itself then runs its own copy of the trunk (`~/.taskdesk/app`, updated within minutes of a merge), so your checkout never changes what runs. To develop with live reload, run your checkout instead with `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` (back to the copy: `./scripts/update-mac.sh`), then:
+You need Node 22.18 or newer and pnpm (`pnpm install`, then `pnpm typecheck` and `pnpm test` work on Linux and macOS alike). For the full app with live reload you need macOS and Claude Code with a login. Set up once with `./scripts/install.sh` (see [SETUP.md](SETUP.md)). Dreamshift itself then runs its own copy of the trunk (`~/.taskdesk/app`, updated within minutes of a merge), so your checkout never changes what runs. To develop with live reload, run your checkout instead with `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` (back to the copy: `./scripts/update-mac.sh`), then:
 
 | You changed | Do this |
 | --- | --- |
@@ -63,7 +63,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKD
 ## Pull requests
 
 - Before starting on an issue, check its comments and open pull requests first, and leave a short comment saying you take it so nobody else duplicates the work. A claim with no PR after ~3 days is free again.
-- One topic per pull request. Describe what changes for the person who uses Taskdesk, and how you checked it.
+- One topic per pull request. Describe what changes for the person who uses Dreamshift, and how you checked it.
 - Before you push: `pnpm typecheck` and `pnpm test`. `pnpm test` gives every test file a data folder of its own under the tmp folder, never your real `~/.taskdesk`; to run one file by hand: `node --import ./server/testenv.ts --test server/x.test.ts`. CI runs both and a build, plus `pnpm licenses:check` (run it when you change dependencies) and `shellcheck -S warning` on every shell script (when you change one: `shellcheck -S warning <file>`; CI finds the scripts itself, every `*.sh` and every file with a sh or bash shebang).
 - UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.
 - Keyboard first: every new action gets a key, shows it in its tooltip and is listed in the `?` help and the ⌘K palette.
@@ -72,7 +72,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKD
 
 ## License of contributions
 
-Taskdesk is MIT-licensed. By opening a pull request you agree that your contribution is licensed under the same [MIT license](LICENSE), as GitHub's terms already say ([section D.6](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license)). You keep the copyright to your work, and you only submit code you have the right to submit. We ask for no contributor license agreement and no sign-off.
+Dreamshift is MIT-licensed. By opening a pull request you agree that your contribution is licensed under the same [MIT license](LICENSE), as GitHub's terms already say ([section D.6](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license)). You keep the copyright to your work, and you only submit code you have the right to submit. We ask for no contributor license agreement and no sign-off.
 
 ## Conduct
 
@@ -80,4 +80,4 @@ Be kind and assume good intent. The [Code of Conduct](CODE_OF_CONDUCT.md) applie
 
 ## Thank you
 
-Thank you to everyone who reports a bug, answers a question or sends a pull request: Taskdesk gets better with each one. If Taskdesk is useful to you, a star helps other people find it.
+Thank you to everyone who reports a bug, answers a question or sends a pull request: Dreamshift gets better with each one. If Dreamshift is useful to you, a star helps other people find it.

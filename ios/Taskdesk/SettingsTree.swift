@@ -26,7 +26,7 @@ enum SettingsTree {
         let rows: [String]
     }
 
-    static let groups = ["Preferences", "AI agents", "Connections", "Taskdesk"] // i18n-ignore
+    static let groups = ["Preferences", "AI agents", "Connections", "Dreamshift"] // i18n-ignore
 
     static let profileId = "profile"
     static let profileLabel = "Profile settings" // i18n-ignore
@@ -51,10 +51,10 @@ enum SettingsTree {
         Entry(id: "browser", label: "Agent browser", group: "Connections", icon: "globe"), // i18n-ignore
         Entry(id: "chats", label: "Messenger apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "webhooks", label: "Webhooks", group: "Connections", icon: "link"), // i18n-ignore
-        Entry(id: "mac", label: "Your computer", group: "Taskdesk", icon: "laptopcomputer"), // i18n-ignore
-        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "macbook.and.iphone"), // i18n-ignore
-        Entry(id: "care", label: "Maintenance", group: "Taskdesk", icon: "stethoscope"), // i18n-ignore
-        Entry(id: "people", label: "Team", group: "Taskdesk", icon: "person.2"), // i18n-ignore
+        Entry(id: "mac", label: "Your computer", group: "Dreamshift", icon: "laptopcomputer"), // i18n-ignore
+        Entry(id: "places", label: "Environments", group: "Dreamshift", icon: "macbook.and.iphone"), // i18n-ignore
+        Entry(id: "care", label: "Maintenance", group: "Dreamshift", icon: "stethoscope"), // i18n-ignore
+        Entry(id: "people", label: "Team", group: "Dreamshift", icon: "person.2"), // i18n-ignore
     ]
 
     /// The rows of one group in the list, in their order (a page inside another section, `parent`, is not one of them).
@@ -110,12 +110,15 @@ enum SettingsTree {
         static let showInSidebar = "Show in the sidebar" // i18n-ignore
         static let todoStyle = "To-do style" // i18n-ignore
         static let showDone = "Show done ones" // i18n-ignore
+        static let aiAgents = "AI agents" // i18n-ignore
+        static let agentTodos = "Add and edit to-dos" // i18n-ignore
         static let groupsTitle = "Groups" // i18n-ignore
         static let bringIn = "Bring in to-dos" // i18n-ignore
         /// The row that opens Import to-dos (`TodoImportView`), a page inside To-dos on every app.
         static let importTodos = "Import to-dos" // i18n-ignore
         static let groups = [
             Group(title: view, rows: [showInSidebar, todoStyle, showDone]),
+            Group(title: aiAgents, rows: [agentTodos]),
             Group(title: groupsTitle, rows: []),
             Group(title: bringIn, rows: [importTodos]),
         ]
@@ -168,6 +171,7 @@ enum SettingsTree {
     /// Settings › App (`AppView`): the app itself: its language, Developer tools, visible sections, links, how this phone feels, help.
     enum App {
         static let language = "Language" // i18n-ignore
+        static let appearance = "Appearance" // i18n-ignore
         static let developer = "Developer tools" // i18n-ignore
         static let clipboard = "Agents may use the clipboard" // i18n-ignore
         static let sidebar = "Sidebar" // i18n-ignore
@@ -186,7 +190,7 @@ enum SettingsTree {
         static let undoSend = "Undo send" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [language, developer, clipboard]),
+            Group(title: "", rows: [language, appearance, developer, clipboard]),
             Group(title: sidebar, rows: [later, scheduled]),
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),
@@ -217,11 +221,12 @@ enum SettingsTree {
         static let showFailures = "Show all failures" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
         static let repair = "Repair failures at once" // i18n-ignore
-        static let reportProblems = "Send problems to the Taskdesk team" // i18n-ignore
-        static let offerReport = "Offer a report when Taskdesk hits an error" // i18n-ignore
+        static let reportProblems = "Send problems to the Dreamshift team" // i18n-ignore
+        static let offerReport = "Offer a report when Dreamshift hits an error" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [updates]),
             Group(title: updateSettings, rows: []),
+            Group(title: "Server security", rows: ["Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot"]), // i18n-ignore
             Group(title: healthy, rows: [nightly, lastNightly]),
             Group(title: bugReports, rows: [report, showReports]),
             Group(title: failures, rows: [showFailures]),
@@ -278,7 +283,7 @@ enum SettingsTree {
         static let ownApp = "Your own GitHub App" // i18n-ignore
         static let slug = "App slug" // i18n-ignore
         static let clientId = "Client ID" // i18n-ignore
-        static let backToDefault = "Back to Taskdesk Agents" // i18n-ignore
+        static let backToDefault = "Back to Dreamshift Agents" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [signedIn, app, repositories]),
             Group(title: useOwn, rows: [ownApp, slug, clientId, backToDefault]),
@@ -286,9 +291,9 @@ enum SettingsTree {
     }
 
     /// Settings › Passwords and keys (`VaultView`). SMS codes and Fill in other apps at the end are the phone's own (codes
-    /// from its messages, Taskdesk as its AutoFill provider).
+    /// from its messages, Dreamshift as its AutoFill provider).
     enum Passwords {
-        /// The Passwords module's own switch (Taskdesk's own vaults), on top of the page.
+        /// The Passwords module's own switch (Dreamshift's own vaults), on top of the page.
         static let passwords = "Passwords" // i18n-ignore
         /// The row that opens Keys (SecretsView): a page inside Passwords and keys on every app, right under the switch.
         static let keys = "Keys" // i18n-ignore
@@ -307,7 +312,7 @@ enum SettingsTree {
         static let loginsNow = "Website logins now" // i18n-ignore
         static let asksForSMS = "Asks for an SMS code" // i18n-ignore
         static let smsCodes = "SMS codes" // i18n-ignore
-        /// Taskdesk as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
+        /// Dreamshift as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
         static let fillOtherApps = "Fill in other apps" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [passwords, keys]),
@@ -448,18 +453,17 @@ enum SettingsTree {
     /// Settings › Agent browser (`AgentBrowserView`).
     enum Browser {
         static let liveView = "Live view" // i18n-ignore
-        static let homeIp = "Home IP" // i18n-ignore
-        static let exits = "Network exit per site" // i18n-ignore
+        static let residentialIp = "Residential IP" // i18n-ignore
         static let signOut = "Sign out after each chat" // i18n-ignore
-        /// On the child pages Network exit per site and Sign out after each task (not in the spec).
+        /// On the child pages Residential IP and Sign out after each task (not in the spec).
         static let addSite = "Add a site" // i18n-ignore
-        /// On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
+        /// On the child page Residential IP (not in the spec, like the web's `residential-ip`).
         static let otherSites = "All other sites" // i18n-ignore
         /// The person's own Chrome on the paired computer, and the fallback to it when the server browser fails.
         static let yourChrome = "Your Chrome" // i18n-ignore
         static let retryBrowser = "Retry failed browser steps on my computer" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [liveView, homeIp, exits, signOut]),
+            Group(title: "", rows: [liveView, residentialIp, signOut]),
             Group(title: yourChrome, rows: [yourChrome, retryBrowser]),
         ]
     }

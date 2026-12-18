@@ -14,8 +14,8 @@ test('startup gives old tasks to the first admin when people.json exists', async
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-startup-'));
   const people = {
     people: [
-      { id: 'sam', name: 'Sam', logins: ['sam@example.com'], linuxUser: 'td-sam', admin: true, git: { name: 'Sam', email: 'sam@example.com' }, gateway: { port: 7101 }, accountOrder: [], allowAgentWake: 'notify' },
-      { id: 'kim', name: 'Kim', logins: ['kim@example.com'], linuxUser: 'td-kim', admin: false, git: { name: 'Kim', email: 'kim@example.com' }, gateway: { port: 7102 }, accountOrder: [], allowAgentWake: 'notify' },
+      { id: 'sam', name: 'Sam', linuxUser: 'td-sam', admin: true, git: { name: 'Sam', email: 'sam@example.com' }, gateway: { port: 7101 }, accountOrder: [], allowAgentWake: 'notify' },
+      { id: 'kim', name: 'Kim', linuxUser: 'td-kim', admin: false, git: { name: 'Kim', email: 'kim@example.com' }, gateway: { port: 7102 }, accountOrder: [], allowAgentWake: 'notify' },
     ],
   };
   fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify(people));
@@ -46,8 +46,8 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-startup-'));
   const people = {
     people: [
-      { id: 'sam', name: 'Sam', logins: ['sam@example.com'], linuxUser: 'td-sam', admin: true, git: { name: 'Sam', email: 'sam@example.com' }, gateway: { port: 7101 }, accountOrder: [], allowAgentWake: 'notify' },
-      { id: 'kim', name: 'Kim', logins: ['kim@example.com'], linuxUser: 'td-kim', admin: false, git: { name: 'Kim', email: 'kim@example.com' }, gateway: { port: 7102 }, accountOrder: [], allowAgentWake: 'notify' },
+      { id: 'sam', name: 'Sam', linuxUser: 'td-sam', admin: true, git: { name: 'Sam', email: 'sam@example.com' }, gateway: { port: 7101 }, accountOrder: [], allowAgentWake: 'notify' },
+      { id: 'kim', name: 'Kim', linuxUser: 'td-kim', admin: false, git: { name: 'Kim', email: 'kim@example.com' }, gateway: { port: 7102 }, accountOrder: [], allowAgentWake: 'notify' },
     ],
   };
   fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify(people));
@@ -61,8 +61,8 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
     cwd: here,
-    // The listener itself stays off: a forced host outside Tailscale is never bound.
-    env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MOBILE_PORT: String(port + 1), TASKDESK_MOBILE_HOST: '127.0.0.1', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off' },
+    // A server of the Dreamshift network: the phone listener starts (on 127.0.0.1 behind the node) and makes the tokens.
+    env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MOBILE_PORT: String(port + 1), TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -72,7 +72,8 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   const mode = (f: string) => fs.statSync(f).mode & 0o777;
   try {
     const until = Date.now() + 20_000;
-    while (Date.now() < until && !(fs.existsSync(kim) && mode(path.join(dir, 'sam')) === 0o600) && child.exitCode === null) await new Promise((r) => setTimeout(r, 200));
+    // The folder's mode is set last (ensureMobileTokens): a token file is there before its token is written.
+    while (Date.now() < until && mode(dir) !== 0o700 && child.exitCode === null) await new Promise((r) => setTimeout(r, 200));
     assert.ok(fs.existsSync(kim), log);
     const kimToken = fs.readFileSync(kim, 'utf8').trim();
     assert.ok(kimToken.length >= 32);
@@ -107,7 +108,7 @@ test('a busy port ends the start with one line and exit code 1, no stack trace',
   try {
     const code = await new Promise<number | null>((r) => child.once('exit', r));
     assert.equal(code, 1, err);
-    assert.match(err, new RegExp(`Port ${port} is in use \\(another Taskdesk running\\?\\)\\. Set TASKDESK_PORT to another port\\.`));
+    assert.match(err, new RegExp(`Port ${port} is in use \\(another Dreamshift running\\?\\)\\. Set TASKDESK_PORT to another port\\.`));
     assert.doesNotMatch(err, /EADDRINUSE|\n\s+at /, err);
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM');

@@ -61,7 +61,7 @@ struct SSEParser {
 /// chat changed, and the app loads it then (with its ETags) instead of polling every few seconds. While it is
 /// connected the polls only run as a fallback (`Store.listFallback`, `ChatModel.chatFallback`); while it is down they
 /// run as before. It goes through the same connection as every request (`API.request`, `ready`, `fresh`: the bearer
-/// token, the Taskdesk network's node and secret), on a session of its own without the 12 s wait of the requests.
+/// token, the Dreamshift network's node and secret), on a session of its own without the 12 s wait of the requests.
 /// Pauses (`paused`, the polls run meanwhile): an older server without the route (404) or a token it refuses (401) for
 /// an hour, `replaced` (a newer stream of the same person took its place) for 5 minutes; coming back to the front
 /// ends a pause. It runs only while the app is in front (`Store.start` / `stop`).

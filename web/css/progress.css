@@ -1,8 +1,8 @@
 /* Progress (web/ui/parts.tsx): a track with a fill. It replaced .up-bar, .ubar-track, .ubar-line, .sc-bar, .ctx-bar,
    .coach-bar, .mbar and .bot-bar; those classes stay only where they place the bar. */
-.progress { display: block; position: relative; height: 6px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
-.progress.sm { height: 4px; border-radius: 2px; }
-.progress.xs { height: 3px; border-radius: 2px; }
+.progress { display: block; position: relative; height: 6px; border-radius: var(--radius-full); background: var(--surface-strong); overflow: hidden; }
+.progress.sm { height: 4px; border-radius: var(--radius-full); }
+.progress.xs { height: 3px; border-radius: var(--radius-full); }
 .progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--ink); transition: width 0.4s ease-out; }
 .progress.muted > .progress-fill { background: var(--ink-muted); }
 .progress.accent > .progress-fill { background: var(--action); }

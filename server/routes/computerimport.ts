@@ -171,7 +171,7 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
     const r = await shOnComputer(person, s.computer.id, collectScript(kitParts, parts.includes('claudeMd')), `Import from your computer: ${[...kitParts, ...(parts.includes('claudeMd') ? ['CLAUDE.md'] : [])].join(', ')}`, 300_000);
     if (r.code !== 0) for (const p of [...kitParts, 'claudeMd' as const]) missing[p] = `Could not read it: ${reason(r)}`;
     else ({ bundle, claudeMd } = parseCollect(r.out));
-    if (r.code === 0 && kitParts.length && !bundle) for (const p of kitParts) missing[p] = 'Taskdesk’s command line on your computer gave no answer; update Taskdesk there and try again';
+    if (r.code === 0 && kitParts.length && !bundle) for (const p of kitParts) missing[p] = 'Dreamshift’s command line on your computer gave no answer; update Dreamshift there and try again';
   }
   const input = kitInput({ from: s.computer.name, parts, bundle, claudeMd, raw: s.raw });
   bundle = null;
@@ -327,7 +327,7 @@ async function signinRoute(ctx: Ctx, person: string | null, method: string, req:
     url = found.url;
     code = found.code;
   }
-  if (!url) throw new Error('That is not a sign-in page Taskdesk opens on your computer.');
+  if (!url) throw new Error('That is not a sign-in page Dreamshift opens on your computer.');
   const r = await runOnMac(person, SIGNIN_TASK, { command: openCommand(computer.platform, url), timeoutMs: 2 * 60_000, mac: computer.id, purpose: SIGNIN_PURPOSE[provider] }, SIGNIN_BY);
   const why = openFailure(r, computer.name);
   if (why) throw new Error(why);
@@ -338,10 +338,10 @@ export function register(router: Router) {
   router.add(async (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'import-computer' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'claude')) return false;
-    if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Taskdesk server.' });
+    if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Dreamshift server.' });
     if (parts.length === 3 && parts[2] === 'open' && method === 'POST') {
       broadcast({ type: 'import-computer-open', ...(ctx.person ? { person: ctx.person } : {}) });
-      return json(res, 200, { ok: true, note: 'The open Taskdesk windows now show Settings › Import from your computer. The person scans, ticks and presses Import there; the import marks the setup item.' });
+      return json(res, 200, { ok: true, note: 'The open Dreamshift windows now show Settings › Import from your computer. The person scans, ticks and presses Import there; the import marks the setup item.' });
     }
     const w = whoOf(ctx);
     if ('error' in w) return json(res, w.status, { error: w.error });

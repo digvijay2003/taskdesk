@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Updates Taskdesk on this Mac, the way update-server.sh does on a server: the service runs its own copy of the repo
+# Updates Dreamshift on this Mac, the way update-server.sh does on a server: the service runs its own copy of the repo
 # (~/.taskdesk/app, a clone on the trunk), never a checkout you work in. This script brings that copy to the newest
 # trunk of origin and runs its install.sh (the UI is rebuilt; the service restarts only when server code changed,
 # working tasks resume; the app is rebuilt only when electron/ changed).
 #
-#   ./scripts/update-mac.sh          from any Taskdesk checkout (the first run creates ~/.taskdesk/app and moves the
+#   ./scripts/update-mac.sh          from any Dreamshift checkout (the first run creates ~/.taskdesk/app and moves the
 #                                     service, the app, the skill and the kit links there)
 #   ~/.taskdesk/app/scripts/update-mac.sh --now
-#                                     update at once in a launchd job of its own (from an agent, Taskdesk's terminal,
-#                                     the app's Taskdesk › Update Now): the service restart cannot end it halfway
+#                                     update at once in a launchd job of its own (from an agent, Dreamshift's terminal,
+#                                     the app's Dreamshift › Update Now): the service restart cannot end it halfway
 #   ~/.taskdesk/app/scripts/update-mac.sh --auto
 #                                     what the launchd job dev.taskdesk.update runs every 5 minutes: quiet; a merge is
 #                                     live within minutes (the open app shows "New version ready" top right and loads
@@ -20,7 +20,7 @@
 # Settings › Maintenance › Update settings writes, or TASKDESK_UPDATE_CHANNEL), refuses local changes and never goes back to an
 # older commit.
 # FORCE=1 installs again also when nothing changed. TASKDESK_APP_DIR moves the copy. To run a checkout of your own
-# instead (developing Taskdesk itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.
+# instead (developing Dreamshift itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.
 set -euo pipefail
 # The header comment above is the usage text: --help prints it, and anything
 # else unknown is refused here, before any git, install or root step runs.
@@ -31,6 +31,8 @@ case "${1:-}" in
   *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
 esac
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$HERE/scripts/envalias.sh" ]; then . "$HERE/scripts/envalias.sh"; dreamshift_env_mirror; fi
 APP_DIR="${TASKDESK_APP_DIR:-$HOME/.taskdesk/app}"
 LABEL="dev.taskdesk.service"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -50,8 +52,8 @@ progress() {  # progress <phase> [percent] [message]
 }
 if [ "${1:-}" = --now ]; then
   TASKDESK_PROGRESS_FILE="$PROGRESS_FILE" progress starting
-  # Update at once, in a one-shot launchd job of its own: run from inside the service (an agent, Taskdesk's terminal)
-  # or the app (Taskdesk › Update Now), the service's restart or the app's swap would end this script halfway.
+  # Update at once, in a one-shot launchd job of its own: run from inside the service (an agent, Dreamshift's terminal)
+  # or the app (Dreamshift › Update Now), the service's restart or the app's swap would end this script halfway.
   NOW_LABEL="dev.taskdesk.update-now"
   launchctl remove "$NOW_LABEL" 2>/dev/null || true
   launchctl submit -l "$NOW_LABEL" -o "$HOME/.taskdesk/update.log" -e "$HOME/.taskdesk/update.log" -- /usr/bin/env -u XPC_SERVICE_NAME -u TASKDESK_TASK \
@@ -121,7 +123,7 @@ EXISTING=0
 if [ ! -d "$APP_DIR/.git" ]; then
   [ "$AUTO" = 1 ] && { say "no copy in $APP_DIR yet: run scripts/update-mac.sh once by hand"; exit 0; }
   URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/taskdeskdev/taskdesk.git)}"
-  echo "Creating Taskdesk's own copy in $APP_DIR (from $URL)"
+  echo "Creating Dreamshift's own copy in $APP_DIR (from $URL)"
   mkdir -p "$(dirname "$APP_DIR")"
   git clone --quiet "$URL" "$APP_DIR"
   FIRST=1
@@ -185,10 +187,20 @@ grep -qF "<string>$APP_DIR/server/index.ts</string>" "$PLIST" 2>/dev/null && SER
 # The first-wait timestamp of an update deferred for a running agent session (below). Every path that installs or
 # leaves nothing pending clears it: a stale timestamp would make the next update's wait read as already over.
 WAIT_FILE="$HOME/.taskdesk/update-waiting"
+# An install that stopped halfway leaves the copy on the new commit while the old one still runs. This file is there
+# from before an install until it is done and holds the commit that was live: a run by hand installs again at once, the
+# job at most once an hour (like update-server.sh).
+UNFINISHED_FILE="$HOME/.taskdesk/update-unfinished"
+LIVE="$BEFORE"
+RETRY=0
+if [ -f "$UNFINISHED_FILE" ]; then
+  LIVE="$(cat "$UNFINISHED_FILE")"
+  if [ "$AUTO" = 0 ] || [ -n "$(find "$UNFINISHED_FILE" -mmin +60)" ]; then RETRY=1; fi
+fi
 
-if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ]; then
+if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ] && [ "$RETRY" = 0 ]; then
   [ "$AUTO" = 1 ] || echo "Already up to date ($(g rev-parse --short HEAD), channel $CHANNEL). FORCE=1 installs again anyway."
-  # Cua Driver's own updates do not wait for one of Taskdesk (at most once a day, scripts/cua-maintain.sh).
+  # Cua Driver's own updates do not wait for one of Dreamshift (at most once a day, scripts/cua-maintain.sh).
   [ -x "$APP_DIR/scripts/cua-maintain.sh" ] && "$APP_DIR/scripts/cua-maintain.sh" >/dev/null 2>&1 || true
   rm -f "$WAIT_FILE"
   progress latest
@@ -205,13 +217,20 @@ if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
   # with server changes waits for a moment without one, at most WAIT_MAX seconds since it first waited.
   WAIT_MAX="${TASKDESK_UPDATE_WAIT:-600}"
   # Server code includes the web/ and kit/ files the service imports; when that list cannot be made it counts as changed.
-  if ! td_service_same g "$APP_DIR" "$BEFORE" "$NEW" server electron/server.cjs package.json pnpm-lock.yaml; then
+  if ! td_service_same g "$APP_DIR" "$LIVE" "$NEW" server electron/server.cjs package.json pnpm-lock.yaml; then
     SVC_PID="$(launchctl list 2>/dev/null | awk -v l="$LABEL" '$3 == l { print $1 }')"
-    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && pgrep -a -P "$SVC_PID" -f '(^|/)claude ' >/dev/null 2>&1; then
+    # A chat whose agent works (busy or working in tasks.json, as store.ts agentWorks), whatever its engine: Codex,
+    # Antigravity and the ACP agents run under names of their own (or as node with a script), Dreamshift's own agent loop
+    # inside the service. The chat that runs this script does not count (as in update-server.sh).
+    WORKING="$("${NODE:-node}" -e 'const [f, self] = process.argv.slice(1); const t = JSON.parse(require("fs").readFileSync(f, "utf8"))
+      console.log(Array.isArray(t) ? t.filter((x) => x && x.id !== self && (x.busy === true || x.status === "working")).length : 0)' \
+      "$HOME/.taskdesk/tasks.json" "${TASKDESK_TASK:-}" 2>/dev/null || echo 0)"
+    case "$WORKING" in '' | *[!0-9]*) WORKING=0 ;; esac
+    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && [ "$WORKING" -gt 0 ]; then
       SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
       case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; printf '%s\n' "$SINCE" > "$WAIT_FILE" ;; esac
       if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
-        say "update to $(g rev-parse --short "$NEW") waits: it restarts the service and an agent session is running"
+        say "update to $(g rev-parse --short "$NEW") waits: it restarts the service and an agent works in $WORKING chat(s)"
         exit 0
       fi
       say "update to $(g rev-parse --short "$NEW") waited $(( WAIT_MAX / 60 )) min: restarting now (the sessions resume)"
@@ -223,7 +242,9 @@ rm -f "$WAIT_FILE"
 
 g checkout --quiet --detach "$NEW"
 rm -f "$HOME/.taskdesk/install-here"   # back to the copy (a checkout run with TASKDESK_INSTALL_HERE=1 is left)
-say "Updating $(git -C "$APP_DIR" rev-parse --short "$BEFORE") → $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL)"
+say "Updating $(git -C "$APP_DIR" rev-parse --short "$LIVE") → $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL)"
 progress installing
+printf '%s\n' "$LIVE" > "$UNFINISHED_FILE"
 TASKDESK_INSTALL_HERE=1 "$APP_DIR/scripts/install.sh"
+rm -f "$UNFINISHED_FILE"
 progress ready

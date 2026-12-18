@@ -89,7 +89,7 @@ async function runtime(arch) {
 
 // AppRun: starts the app. Chromium's sandbox needs unprivileged user namespaces (an AppImage cannot carry a setuid
 // helper); where the system forbids them (Ubuntu 24.04+ AppArmor, Debian's sysctl) the app starts without it. It
-// only shows the person's own Taskdesk server; links open in Chrome.
+// only shows the person's own Dreamshift server; links open in Chrome.
 const APPRUN = `#!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
 NOSANDBOX=""
@@ -175,16 +175,16 @@ export function deb({ app, outRoot, icon, version, arch = process.arch }) {
     `Package: taskdesk
 Version: ${version}
 Architecture: ${names.deb}
-Maintainer: Taskdesk contributors <noreply@github.com>
+Maintainer: Dreamshift contributors <noreply@github.com>
 Installed-Size: ${size}
 Depends: ${DEB_DEPENDS}
 Recommends: google-chrome-stable | chromium | chromium-browser
 Section: devel
 Priority: optional
 Homepage: https://github.com/taskdeskdev/taskdesk
-Description: Taskdesk desktop app
- The desktop app of Taskdesk: background Claude Code agents that work until
- they are done or need you. It shows your Taskdesk server in a window.
+Description: Dreamshift desktop app (formerly Taskdesk)
+ The desktop app of Dreamshift: background Claude Code agents that work until
+ they are done or need you. It shows your Dreamshift server in a window.
 `,
   );
   // The sources file is the person's to change (dpkg asks before it replaces a changed one); the key is not.
@@ -219,15 +219,15 @@ export function rpm({ app, outRoot, icon, version, arch = process.arch }) {
 Name: taskdesk
 Version: ${version}
 Release: 1
-Summary: Taskdesk desktop app
+Summary: Dreamshift desktop app (formerly Taskdesk)
 License: MIT
 URL: https://github.com/taskdeskdev/taskdesk
 AutoReqProv: no
 Requires: ${RPM_REQUIRES}
 
 %description
-The desktop app of Taskdesk: background Claude Code agents that work until they are done or need you. It shows your
-Taskdesk server in a window.
+The desktop app of Dreamshift: background Claude Code agents that work until they are done or need you. It shows your
+Dreamshift server in a window.
 
 %install
 mkdir -p %{buildroot}

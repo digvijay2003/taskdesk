@@ -118,6 +118,7 @@ fun ConnectorsScreen(
     // GitHub's own sign-in (git, gh and the github connector): signed in on the server (null: not known yet), and a
     // sign-in with a code while it runs (its id, then the code and GitHub's page).
     var github by remember { mutableStateOf<Boolean?>(null) }
+    var githubChecked by remember { mutableStateOf(false) }
     var githubCode by remember { mutableStateOf<Pair<String, dev.taskdesk.mobile.api.GithubDevice?>?>(null) }
     // A Microsoft account's sign-in with a code (POST /api/logins/device): whose, its id, and the code once it is there.
     // The connector whose Remove waits for its confirmation.
@@ -136,7 +137,10 @@ fun ConnectorsScreen(
             .onFailure { error = it.message }
     }
     LaunchedEffect(Unit) { load() }
-    LaunchedEffect(Unit) { github = runCatching { api.githubSignedIn() }.getOrNull() }
+    LaunchedEffect(Unit) {
+        github = runCatching { api.githubSignedIn() }.getOrNull()
+        githubChecked = true
+    }
     // Back from a sign-in page: how it went, and the new state.
     LaunchedEffect(loginReturn) {
         val r = loginReturn ?: return@LaunchedEffect
@@ -215,7 +219,7 @@ fun ConnectorsScreen(
     }
 
     // Connect a service, as the web's: a browser login or a service without sign-in is added at once, then what it
-    // still needs follows (the key field, or the sign-in); the rest a Taskdesk task does with you.
+    // still needs follows (the key field, or the sign-in); the rest a Dreamshift task does with you.
     fun connect(e: LoginCatalogItem) = scope.launch {
         // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
         if (e.id == "github") { githubSignIn(); return@launch }
@@ -344,7 +348,8 @@ fun ConnectorsScreen(
         Page(tr(SettingsTree.Connectors.KEYS), { keysOpen = false }) {
             note?.let { n -> item { NoteRow(n) } }
             val pg = page
-            if (pg == null || pg.secrets.isEmpty()) item { Foot(tr("No keys yet.")) }
+            if (pg == null && error == null) item { SkeletonRows(3, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.VALUE) }
+            else if (pg == null || pg.secrets.isEmpty()) item { Foot(tr("No keys yet.")) }
             else {
                 item {
                     Panel {
@@ -369,7 +374,7 @@ fun ConnectorsScreen(
         val pg = page
         when {
             pg == null -> if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.CHEVRON) }
-            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")) }
+            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Dreamshift uses the computer's own sign-ins.")) }
             else -> {
                 // Needs you (the spec's blocks: Needs you, Connected, Connect a service): what does not work now, each with
                 // the one button that fixes it. Shown only while something needs you, as on the web.
@@ -400,7 +405,7 @@ fun ConnectorsScreen(
                         if (ok.isEmpty()) Text(tr("None yet"), color = p.inkFaint)
                         ok.forEachIndexed { i, c ->
                             if (i > 0) HorizontalDivider(color = p.line)
-                            ConnectorRow(c, pg, busy == c.name, offline, ago, ::run)
+                            ConnectorRow(c, pg, busy == c.name, offline, ago, ::run, onLevel = { l -> setLevel(c, l) }, onGithub = onGithub)
                         }
                         if (ok.isNotEmpty()) HorizontalDivider(color = p.line)
                         Row(Modifier.fillMaxWidth().clickable { keysOpen = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -427,7 +432,8 @@ fun ConnectorsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("GitHub", color = p.ink, fontWeight = FontWeight.SemiBold) // i18n-ignore: a name
-                                Text(when (github) { true -> tr("Signed in"); false -> tr("Not signed in"); null -> "" }, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                                if (github == null && !githubChecked) Skeleton(width = 72.dp, height = 12.dp)
+                                else Text(when (github) { true -> tr("Signed in"); false -> tr("Not signed in"); null -> "" }, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                             }
                             when {
                                 busy == "github" -> BusyMark()
@@ -450,8 +456,10 @@ fun ConnectorsScreen(
                                         Text(e.title, color = p.ink, fontWeight = FontWeight.SemiBold)
                                         Text(tr(e.about), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                                     }
+                                    // How it signs in, as the Connectors list's access column shows it (web ConnectorCatalog.tsx HOW_ICON).
+                                    ConnectorRules.how(e.how)?.let { h -> IconCell(h.tip, LineIcons.named(h.icon)) }
                                     when {
-                                        e.connected != null -> Text(tr("Connected"), color = p.live, style = MaterialTheme.typography.bodySmall)
+                                        e.connected != null -> Badge(tr("Connected"), BadgeTone.ok)
                                         busy == "connect:" + e.id -> BusyMark()
                                         else -> TextButton(onClick = { connect(e) }, enabled = !offline && busy == null) { Text(tr("Connect"), fontWeight = FontWeight.SemiBold) }
                                     }
@@ -459,7 +467,7 @@ fun ConnectorsScreen(
                             }
                         }
                     }
-                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk chat connects with you.")) }
+                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Dreamshift chat connects with you.")) }
                 }
                 // Search all connectors (GET /api/connectors/search: every catalog), or paste a connector's URL.
                 item { Head(tr("Search all connectors")) }
@@ -493,7 +501,7 @@ fun ConnectorsScreen(
                         }
                     }
                 }
-                item { Foot(tr("Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry.")) }
+                item { Foot(tr("Every connector in Dreamshift's list, Anthropic's directory and the MCP Registry.")) }
             }
         }
         // The phone's own blocks at the page's end (the spec: approvals happen on the phone).
@@ -570,35 +578,56 @@ fun ConnectorsScreen(
     }
 }
 
+/**
+ * A connector's row (web/Logins.tsx connectorRow): a dot, the name and its account's email (what broke in red instead),
+ * then the icon columns how it gets in · its state · extras (GitHub's repositories, a key at another level) and its level
+ * (a menu that spells the levels out); the one fix as a button while it is broken; the rest in ⋮.
+ */
 @Composable
-private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, offline: Boolean, ago: (String) -> String, run: (Action) -> Unit) {
-    val p = LocalPalette.current
+private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, offline: Boolean, ago: (String) -> String, run: (Action) -> Unit, onLevel: (String) -> Unit, onGithub: (() -> Unit)?) {
     val bad = ConnectorRules.isBad(c, page)
     val base = ConnectorRules.rowActions(c, page)
-    val actions = base.copy(menu = base.menu + ConnectorRules.moreActions(c))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(if (bad) DotTone.bad else DotTone.ok)
-        Column(Modifier.weight(1f)) {
-            Text(c.name, color = p.ink, fontWeight = FontWeight.Medium)
-            Text(ConnectorRules.sub(c, page, ago), style = MaterialTheme.typography.bodySmall, color = if (bad) p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (busy) BusyMark()
+    // The level is the row's own button now; the one clear action is a button only while the row is broken (web: the fix).
+    val more = ConnectorRules.moreActions(c).filter { it !is Action.Level }
+    val primary = base.primary?.takeIf { bad }
+    val menu = listOfNotNull(base.primary?.takeIf { !bad }) + base.menu + more
+    val level = c.levelNow
+    val sub = if (bad) ConnectorRules.sub(c, page, ago) else c.email
+    CellRow(c.name, sub = sub, bad = bad, lead = { Dot(if (level == "never") DotTone.muted else if (bad) DotTone.bad else DotTone.ok) }) {
+        val access = ConnectorRules.access(c)
+        IconCell(access.tip, LineIcons.named(access.icon))
+        if (busy) Box(Modifier.size(Cell.SIZE), contentAlignment = Alignment.Center) { ShimmerMark(size = 16.dp) }
         else {
-            actions.primary?.let { a ->
-                TextButton(onClick = { run(a) }, enabled = !offline) { Text(a.label, fontWeight = FontWeight.SemiBold, color = if (bad) p.ink else p.inkMuted) }
-            }
-            if (actions.menu.isNotEmpty()) {
-                var open by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { open = true }, enabled = !offline) { Icon(Icons.Filled.MoreVert, tr("More for {name}", "name" to c.name), tint = p.inkMuted) }
-                    DropdownMenu(open, { open = false }) {
-                        actions.menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { open = false; run(a) }) }
-                    }
+            val st = if (bad) null else ConnectorRules.status(c, page, ago) { iso -> dayOf(iso) }
+            IconCell(st?.tip, st?.let { LineIcons.named(it.icon) }, toneOf(st?.tone))
+        }
+        if (ConnectorRules.isGithub(c) && onGithub != null) Tip(tr("The GitHub App and the repositories agents may use")) {
+            IconButton(onClick = onGithub, modifier = Modifier.size(Cell.SIZE + 8.dp)) { Icon(LineIcons.Folder, tr("GitHub App and repositories"), Modifier.size(Cell.ICON), tint = LocalPalette.current.inkMuted) }
+        } else {
+            val ex = ConnectorRules.extra(c, page) { k -> page.secrets.firstOrNull { it.id == k }?.level }
+            IconCell(ex?.tip, ex?.let { LineIcons.named(it.icon) })
+        }
+        if (c.levelChoices.size > 1) LevelButton(level, c.levelChoices, enabled = !offline && !busy, off = { ConnectorRules.levelOff(c, it) }, onPick = onLevel)
+        else LevelCell(level, "${tr(ConnectorRules.levelText(level))} · ${tr(Levels.tip(level))}")
+        primary?.let { a -> TextButton(onClick = { run(a) }, enabled = !offline && !busy) { Text(a.label, fontWeight = FontWeight.SemiBold) } }
+        if (menu.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { open = true }, enabled = !offline && !busy, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.MoreVert, tr("More for {name}", "name" to c.name), tint = LocalPalette.current.inkMuted) }
+                DropdownMenu(open, { open = false }) {
+                    menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { open = false; run(a) }) }
                 }
             }
-        }
+        } else Spacer(Modifier.width(36.dp))
     }
 }
+
+private fun toneOf(t: String?): CellTone = when (t) { "bad" -> CellTone.BAD; "ok" -> CellTone.OK; else -> CellTone.NONE }
+
+/** "17 Dec" in the app's language (an account's sign-in ends on that day). */
+private fun dayOf(iso: String): String = runCatching {
+    java.time.format.DateTimeFormatter.ofPattern("d MMM", dev.taskdesk.mobile.I18n.locale).format(java.time.OffsetDateTime.parse(iso))
+}.getOrElse { iso.take(10) }
 
 /** A Microsoft account's sign-in: the code from the server (a copy line) and Microsoft's page, until it ends. */
 @Composable
@@ -620,7 +649,7 @@ private fun CodeSignInPanel(name: String, s: dev.taskdesk.mobile.api.CodeSignIn?
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, url) }) { Text(tr("Open Microsoft"), fontWeight = FontWeight.SemiBold) }
-                ShimmerText(tr("Waiting for Microsoft…"), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Finish signing in at Microsoft. Dreamshift continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
@@ -645,33 +674,37 @@ internal fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, s.url.ifEmpty { "https://github.com/login/device" }) }) { Text(tr("Open github.com/login/device"), fontWeight = FontWeight.SemiBold) }
-                ShimmerText(tr("Waiting for GitHub…"), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Finish signing in on GitHub. Dreamshift continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
 }
 
+/** A key in Keys and tokens (web Secrets.tsx row): its name, a red line only when it broke, then its check and its level as
+ *  icons (the words on a long press), and Replace key. */
 @Composable
 private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: Boolean, ago: (String) -> String, onReplace: () -> Unit) {
-    val p = LocalPalette.current
-    val bad = page.broken.any { it.id == "secret:${s.id}" }
+    val bad = page.broken.any { it.id == "secret:${s.id}" } || s.check?.ok == false
     val gateway = ConnectorRules.isGateway(s)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(if (bad) DotTone.bad else if (s.check?.ok == true) DotTone.ok else DotTone.muted)
-        Column(Modifier.weight(1f)) {
-            Text(s.label, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.ink)
-            Text(if (gateway) tr("Taskdesk's own key to your connectors") else ConnectorRules.sub(s, ago),
-                style = MaterialTheme.typography.bodySmall, color = if (bad) p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    CellRow(s.label, sub = if (gateway) tr("Dreamshift's own key to your connectors") else if (bad) ConnectorRules.sub(s, ago) else null, bad = bad && !gateway, mono = true) {
+        val ch = s.check
+        when {
+            bad -> IconCell(ConnectorRules.sub(s, ago), LineIcons.Warn, CellTone.BAD)
+            ch?.ok == true -> IconCell(tr("Works · {when}", "when" to ago(ch.at)), LineIcons.Check, CellTone.OK)
+            else -> IconCell(ConnectorRules.sub(s, ago), LineIcons.Clock)
         }
-        if (busy) BusyMark()
-        else if (!gateway) TextButton(onClick = onReplace, enabled = !offline) { Text(tr("Replace key"), fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
+        LevelCell(s.level)
+        if (busy) Box(Modifier.size(Cell.SIZE + 8.dp), contentAlignment = Alignment.Center) { ShimmerMark(size = 16.dp) }
+        else if (!gateway) Tip(tr("Replace key")) {
+            IconButton(onClick = onReplace, enabled = !offline, modifier = Modifier.size(Cell.SIZE + 8.dp)) { Icon(LineIcons.Pencil, tr("Replace key"), Modifier.size(Cell.ICON), tint = LocalPalette.current.inkMuted) }
+        } else Spacer(Modifier.width(Cell.SIZE + 8.dp))
     }
 }
 
 @Composable
 private fun StatusDot(tone: DotTone) {
     Dot(tone)
-    Spacer(Modifier.width(10.dp))
+    Spacer(Modifier.width(DOT_GAP))
 }
 
 @Composable

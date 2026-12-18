@@ -1,4 +1,4 @@
-// The kit inside a Taskdesk checkout never updates itself: Taskdesk's own update brings it.
+// The kit inside a Dreamshift checkout never updates itself: Dreamshift's own update brings it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -7,7 +7,7 @@ import path from 'node:path'
 
 process.env.TASKDESK_KIT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ck-in-td-'))
 
-test('the kit knows it is part of Taskdesk and leaves the update to it', async () => {
+test('the kit knows it is part of Dreamshift and leaves the update to it', async () => {
   const { update, TASKDESK_UPDATE } = await import('../lib/update.mjs')
   const lines = []
   const log = console.log
@@ -21,9 +21,9 @@ test('the kit knows it is part of Taskdesk and leaves the update to it', async (
   assert.deepEqual(lines, [TASKDESK_UPDATE])
 })
 
-test('doctor and status name Taskdesk as the update path, not the checkout\'s branch', async () => {
+test('doctor and status name Dreamshift as the update path, not the checkout\'s branch', async () => {
   const { versionLines, TASKDESK_UPDATE } = await import('../lib/update.mjs')
   const [version, updates] = versionLines()
-  assert.match(version, /^part of Taskdesk/)
+  assert.match(version, /^part of Dreamshift/)
   assert.equal(updates, TASKDESK_UPDATE)
 })

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Measures how long a phone on the Taskdesk network is cut off when it changes networks (Wi-Fi to mobile data and
+# Measures how long a phone on the Dreamshift network is cut off when it changes networks (Wi-Fi to mobile data and
 # back), for each way the app can react: none (the node is not told), inject (the app tells the running node,
 # meshclient.Node.NetworkChanged) and restart (stop and start the node, what the apps did before).
 #
-# Everything runs in network namespaces of its own: "hs" (Headscale, the relay, the Taskdesk server's node), "rt" (the
+# Everything runs in network namespaces of its own: "hs" (Headscale, the relay, the Dreamshift server's node), "rt" (the
 # internet with a carrier NAT) and "ph" (the phone). A network switch is what the server sees of one: the phone's
 # public address changes (10.77.0.11 "Wi-Fi" <-> 10.77.0.12 "mobile data"), the old one goes dead without a word, and
 # for a moment nothing gets through. The phone's own interface stays as it is, so the node notices nothing by itself,

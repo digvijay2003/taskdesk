@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Slash } from "./slash.ts";
 import { useT } from "./i18n.ts";
 
-/** A slash command picked or sent: App runs Taskdesk's own (a ⌘K command, the details panel, /clear). */
+/** A slash command picked or sent: App runs Dreamshift's own (a ⌘K command, the details panel, /clear). */
 export const SLASH_RUN = "taskdesk:slash-run";
 export type SlashRunDetail = { slash: Slash; args: string };
 

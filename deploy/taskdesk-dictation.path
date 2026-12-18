@@ -2,7 +2,7 @@
 # @DATA@/dictation/request (server/serverdictation.ts) and this starts deploy/taskdesk-dictation.service at once, which
 # reads the word and removes the file. Installed by scripts/install-server.sh.
 [Unit]
-Description=Taskdesk local speech to text asked for in the app
+Description=Dreamshift local speech to text asked for in the app
 
 [Path]
 PathExists=@DATA@/dictation/request

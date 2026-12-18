@@ -1,4 +1,4 @@
-// /api/macbrowser on the person's Mac (routes/browser.ts, caps.chromeLocal): the Taskdesk Chrome holds the person's
+// /api/macbrowser on the person's Mac (routes/browser.ts, caps.chromeLocal): the Dreamshift Chrome holds the person's
 // own sign-ins. Only the person uses it, never an agent, the same as the server-mode block above it. An agent that
 // could set the server and then press Send would carry a site's login cookies to an address it chose.
 import { test, before, after } from 'node:test';
@@ -40,7 +40,7 @@ after(() => {
 
 const post = (p: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-test('an agent cannot change where the Taskdesk Chrome sends logins', async () => {
+test('an agent cannot change where the Dreamshift Chrome sends logins', async () => {
   ctx = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
   assert.equal((await post('/api/macbrowser/settings', { server: 'https://own.example' })).status, 200);
   ctx = agentCtx;
@@ -49,7 +49,7 @@ test('an agent cannot change where the Taskdesk Chrome sends logins', async () =
   assert.equal(mb.getConf().server, 'https://own.example', 'the agent changed the send target');
 });
 
-test('an agent cannot send, share, open or read the Taskdesk Chrome', async () => {
+test('an agent cannot send, share, open or read the Dreamshift Chrome', async () => {
   ctx = agentCtx;
   for (const [m, p, body] of [
     ['POST', '/api/macbrowser/send', { site: 'mail.example' }],

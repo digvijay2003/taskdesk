@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// Light, dark or the system's look (Settings › App › Appearance; this device).
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    static let key = "taskdesk.appTheme"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 /// The look of the Mac app (web/styles.css): warm neutrals, black primary, green only for live, red only for errors.
 enum Palette {
     static let bg = Color(hex: 0xFAFAFA, dark: 0x0C0C0E)
@@ -27,6 +46,12 @@ enum Palette {
     static let prioritySoft = Color(hex: 0xFEF3C7, dark: 0x2E2412)
     /// Something needs a look but is not broken (Notice warn, Dot warn, Progress warn): the web's warn.
     static let warn = Color(hex: 0xB45309, dark: 0xF59E0B)
+    /// The dark pill of a toast (the web's --pill-bg, the same in both modes): the task list's flash with Undo and Next.
+    static let pillBg = Color(hex: 0x1C1917, dark: 0x1C1917)
+    /// The status marks of to-dos and issues (web --st-*): in progress amber, in review blue, done green.
+    static let stProgress = Color(hex: 0xB45309, dark: 0xF59E0B)
+    static let stReview = Color(hex: 0x2563EB, dark: 0x60A5FA)
+    static let stDone = Color(hex: 0x16A34A, dark: 0x4ADE80)
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
     static let swipe = Color(hex: 0x09090B, dark: 0x52525B)
     static let swipeQuiet = Color(hex: 0x52525B, dark: 0x3F3F46)
@@ -81,7 +106,7 @@ struct CardHead: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+            Image(systemName: icon).font(.caption2.weight(.bold))
                 .frame(width: 22, height: 22)
                 .background(strong ? Palette.ink : Palette.surfaceStrong, in: Circle())
                 .foregroundStyle(strong ? Palette.onInk : Palette.inkMuted)
@@ -107,14 +132,8 @@ struct DockFoldButton: View {
 
     var body: some View {
         if let fold {
-            Button(action: fold) {
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.inkMuted)
-                    .frame(width: 30, height: 26)
-                    .background(Palette.surfaceStrong, in: Capsule())
-                    .contentShape(Rectangle().inset(by: -8))
-            }
-            .buttonStyle(.plain)
+            Button(action: fold) { Image(systemName: "chevron.down") }
+            .buttonStyle(IconButtonStyle(filled: true))
             .accessibilityLabel(tr("Fold the card away"))
         }
     }
@@ -226,14 +245,7 @@ struct LinkChips: View {
                 ForEach(links, id: \.self) { l in
                     if let u = URL(string: l.url) {
                         Link(destination: u) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "link").font(.caption2).foregroundStyle(Palette.inkMuted)
-                                Text(l.label).font(.footnote).lineLimit(1)
-                            }
-                            .padding(.horizontal, 10).frame(height: 28)
-                            .background(Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                            .foregroundStyle(Palette.ink)
+                            ChipText(text: l.label, lead: .icon("link")).chipLook(size: .sm)
                         }
                         .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }
@@ -354,24 +366,10 @@ struct OfflineNote: View {
     }
 }
 
-/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
-/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
-/// Settings › Environments. Remove with the Tailscale code (TAS-298).
-struct TailscaleNote: View {
-    var text: String
-    var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.footnote).foregroundStyle(Palette.inkMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
 /// When an old list is from: the time today ("01:24"), else the day and time ("Tue 01:24").
 func listTime(_ d: Date, now: Date = Date()) -> String {
     let f = DateFormatter()
-    f.locale = Locale(identifier: L10n.shared.lang == .de ? "de_DE" : "en_GB")
+    f.locale = L10n.shared.locale
     f.setLocalizedDateFormatFromTemplate(Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm")
     return f.string(from: d)
 }

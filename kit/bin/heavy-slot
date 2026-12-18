@@ -5,11 +5,11 @@
 #   . /opt/taskdesk/kit/bin/heavy-slot <slots> <max-wait-seconds> <label> && { <command>
 #   }; rc=$?; td_heavy_release; (exit $rc)
 #
-# Taskdesk's Bash hook (server/heavy.ts) writes that around a heavy command by itself; an agent never types it.
+# Dreamshift's Bash hook (server/heavy.ts) writes that around a heavy command by itself; an agent never types it.
 # A slot is an flock on <dir>/slot.<n>. td_heavy_release unlocks it even if a background process inherited the
 # descriptor. If the shell exits without releasing it, the lock lasts until the last copy closes.
 # While the shell waits it writes wait.<pid>, while it holds a slot run.<pid> (one line: task, since, label),
-# so Taskdesk can show "Waiting for a heavy-job slot".
+# so Dreamshift can show "Waiting for a heavy-job slot".
 # Several people's Linux users share the folder, so nothing here may follow a file another user planted: the folder
 # is sticky (1777) and root makes the slot files (install-server.sh, tmpfiles.d); a slot file is only opened for
 # reading (flock needs no more) and only when it is a plain file, never a symlink; a marker is written only as a new
@@ -88,7 +88,7 @@ td_heavy_acquire() {
   local start=$SECONDS
   td_heavy_mark wait
   {
-    echo "Taskdesk: all $td_heavy_slots heavy-job slots of this server are in use, so \"$td_heavy_label\" waits for one (at most ${td_heavy_wait}s). Running now:"
+    echo "Dreamshift: all $td_heavy_slots heavy-job slots of this server are in use, so \"$td_heavy_label\" waits for one (at most ${td_heavy_wait}s). Running now:"
     td_heavy_holders
   } >&2
   while [ $((SECONDS - start)) -lt "$td_heavy_wait" ]; do
@@ -96,12 +96,12 @@ td_heavy_acquire() {
     if td_heavy_try; then
       rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
       td_heavy_mark run
-      echo "Taskdesk: got a heavy-job slot after $((SECONDS - start))s." >&2
+      echo "Dreamshift: got a heavy-job slot after $((SECONDS - start))s." >&2
       return 0
     fi
   done
   rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
-  echo "Taskdesk: no heavy-job slot became free within ${td_heavy_wait}s, so \"$td_heavy_label\" did not run. Do other work and run it again later (or with run_in_background)." >&2
+  echo "Dreamshift: no heavy-job slot became free within ${td_heavy_wait}s, so \"$td_heavy_label\" did not run. Do other work and run it again later (or with run_in_background)." >&2
   return 75
 }
 

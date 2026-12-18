@@ -1,5 +1,5 @@
-// Settings › Memory (⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
-// model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
+// Settings › Memory (⌘K "Memory"): the person's Dreamshift memory (server/memory.ts, docs/memory.md), one store every
+// model shares. The mode (Dreamshift memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
 import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,14 +9,14 @@ import { isTyping } from "./typing.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty, Segmented, Select, Badge, Button, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
+import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
-  ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
-  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"],
+  ["taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
+  ["native", "Each model its own", "Each agent keeps its own memory, if it has one; Dreamshift adds none"],
   ["off", "Off", "No memory: agents start every chat without notes"],
 ];
 const TYPES: MemoryType[] = ["user", "feedback", "project", "reference"];
@@ -144,7 +144,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </Button>
       </SetTitle>
       <SetGroup>
-        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk.")}>
+        <SetRow label={tr("How agents remember")} tip={tr("Dreamshift memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Dreamshift.")}>
           <Select
             className="mem-mode"
             ariaLabel={tr("How agents remember")}
@@ -269,15 +269,18 @@ function NoteRow({ note, query, open, onToggle, onForget, onSaved, flash }: { no
   const tr = useT();
   const [full, setFull] = useState<MemoryNote | null>(null);
   const [editing, setEditing] = useState(false);
+  // An opened note whose text is still on its way shimmers instead of opening empty; a failed read ends that.
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!open) {
       setEditing(false);
       return;
     }
+    setFailed(false);
     api
       .memoryNote(note.name)
       .then(setFull)
-      .catch((e) => flash((e as Error).message));
+      .catch((e) => (setFailed(true), flash((e as Error).message)));
   }, [open, note.name, note.mtimeMs]);
   return (
     <Collapsible className={`mem-note ${open ? "open" : ""}`} open={open} onOpenChange={onToggle}>
@@ -292,6 +295,14 @@ function NoteRow({ note, query, open, onToggle, onForget, onSaved, flash }: { no
         <span className="muted mem-date" title={note.updated ?? new Date(note.mtimeMs).toISOString().slice(0, 10)}>{shortDay(noteDay(note))}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
+      {!full && !failed && (
+        <div className="mem-body" role="status" aria-busy="true" aria-label={tr("Loading…")}>
+          <div className="sk-list">
+            <Skeleton className="sk-title sk-w-6" />
+            <Skeleton className="sk-title sk-w-4" />
+          </div>
+        </div>
+      )}
       {full && !editing && (
         <div className="mem-body">
           <pre>{full.body}</pre>

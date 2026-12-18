@@ -1,7 +1,7 @@
 import Foundation
 
 /// The join with a computer's join code (docs/phone-setup.md "The join with a computer's code"): the phone joins the
-/// server's Taskdesk network with the code (its target is the web UI, `<name>:80`, where the network names the person)
+/// server's Dreamshift network with the code (its target is the web UI, `<name>:80`, where the network names the person)
 /// and asks for its own phone-listener token there (`POST /api/mobile/token`, `phoneTokenReply` in server/mobile.ts).
 /// Store.join then pairs with `{token, target}`, the phone listener on the network.
 enum PhoneJoin {

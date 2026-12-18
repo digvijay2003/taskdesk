@@ -1,6 +1,6 @@
 // Settings › Connectors › GitHub (the GitHub row's detail, `#/settings/connector-github`; the old Settings › GitHub
 // address opens it until 2027-06-30, web/route.ts): the one GitHub sign-in of the person's agents (git, gh and the github connector) and which GitHub
-// App it goes through: Taskdesk Agents by default, or the person's own app for self-hosting (slug + client ID, device
+// App it goes through: Dreamshift Agents by default, or the person's own app for self-hosting (slug + client ID, device
 // flow on, no secret; `GET`/`POST /api/github/app`, kit/lib/github.mjs; docs/github-app.md). The slug and client ID are
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
 // GitHub, so the page says so and offers the sign-in again. Sign out (`POST /api/github/logout`, the person's own click,
@@ -82,7 +82,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
       }
       setSignedOut(!!r.signedOut);
       if (r.signedOut) setLogin(null);
-      flash(r.own ? tr("Uses your GitHub App {slug} now", { slug: r.slug }) : tr("Uses Taskdesk Agents now"));
+      flash(r.own ? tr("Uses your GitHub App {slug} now", { slug: r.slug }) : tr("Uses Dreamshift Agents now"));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -144,7 +144,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           )}
         </SetRow>
         <SetRow label={tr("GitHub App")} tip={tr("The app your GitHub sign-in goes through. Its token reaches only the repositories you install it on.")}>
-          {app ? <span className="muted">{app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents"}</span> : <Skeleton className="set-skel-val" />}{/* i18n-ignore: the app's name */}
+          {app ? <span className="muted">{app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Dreamshift Agents"}</span> : <Skeleton className="set-skel-val" />}{/* i18n-ignore: the app's name */}
         </SetRow>
         <SetRow label={tr("Repositories")} tip={tr("Pick the repositories agents may code in, on GitHub")}>
           <Button size="sm" disabled={!app} onClick={() => app && window.open(app.installUrl, "_blank", "noopener")}>
@@ -153,7 +153,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
         </SetRow>
       </SetGroup>
       <SetAdvanced title={tr("Use your own GitHub App")}>
-        <SetRow label={tr("Your own GitHub App")} tip={tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately.")}>
+        <SetRow label={tr("Your own GitHub App")} tip={tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Dreamshift Agents. Whoever owns an app can see where it is installed, so with Dreamshift Agents the Dreamshift team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Dreamshift Agents; with your own app, send them privately.")}>
           <Button size="sm" variant="ghost" onClick={() => window.open(GITHUB_APP_DOCS, "_blank", "noopener")}>
             {tr("How to set one up")}
           </Button>
@@ -190,9 +190,9 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           </Button>
         </SetRow>
         {app?.own && (
-          <SetRow label={tr("Back to Taskdesk Agents")}>
+          <SetRow label={tr("Back to Dreamshift Agents")}>
             <Button size="sm" disabled={busy} onClick={() => void save(null)}>
-              {tr("Use Taskdesk Agents")}
+              {tr("Use Dreamshift Agents")}
             </Button>
           </SetRow>
         )}

@@ -1,14 +1,18 @@
-// Taskdesk desktop app (macOS, Windows, Linux): a window that shows the Taskdesk service.
-// Links and sign-ins open in the person's default browser (`openInBrowser`). The Mac and Linux apps carry the Taskdesk
+// Dreamshift desktop app (macOS, Windows, Linux): a window that shows the Dreamshift service.
+// Links and sign-ins open in the person's default browser (`openInBrowser`). The Mac and Linux apps carry the Dreamshift
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
-// start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
+// start page. Windows has no local service and no AppleScript: the app shows a Dreamshift server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
 // If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
 if (process.platform === 'win32') updater.repairMissingShortcuts(app);
+// TASKDESK_* and DREAMSHIFT_* hold the same values before the desktop modules read them (the product is being renamed;
+// envalias.cjs, a copy of kit/lib/envalias.cjs, says which value wins). The service it starts gets both. After the
+// installer hooks above, which must load nothing else.
+require('./envalias.cjs').mirrorEnv();
 
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -20,7 +24,7 @@ const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
-const { mainWindowOptions, showMainWindow, windowBackground } = require('./window.cjs');
+const { mainWindowOptions, showMainWindow, windowBackground, markFullScreen } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
@@ -28,6 +32,8 @@ const install = require('./install.cjs');
 const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
 const { externalAllowed } = require('./links.cjs');
+const deeplink = require('./deeplink.cjs');
+const brand = require('./brand.cjs');
 // The channel a server this app sets up installs and follows (#1104): the app's own, also on a new install before its
 // first update check (asked at the start, nothing written).
 const ownChannel = updater.ownChannel({ pointer: updater.releaseSource({ fetch: (u, o) => net.fetch(u, o) }).pointer, current: app.getVersion() });
@@ -57,7 +63,7 @@ const cloudPage = require('./cloudpage.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
 const i18n = require('./i18n.cjs');
 const L = i18n.t;
-// The version a person sees (About, Settings): Taskdesk's X.Y.Z and the build, never the updaters' number (appversion.cjs).
+// The version a person sees (About, Settings): Dreamshift's X.Y.Z and the build, never the updaters' number (appversion.cjs).
 const appVersion = require('./appversion.cjs');
 
 const MAC = process.platform === 'darwin';
@@ -100,7 +106,13 @@ function taskbarDetails(w) {
   }
 }
 
+// The internal name stays "Taskdesk" after the rename to Dreamshift: Electron names the userData folder after it
+// (~/Library/Application Support/Taskdesk, %APPDATA%\Taskdesk, ~/.config/Taskdesk: server.json, prefs, setup, the
+// network's node state) and safeStorage its key ("Taskdesk Safe Storage" in the macOS Keychain, cloud token, device
+// key). The name a person reads is "Dreamshift" (menus, About, window titles, CFBundleDisplayName). userData is pinned
+// too, so nothing that sets the name later can move it; a start with --user-data-dir (the smoke test) keeps its own.
 app.setName('Taskdesk');
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Taskdesk'));
 // Keep Chromium's network service off raw LAN DNS on macOS so every lookup goes through mDNSResponder (#1370).
 netcheck.disableAsyncDns(app.commandLine);
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
@@ -114,10 +126,10 @@ if (SERVER_ARG) {
   }
 }
 const URL = server.resolve({ file: SERVER_FILE });
-// The Taskdesk network (mesh.cjs, docs/mesh.md): a server joined with an invite link, reached through the app's own helper
-// instead of Tailscale. URL is then the helper's proxy on this computer. TASKDESK_URL (development) wins.
+// The Dreamshift network (mesh.cjs, docs/mesh.md): a server joined with an invite link, reached through the app's own helper
+// (the one way to a server). URL is then the helper's proxy on this computer. TASKDESK_URL (development) wins.
 const MESH = process.env.TASKDESK_URL ? null : server.readMesh(SERVER_FILE);
-// The Taskdesk service this app carries (macOS, Linux; localservice.cjs, scripts/desktop-service.mjs), null in a build
+// The Dreamshift service this app carries (macOS, Linux; localservice.cjs, scripts/desktop-service.mjs), null in a build
 // without it (Windows, `pnpm app`, install.sh's Mac app). TASKDESK_LOCAL_SERVICE=0 leaves it off.
 const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.bundleOf(process.resourcesPath);
 // No server set (the address is this computer's): the app starts its own service and shows it. The Mac runs it also
@@ -149,10 +161,10 @@ let local = null;
 // The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
 // and the kit's commands on every platform (kit/lib/meshlive.mjs) read it.
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
-// The Mac's own Taskdesk service while the main window shows a server (null: the app shows it, or not a Mac): it runs in
+// The Mac's own Dreamshift service while the main window shows a server (null: the app shows it, or not a Mac): it runs in
 // the background and carries the Mac's link to the server (server/macagent.ts). Elsewhere the link runs inside the app.
 const LOCAL_BESIDE = MAC ? server.localBeside(URL, !!MESH) : null;
-// Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
+// Not on a Dreamshift network (any more): a proxy file left from before (a relaunch ends the helper without its exit
 // event) must not make this computer's service or the kit look for a proxy that is gone.
 if (!MESH) mesh.removeLive(MESH_LIVE);
 // App preferences of this Mac.
@@ -178,6 +190,35 @@ function setPref(key, value) {
 // The menus, dialogs and start pages follow the language the page uses (web/i18n.ts tells it through preload's
 // setLanguage); kept in prefs.json so the start page before the server answers speaks it too.
 i18n.setLang(readPrefs().lang);
+// v0.6.0 rebrand reveal: existing installs keep Taskdesk icon/title until the in-app reveal completes, then switch to
+// Dreamshift and persist brandRevealed in prefs.json. Fresh installs start directly as Dreamshift.
+const APP_ROOT = path.join(__dirname, '..');
+const HAS_EXISTING_STATE = fs.existsSync(PREFS_FILE) || fs.existsSync(path.join(app.getPath('userData'), 'server.json')) || fs.existsSync(path.join(os.homedir(), '.taskdesk', 'settings.json'));
+let currentBrand = brand.initialDesktopBrand({ prefs: readPrefs(), hasExistingState: HAS_EXISTING_STATE });
+function applyDesktopBrand(next, persist = false) {
+  const b = brand.brandOf(next);
+  const changed = b !== currentBrand;
+  currentBrand = b;
+  if (persist && b === 'dreamshift' && readPrefs().brandRevealed !== true) setPref('brandRevealed', true);
+  const iconFile = brand.brandIconPath(APP_ROOT, b, process.platform);
+  const title = brand.brandTitle(b);
+  try {
+    if (fs.existsSync(iconFile)) {
+      const img = nativeImage.createFromPath(iconFile);
+      if (!img.isEmpty()) {
+        if (MAC && app.dock) app.dock.setIcon(img);
+        if (!MAC && win && !win.isDestroyed()) win.setIcon(img);
+      }
+    }
+  } catch (err) {
+    console.log('[brand] icon switch failed:', err?.message || err);
+  }
+  try {
+    const opts = appVersion.aboutOptions(appVersion.readShown(app));
+    app.setAboutPanelOptions({ ...opts, applicationName: title, ...(fs.existsSync(iconFile) ? { iconPath: iconFile } : {}) });
+  } catch {}
+  if (changed) menu();
+}
 const { installFrontGuard } = require('./frontguard.cjs');
 let win = null;
 let guardAutoRaise;
@@ -230,9 +271,10 @@ function openInBrowser(url) {
 }
 
 // Local browser (artifacts): the page shows claude.ai artifacts in a <webview> with its own persistent session.
-// Only claude.ai pages, pages on this computer (localhost, 127.0.0.1), on the tailnet (*.ts.net) and the Taskdesk
-// network's share links on the app's own proxy (`http://<id>.share.localhost:<port>`) may load there, without Node and
-// without a preload. The same rule as PREVIEW_OK in web/links.ts (web/netlinks.test.ts checks it).
+// Only claude.ai pages, pages on this computer (localhost, 127.0.0.1), *.ts.net pages (old chats' links, which on the
+// Dreamshift network count as the server's, web/netlinks.ts) and the Dreamshift network's share links on the app's own
+// proxy (`http://<id>.share.localhost:<port>`) may load there, without Node and without a preload. The same rule as
+// PREVIEW_OK in web/links.ts (web/netlinks.test.ts checks it).
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
@@ -246,7 +288,7 @@ const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|apple
 
 function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
-  const ua = app.userAgentFallback.replace(/\s(Electron|Taskdesk|taskdesk)\/\S+/g, '');
+  const ua = app.userAgentFallback.replace(/\s(Electron|Dreamshift|taskdesk)\/\S+/g, '');
   session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
   // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
   // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
@@ -260,7 +302,7 @@ function setupArtifactSession() {
 }
 
 // The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
-// Only the Taskdesk page itself may ask, never a webview or another page.
+// Only the Dreamshift page itself may ask, never a webview or another page.
 const ORIGIN = new globalThis.URL(URL).origin;
 function sameOrigin(url) {
   try {
@@ -290,11 +332,11 @@ ipcMain.handle('claude-session:import', async (e, dir) => {
   }
 });
 
-// Whether Taskdesk is the app in front. app.isActive() exists only on macOS (elsewhere it is undefined and calling it
+// Whether Dreamshift is the app in front. app.isActive() exists only on macOS (elsewhere it is undefined and calling it
 // threw in the main process on Windows); there a focused window of ours means the same.
 const appActive = () => (MAC ? app.isActive() : BrowserWindow.getFocusedWindow() != null);
 
-// A click into a window of an inactive Taskdesk (preload.cjs): bring the app forward with it.
+// A click into a window of an inactive Dreamshift (preload.cjs): bring the app forward with it.
 ipcMain.on('window:clicked', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w.isDestroyed() || appActive()) return;
@@ -390,14 +432,13 @@ ipcMain.handle('approval:open', async (e, raw) => {
   const script = approval.frontScript(url);
   const stale = approval.closeScript(url, { exact: true });
   if (stale) await osa(stale);
-  warnSecureDns(url);
   // Chrome's own program, not `open -na`: a second launch hands the window to the running Chrome; `open -na` while
   // Chrome ran gave a "Something went wrong" window instead of the page on some Macs.
   if (!spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
     await shell.openExternal(url);
     return true;
   }
-  // Chrome opens it behind the Taskdesk window: raise it once it is there (Chrome may take a moment to start).
+  // Chrome opens it behind the Dreamshift window: raise it once it is there (Chrome may take a moment to start).
   for (let i = 0; script && i < 20; i++) {
     await new Promise((r) => setTimeout(r, 250));
     if ((await osa(script)) === 'true') break;
@@ -412,7 +453,7 @@ ipcMain.handle('approval:close', async (e, raw) => {
   if (!script || !platform.findChrome()) return false;
   return (await osa(script)) !== null;
 });
-// A connector's sign-in on a server reached through its Taskdesk network: the browser cannot open the server's name
+// A connector's sign-in on a server reached through its Dreamshift network: the browser cannot open the server's name
 // there, so this app receives the provider's answer on a one-shot loopback listener (oauthcallback.cjs) and hands it to
 // the server over the network. Null without the network: the browser comes back to the server's own name then.
 let oauthWait = null;
@@ -468,22 +509,6 @@ ipcMain.handle('oauth-callback:cancel', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   stopOauthWait();
 });
-// Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
-// public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
-let secureDnsWarned = false;
-function warnSecureDns(url) {
-  if (secureDnsWarned) return;
-  const state = path.join(os.homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'Local State');
-  fs.readFile(state, 'utf8', (err, text) => {
-    if (err || !approval.secureDnsBlocks(text, url)) return;
-    secureDnsWarned = true;
-    new Notification({
-      title: L('Chrome cannot open this approval page'),
-      body: L('Chrome’s Secure DNS uses a public resolver that does not know tailnet names. In Chrome › Settings › Privacy and security › Use secure DNS, pick “OS default”.'),
-    }).show();
-  });
-}
-
 // The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
 // taskdesk-allow): it opens the permission's pane and shows a small panel with the app to drag into the list. One at a
 // time. Without the helper (a build without swiftc) the buttons work as before: macOS' prompt or the pane alone.
@@ -540,7 +565,7 @@ function onAllowEvent(ev, { name, cua }) {
   }
 }
 
-// The first-start screen "Allow Taskdesk on this Mac": the state of Taskdesk's own permissions, and a way to ask for one
+// The first-start screen "Allow Dreamshift on this Mac": the state of Dreamshift's own permissions, and a way to ask for one
 // (the macOS prompt where there is one, else the right pane of System Settings).
 ipcMain.handle('permissions:status', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -562,7 +587,7 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   }
   const url = perms.paneUrl(String(kind));
   if (!url) return false;
-  if (allowPanel.SELF_KINDS.includes(kind) && startAllowHelper({ kinds: [kind], target: install.bundleOf(process.execPath), name: 'Taskdesk' })) return true;
+  if (allowPanel.SELF_KINDS.includes(kind) && startAllowHelper({ kinds: [kind], target: install.bundleOf(process.execPath), name: 'Dreamshift' })) return true;
   if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
   if (kind === 'inputMonitoring' && dict) {
     dict.askListen(); // macOS' own prompt through the fn helper, once (it never asks by itself)
@@ -609,23 +634,20 @@ ipcMain.handle('servers:name', (e, name) => {
 });
 // The welcome tour's first screen (web/Onboarding.tsx, "Where should your agents run?"): the person's own paste of a
 // invite link, checked here so the tour can say what is wrong; then the same join as the
-// start page's field. Typed by the person in the Taskdesk window, like the start page, so no extra yes is asked.
+// start page's field. Typed by the person in the Dreamshift window, like the start page, so no extra yes is asked.
 ipcMain.handle('server:join', (e, code) => {
   if (!fromWizard(e)) throw new Error('not allowed');
-  const value = String(code || '').trim();
+  // dreamshift://join is the same link (deeplink.cjs); from here on its taskdesk:// form.
+  const value = deeplink.canonicalLink(String(code || '').trim());
   try {
-    if (mesh.looksLikeJoin(value)) {
-      mesh.parseJoin(value);
-      void joinServer(value);
-      return { ok: true };
-    }
-    if (!/^https:\/\//i.test(value)) throw new Error(L('This is not an invite link. It starts with taskdesk://join.'));
-    server.write(SERVER_FILE, value);
+    // Only an invite link: the Dreamshift network is the one way to a server (docs/mesh.md).
+    if (!mesh.looksLikeJoin(value)) throw new Error(L('This is not an invite link. It starts with taskdesk://join.'));
+    mesh.parseJoin(value);
+    void joinServer(value);
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-  restart();
-  return { ok: true };
 });
 // The same tour screen's "Set up a new server" (older pages): the tour's server wizard (openWizard).
 ipcMain.handle('server:setup', (e) => {
@@ -724,7 +746,7 @@ ipcMain.handle('create:open-url', (e, arg) => {
 });
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
-// SSH over the Taskdesk network: the local loopback forward the running mesh helper opened for port 22, or null.
+// SSH over the Dreamshift network: the local loopback forward the running mesh helper opened for port 22, or null.
 ipcMain.handle('mesh:ssh', (e) => {
   if (!fromTaskdesk(e) || !MESH || !meshNode?.ssh) return null;
   return { addr: meshNode.ssh, host: mesh.serverName(MESH.target), command: mesh.sshCommand(meshNode.ssh) };
@@ -735,6 +757,12 @@ ipcMain.on('app:lang', (e, lang) => {
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
+});
+// The active v0.6.0 brand (web/App.tsx): Dock, window icon, About panel, and menus switch live after the reveal completes.
+ipcMain.on('app:brand', (e, next) => {
+  if (!fromTaskdesk(e)) return;
+  if (next !== 'taskdesk' && next !== 'dreamshift') return;
+  applyDesktopBrand(next, next === 'dreamshift');
 });
 // The person's own keys (web/keymap.ts, at start and on every change): default key text → their key, "" no key.
 ipcMain.on('app:keys', (e, map) => {
@@ -754,11 +782,15 @@ ipcMain.handle('update:set-channel', (e, channel) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   return updater.setUpdateChannel(String(channel));
 });
-ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
+ipcMain.handle('update:now', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return new Promise((resolve) => updateNow(resolve));
+});
 // The welcome tour's "About you" step (and the end of the tour): start at login from now on. Only on the Mac does it
 // need the page: there macOS shows a notice when the item is added, and the tour says so right before. Windows (at
 // start, through Squirrel) and Linux (XDG autostart, linux.cjs) set it up quietly by themselves.
-ipcMain.handle('app:start-at-login', () => {
+ipcMain.handle('app:start-at-login', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
   if (!MAC || !app.getPath('exe').includes('/Applications/')) return false;
   if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true });
   return true;
@@ -874,7 +906,7 @@ app.on('web-contents-created', (_e, contents) => {
     if (!ok) ev.preventDefault();
   });
   if (contents.getType() !== 'webview') return;
-  // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
+  // Keys inside the preview's page never reach Dreamshift's page: ⌘[ / ⌘] go back and forward here, like Chrome.
   contents.on('before-input-event', (ev, input) => {
     if (ev.defaultPrevented || input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || input.shift) return;
     const h = contents.navigationHistory;
@@ -892,11 +924,11 @@ app.on('web-contents-created', (_e, contents) => {
   });
 });
 
-// The connection to the service. Root cause of the old "Waiting for the Taskdesk service…" hang: the retry chain
+// The connection to the service. Root cause of the old "Waiting for the Dreamshift service…" hang: the retry chain
 // could die (loading the waiting page was aborted by a second, parallel retry loop from did-fail-load, the error
-// escaped the catch and nothing scheduled the next try), and the probe had no timeout (a half-up network or
-// Tailscale at login kept it open for minutes). Now: one retry loop, a timeout on every step, backoff, and an
-// immediate try when the network comes back, the Mac wakes or the person clicks Retry.
+// escaped the catch and nothing scheduled the next try), and the probe had no timeout (a half-up network at login kept
+// it open for minutes). Now: one retry loop, a timeout on every step, backoff, and an immediate try when the network
+// comes back, the computer wakes or the person clicks Retry.
 let attempt = 0;
 let retryTimer = null;
 let loading = false;
@@ -909,7 +941,7 @@ let startWatch = null;
 const PROBE_MS = 6000;
 const LOAD_MS = 30_000;
 // What a start with no internet yet used to leave behind as an empty window, and what does it now (connect.cjs):
-//  - the Taskdesk network's helper waits up to a minute for its control server: the window waits 10 s for it, then
+//  - the Dreamshift network's helper waits up to a minute for its control server: the window waits 10 s for it, then
 //    the start page says why and retries (the helper keeps starting meanwhile; the next try waits on the same start);
 //  - the server's page began to load but its files hang: the start page again after 10 s (longer on later tries);
 //  - the page loaded but never reached the server (its first calls fail): afterLoad() below shows the start page full
@@ -938,7 +970,7 @@ function showOffline(state) {
     win.loadURL(ownPage).catch(() => {});
     return;
   }
-  // Taskdesk Cloud (hosted) next to "Set up a new server": only on the edge channel (cloudsignin.cjs available).
+  // Dreamshift Cloud (hosted) next to "Set up a new server": only on the edge channel (cloudsignin.cjs available).
   state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server'), cloud: cloudOn(), demo: !!demoUrl() };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
@@ -998,13 +1030,14 @@ function withTimeout(promise, ms, onTimeout) {
   ]);
 }
 
-// The Taskdesk network's helper (mesh.cjs): started before the first load and again whenever it stopped (the next retry
+// The Dreamshift network's helper (mesh.cjs): started before the first load and again whenever it stopped (the next retry
 // starts it). Its secret goes on every request of the app to the proxy (webRequest for the window, meshHeaders() for
 // the app's own calls); it ends with the app.
 let meshNode = null;
 let meshStarting = null;
 let meshHooked = false;
 // One network check at a time, and its answer for 4 s: the window's bar and the offline page share it.
+const meshStuck = mesh.createStuckTracker();
 let netLast = null;
 let netRun = null;
 function netReport(force = false) {
@@ -1015,7 +1048,11 @@ function netReport(force = false) {
       server: () => netcheck.probeServer({ url: URL, headers: meshHeaders(), mesh: !!MESH, control: MESH?.control, ensureMesh }),
       mesh: !!MESH,
     })
-    .then((r) => (netLast = r))
+    .then((r) => {
+      netLast = r;
+      if (MESH && meshNode && meshStuck.noteReport(r)) void restartMesh('stuck');
+      return r;
+    })
     .finally(() => (netRun = null));
   return netRun;
 }
@@ -1072,7 +1109,7 @@ function ensureMesh() {
           cb({ requestHeaders: chromeRelay.withRelay(mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret), d.url, ORIGIN, relayPort) }),
         );
         // The preview's webview shows share links at their own origin on the proxy (`<id>.share.localhost:<port>`): the
-        // secret goes only to those, never to Taskdesk's own origin, so a shared page cannot reach the API.
+        // secret goes only to those, never to Dreamshift's own origin, so a shared page cannot reach the API.
         session.fromPartition(ARTIFACT_PARTITION).webRequest.onBeforeSendHeaders((d, cb) =>
           cb({ requestHeaders: mesh.withShareSecret(d.requestHeaders, d.url, URL, meshNode?.secret) }),
         );
@@ -1110,7 +1147,7 @@ function writeMeshLive() {
   }
 }
 
-// The Chrome extension's way in over the Taskdesk network (chromerelay.cjs): only the bridge, on a loopback port of
+// The Chrome extension's way in over the Dreamshift network (chromerelay.cjs): only the bridge, on a loopback port of
 // its own that stays the same per server (server.json `chromePort`, the extension keeps its address). Every platform.
 let relay = null;
 let relayPort = 0;
@@ -1136,6 +1173,57 @@ async function ensureChromeRelay() {
   }
 }
 
+/**
+ * Restart a stuck Dreamshift network helper: its stale connections end with it, so the window, the computer channel and
+ * the Mac's local service connect again at once instead of waiting on heartbeats or tsnet's 120 s watchdog.
+ */
+let meshRestarting = null;
+function restartMesh(why, expectNode = meshNode) {
+  if (!MESH || !expectNode || meshNode !== expectNode || meshRestarting || quitting() || joining) return meshRestarting;
+  meshRestarting = (async () => {
+    try {
+      if (meshNode !== expectNode || quitting() || joining) return;
+      meshStuck.noteRestart();
+      console.log(`[mesh] no way to the server (${why}): starting the helper again`);
+      await stopMeshAndWait();
+      await ensureMesh();
+    } catch (err) {
+      console.log(`[mesh] restart (${why})`, err?.message || err);
+    } finally {
+      meshRestarting = null;
+    }
+  })();
+  return meshRestarting;
+}
+
+/**
+ * Back from sleep or a network change with a server on the Dreamshift network: when the helper no longer reaches the
+ * server, start it again (`afterWake` in mesh.cjs has the why).
+ */
+let wakeCheck = null;
+function recoverMesh(why = 'wake') {
+  if (!MESH || !meshNode || wakeCheck || meshRestarting) return wakeCheck || meshRestarting;
+  const node = meshNode;
+  wakeCheck = (async () => {
+    try {
+      const verdict = await mesh.afterWake({
+        online: () => net.isOnline(),
+        probe: async () => {
+          const r = await fetch(`${URL}/`, { headers: { 'x-taskdesk': '1', ...meshHeaders() }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(4000) });
+          return mesh.probeAnswered(r);
+        },
+      });
+      if (verdict !== 'restart' || meshNode !== node || quitting() || joining) return;
+      await restartMesh(why, node);
+    } catch (err) {
+      console.log(`[mesh] recover (${why})`, err?.message || err);
+    } finally {
+      wakeCheck = null;
+    }
+  })();
+  return wakeCheck;
+}
+
 function stopMesh() {
   meshNode?.stop();
   meshNode = null;
@@ -1150,7 +1238,7 @@ async function stopMeshAndWait() {
 }
 
 /**
- * An invite link (pasted on the start page, or a taskdesk://join link): this computer joins the server's Taskdesk network
+ * An invite link (pasted on the start page, or a taskdesk://join link): this computer joins the server's Dreamshift network
  * once with its one-time key, the app saves the server and starts again on it. The key is used here only, never saved.
  */
 let joining = false;
@@ -1346,35 +1434,42 @@ function retryNow({ keepAttempts = false } = {}) {
   void load();
 }
 
-// Network back: the offline page's own `online` event covers the page; this covers a changed network (Wi-Fi switch,
-// Tailscale up) where the page saw no event.
+// Network back or changed: the offline page's own `online` event covers the page; this covers a changed network (Wi-Fi
+// switch, hotspot, VPN toggle, slow Wi-Fi after wake) where the page or netmon saw no event.
 function watchNetwork() {
   let wasOnline = net.isOnline();
+  let lastNet = mesh.networkKey();
   setInterval(() => {
     const online = net.isOnline();
-    if (online && !wasOnline) (retryNow(), computer?.retryNow());
+    const netKey = mesh.networkKey();
+    const changed = online && (!wasOnline || (netKey && netKey !== lastNet));
     wasOnline = online;
+    if (netKey) lastNet = netKey;
+    if (changed) {
+      retryNow();
+      computer?.retryNow();
+      for (const slot of watchers.values()) slot.watcher?.poke();
+      void recoverMesh('network');
+      void recoverWatchers('network');
+    }
   }, 2000);
 }
 
-// The start page's "Connect" (Windows, Linux): save the address and start the app again on it.
+// The start page's "Connect": join the server of the invite link pasted there (the only way in, docs/mesh.md).
 function setServer(url) {
   demoOpen = false;
   let value = '';
   try {
-    value = (new globalThis.URL(url).searchParams.get('url') || '').trim();
-    if (mesh.looksLikeJoin(value)) return void joinServer(value);
-    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
-    server.write(SERVER_FILE, value);
+    value = deeplink.canonicalLink((new globalThis.URL(url).searchParams.get('url') || '').trim());
+    if (!mesh.looksLikeJoin(value)) throw new Error(L('This is not an invite link. It starts with taskdesk://join.'));
+    void joinServer(value);
   } catch (err) {
     const state = connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true });
     showOffline({ ...state, body: String(err?.message || err), server: value, failed: true });
-    return;
   }
-  restart();
 }
 
-// Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
+// Dreamshift is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
 // that for setVisibleOnAllWorkspaces with visibleOnFullScreen unless told to skip it, dictation.cjs), its windows stay
 // on screen but the app is never in front: no Dock dot, the other app's menu bar, clicks that do not activate it.
 // The Dock icon comes back at start and whenever a window of ours is shown or focused.
@@ -1393,7 +1488,8 @@ function keepDockIcon() {
 let mainOpened = false; // the main window was opened in this run (lifecycle.afterAllClosed)
 function createWindow() {
   mainOpened = true;
-  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
+  const initialIcon = MAC ? null : brand.brandIconPath(APP_ROOT, currentBrand, process.platform);
+  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, initialIcon, nativeTheme.shouldUseDarkColors));
   guardAutoRaise = installFrontGuard(win);
   taskbarDetails(win);
   win.once('ready-to-show', () => {
@@ -1421,7 +1517,7 @@ function createWindow() {
       else console.log('[setup] ignored a start page action from a page that is not the app’s own');
       return;
     }
-    // Taskdesk Cloud (cloudpage.cjs): the start page's entry and the cloud page's buttons. Only from the app's own page.
+    // Dreamshift Cloud (cloudpage.cjs): the start page's entry and the cloud page's buttons. Only from the app's own page.
     if (url.startsWith(cloudPage.ACTION_URL)) {
       e.preventDefault();
       if (onOwnPage()) cloudAction(cloudPage.actionOf(url));
@@ -1459,6 +1555,7 @@ function createWindow() {
   // The page loaded but drew nothing (a script that failed, a stuck start): check a while after each load.
   // Also when it drew its frame but never reached the server (no internet at start): watchPage.
   win.webContents.on('did-finish-load', watchPage);
+  markFullScreen(win);
   // Back from sleep or from a hidden window, Chromium sometimes keeps a blank surface: paint again.
   win.on('show', () => win?.webContents.invalidate());
   win.on('restore', () => win?.webContents.invalidate());
@@ -1466,7 +1563,7 @@ function createWindow() {
     win = null;
     createFlow?.leave(); // the provider token lives only as long as the window
     setupOpen = false; // a new window starts on the server again (the setup being watched goes on)
-    // Taskdesk Cloud: no polling without its page; a sign-in that waits for the browser stays (its link opens it again).
+    // Dreamshift Cloud: no polling without its page; a sign-in that waits for the browser stays (its link opens it again).
     cloudOpen = false;
     cloudFlow?.pause();
     // Windows and Linux: no tray, no Dock, and the hidden dictation overlay holds back window-all-closed, so the app
@@ -1633,7 +1730,7 @@ function windowsUpdateState(s, version) {
   else if (s === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: L('The download stopped. It tries again by itself within 5 minutes.') });
 }
 
-// Taskdesk › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
+// Dreamshift › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
 // does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
 // must not end it, and the update may swap this app. The open window then shows "New version ready".
 function updateNow(done = () => {}) {
@@ -1703,11 +1800,26 @@ const item = (en, id, accelerator, local = false) => {
   return local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
 };
 // A role item (Quit, Reload, …): English keeps Electron's own label (and its submenu); other languages name it.
-const role = (r, en, extra = {}) => (i18n.getLang() === 'en' ? { role: r, ...extra } : { role: r, label: L(en), ...extra });
+// About, Hide and Quit always carry our label: Electron's own says app.name, which stays "Taskdesk" (it decides the
+// userData folder and the safeStorage key, see app.setName at the top), while the name a person reads is "Dreamshift".
+const NAMED_ROLES = new Set(['about', 'hide', 'quit']);
+const role = (r, en, extra = {}) => (i18n.getLang() === 'en' && !NAMED_ROLES.has(r) ? { role: r, ...extra } : { role: r, label: L(en), ...extra });
 
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
 let computer = null;
+let awakeBlockId = null;
+function setComputerAwake(busy) {
+  if (busy && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!busy && awakeBlockId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(awakeBlockId)) powerSaveBlocker.stop(awakeBlockId);
+    } catch {
+      // already stopped
+    }
+    awakeBlockId = null;
+  }
+}
 function computerLabel() {
   const s = computer?.status().state;
   const word = s === 'connected' ? L('connected') : s === 'waiting-for-ok' ? L('waiting for your OK in Settings › Your computer') : s === 'connecting' ? L('connecting…') : L('offline');
@@ -1726,7 +1838,7 @@ async function confirmOnComputer({ task, command, kind, purpose, timeoutMs }) {
       if (parent.isMinimized()) parent.restore();
       parent.flashFrame(true);
     }
-    if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: message }).show();
+    if (Notification.isSupported()) new Notification({ title: L('Dreamshift asks'), body: message }).show();
     const buttons = [L('Allow for this chat'), L('Don’t allow'), ...(full ? [L('Show the command')] : [])];
     for (;;) {
       const r = await box({ type: 'question', title: L('Run on this computer?'), message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true });
@@ -1774,8 +1886,8 @@ async function confirmDevice({ title, info, button, signal }) {
       deviceFront();
       parent.flashFrame(true);
     }
-    if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: title }).show();
-    const opts = { type: 'question', title: L('Taskdesk asks'), message: title, detail: info, buttons: [button, L('Deny')], defaultId: 1, cancelId: 1, noLink: true, signal };
+    if (Notification.isSupported()) new Notification({ title: L('Dreamshift asks'), body: title }).show();
+    const opts = { type: 'question', title: L('Dreamshift asks'), message: title, detail: info, buttons: [button, L('Deny')], defaultId: 1, cancelId: 1, noLink: true, signal };
     const r = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
     return !signal?.aborted && r.response === 0;
   } catch (err) {
@@ -1820,7 +1932,7 @@ async function settingsAt(base, headers = {}) {
 }
 function startCuaOnMac() {
   if (!MAC || !BUNDLE || cua || !local || local.mode === 'install.sh' || process.env.TASKDESK_SMOKE === '1') return;
-  const kit = path.join(BUNDLE.bin, 'taskdesk');
+  const kit = path.join(BUNDLE.bin, 'dreamshift');
   cua = cuaDriver.createKeeper({
     platform: 'mac',
     stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
@@ -1874,9 +1986,10 @@ function startComputer() {
     channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
     // Settings › Maintenance › Your computers › Update now on the web or the phone: this app's own update.
     update: { now: remoteUpdate, feed: () => updProgress, available: updateAvailable },
-    // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
+    // The Chrome relay's port on the Dreamshift network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
+    onBusy: setComputerAwake,
     onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
   });
   computer.start();
@@ -1892,7 +2005,7 @@ function updateLabel() {
   if (s === 'ready') return v ? L('Restart to Update to {version} ({key})', { version: v, key }) : L('Restart to Update ({key})', { key });
   if (s === 'checking') return L('Checking for Updates…');
   if (s === 'downloading') return v ? L('Downloading {version}…', { version: v }) : L('Downloading…');
-  if (s === 'available') return v ? L('Download Taskdesk {version}… ({key})', { version: v, key }) : L('Download Taskdesk… ({key})', { key });
+  if (s === 'available') return v ? L('Download Dreamshift {version}… ({key})', { version: v, key }) : L('Download Dreamshift… ({key})', { key });
   return L('Update Now ({key})', { key });
 }
 
@@ -1926,17 +2039,17 @@ function menu() {
       ],
     }]),
     ...(!MAC ? [] : [{
-      label: 'Taskdesk',
+      label: brand.brandTitle(currentBrand),
       submenu: [
-        role('about', 'About Taskdesk'),
+        role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'),
         { label: L('Update Now ({key})', { key: platform.keyLabel('Shift+U') }), click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
         { type: 'separator' },
-        role('hide', 'Hide Taskdesk'),
+        role('hide', currentBrand === 'taskdesk' ? 'Hide Taskdesk' : 'Hide Dreamshift'),
         role('hideOthers', 'Hide Others'),
         { type: 'separator' },
-        role('quit', 'Quit Taskdesk'),
+        role('quit', currentBrand === 'taskdesk' ? 'Quit Taskdesk' : 'Quit Dreamshift'),
       ],
     },
     {
@@ -1993,12 +2106,12 @@ function menu() {
     {
       label: L('Go'),
       submenu: [
-        // Same names and order as the tabs of the web app (TABS in web/App.tsx), so ⌘1 to ⌘5 open the same view.
-        item('Needs You', 'tab-input', 'Cmd+1'),
-        item('Working', 'tab-working', 'Cmd+2'),
-        item('Archived', 'tab-archived', 'Cmd+3'),
-        item('Later', 'tab-reminders', 'Cmd+4'),
-        item('Scheduled', 'tab-workflows', 'Cmd+5'),
+        // Same names and order as the views of the web app (TABS in web/App.tsx); ⌘1–⌘9 jump to chats/Bots in the sidebar.
+        item('Needs You', 'tab-input', 'G I', true),
+        item('Working', 'tab-working', 'G W', true),
+        item('Archived', 'tab-archived', 'G A', true),
+        item('Later', 'tab-reminders', 'G R', true),
+        item('Scheduled', 'tab-workflows', 'G F', true),
         { type: 'separator' },
         item('Next Chat', 'next', 'J', true),
         item('Previous Chat', 'prev', 'K', true),
@@ -2037,12 +2150,12 @@ function menu() {
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
     MAC
       ? { label: L('Help'), role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
-      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', 'About Taskdesk')] },
+      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift')] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) app.exit(0);
 // Linux: Electron picks a keyring by the desktop's name only, so on Hyprland, Sway, i3, an unset desktop and others it
 // would keep the device key without one. Before the app is ready (the switch is read once), the app asks D-Bus which
 // keyring answers and names it (devicekey.cjs pickPasswordStore; none: the key goes into a file only this user reads).
@@ -2069,7 +2182,7 @@ app.on('second-instance', (_e, argv) => {
   reopen();
   // Windows and Linux hand a taskdesk:// link to the running app as an argument; the Mac through open-url.
   if (!MAC) openProtocol(linux.protocolUrl(argv));
-  // TaskdeskSetup.exe run again while Taskdesk is installed starts it with --update-now instead of installing it anew
+  // TaskdeskSetup.exe run again while Dreamshift is installed starts it with --update-now instead of installing it anew
   // (scripts/windows-setup/TaskdeskSetup.cs): look for a newer version at once, its steps in the update panel.
   if (updater.wantsUpdateNow(argv)) updateNow();
 });
@@ -2080,7 +2193,7 @@ app.on('open-url', (e, url) => {
 
 // A taskdesk:// link opened with the app (Linux: the .desktop entry's handler; Windows: the protocol in the registry;
 // Mac: the app's Info.plist). An invite link asks once, then joins (joinServer); any other
-// link brings Taskdesk forward. A link that comes before the window waits for it.
+// link brings Dreamshift forward. A link that comes before the window waits for it.
 let pendingLink = null;
 const hookedSharePartitions = new Set();
 function openShareWindow(shareId) {
@@ -2093,8 +2206,8 @@ function openShareWindow(shareId) {
     height: 780,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition },
   });
-  // On the Taskdesk network, attach X-Taskdesk-Net ONLY for this share's own origin (`<id>.share.localhost:<port>`),
-  // never for Taskdesk's main origin (`ORIGIN`), so the share page cannot reach Taskdesk's API or WebSocket.
+  // On the Dreamshift network, attach X-Taskdesk-Net ONLY for this share's own origin (`<id>.share.localhost:<port>`),
+  // never for Dreamshift's main origin (`ORIGIN`), so the share page cannot reach Dreamshift's API or WebSocket.
   if (MESH && shareUrl && !hookedSharePartitions.has(partition)) {
     hookedSharePartitions.add(partition);
     shareWin.webContents.session.webRequest.onBeforeSendHeaders((d, cb) =>
@@ -2108,14 +2221,14 @@ function openShareWindow(shareId) {
     return { action: 'deny' };
   });
   shareWin.webContents.on('will-navigate', (e, url) => {
-    if (mesh.staysInShare(url, URL, shareId, shareWin.webContents.getURL())) return;
+    if (mesh.staysInShare(url, URL, shareId)) return;
     e.preventDefault();
     openInBrowser(url);
   });
   // A redirect does not fire will-navigate: the shared app's 30x to another site would show it here without an address
-  // bar. The share's own redirect to its tailnet address (meshshare.ts shareTailnetRedirect) stays.
+  // bar.
   shareWin.webContents.on('will-redirect', (e) => {
-    if (!e.isMainFrame || mesh.staysInShare(e.url, URL, shareId, shareWin.webContents.getURL()) || mesh.shareTailnetHop(e.url, URL)) return;
+    if (!e.isMainFrame || mesh.staysInShare(e.url, URL, shareId)) return;
     e.preventDefault();
     openInBrowser(e.url);
   });
@@ -2124,6 +2237,8 @@ function openShareWindow(shareId) {
 
 async function openProtocol(url) {
   if (!url) return;
+  // A dreamshift:// link is the same link as its taskdesk:// form (deeplink.cjs): every handler below reads that one.
+  url = deeplink.canonicalLink(url);
   console.log('[link]', url.split('?')[0]);
   if (!win) {
     pendingLink = url;
@@ -2152,7 +2267,7 @@ async function openProtocol(url) {
     openShareWindow(shareMatch[1].toLowerCase());
     return;
   }
-  // taskdesk://cloud-signin?code&state: the browser hands Taskdesk Cloud's sign-in back. Used only while this app waits
+  // taskdesk://cloud-signin?code&state: the browser hands Dreamshift Cloud's sign-in back. Used only while this app waits
   // for exactly that sign-in (cloudsignin.cjs checks the state, one use, 10 min); any other such link changes nothing.
   if (cloudSignIn.isSignInLink(url)) {
     if (!cloudFlow?.waiting()) return void console.log('[cloud] ignored a sign-in link: no sign-in is waiting');
@@ -2182,9 +2297,9 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
     // A short question and button; the server's address stays in the detail, so a strange invite link still shows.
-    message: L('Join your Taskdesk network?'),
-    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Environments › Taskdesk network or a setup you started.')}`,
-    buttons: [L('Join Taskdesk Network'), L('Cancel')],
+    message: L('Join your Dreamshift network?'),
+    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Dreamshift network, and Dreamshift opens on it instead of {current}.", { current }) : L("This computer connects to that server's Dreamshift network, and Dreamshift opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Environments › Dreamshift network or a setup you started.')}`,
+    buttons: [L('Join Dreamshift Network'), L('Cancel')],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
@@ -2192,7 +2307,7 @@ async function confirmJoin(code, { expect = '' } = {}) {
   return response === 0;
 }
 
-// The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Taskdesk server use
+// The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Dreamshift server use
 // this Mac. When it is not loaded (unloaded by hand or by a script that stopped halfway), load it again, also
 // while the app shows a server. Checked at start and every minute.
 const SERVICE_LABEL = 'dev.taskdesk.service';
@@ -2247,7 +2362,7 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, selfService: SELF_SERVICE, changing: true }),
-    body: L('Paste the invite link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Environments › Taskdesk network. Taskdesk starts again on it.'),
+    body: L('Paste the invite link of your Dreamshift server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Environments › Dreamshift network. Dreamshift starts again on it.'),
   });
 }
 
@@ -2289,7 +2404,7 @@ function switchServer(id) {
   if (joining) return false;
   if (!server.switchSaved(SERVER_FILE, id, serversOpts())) return false;
   console.log('[servers] switch to', to.host || id);
-  // A server on the Taskdesk network keeps its node folder per control host (mesh.stateDir): switching back needs no
+  // A server on the Dreamshift network keeps its node folder per control host (mesh.stateDir): switching back needs no
   // new join code, and nothing logs the node we leave out of its network. The background nodes of the watchers end
   // first (the target's own one holds the folder and port the restarted app takes).
   leaving = true;
@@ -2299,7 +2414,7 @@ function switchServer(id) {
 
 /**
  * Forget a saved server after the person's yes (servers.ts removeServer rule: the current one hands over to the next,
- * the last one leaves the start page). A server on the Taskdesk network: this computer's node leaves that network and
+ * the last one leaves the start page). A server on the Dreamshift network: this computer's node leaves that network and
  * its folder goes (best effort). This computer's own entry stays (the app carries that service).
  */
 async function removeSavedServer(id) {
@@ -2310,8 +2425,8 @@ async function removeSavedServer(id) {
     type: 'warning',
     message: L('Remove {name} from this app?', { name: s.name }),
     detail: s.current
-      ? L('Taskdesk forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.')
-      : L('Taskdesk forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.'),
+      ? L('Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.')
+      : L('Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.'),
     buttons: [L('Remove'), L('Cancel')],
     defaultId: 1,
     cancelId: 1,
@@ -2348,7 +2463,7 @@ async function removeSavedServer(id) {
 // server that is not the current one: its task list every minute (an ETag makes most reads a 304), a system
 // notification when a task newly needs the person there, and the count for File › Server and the page's switcher. A
 // click on one switches to that server and opens the task (open-after-switch.json, read by load()). A server on the
-// Taskdesk network is reached through a node of its own in the background: its folder per control host (the same node
+// Dreamshift network is reached through a node of its own in the background: its folder per control host (the same node
 // as when it is current, no new join code), the server's saved proxy port when free; it ends with the app, before a
 // join to that network and before the server is removed. This computer's own service only where it runs beside a
 // server (the Mac). Not in the CI
@@ -2403,6 +2518,8 @@ async function startWatcher(e) {
       if (watchersOff()) return void stopWatcher(e.id);
       base = `http://127.0.0.1:${port}`;
       headers = { [mesh.HEADER]: node.secret };
+      slot.base = base;
+      slot.headers = headers;
       node.child.on('exit', () => {
         if (slot.stopped) return;
         // The background node ended by itself: try again at the next sync.
@@ -2456,6 +2573,32 @@ async function stopWatcher(id) {
 /** Every watcher stopped and its background node gone (before a switch restarts the app). */
 async function stopAllWatchers() {
   await Promise.all([...watchers.keys()].map((id) => stopWatcher(id).catch(() => {})));
+}
+/** Back from sleep or a network change: restart any background mesh helper that no longer reaches its server. */
+function recoverWatchers(why = 'wake') {
+  for (const slot of watchers.values()) {
+    if (!slot.node || !slot.base || slot.stopped || slot.wakeCheck) continue;
+    const node = slot.node;
+    slot.wakeCheck = (async () => {
+      try {
+        const verdict = await mesh.afterWake({
+          online: () => net.isOnline(),
+          probe: async () => {
+            const r = await fetch(`${slot.base}/`, { headers: { 'x-taskdesk': '1', ...(slot.headers || {}) }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(4000) });
+            return mesh.probeAnswered(r);
+          },
+        });
+        if (verdict !== 'restart' || slot.stopped || slot.node !== node || watchers.get(slot.id) !== slot || quitting() || joining) return;
+        console.log(`[watch ${slot.id}] no way to the server (${why}): starting its helper again`);
+        await stopWatcher(slot.id);
+        void syncWatchers();
+      } catch (err) {
+        console.log(`[watch ${slot.id}] recover (${why})`, err?.message || err);
+      } finally {
+        slot.wakeCheck = null;
+      }
+    })();
+  }
 }
 function killWatchers() {
   for (const slot of watchers.values()) {
@@ -2613,7 +2756,7 @@ function openSetup(token, { trusted = true, fresh = false, server: made = null, 
       console.log('[setup] the invite link is there');
       // The install takes a while: someone who went to another window hears that the server is ready.
       if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: L('Your Taskdesk server is ready'), body: trusted ? L('Taskdesk asks once, then connects to it.') : L('Open Taskdesk to connect to it.') });
+        const n = new Notification({ title: L('Your Dreamshift server is ready'), body: trusted ? L('Dreamshift asks once, then connects to it.') : L('Open Dreamshift to connect to it.') });
         n.on('click', () => win?.show());
         n.show();
       }
@@ -2666,7 +2809,7 @@ async function setupJoin(code) {
 // The one wizard for a new server: the welcome tour's "Where" screens (web/ServerWizard.tsx in web/where.tsx), loaded
 // from the app's own copy (taskdesk-app://local/where.html, apppage.cjs) or, without one (the Mac app install.sh
 // builds), from the server or service the window shows. The query tells the page where to start:
-//   at=host      the hosting company list ("Taskdesk creates it for you" and "With steps"),
+//   at=host      the hosting company list ("Dreamshift creates it for you" and "With steps"),
 //   at=progress  the setup being watched (setup:state), at=create  the Create my server under way (create:get),
 //   provider=<id>, size=<small|rec|team>  a preset for Create my server (createflow.cjs presetOf),
 //   cancel=1     a Cancel/Back on its first screen calls leaveSetup() (setup:leave): back to what the window showed.
@@ -2709,7 +2852,7 @@ function openNewServer() {
   }
   openWizard({ at: 'host' });
 }
-// The demo (web/demo.html): the app with the sample tasks of web/demo.json, answered in the page, so Taskdesk can be
+// The demo (web/demo.html): the app with the sample tasks of web/demo.json, answered in the page, so Dreamshift can be
 // tried before there is a server; nothing leaves this computer. The start page's and the welcome tour's first
 // screen's "Try the demo" (D) open it from the app's own copy of the web UI; its "Leave the demo" (⇧⌘L) comes back
 // here. Without that copy (the Mac app install.sh builds, which always have the service) the start page offers none.
@@ -2748,10 +2891,10 @@ function leaveWizard() {
   void load();
 }
 
-// Taskdesk Cloud, the hosted version (cloudsignin.cjs, cloudpage.cjs): "Sign in to Taskdesk" in the browser, then the
-// server Taskdesk runs for the person is joined with the invite link the cloud returns, through confirmJoin and
+// Dreamshift Cloud, the hosted version (cloudsignin.cjs, cloudpage.cjs): "Sign in to Dreamshift" in the browser, then the
+// server Dreamshift runs for the person is joined with the invite link the cloud returns, through confirmJoin and
 // joinServer like any invite link. Two gates: only on the edge channel (cloudSignIn.available), and only on the hosted
-// path: the start page's and the wizard's "Taskdesk Cloud (hosted)" and File › Taskdesk Cloud (Hosted)… lead to it; a
+// path: the start page's and the wizard's "Dreamshift Cloud (hosted)" and File › Dreamshift Cloud (Hosted)… lead to it; a
 // person who runs their own server never meets it. The device token is sealed with safeStorage (cloud-token.bin).
 let cloudFlow = null;
 let cloudOpen = false;
@@ -2759,7 +2902,7 @@ const cloudOn = () => cloudSignIn.available(ownChannel.now());
 const cloudStore = cloudSignIn.tokenStore({ file: path.join(app.getPath('userData'), 'cloud-token.bin'), safeStorage });
 let cloudSignedIn = null;
 function renderCloud(view) {
-  // File › Sign Out of Taskdesk Cloud shows while signed in.
+  // File › Sign Out of Dreamshift Cloud shows while signed in.
   if (cloudSignedIn !== view.signedIn) {
     cloudSignedIn = view.signedIn;
     menu();
@@ -2790,7 +2933,7 @@ function cloudFlowOf() {
   });
   return cloudFlow;
 }
-/** The cloud page: File › Taskdesk Cloud (Hosted)…, the start page's and the wizard's entry. Edge only. */
+/** The cloud page: File › Dreamshift Cloud (Hosted)…, the start page's and the wizard's entry. Edge only. */
 /** Another page takes the window (the wizard, Add Server…): the cloud page's polling and pending sign-in end. */
 function closeCloudPage() {
   if (!cloudOpen) return;
@@ -2832,12 +2975,12 @@ function cloudAction(action) {
   if (action === 'signout') return void f.signOut();
   if (action === 'back') return leaveCloud();
 }
-/** File › Taskdesk Cloud (Hosted)… and, while signed in, its Sign Out. Edge only. */
+/** File › Dreamshift Cloud (Hosted)… and, while signed in, its Sign Out. Edge only. */
 function taskdeskCloudItems() {
   if (!cloudOn()) return [];
   return [
-    { label: L('Taskdesk Cloud (Hosted)…'), click: () => openCloud() },
-    ...(cloudStore.has() ? [{ label: L('Sign Out of Taskdesk Cloud'), click: () => void cloudFlowOf().signOut() }] : []),
+    { label: L('Dreamshift Cloud (Hosted)…'), click: () => openCloud() },
+    ...(cloudStore.has() ? [{ label: L('Sign Out of Dreamshift Cloud'), click: () => void cloudFlowOf().signOut() }] : []),
   ];
 }
 ipcMain.handle('cloud:available', (e) => (fromWizard(e) ? cloudOn() : false));
@@ -2916,12 +3059,12 @@ async function askCreated(e) {
     buttons: [L('Open {provider}', { provider: name }), L('I deleted it'), L('Cancel')],
     defaultId: 0,
     cancelId: 2,
-    message: L('A server Taskdesk created at {provider} is not connected yet: {server}', { provider: name, server: e.name || e.id }),
+    message: L('A server Dreamshift created at {provider} is not connected yet: {server}', { provider: name, server: e.name || e.id }),
     detail: L('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: new Date(e.at || Date.now()).toLocaleString(), id: e.id, provider: name }) + script,
   });
   if (r.response === 0 && e.consoleUrl) void shell.openExternal(e.consoleUrl);
   if (r.response === 1) {
-    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: [L('Yes, it is deleted'), L('Cancel')], defaultId: 1, cancelId: 1, message: L('Forget the server {server} at {provider}?', { server: e.name || e.id, provider: name }), detail: L('Only when you deleted it in the console: Taskdesk then stops reminding you of it.') });
+    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: [L('Yes, it is deleted'), L('Cancel')], defaultId: 1, cancelId: 1, message: L('Forget the server {server} at {provider}?', { server: e.name || e.id, provider: name }), detail: L('Only when you deleted it in the console: Dreamshift then stops reminding you of it.') });
     if (sure.response === 0) createdServers.remove(e.provider, e.id);
   }
 }
@@ -2964,7 +3107,7 @@ function cloudItems() {
           defaultId: 1,
           cancelId: 1,
           message: L('Delete this server at {provider}?', { provider: name }),
-          detail: L('Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (chats, files, sign-ins) goes with it, and {provider} stops billing it.', { server: c.name || c.id, provider: name }),
+          detail: L('Dreamshift does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (chats, files, sign-ins) goes with it, and {provider} stops billing it.', { server: c.name || c.id, provider: name }),
         });
         if (r.response === 0) void shell.openExternal(cloudCreate.PROVIDERS[c.provider].consoleUrl(c.id));
       },
@@ -2984,7 +3127,7 @@ if (process.env.TASKDESK_SMOKE === '1') {
       } catch {}
       app.exit(1);
     }, 60_000);
-    // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Taskdesk network check in CI).
+    // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Dreamshift network check in CI).
     const wantService = process.env.TASKDESK_SMOKE_SERVICE === '1';
     // With TASKDESK_JOIN the join ends the smoke test itself (joinServer).
     const joinSmoke = !!process.env.TASKDESK_JOIN;
@@ -3008,7 +3151,7 @@ if (process.env.TASKDESK_SMOKE === '1') {
         app.exit(1);
         return;
       }
-      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars, ${onStart ? 'start page' : `service${MESH ? ' over the Taskdesk network' : ''}`}, "${title}")${pageVersion ? `, version "${pageVersion}"` : ''}`);
+      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars, ${onStart ? 'start page' : `service${MESH ? ' over the Dreamshift network' : ''}`}, "${title}")${pageVersion ? `, version "${pageVersion}"` : ''}`);
       app.exit(0);
     }, 500);
   });
@@ -3027,7 +3170,7 @@ if (LINUX && process.env.TASKDESK_UPDATE_TEST === '1') {
 }
 
 /**
- * The Mac app from the disk image, Downloads or translocated by Gatekeeper: the "Install Taskdesk" window first
+ * The Mac app from the disk image, Downloads or translocated by Gatekeeper: the "Install Dreamshift" window first
  * (install.cjs). Gatekeeper runs a downloaded app from a random folder until it is moved, and the service's launchd job
  * needs a lasting path. Resolves false when the app goes on from where it is (not offered, or "Not now"); while it
  * installs, Electron relaunches the app from /Applications and this one quits (the promise never resolves).
@@ -3053,12 +3196,12 @@ function offerInstall() {
       maximizable: false,
       fullscreenable: false,
       titleBarStyle: 'hiddenInset',
-      title: L('Install Taskdesk'),
+      title: L('Install Dreamshift'),
       show: false,
       backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
-    // Closing the window quits (nothing else is open yet): the person did not want Taskdesk now.
+    // Closing the window quits (nothing else is open yet): the person did not want Dreamshift now.
     installWin.on('closed', () => (installWin = null));
     installWin.once('ready-to-show', () => installWin?.show());
     const show = (s) => installWin?.webContents.executeJavaScript(`window.tdState(${JSON.stringify(s)})`).catch(() => {});
@@ -3142,12 +3285,13 @@ function startLocalService() {
     version: app.getVersion(),
     home: os.homedir(),
     appPath: MAC ? path.resolve(process.execPath, '..', '..', '..') : null,
+    appImage: !!APPIMAGE,
     uid: process.getuid?.(),
     deps: {
       spawn,
       execFile,
       log: (...a) => console.log('[service]', ...a),
-      // Something already answers on that port (a Taskdesk of install.sh, a test instance): use it, start none (a
+      // Something already answers on that port (a Dreamshift of install.sh, a test instance): use it, start none (a
       // second one could not bind the port anyway).
       fetchOk: async (u) => {
         if (!verifyLocalOwner()) return false;
@@ -3171,8 +3315,8 @@ function startLocalService() {
 
 app.whenReady().then(async () => {
   if (WEB_DIR) appPage.serve(protocol, WEB_DIR);
-  // About Taskdesk: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
-  app.setAboutPanelOptions(appVersion.aboutOptions(appVersion.readShown(app)));
+  // About Dreamshift: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
+  applyDesktopBrand(currentBrand, false);
   void ownChannel.get();
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
   if (await offerInstall()) return;
@@ -3193,7 +3337,8 @@ app.whenReady().then(async () => {
   // again on every start (an update moves the app to a new folder).
   if ((MAC || WIN) && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {
     try {
-      app.setAsDefaultProtocolClient('taskdesk');
+      // Both names of the scheme (deeplink.cjs): taskdesk:// stays, dreamshift:// is the product's new name.
+      for (const scheme of deeplink.SCHEMES) app.setAsDefaultProtocolClient(scheme);
     } catch (err) {
       console.log('[link]', err?.message || err);
     }
@@ -3267,7 +3412,7 @@ app.whenReady().then(async () => {
     });
     menu();
     if (MAC && BUNDLE) watchUpdateRequests();
-    // Started by TaskdeskSetup.exe over an installed Taskdesk (see second-instance above).
+    // Started by TaskdeskSetup.exe over an installed Dreamshift (see second-instance above).
     if (updater.wantsUpdateNow(process.argv)) updateNow();
   }
   // Linux: start at sign-in and (AppImage) the menu entry with the taskdesk:// handler; the AppImage updates itself,
@@ -3294,7 +3439,7 @@ app.whenReady().then(async () => {
         if (!Notification.isSupported()) return;
         // The package carries our repository (scripts/desktop-linux.mjs): the system's updates bring the new version.
         const cmd = LINUX_KIND === 'rpm' ? 'sudo dnf upgrade' : 'sudo apt update && sudo apt upgrade';
-        const n = new Notification({ title: L('Taskdesk {version} is out', { version }), body: L("Your system's updates install it ({command}). Click for the release notes.", { command: cmd }) });
+        const n = new Notification({ title: L('Dreamshift {version} is out', { version }), body: L("Your system's updates install it ({command}). Click for the release notes.", { command: cmd }) });
         n.on('click', () => void shell.openExternal(page));
         n.show();
       },
@@ -3303,7 +3448,7 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
+app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), setComputerAwake(false), stopMesh(), killWatchers(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (a restart on the Mac and Windows: a join, a server switch, a new port; Linux's fallback) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
@@ -3328,6 +3473,8 @@ app.whenReady().then(() =>
       retryNow(); // back from sleep while waiting: try at once, not after the backoff
       computer?.retryNow();
       for (const slot of watchers.values()) slot.watcher?.poke();
+      void recoverMesh('wake');
+      void recoverWatchers('wake');
     }, 1000),
   ),
 );
@@ -3335,7 +3482,7 @@ app.on('activate', () => {
   if (lifecycle.onReopen({ ready: app.isReady(), hasWindow: !!win, blocked: !!installWin, quitting: quitting() }) === 'create') createWindow();
 });
 // Every window closed (with the dictation overlay this only comes after it closed too): the same rule as the main
-// window's close; the Mac's "Install Taskdesk" window closed before any main window still quits, as before. Without
+// window's close; the Mac's "Install Dreamshift" window closed before any main window still quits, as before. Without
 // this listener Electron would quit on the Mac as well, against its Dock behaviour.
 app.on('window-all-closed', () => {
   if (lifecycle.afterAllClosed({ platform: process.platform, quitting: quitting(), hadMain: mainOpened }) === 'quit') app.quit();

@@ -1,10 +1,10 @@
-// Command netswitch measures how long the Taskdesk network's client is cut off when the device changes networks
+// Command netswitch measures how long the Dreamshift network's client is cut off when the device changes networks
 // (Wi-Fi to mobile data and back), for the ways a phone app can react: not at all, telling the running node
 // (meshclient.Node.NetworkChanged) or stopping and starting the node. scripts/mesh-netswitch.sh builds the networks
 // (network namespaces, a router that changes the device's public address like a switch from Wi-Fi to mobile data)
 // and runs it; nothing here touches the machine's own network.
 //
-//	netswitch server -control URL -keyfile F -cert C -key K -listen IP   the relay (DERP) and the Taskdesk server's node
+//	netswitch server -control URL -keyfile F -cert C -key K -listen IP   the relay (DERP) and the Dreamshift server's node
 //	netswitch client -control URL -keyfile F                             a phone: the node, its proxy, a probe every 200 ms
 //
 // The client reads commands on stdin: "mark <label>" (a switch happened now), "inject", "restart", "quit". It prints

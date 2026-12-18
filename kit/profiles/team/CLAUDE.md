@@ -46,7 +46,7 @@ When compacting, keep: running agents and background tasks with their ids, task 
 ## Usage limit
 
 - Near the usage limit (about 97–98% of the 5-hour or weekly window, or the grace notice): refresh the handoff file, finish only the current step, then point the human to the switch dialog. The human clicks. Never run the `taskdesk use` command yourself.
-- Inside a Taskdesk chat, switch with Taskdesk's `switch_account` tool instead (the same as the person's click in the account switcher): when the person asks, or when the account is at or near its limit. A Taskdesk server also moves chats to the next free account by itself.
+- Inside a Dreamshift chat, switch with Dreamshift's `switch_account` tool instead (the same as the person's click in the account switcher): when the person asks, or when the account is at or near its limit. A Dreamshift server also moves chats to the next free account by itself.
 
 ## Tools
 

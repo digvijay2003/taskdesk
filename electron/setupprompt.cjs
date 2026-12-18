@@ -10,7 +10,7 @@ const ENDED = ['joined', 'gone', 'tampered', 'expired', 'noreport'];
 function failurePrompt(v) {
   const failed = v.steps.find((s) => s.status === 'failed');
   return [
-    `My new Taskdesk server's setup stopped${failed ? ` at "${failed.label}"` : ''}${failed?.text ? `: ${failed.text}` : '.'}`,
+    `My new Dreamshift server's setup stopped${failed ? ` at "${failed.label}"` : ''}${failed?.text ? `: ${failed.text}` : '.'}`,
     v.server.ip ? `The server: ${[v.server.ip, v.server.meshHost, v.server.providerName].filter(Boolean).join(' · ')} (Ubuntu 24.04).` : '',
     'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://taskdesk.dev/install.sh; running it again on the server goes on where it stopped.',
     '',
@@ -29,7 +29,7 @@ function fixPrompt(v) {
   const where = [v.server.ip, v.server.meshHost, v.server.provider !== 'other' ? v.server.providerName : ''].filter(Boolean).join(' · ');
   const port = (x) => (x === 'ok' ? 'open' : x === 'fail' ? 'closed' : 'not checked yet');
   return [
-    `My new Taskdesk server${where ? ` (${where}, Ubuntu 24.04)` : ''} is installing itself, and the Taskdesk desktop app reports a problem.`,
+    `My new Dreamshift server${where ? ` (${where}, Ubuntu 24.04)` : ''} is installing itself, and the Dreamshift desktop app reports a problem.`,
     v.error ? `The app shows: ${v.error}` : null,
     v.checks.tcp || v.checks.udp ? `Checked from my computer: 443/tcp ${port(v.checks.tcp)}, 3478/udp ${port(v.checks.udp)}.` : null,
     v.fix ? `The app's hint for ${v.fix.name}: open ${v.fix.ports}. ${v.fix.text}` : null,

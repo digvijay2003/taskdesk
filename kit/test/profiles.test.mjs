@@ -54,7 +54,7 @@ test('CLI: a configured profile that is gone is a note, not a crash; --profile n
   fs.mkdirSync(kitHome, { recursive: true })
   fs.writeFileSync(path.join(kitHome, 'config.json'), JSON.stringify({ profiles: ['team', 'acme', 'gone'], profileDirs: [priv] }))
   const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: '' }
-  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { env, encoding: 'utf8' })
+  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'dreamshift'), ...a], { env, encoding: 'utf8' })
   const r = run('profiles')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /\* acme +Acme skills {2}\(~\/private\/profiles\/acme\)/)

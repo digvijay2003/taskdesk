@@ -65,7 +65,7 @@ enum class SkeletonTrailing { NONE, VALUE, SWITCH, BADGE, CHEVRON, TIME }
 
 /** Whether the system asks for less motion (animations off in the developer or accessibility settings). */
 @Composable
-private fun reducedMotion(): Boolean {
+internal fun reducedMotion(): Boolean {
     val ctx = LocalContext.current
     return remember(ctx) {
         android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

@@ -58,7 +58,7 @@ object Approve {
         // The server knows the account, but not as a sign-in this app can open (a kind of connector newer than this
         // build): say to update the app, not that the account is missing.
         if (acc == null) return failed(api, path, tr("This account is not set up on this phone."))
-        if (p == null) return failed(api, path, tr("This request needs a newer Taskdesk app. Update the app and try again."))
+        if (p == null) return failed(api, path, tr("This request needs a newer Dreamshift app. Update the app and try again."))
         val write = g.mode == "write"
         return try {
             Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
@@ -146,7 +146,7 @@ object Approve {
         "onepassword" -> "1Password" // i18n-ignore: a product name
         "bitwarden" -> "Bitwarden" // i18n-ignore: a product name
         "keepassxc" -> "KeePassXC" // i18n-ignore: a product name
-        "taskdesk" -> "Taskdesk" // i18n-ignore: a product name
+        "taskdesk" -> "Dreamshift" // i18n-ignore: a product name
         else -> null
     }
 
@@ -183,12 +183,12 @@ object Approve {
         return secrets
     }
 
-    /** One approval, then each sealed token of the request opens here and goes to Taskdesk for this request only. */
+    /** One approval, then each sealed token of the request opens here and goes to Dreamshift for this request only. */
     suspend fun login(api: Api, ctx: Context, g: LoginGrant, page: LoginsPage): Note? {
         val path = "/api/vault/logins/${g.id}"
         val shown = g.shown
         var sig: java.security.Signature? = null
-        // A token this phone knows as an item vault's (or its own write token) never goes to Taskdesk, whatever the
+        // A token this phone knows as an item vault's (or its own write token) never goes to Dreamshift, whatever the
         // request says: only on-request tokens are handed over (docs/logins.md).
         g.sealed.orEmpty().keys.firstOrNull { ItemVaults.has(ctx, page.person, it) }?.let { slug ->
             return failed(api, path, tr("This request asks for the token of {vault}, which never leaves this phone. Refused.", "vault" to (g.vaultNames?.get(slug) ?: slug)))
@@ -219,7 +219,7 @@ object Approve {
             var result: JsonObject? = null
             if (g.kind == "change") {
                 val text = g.signText
-                if (shown == null || changeLines(shown) == null || text == null) throw IllegalStateException(tr("This change has no text to sign: update Taskdesk on the server."))
+                if (shown == null || changeLines(shown) == null || text == null) throw IllegalStateException(tr("This change has no text to sign: update Dreamshift on the server."))
                 // Open what the change needs first (the approval lasts a few seconds), then 1Password.
                 val prepared = prepareChange(shown, g, page)
                 if (prepared != null) {
@@ -325,11 +325,11 @@ object Approve {
         return PreparedChange(vaults, out, secrets)
     }
 
-    /** Reads the lists of the vaults this phone holds a token for and sends them to Taskdesk. `confirmed`: the
+    /** Reads the lists of the vaults this phone holds a token for and sends them to Dreamshift. `confirmed`: the
      *  approval was given just now; else this asks for it. One line per vault. */
     suspend fun syncLists(api: Api, ctx: Context, page: LoginsPage, only: List<String>?, confirmed: Boolean = false): Note {
         val tokens = page.listTokens ?: return Note(true, "")
-        if (!confirmed) Auth.confirm(tr("Read your login lists"), tr("From 1Password, for Taskdesk (no passwords)"))
+        if (!confirmed) Auth.confirm(tr("Read your login lists"), tr("From 1Password, for Dreamshift (no passwords)"))
         // Open every token first (the approval lasts a few seconds), then read.
         val open = tokens.keys.sorted().filter { only?.contains(it) ?: true }.mapNotNull { slug ->
             val v = page.vaults.firstOrNull { it.slug == slug } ?: return@mapNotNull null
@@ -393,7 +393,7 @@ object Approve {
 
     // Failed (the approval passed, the rest did not)
 
-    /** The approval passed but this phone could not do it: Taskdesk ends the request with why (never a denial) and
+    /** The approval passed but this phone could not do it: Dreamshift ends the request with why (never a denial) and
      *  returns the text to show (server/vaulterrors.ts). Offline, the phone's own error. */
     suspend fun failed(api: Api, path: String, error: String): Note {
         val o = runCatching { obj(api.call("$path/fail", "POST", mapOf("error" to error))) }.getOrNull() ?: return Note(false, error)
@@ -401,10 +401,10 @@ object Approve {
             retryable = (o["retry"] as? JsonPrimitive)?.booleanOrNull == true)
     }
 
-    /** "Try again" after a failure: Taskdesk opens the same request once more. The new id, or the error. */
+    /** "Try again" after a failure: Dreamshift opens the same request once more. The new id, or the error. */
     suspend fun retry(api: Api, path: String): Result<String> = runCatching {
         val id = (obj(api.call("$path/retry", "POST", emptyMap()))["grant"] as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
-            ?: throw IllegalStateException(tr("Taskdesk did not open the request again."))
+            ?: throw IllegalStateException(tr("Dreamshift did not open the request again."))
         id
     }
 

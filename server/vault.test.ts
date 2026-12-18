@@ -44,9 +44,9 @@ test('a request waits for the phone; approve gives a time-boxed access, the toke
   assert.ok(!JSON.stringify(v.grantsOf('alice')).includes(TOKEN));
   assert.throws(() => v.end('bob', g.id));
   // Read covers read only; the grant is this task's only.
-  assert.equal(v.activeGrant('t1', acc.id, 'read')?.id, g.id);
-  assert.equal(v.activeGrant('t1', acc.id, 'write'), undefined);
-  assert.equal(v.activeGrant('t2', acc.id, 'read'), undefined);
+  assert.equal(v.activeGrant('t1', acc.id, 'read', 'alice')?.id, g.id);
+  assert.equal(v.activeGrant('t1', acc.id, 'write', 'alice'), undefined);
+  assert.equal(v.activeGrant('t2', acc.id, 'read', 'alice'), undefined);
   v.end('alice', g.id);
   assert.equal(v.accessOf(g.id), null);
 });
@@ -57,8 +57,8 @@ test('write needs an account added with writing on', () => {
   const rw = fresh(true);
   const g = v.request({ person: 'alice', taskId: 't1', taskTitle: 'x', account: rw, mode: 'write', reason: 'send a mail' });
   v.approve('alice', g.id, TOKEN, 3600);
-  assert.equal(v.activeGrant('t1', rw.id, 'read')?.id, g.id);
-  assert.equal(v.activeGrant('t1', rw.id, 'write')?.id, g.id);
+  assert.equal(v.activeGrant('t1', rw.id, 'read', 'alice')?.id, g.id);
+  assert.equal(v.activeGrant('t1', rw.id, 'write', 'alice')?.id, g.id);
 });
 
 test('the access ends at the shorter of the request and the token lifetime', () => {
@@ -89,7 +89,7 @@ test('an open request never runs out; it closes when its task is archived, delet
   const g = v.request({ person: 'alice', taskId: 't1', taskTitle: 'x', account: acc, reason: 'read one mail' });
   v.sweep(Date.now() + 12 * 3600_000);
   assert.equal(v.getGrant(g.id)?.state, 'pending');
-  assert.equal(v.pendingGrant('t1', acc.id, 'read')?.id, g.id);
+  assert.equal(v.pendingGrant('t1', acc.id, 'read', 'alice')?.id, g.id);
   const other = v.request({ person: 'alice', taskId: 't2', taskTitle: 'y', account: acc, reason: 'read another mail' });
   assert.equal(v.endTaskGrants('t1'), 1);
   assert.equal(v.getGrant(g.id)?.state, 'expired');
@@ -142,7 +142,7 @@ test("providers: the Cloud's Microsoft app from the operator's file, the server'
   assert.equal(ms.id, 'microsoft');
   assert.equal(ms.clientId, app);
   assert.equal(ms.redirectUri, 'msauth.com.example.ios://auth');
-  assert.equal(v.providers(on, 'android')[0].redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(v.providers(on, 'android')[0].redirectUri, 'msauth.dev.dreamshift.mobile://auth');
   assert.equal(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'own' })[0].clientId, 'own');
   assert.deepEqual(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'off' }), []);
   assert.deepEqual(v.providers({ ...on, TASKDESK_MICROSOFT_CLIENT: 'off' }), []);
@@ -152,7 +152,7 @@ test("providers: the Cloud's Microsoft app from the operator's file, the server'
 test('providers: the Android app gets its own redirects', () => {
   const env = { TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-ios.apps.googleusercontent.com', TASKDESK_APNS_TOPIC: 'com.example.ios' };
   const [ms, g] = v.providers(env, 'android');
-  assert.equal(ms.redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(ms.redirectUri, 'msauth.dev.dreamshift.mobile://auth');
   assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-ios:/oauthredirect');
   const [ms2, g2] = v.providers({ ...env, TASKDESK_ANDROID_PACKAGE: 'com.example.android', TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID: '456-and.apps.googleusercontent.com' }, 'android');
   assert.equal(ms2.redirectUri, 'msauth.com.example.android://auth');
@@ -320,12 +320,12 @@ test('"Asks you" for a kit connector: an account of its own, an approval without
   assert.equal(access!.scope, undefined);
   assert.ok(!fs.readFileSync(v._file, 'utf8').includes(access!.token));
   // Read covers read only, for this task only.
-  assert.equal(v.activeGrant('t1', acc.id, 'read')?.id, read.id);
-  assert.equal(v.activeGrant('t1', acc.id, 'write'), undefined);
-  assert.equal(v.activeGrant('t2', acc.id, 'read'), undefined);
+  assert.equal(v.activeGrant('t1', acc.id, 'read', 'alice')?.id, read.id);
+  assert.equal(v.activeGrant('t1', acc.id, 'write', 'alice'), undefined);
+  assert.equal(v.activeGrant('t2', acc.id, 'read', 'alice'), undefined);
   const write = v.request({ person: 'alice', taskId: 't1', taskTitle: 'Issues', account: acc, mode: 'write', reason: 'Close one issue', minutes: 15 });
   v.approve('alice', write.id, undefined, undefined);
-  assert.equal(v.activeGrant('t1', acc.id, 'write')?.id, write.id);
+  assert.equal(v.activeGrant('t1', acc.id, 'write', 'alice')?.id, write.id);
   // The task's end ends its grants.
   assert.equal(v.endTaskGrants('t1'), 2);
   assert.equal(v.accessOf(read.id), null);
@@ -372,7 +372,7 @@ test('an old request approved after 200 newer ones stays live, and can be ended'
   const old = ask('t-old');
   for (let i = 0; i < 210; i++) v.deny('alice', ask(`t${i}`).id);
   v.approve('alice', old.id, TOKEN, 3600);
-  assert.equal(v.activeGrant('t-old', a.id, 'read')?.id, old.id);
+  assert.equal(v.activeGrant('t-old', a.id, 'read', 'alice')?.id, old.id);
   assert.equal(v.accessOf(old.id)?.token, TOKEN);
   // The phone lists it, so the person can end it; of the others only the last 20.
   assert.equal(v.grantsOf('alice').filter((g) => g.state === 'active')[0]?.id, old.id);

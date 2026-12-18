@@ -1,6 +1,6 @@
-# Daily restic backup of the Taskdesk server (settings: /etc/taskdesk/backup.env). Installed by scripts/server/backup.sh.
+# Daily restic backup of the Dreamshift server (settings: /etc/taskdesk/backup.env). Installed by scripts/server/backup.sh.
 [Unit]
-Description=Taskdesk backup (restic)
+Description=Dreamshift backup (restic)
 After=network-online.target
 Wants=network-online.target
 

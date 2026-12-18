@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- What is different for the person who uses Taskdesk? Link the issue if there is one. -->
+<!-- What is different for the person who uses Dreamshift? Link the issue if there is one. -->
 
 ## How I checked it
 

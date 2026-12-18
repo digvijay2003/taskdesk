@@ -10,18 +10,18 @@
 //   terminal. Except a terminal the person opened in the app (`personTerminals`): that is the person's own shell.
 // - carries TASKDESK_TASK=<a task of this service> (runner.ts gives it to every session; children inherit it, also
 //   across setsid and daemons): that task's agent.
-// - a Chrome that Taskdesk runs for agents (its --user-data-dir is one of `agentDirs`: the server browser, the Mac's
-//   Taskdesk Chrome, the re-login Chrome): an agent, even when it shows the app's own page.
+// - a Chrome that Dreamshift runs for agents (its --user-data-dir is one of `agentDirs`: the server browser, the Mac's
+//   Dreamshift Chrome, the re-login Chrome): an agent, even when it shows the app's own page.
 // - Linux, the service started by systemd: a process in the service's own cgroup (or the browser host's) was started
-//   by Taskdesk even when it left the tree (double fork) and dropped the variable.
+//   by Dreamshift even when it left the tree (double fork) and dropped the variable.
 // - none of these: the person (the desktop app, a browser, their own terminal, a launchd job of theirs).
 // - no process found (another Unix user, it went away, the lookup failed or took too long): an agent for this
 //   request only, not kept for the connection (callerOf). Fails closed.
 //
-// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one `tailscale serve`
-// forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
+// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one the Dreamshift network
+// node's serve forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
 // There the kernel names the connecting process too (SO_PEERCRED), and a process of the service's own user is judged
-// by the rules above; a process of another user (root's tailscaled, the admin's `sudo` scripts) is not one of ours.
+// by the rules above; a process of another user (the network node, the admin's `sudo` scripts) is not one of ours.
 //
 // The pure parts (parsers, `classify`) are tested in localcaller.test.ts, the lookups with real processes on Linux.
 import { execFile, spawn } from 'node:child_process';
@@ -52,9 +52,9 @@ export type Rules = {
   personTerminals: ReadonlySet<number>;
   /** Is this a task of this service? A TASKDESK_TASK of another instance (an agent trying a test instance) does not count. */
   knownTask: (id: string) => boolean;
-  /** --user-data-dir folders of the browsers Taskdesk runs for agents (and everything below them). */
+  /** --user-data-dir folders of the browsers Dreamshift runs for agents (and everything below them). */
   agentDirs: readonly string[];
-  /** Linux: cgroups whose processes Taskdesk started (the service's own unit, the browser host's). */
+  /** Linux: cgroups whose processes Dreamshift started (the service's own unit, the browser host's). */
   agentCgroups?: readonly string[];
 };
 
@@ -84,15 +84,15 @@ export function classifyOne(pid: number, procs: ReadonlyMap<number, ProcInfo>, r
   let task: string | null = null;
   const seen = new Set<number>();
   for (let p: ProcInfo | undefined = start, depth = 0; p && depth < MAX_DEPTH; p = procs.get(p.ppid), depth++) {
-    if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Taskdesk', pid };
+    if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Dreamshift', pid };
     if (r.personTerminals.has(p.pid)) return { kind: 'person', pid };
     if (!task && p.task && r.knownTask(p.task)) task = p.task;
-    if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Taskdesk runs for agents', pid };
+    if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Dreamshift runs for agents', pid };
     seen.add(p.pid);
     if (p.ppid <= 1 || seen.has(p.ppid)) break;
   }
   if (task) return { kind: 'agent', task, why: 'it carries the TASKDESK_TASK of a task', pid };
-  if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Taskdesk's own cgroup", pid };
+  if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Dreamshift's own cgroup", pid };
   return { kind: 'person', pid };
 }
 
@@ -323,7 +323,7 @@ const born = new WeakMap<net.Socket, number>();
 export function callerOf(
   sock: net.Socket,
   rules: () => Rules,
-  o: { platform?: NodeJS.Platform; lookup?: (sock: net.Socket, platform: NodeJS.Platform) => Promise<Found | null>; ms?: number } = {},
+  o: { platform?: NodeJS.Platform; lookup?: (sock: net.Socket, platform: NodeJS.Platform) => Promise<Found | null>; ms?: number; trustRoot?: boolean } = {},
 ): Promise<Caller> {
   const platform = o.platform ?? process.platform;
   const lookup = o.lookup ?? lookupOf;
@@ -338,7 +338,11 @@ export function callerOf(
     // The service runs on macOS and Linux only; anywhere else the old rule (no lookup there).
     if (!found) return { kind: 'person', pid: 0 };
     // Nobody of this user holds it (another user, or it went away): no answer to keep, the next request looks again.
-    if (!found.peers.length) throw new Error(noPeerWhy(found.owner, process.getuid?.()));
+    // Only the phone listener trusts root on a server (its Dreamshift network node): root can already read the token.
+    if (!found.peers.length) {
+      if (o.trustRoot && found.owner === 0) return { kind: 'person', pid: 0 };
+      throw new Error(noPeerWhy(found.owner, process.getuid?.()));
+    }
     return classify(found.peers, found.procs, rules());
   };
   let timer: NodeJS.Timeout | undefined;
@@ -391,7 +395,7 @@ export function serviceCgroup(text: string): string | null {
 
 // --- unix sockets ----------------------------------------------------------------------------------------------------
 
-/** Who connected to one of the service's unix sockets: a process of another user (root's tailscaled, a script run with
+/** Who connected to one of the service's unix sockets: a process of another user (the network node, a script run with
  *  sudo), or one of the service's own user, judged like a caller on the TCP port. */
 export type UnixCaller = { kind: 'other-user'; uid: number } | Caller;
 
@@ -453,8 +457,8 @@ export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform
 /** The answer of unixCallerOf for this connection, once it is there (undefined before, and off Linux). */
 export const unixCallerKnown = (sock: net.Socket): UnixCaller | undefined => unixKnown.get(sock);
 
-/** Did an agent open this unix connection (a process of the service's own user that Taskdesk started or that carries a
- *  task, or one the lookup could not name)? Then it did not come through `tailscale serve` or the Taskdesk network. */
+/** Did an agent open this unix connection (a process of the service's own user that Dreamshift started or that carries a
+ *  task, or one the lookup could not name)? Then it did not come through the Dreamshift network. */
 export function agentPeer(sock: net.Socket): boolean {
   return unixKnown.get(sock)?.kind === 'agent';
 }

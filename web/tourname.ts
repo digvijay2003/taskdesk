@@ -1,4 +1,4 @@
-// The welcome tour's "About you" (web/Onboarding.tsx): the name Taskdesk guessed (the computer's account, the git or
+// The welcome tour's "About you" (web/Onboarding.tsx): the name Dreamshift guessed (the computer's account, the git or
 // GitHub login) is offered only when it looks like a person's first name.
 /** A name that only came from the computer's account ("admin", "Managed via Tart"): not offered as the person's name. */
 const GENERIC_NAME = /^(admin|administrator|user|root|guest|managed|ubuntu|owner|taskdesk)$/i;

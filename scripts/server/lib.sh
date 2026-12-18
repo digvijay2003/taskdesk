@@ -4,6 +4,8 @@
 # Every script that sources this takes --dry-run (or DRY_RUN=1): it then prints what it would write or run and changes
 # nothing. write_file only writes when the content differs, so every script is safe to run again.
 # shellcheck shell=bash
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/../envalias.sh" ]; then . "$(dirname "${BASH_SOURCE[0]}")/../envalias.sh"; dreamshift_env_mirror; fi
 
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_SUSPEND=1

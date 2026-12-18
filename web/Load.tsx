@@ -68,7 +68,7 @@ function Verdict({ h, server, computer }: { h: LoadHistory; server: boolean; com
     return (
       <div className="lverdict">
         <Badge>{tr("Collecting")}</Badge>
-        <span>{tr("Taskdesk needs 6 hours of samples before it judges {machine} ({n} min so far).", { machine, n: s.minutes })}</span>
+        <span>{tr("Dreamshift needs 6 hours of samples before it judges {machine} ({n} min so far).", { machine, n: s.minutes })}</span>
       </div>
     );
   const head = a.verdict === "upgrade" ? tr("Upgrade recommended") : a.verdict === "watch" ? tr("Watch it") : tr("Big enough");
@@ -197,7 +197,7 @@ export function LoadPage({ server }: { server: boolean }) {
               <span className="muted">{tr("memory nearly full · {n} GB", { n: s.memGb })}</span>
             </Card>
             {onComputer ? (
-              <Card size="sm" data-tip={tr("CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new chats there.")}>
+              <Card size="sm" data-tip={tr("CPU busy in the busiest 5 % of the minutes. Above 80 %, Dreamshift sends no new chats there.")}>
                 <b>{s.cpuP95} %</b>
                 <span className="muted">{tr("CPU at busy times")}</span>
               </Card>

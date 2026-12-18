@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,7 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -210,7 +216,7 @@ private val FEATURES = mapOf(
     "inbox" to (SettingsTree.App.INBOX to "Experimental beta. Not ready to use. Agents sort incoming mail and chats and draft replies."), // i18n-ignore: translated where shown
     "developer" to (SettingsTree.App.DEVELOPER to "Folders and branches on New chat, the terminal, code changes, places, the machine list and model details"), // i18n-ignore: translated where shown
     "assistant" to (SettingsTree.Chats.ASSISTANT to "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: translated where shown
-    "passwords" to (SettingsTree.Passwords.MODULE to "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: translated where shown
+    "passwords" to (SettingsTree.Passwords.MODULE to "Dreamshift's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: translated where shown
     "computerUse" to (SettingsTree.Mac.COMPUTER_USE to "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: translated where shown
 )
 
@@ -269,8 +275,8 @@ internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onC
 // ---- Memory ----
 
 private val MEMORY_MODES = listOf(
-    Triple("taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: translated where shown
-    Triple("native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"), // i18n-ignore: translated where shown
+    Triple("taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: translated where shown
+    Triple("native", "Each model its own", "Each agent keeps its own memory, if it has one; Dreamshift adds none"), // i18n-ignore: translated where shown
     Triple("off", "Off", "No memory: agents start every chat without notes"), // i18n-ignore: translated where shown
 )
 private val MEMORY_TYPES = listOf("user", "feedback", "project", "reference")
@@ -369,7 +375,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
                         .onFailure { note = failed(it) }
                     busy = false
                 }
-            }, enabled = !busy && !offline) { Text(if (busy) tr("Importing…") else tr("Import")) }
+            }, enabled = !busy && !offline) { Text(if (busy) tr("Importing…") else tr("Import"), Modifier.busy(busy)) }
         }
         val l = s.lint
         val issues = listOfNotNull(
@@ -395,10 +401,13 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
 private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, offline: Boolean, onToggle: () -> Unit, onNote: (Note) -> Unit, onForget: () -> Unit, onSaved: () -> Unit) {
     val p = LocalPalette.current
     var full by remember(n.name) { mutableStateOf<MemoryNote?>(null) }
+    var loadingNote by remember(n.name) { mutableStateOf(false) }
     var editing by remember(n.name) { mutableStateOf(false) }
     LaunchedEffect(open, n.mtimeMs) {
         if (!open) { editing = false; return@LaunchedEffect }
+        loadingNote = true
         runCatching { call.read<MemoryNote>("/api/memory/notes/${enc(n.name)}") }.onSuccess { full = it }.onFailure { onNote(failed(it)) }
+        loadingNote = false
     }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -411,6 +420,9 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
                 style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 8.dp))
         }
         val f = full
+        if (open && f == null && loadingNote) {
+            SkeletonRows(2, divided = false)
+        }
         if (open && f != null && !editing) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(f.body, color = p.ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
@@ -435,22 +447,26 @@ private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, 
     var body by remember { mutableStateOf(note?.body ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
     var similar by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        MEMORY_TYPES.forEach { t -> FilterChip(selected = type == t, onClick = { type = t }, label = { Text(tr(t)) }) }
+        MEMORY_TYPES.forEach { t -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = type == t, onClick = { type = t }, label = tr(t)) }
     }
     Field(description, { description = it.take(200) }, tr("Description"), tr("One line: what it is and when it matters"))
     Field(body, { body = it }, tr("Text"), if (type == "feedback" || type == "project") tr("The fact. Then a line **Why:** with the reason.") else tr("The fact, in plain words."), singleLine = false)
     err?.let { NoteRow(Note(false, it)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onCancel) { Text(tr("Cancel")) }
+        TextButton(onClick = onCancel, enabled = !saving) { Text(tr("Cancel")) }
         Button(onClick = {
+            if (saving) return@Button
             err = null
+            saving = true
             scope.launch {
                 runCatching { call.send<NameAnswer>("/api/memory/notes", buildMap { note?.name?.let { put("name", it) }; put("type", type); put("description", description); put("body", body); if (similar) put("new", true) }) }
                     .onSuccess { onSaved(it.name) }
                     .onFailure { e -> err = e.message; if (e.message?.contains("nearly the same") == true) similar = true }
+                saving = false
             }
-        }, enabled = description.isNotBlank() && body.isNotBlank() && !offline) { Text(if (similar) tr("Save anyway") else tr("Save")) }
+        }, enabled = !saving && description.isNotBlank() && body.isNotBlank() && !offline) { Text(if (similar) tr("Save anyway") else tr("Save"), Modifier.busy(saving)) }
     }
 }
 
@@ -555,7 +571,7 @@ private fun messenger(id: String): MessengerSpec? = when (id) {
         intro = tr("Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your chats."),
         keys = listOf(KeyField("app", tr("App-level token"), "xapp-1-…"), KeyField("bot", tr("Bot token"), "xoxb-…")),
         steps = { st -> listOf(
-            Step(tr("{link} in Slack: pick your workspace, then Next and Create.", "link" to tr("Create the Taskdesk app")), listOfNotNull(st.manifest?.let { tr("Create the Taskdesk app") to it })),
+            Step(tr("{link} in Slack: pick your workspace, then Next and Create.", "link" to tr("Create the Dreamshift app")), listOfNotNull(st.manifest?.let { tr("Create the Dreamshift app") to it })),
             Step(tr("Basic Information › App-Level Tokens › {generate}: any name, add the scope {scope}, Generate. Paste the {prefix} token below.", "generate" to "Generate Token and Scopes", "scope" to "connections:write", "prefix" to "xapp-")),
             Step(tr("Install App › {install} › Allow. Paste the Bot User OAuth Token ({prefix}) below.", "install" to "Install to your workspace", "prefix" to "xoxb-")),
         ) },
@@ -567,7 +583,7 @@ private fun messenger(id: String): MessengerSpec? = when (id) {
         intro = tr("Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your chats."),
         keys = listOf(KeyField("token", tr("Bot token"), "MTA…")),
         steps = { listOf(
-            Step(tr("Open the {portal} and make a {app} (any name, e.g. Taskdesk).", "portal" to tr("Discord developer portal"), "app" to "New Application"), listOf(tr("Discord developer portal") to "https://discord.com/developers/applications?new_application=true")),
+            Step(tr("Open the {portal} and make a {app} (any name, e.g. Dreamshift).", "portal" to tr("Discord developer portal"), "app" to "New Application"), listOf(tr("Discord developer portal") to "https://discord.com/developers/applications?new_application=true")),
             Step(tr("Bot › turn off {public}, then {reset} › Copy, and paste it below.", "public" to "Public Bot", "reset" to "Reset Token")),
         ) },
         linkTaps = false, botWord = { "@$it" }, idWord = tr("Discord user ID"), idPlaceholder = "123456789012345678",
@@ -579,7 +595,7 @@ private fun messenger(id: String): MessengerSpec? = when (id) {
         intro = tr("Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats."),
         keys = listOf(
             KeyField("address", tr("Mailbox address"), "agent@example.com", text = true),
-            KeyField("password", tr("App password"), "abcd efgh ijkl mnop", tip = tr("It stays on this server, readable only by Taskdesk")),
+            KeyField("password", tr("App password"), "abcd efgh ijkl mnop", tip = tr("It stays on this server, readable only by Dreamshift")),
             KeyField("imapHost", tr("IMAP server"), tr("Optional: imap.example.com"), text = true, optional = true, tip = tr("Only for other providers (Gmail, iCloud, Fastmail, Yahoo, GMX and web.de need none); host or host:port")), // i18n-ignore: ids
             KeyField("smtpHost", tr("SMTP server"), tr("Optional: smtp.example.com"), text = true, optional = true, tip = tr("Only for other providers; host or host:port (465 by default)")), // i18n-ignore: ids
         ),
@@ -657,7 +673,7 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
                 Field(keys[k.name] ?: "", { v -> keys = keys + (k.name to v) }, k.label, k.placeholder, secret = !k.text, mono = true, enabled = !busy)
             }
             val filled = spec.keys.all { it.optional || !keys[it.name].isNullOrBlank() }
-            SetFoot(tr("It stays on this server, readable only by Taskdesk"))
+            SetFoot(tr("It stays on this server, readable only by Dreamshift"))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                 Button(onClick = { run("/api/channels/$id/setup", spec.keys.associate { it.name to (keys[it.name] ?: "").trim() }, tr("{name} connected.", "name" to name)) { keys = emptyMap() } }, enabled = filled && !busy && !offline) {
                     Text(if (busy) tr("Connecting…") else tr("Connect"))
@@ -713,16 +729,16 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
         Head(tr("Privacy"))
         val env = "TASKDESK_${id.uppercase()}=off"
         SetFoot(when (kind) {
-            "mailbox" -> tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
-            "app" -> tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
-            else -> tr("Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
+            "mailbox" -> tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
+            "app" -> tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
+            else -> tr("Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
         })
     }
     if (confirm) {
         val what = when (kind) { "mailbox" -> tr("the mailbox's app password"); "app" -> tr("the app's token"); else -> tr("the bot's token") }
         AlertDialog(
             onDismissRequest = { confirm = false },
-            text = { Text(tr("Disconnect {name}? Taskdesk forgets {what} and who may write. Connect it again any time.", "name" to name, "what" to what)) },
+            text = { Text(tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", "name" to name, "what" to what)) },
             confirmButton = { TextButton(onClick = { confirm = false; run("/api/channels/$id/unlink", done = tr("{name} disconnected.", "name" to name)) }) { Text(tr("Disconnect")) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
         )
@@ -788,7 +804,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         val linked = s.state == "connected" || s.number != null
         val (stateText, _) = waStateText(s.state, linked, s.number)
         InfoRow(SettingsTree.Chats.WHATSAPP, stateText)
-        SetFoot(tr("Talk to your personal assistant from WhatsApp.") + " " + tr("Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your chats."))
+        SetFoot(tr("Talk to your personal assistant from WhatsApp.") + " " + tr("Give Dreamshift a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your chats."))
         AssistantNote(false)
         when {
             s.line != null -> {
@@ -807,13 +823,13 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                     Button(onClick = { saveMine() }, enabled = mine.isNotBlank() && !busy && !offline) { Text(tr("Continue")) }
                 }
-                SetFoot(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Taskdesk."))
+                SetFoot(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Dreamshift."))
             }
             else -> {
                 val own = s.allow.joinToString(", ") { "+$it" }
                 val linking = s.state == "linking"
-                Head(tr("Step 2: A second WhatsApp for Taskdesk"))
-                Plain(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Taskdesk needs a WhatsApp account of its own, with a second number.", "number" to own))
+                Head(tr("Step 2: A second WhatsApp for Dreamshift"))
+                Plain(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Dreamshift needs a WhatsApp account of its own, with a second number.", "number" to own))
                 Steps(
                     listOf(
                         Step(tr("Get a second number: a second SIM, an eSIM or a prepaid number.")),
@@ -855,7 +871,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                         }
                         TextButton(onClick = { run("/api/whatsapp/unlink") }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Cancel")) }
                     }
-                    SetFoot(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
+                    SetFoot(tr("Dreamshift shows up on the phone as a linked device (like WhatsApp Web), named “Dreamshift”. You can remove it there any time: Settings › Linked devices."))
                     s.error?.let { NoteRow(Note(false, it)) }
                 }
             }
@@ -875,12 +891,12 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         NoteRow(note)
         Head(tr("Privacy"))
         LabeledRow(tr("Agent's folder for this chat"), sub = s.notes, mono = false)
-        SetFoot(tr("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with {env}.", "env" to "TASKDESK_WHATSAPP=off"))
+        SetFoot(tr("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Dreamshift's data folder. An admin turns WhatsApp off for the whole server with {env}.", "env" to "TASKDESK_WHATSAPP=off"))
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            text = { Text(tr("Unlink WhatsApp? Taskdesk logs out as a linked device of that number. Link it again any time.")) },
+            text = { Text(tr("Unlink WhatsApp? Dreamshift logs out as a linked device of that number. Link it again any time.")) },
             confirmButton = { TextButton(onClick = { confirm = false; run("/api/whatsapp/unlink", done = tr("WhatsApp unlinked.")) }) { Text(tr("Unlink")) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
         )
@@ -921,7 +937,7 @@ private fun ShareLine(call: SettingsCall, number: String?, others: List<PersonRe
 
 /** The three levels of a key (web Secrets.tsx LEVELS): id, label, what it means. */
 private val LEVELS = listOf(
-    Triple("free", "Fills at once", "Taskdesk and your agents use it without asking you"), // i18n-ignore: translated where shown
+    Triple("free", "Fills at once", "Dreamshift and your agents use it without asking you"), // i18n-ignore: translated where shown
     Triple("approval", "Asks you", "A chat asks you first, on your phone or computer (face or fingerprint)"), // i18n-ignore: translated where shown
     Triple("never", "Never for agents", "Only you, on your own devices"), // i18n-ignore: translated where shown
 )
@@ -953,12 +969,46 @@ private fun usedLabel(label: String, kind: String): String {
 
 private fun checkText(r: SecretRow): Pair<String, Boolean> = when {
     r.missing == true -> tr("No value yet") to true
-    r.serverCannot == true -> tr("Taskdesk cannot open it at this level") to true
+    r.serverCannot == true -> tr("Dreamshift cannot open it at this level") to true
     r.conflict != null -> tr("Two values: pick one") to true
     r.check == null -> (if (r.checkable) tr("Not checked yet") else tr("No automatic check")) to false
     r.check.ok == false -> (r.check.detail ?: tr("Failed")) to true
     r.check.ok == null -> (r.check.detail ?: tr("No automatic check")) to false
     else -> tr("Works · {when}", "when" to ago(r.check.at.toLong())) to false
+}
+
+/** A key's check as its row's icon (web Secrets.tsx checkText): a warning when it failed, a check when it works, a clock
+ *  while not checked yet, a minus without an automatic check. */
+private fun checkCell(r: SecretRow, text: String, bad: Boolean): Triple<androidx.compose.ui.graphics.vector.ImageVector, CellTone, String> = when {
+    bad -> Triple(LineIcons.Warn, CellTone.BAD, text)
+    r.check == null && r.checkable -> Triple(LineIcons.Clock, CellTone.NONE, tr("Not checked yet"))
+    r.check == null || r.check.ok == null -> Triple(LineIcons.Minus, CellTone.NONE, text)
+    else -> Triple(LineIcons.Check, CellTone.OK, text)
+}
+
+/** What uses a key (web Secrets.tsx UsedCell): up to three first letters (two and +n when more), the names on a long
+ *  press; a terminal for a key only agents and scripts use. */
+@Composable
+private fun UsedCell(r: SecretRow) {
+    val p = LocalPalette.current
+    if (r.usedBy.isEmpty()) {
+        Box(Modifier.width(72.dp), contentAlignment = Alignment.CenterStart) { IconCell(tr("Agents and scripts"), LineIcons.Terminal) }
+        return
+    }
+    val names = r.usedBy.map { usedLabel(it.label, it.kind) }
+    val shown = if (r.usedBy.size > 3) r.usedBy.take(2) else r.usedBy
+    Tip(names.joinToString(", ")) {
+        Row(Modifier.width(72.dp).height(Cell.SIZE).semantics(mergeDescendants = true) { contentDescription = tr("Used by {list}", "list" to names.joinToString(", ")) },
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            shown.forEach { u ->
+                val n = u.label.substringAfterLast("›").trim().ifEmpty { u.label }
+                Box(Modifier.size(20.dp).background(p.surfaceStrong, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                    Text(n.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (r.usedBy.size > shown.size) Text("+${r.usedBy.size - shown.size}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted) // i18n-ignore: a count
+        }
+    }
 }
 
 /**
@@ -987,8 +1037,8 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         val p = page ?: run { if (note == null) SkeletonRows(3); return@ColumnPage }
         val failedMoves = p.move?.failed.orEmpty()
         val moveError = p.move?.error
-        if (moveError != null) NoteRow(Note(false, tr("Moving your keys into the vaults did not run yet: {why}. Taskdesk tries again at its next start.", "why" to moveError)))
-        else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Taskdesk tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
+        if (moveError != null) NoteRow(Note(false, tr("Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.", "why" to moveError)))
+        else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
         Field(q, { q = it }, tr("Filter {n} keys", "n" to p.secrets.size))
         if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
@@ -1000,15 +1050,23 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
             Head("${tr(title)} · ${list.size}")
             list.forEach { r ->
                 val (c, bad) = checkText(r)
-                val lv = LEVELS.firstOrNull { it.first == r.level }?.second
                 val pal = LocalPalette.current
-                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A row (web Secrets.tsx): the name (and its service) on the left, then icon columns with the words on a long
+                // press: what uses it (up to three letters, or a terminal for agents and scripts), its check, its level;
+                // only a failure is a red line under the name.
+                val titled = r.title.isNotEmpty() && r.title != r.name
+                val under = listOfNotNull(if (titled) r.name else null, if (r.service != "taskdesk") r.service else null).joinToString(" · ")
+                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (r.title != r.name && r.title.isNotEmpty()) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, lv?.let { tr(it) }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (titled) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = if (titled) null else FontFamily.Monospace)
+                        if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+                        if (bad) Text(c, style = MaterialTheme.typography.bodySmall, color = pal.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(c, style = MaterialTheme.typography.bodySmall, color = if (bad) pal.danger else pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).fillMaxWidth(0.35f))
+                    Spacer(Modifier.width(6.dp))
+                    UsedCell(r)
+                    val (icon, tone, tip) = checkCell(r, c, bad)
+                    IconCell(tip, icon, tone)
+                    LevelCell(r.level, LEVELS.firstOrNull { it.first == r.level }?.let { "${tr(it.second)} · ${tr(it.third)}" })
                 }
                 if (open == r.id) SecretDetail(call, r, p.devices, offline, onNote = { note = it }, reload = reload, onClose = { open = null })
             }
@@ -1049,7 +1107,7 @@ private fun NewSecret(call: SettingsCall, devices: Boolean, offline: Boolean, on
 private fun LevelChips(level: String?, enabled: (String) -> Boolean, onPick: (String) -> Unit) {
     Text(tr("Level"), color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LEVELS.forEach { (id, label, _) -> FilterChip(selected = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = { Text(tr(label)) }) }
+        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label)) }
     }
     LEVELS.firstOrNull { it.first == level }?.let { SetFoot(tr(it.third)) }
 }
@@ -1094,8 +1152,8 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
         }
         if (r.level != null && r.level != "free") SetFoot(tr("Back to “Fills at once”, or to another level, on your phone or computer (Passwords there). Replacing the value here keeps its level."))
         if (r.level == "free" && !devices) SetFoot(tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first."))
-        if (r.conflict != null) NoteRow(Note(false, tr("When Taskdesk moved your keys into the vaults, an older copy of this key had another value than the one kept here. Taskdesk uses the one here. Replace the value to keep the right one.")))
-        if (r.serverCannot == true) NoteRow(Note(false, tr("Taskdesk itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")))
+        if (r.conflict != null) NoteRow(Note(false, tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")))
+        if (r.serverCannot == true) NoteRow(Note(false, tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")))
         InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) })
         if (r.missing != true) {
             val (c, _) = checkText(r)
@@ -1103,7 +1161,7 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
                 if (r.checkable) OutlinedButton(onClick = {
                     act("check") {
                         val x = call.send<SecretChecked>("/api/secrets/check", mapOf("name" to r.name, "service" to svc))
-                        onNote(Note(x.ok != false, when (x.ok) { true -> tr("{name} works.", "name" to r.name); false -> tr("{name} failed: {why}", "name" to r.name, "why" to (x.detail ?: "")); null -> tr("No check is known for {name}.", "name" to r.name) }))
+                        onNote(Note(x.ok != false, when (x.ok) { true -> tr("{name} works.", "name" to r.name); false -> tr("{name} failed: {why}", "name" to r.name, "why" to (x.detail ?: "")); null -> x.detail?.trim()?.takeIf { it.isNotEmpty() } ?: tr("No check is known for {name}.", "name" to r.name) }))
                         reload()
                     }
                 }, enabled = busy == null && !offline) { Text(tr("Check")) }
@@ -1191,7 +1249,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         }
     }
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
-        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
+        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
         created?.let { (n, url) ->
             Head(tr(W.NEW_URL))
@@ -1201,7 +1259,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
                 OutlinedButton(onClick = { copy(curlExample(url), tr("curl example copied")) }) { Text(tr("Copy curl")) }
                 TextButton(onClick = { created = null }) { Text(tr("Done")) }
             }
-            SetFoot(tr("This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token."))
+            SetFoot(tr("This secret URL is shown once. Copy it now — Dreamshift stores only a hash of the token."))
         }
 
         Head(tr(W.ACTIVE))
@@ -1235,7 +1293,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             }
         }
         if (!adding) SettingsRow(tr(W.NEW_WEBHOOK), enabled = !offline) { adding = true }
-        SetFoot(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name)."))
+        SetFoot(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
 
         if (adding) {
             Head(tr(W.CREATE))
@@ -1263,7 +1321,7 @@ private const val GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blo
  * (git, gh and the github connector; GitHub's device code, the code here and GitHub's page in the browser), the GitHub
  * App it goes through, Pick repositories (GitHub's install page through `openUrl`: Custom Tabs or the browser, as
  * Settings › App › Open links in says), and under Use your own GitHub App a self-hoster's own app (slug + client ID,
- * GithubAppRule first, the server checks again) or back to Taskdesk Agents. Sign out asks first.
+ * GithubAppRule first, the server checks again) or back to Dreamshift Agents. Sign out asks first.
  */
 @Composable
 internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) -> Unit, onBack: () -> Unit) {
@@ -1315,7 +1373,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
                     if (!own) { slug = ""; clientId = "" }
                     signedOut = r.signedOut == true
                     if (signedOut) login = ""
-                    note = Note(true, if (r.own) tr("Uses your GitHub App {slug} now", "slug" to r.slug) else tr("Uses Taskdesk Agents now"))
+                    note = Note(true, if (r.own) tr("Uses your GitHub App {slug} now", "slug" to r.slug) else tr("Uses Dreamshift Agents now"))
                 }
                 .onFailure { error = it.message ?: tr("Failed.") }
             busy = false
@@ -1382,7 +1440,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
                 else -> Button(onClick = { signIn() }, enabled = !offline && code == null) { Text(tr("Sign in to GitHub")) }
             }
         }
-        LabeledRow(tr(G.APP), app?.let { if (it.own) tr("{slug} (your own)", "slug" to it.slug) else "Taskdesk Agents" } ?: tr("Loading…")) // i18n-ignore: the app's name
+        LabeledRow(tr(G.APP), app?.let { if (it.own) tr("{slug} (your own)", "slug" to it.slug) else "Dreamshift Agents" } ?: tr("Loading…")) // i18n-ignore: the app's name
         LabeledRow(tr(G.REPOSITORIES), tr("Pick the repositories agents may code in, on GitHub")) {
             OutlinedButton(onClick = { app?.installUrl?.takeIf { it.startsWith("https://") }?.let(openUrl) }, enabled = app != null) { Text(tr("Pick repositories")) }
         }
@@ -1390,7 +1448,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
 
         Head(tr(G.USE_OWN))
         LabeledRow(tr(G.OWN_APP)) { TextButton(onClick = { openUrl(GITHUB_APP_DOCS) }) { Text(tr("How to set one up")) } }
-        SetFoot(tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately."))
+        SetFoot(tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Dreamshift Agents. Whoever owns an app can see where it is installed, so with Dreamshift Agents the Dreamshift team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Dreamshift Agents; with your own app, send them privately."))
         Field(slug, { slug = it }, tr(G.SLUG), "my-taskdesk-agents", mono = true, enabled = !busy) // i18n-ignore: an example slug
         SetFoot(tr("The last part of github.com/apps/<slug>"))
         Field(clientId, { clientId = it }, tr(G.CLIENT_ID), "Iv23li…", mono = true, enabled = !busy, onDone = { if (!unchanged) save(true) }) // i18n-ignore: an example client ID
@@ -1400,7 +1458,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
         }
         error?.let { NoteRow(Note(false, it)) }
         if (app?.own == true) LabeledRow(tr(G.BACK_TO_DEFAULT)) {
-            OutlinedButton(onClick = { save(false) }, enabled = !busy && !offline) { Text(tr("Use Taskdesk Agents")) }
+            OutlinedButton(onClick = { save(false) }, enabled = !busy && !offline) { Text(tr("Use Dreamshift Agents")) }
         }
     }
 }
@@ -1413,10 +1471,17 @@ internal fun siteOf(text: String): String {
     return if (Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$").matches(h)) h else ""
 }
 
+/** An exit's name for people (the web's useExitName): `short` in a sentence ("3 sites through Residential IP"). */
+private fun exitName(x: String, short: Boolean = false) = when (x) {
+    "careful" -> if (short) tr("Residential IP") else tr("Residential IP, paced like a person")
+    "default" -> tr("Default")
+    else -> x
+}
+
 /**
  * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, also behind the Chats screen's globe), one row
- * that opens Network exit per site (its own page, like the web's `browser-sites`) and the sites signed out after each
- * task (only an admin changes the two lists); with a paired computer, Your Chrome there (the Taskdesk extension, and
+ * for the residential IP and the sites that go through it (its own page, Residential IP, like the web's `residential-ip`) and the sites
+ * signed out after each task (only an admin changes the lists); with a paired computer, Your Chrome there (the Dreamshift extension, and
  * retrying failed browser steps on the computer). `server` false: a single computer, only Your Chrome.
  */
 @Composable
@@ -1428,38 +1493,17 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
     var sensitive by remember { mutableStateOf<SensitiveSites?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
-    var newSite by remember { mutableStateOf("") }
-    var newExit by remember { mutableStateOf("careful") }
     var newSensitive by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var homeIpOpen by remember { mutableStateOf(false) }
-    var sitesOpen by remember { mutableStateOf(false) }
+    var residentialOpen by remember { mutableStateOf(false) }
     var signOutOpen by remember { mutableStateOf(false) }
     suspend fun load() {
         error = null
-        runCatching { call.read<BrowserRoutes>("/api/browser/routes") }
-            .onSuccess { r ->
-                routes = r
-                val own = r.exits.filter { it != "default" }
-                newExit = if (newExit in own) newExit else if ("careful" in own) "careful" else own.firstOrNull() ?: ""
-            }
-            .onFailure { error = it.message }
+        runCatching { call.read<BrowserRoutes>("/api/browser/routes") }.onSuccess { routes = it }.onFailure { error = it.message }
         homeIp = runCatching { call.read<HomeIpStatus>("/api/browser/home-ip") }.getOrNull()
         sensitive = runCatching { call.read<SensitiveSites>("/api/browser/sensitive") }.getOrElse { SensitiveSites() }
     }
     LaunchedEffect(server) { if (server) load() }
-    // The web's useExitName: `short` in a sentence ("3 sites through Careful").
-    fun exitName(x: String, short: Boolean = false) = when (x) { "careful" -> if (short) tr("Careful") else tr("Careful: home internet address, paced like a person"); "default" -> tr("Default"); else -> x }
-    fun route(site: String, exit: String, after: () -> Unit = {}) {
-        busy = site
-        scope.launch {
-            runCatching { call.send<BrowserRoutes>("/api/browser/routes", mapOf("site" to site, "exit" to exit)) }
-                .onSuccess { routes = it; note = Note(true, if (exit == "default") tr("{site} uses the default exit again", "site" to site) else tr("{site} goes out through {exit}", "site" to site, "exit" to exitName(exit, true))); after() }
-                .onFailure { note = failed(it) }
-            busy = ""
-        }
-    }
     fun saveSensitive(sites: List<String>, after: () -> Unit = {}) {
         busy = "sensitive"
         scope.launch {
@@ -1469,58 +1513,14 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
     }
     val r = routes
 
-    if (homeIpOpen) {
-        androidx.activity.compose.BackHandler { homeIpOpen = false }
-        HomeIpPage(call, admin, offline, openUrl, initial = homeIp, onChange = { homeIp = it }) { homeIpOpen = false }
+    if (residentialOpen) {
+        val close = { residentialOpen = false; scope.launch { load() }; Unit }
+        androidx.activity.compose.BackHandler { close() }
+        ResidentialIpPage(call, admin, offline, openUrl, onBack = close)
         return
     }
 
-    // Agent browser › Network exit per site (the web's `browser-sites`): All other sites, Add a site, a search once the
-    // list is long, then one block per exit with its sites.
-    if (sitesOpen) {
-        androidx.activity.compose.BackHandler { sitesOpen = false }
-        ColumnPage(tr(B.EXITS), { sitesOpen = false }) {
-            SetFoot(tr("A site with a hard bot check (Cloudflare and similar) works better through the careful exit. Agents may move a site there themselves when they hit a check."))
-            NoteRow(note)
-            error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
-            Block("")
-            InfoRow(tr(B.ALL_OTHER), if (r == null) tr("Loading…") else if (r.defaultExit.startsWith("direct")) tr("The server's own internet address") else tr("The server's default proxy"), loading = r == null && error == null)
-            val own = r?.exits.orEmpty().filter { it != "default" }.map { it to exitName(it) }
-            if (admin && r != null && own.isNotEmpty() && newExit.isNotEmpty()) {
-                Text(tr(B.ADD_SITE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-                Field(newSite, { newSite = it }, tr("Site address"), "example.com", keyboard = KeyboardType.Uri)
-                if (own.size > 1) PickRow(tr("Exit"), newExit, own) { newExit = it }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                    OutlinedButton(onClick = { val s = siteOf(newSite); if (s.isEmpty()) note = Note(false, tr("Type a site such as example.com")) else route(s, newExit) { newSite = "" } }, enabled = newSite.isNotBlank() && busy.isEmpty() && !offline) { Text(tr("Add")) }
-                }
-            }
-            val all = r?.sites?.entries?.sortedBy { it.key }.orEmpty()
-            if (all.size > 12) Field(query, { query = it }, tr("Find a site"), tr("Search {n} sites", "n" to all.size))
-            if (!admin) SetFoot(tr("Only an admin changes this list."))
-            val q = query.trim().lowercase()
-            val shown = if (q.isEmpty()) all else all.filter { q in it.key }
-            val exits = all.map { it.value }.distinct().sortedWith(compareBy<String>({ it != "careful" }, { it }))
-            exits.forEach { exit ->
-                val sites = shown.filter { it.value == exit }
-                if (sites.isNotEmpty()) {
-                    Head("${exitName(exit)} · ${sites.size}") // i18n-ignore: its parts go through tr()
-                    sites.forEach { (site, _) ->
-                        if (admin) {
-                            if (own.size > 1) PickRow(site, exit, if (own.any { it.first == exit }) own else own + (exit to exit), enabled = busy != site && !offline) { route(site, it) }
-                            else Plain(site)
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { route(site, "default") }, enabled = busy != site && !offline) { Text(tr("Remove")) }
-                            }
-                        } else Plain(site)
-                    }
-                }
-            }
-            if (q.isNotEmpty() && shown.isEmpty()) Plain(tr("No site matches “{q}”", "q" to query.trim()))
-        }
-        return
-    }
-
-    // Agent browser › Sign out after each task (its own page, like Network exit per site).
+    // Agent browser › Sign out after each task (its own page, like Residential IP).
     if (signOutOpen) {
         androidx.activity.compose.BackHandler { signOutOpen = false }
         ColumnPage(tr(B.SIGN_OUT), { signOutOpen = false }) {
@@ -1558,22 +1558,15 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SetFoot(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later chats."))
             Block("")
             if (openLive != null) SettingsRow(tr(B.LIVE_VIEW), value = tr("Watch the agents, sign in to a site yourself, paste a key"), onClick = openLive)
+            // One line for the Residential IP row: whether it is set up and how many sites go through it (other exits of
+            // the server's own, if any, after it; the web's summary).
             val hip = homeIp
-            val hipSummary = when {
-                hip == null -> tr("Loading…")
-                !hip.set -> tr("Not set up")
-                hip.always -> tr("On for every site")
-                else -> tr("On for {n} sites", "n" to hip.sites.count { it.on })
-            }
-            SettingsRow(tr(B.HOME_IP), value = hipSummary, loading = hip == null && error == null) { homeIpOpen = true }
-            // One line for the sites page's row: how many sites go out another way, by exit (the web's summary).
             val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
-            val summary = when {
-                r == null -> tr("Loading…")
-                counts.isEmpty() -> tr("Every site uses the default exit")
-                else -> counts.entries.sortedBy { it.key }.joinToString(" · ") { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
-            }
-            SettingsRow(tr(B.EXITS), value = summary, loading = r == null && error == null) { sitesOpen = true }
+            val residential = if (hip == null || r == null) tr("Loading…") else (
+                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
+                    counts.entries.filter { it.key != "careful" }.map { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+                ).joinToString(" · ")
+            SettingsRow(tr(B.RESIDENTIAL_IP), value = residential, loading = (hip == null || r == null) && error == null) { residentialOpen = true }
             NoteRow(note)
             error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
 
@@ -1581,7 +1574,7 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SettingsRow(tr(B.SIGN_OUT), loading = senCount == null && error == null, value = when (senCount) { null -> tr("Loading…"); 0 -> tr("No sites yet"); 1 -> tr("{n} site", "n" to 1); else -> tr("{n} sites", "n" to senCount) }) { signOutOpen = true }
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in."))
         }
-        // Taskdesk Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
+        // Dreamshift Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
         TaskdeskChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
@@ -1594,30 +1587,46 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
 }
 
 /**
- * Settings › Agent browser › Home IP (the web's `HomeIpPage`, GET/POST /api/browser/home-ip): residential proxy as the
- * careful exit. Admin permissions match the server route (`canEdit` for proxy login/removal, `admin` for toggles).
+ * Settings › Agent browser › Residential IP (the web's `ResidentialIpPage`, page id `residential-ip`; until 2026-12 two
+ * pages of their own): the residential proxy that is the careful exit (GET/POST /api/browser/home-ip)
+ * and the sites that go through it (GET/POST /api/browser/routes). Not set up: the provider and one field for its address
+ * with the login; set up: where it comes from and Every site. Then the sites: All other sites, Add a site, a search once
+ * the list is long, one block per exit (a recommended careful site says why), and the recommended ones taken off (Add puts
+ * one back). Admin permissions match the server routes (`canEdit` for the proxy login and removal, `admin` for the rest).
  */
 @Composable
-internal fun HomeIpPage(
+internal fun ResidentialIpPage(
     call: SettingsCall,
     admin: Boolean,
     offline: Boolean,
     openUrl: (String) -> Unit,
-    initial: HomeIpStatus? = null,
-    onChange: (HomeIpStatus) -> Unit = {},
     onBack: () -> Unit,
 ) {
+    val B = SettingsTree.Browser
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf(initial) }
+    var status by remember { mutableStateOf<HomeIpStatus?>(null) }
+    var routes by remember { mutableStateOf<BrowserRoutes?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var address by remember { mutableStateOf("") }
+    var newSite by remember { mutableStateOf("") }
+    var newExit by remember { mutableStateOf("careful") }
+    var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf("") }
+    suspend fun loadRoutes() {
+        runCatching { call.read<BrowserRoutes>("/api/browser/routes") }
+            .onSuccess { r ->
+                routes = r
+                // The exit a new site goes to: careful (the residential IP) where the server has it, else its first own exit.
+                val own = r.exits.filter { it != "default" }
+                newExit = if (newExit in own) newExit else if ("careful" in own) "careful" else own.firstOrNull() ?: ""
+            }
+            .onFailure { error = it.message }
+    }
     suspend fun load() {
         error = null
-        runCatching { call.read<HomeIpStatus>("/api/browser/home-ip") }
-            .onSuccess { status = it; onChange(it) }
-            .onFailure { error = it.message }
+        runCatching { call.read<HomeIpStatus>("/api/browser/home-ip") }.onSuccess { status = it }.onFailure { error = it.message }
+        loadRoutes()
     }
     LaunchedEffect(Unit) { load() }
     fun save(body: Map<String, Any?>, key: String, done: ((HomeIpStatus) -> String)? = null, after: () -> Unit = {}) {
@@ -1626,9 +1635,9 @@ internal fun HomeIpPage(
             runCatching { call.send<HomeIpStatus>("/api/browser/home-ip", body) }
                 .onSuccess { r ->
                     status = r
-                    onChange(r)
                     if (done != null) note = Note(true, done(r))
                     after()
+                    loadRoutes() // setting it up puts the recommended sites on it
                 }
                 .onFailure { note = failed(it) }
             busy = ""
@@ -1637,14 +1646,30 @@ internal fun HomeIpPage(
     fun setUp() {
         val trimmed = address.trim()
         if (trimmed.isEmpty() || busy.isNotEmpty() || offline) return
-        save(mapOf("upstream" to trimmed), "setup", done = { r -> tr("The home IP works: sites now see {ip}", "ip" to (r.ip ?: "?")) }) { address = "" }
+        save(mapOf("upstream" to trimmed), "setup", done = { r -> tr("The residential IP works: sites now see {ip}", "ip" to (r.ip ?: "?")) }) { address = "" }
+    }
+    fun route(site: String, exit: String, after: () -> Unit = {}) {
+        busy = site
+        scope.launch {
+            runCatching { call.send<BrowserRoutes>("/api/browser/routes", mapOf("site" to site, "exit" to exit)) }
+                .onSuccess {
+                    routes = it
+                    note = Note(true, if (exit == "default") tr("{site} uses the default exit again", "site" to site) else tr("{site} goes out through {exit}", "site" to site, "exit" to exitName(exit, true)))
+                    after()
+                    // A recommended site's switch follows its route.
+                    runCatching { call.read<HomeIpStatus>("/api/browser/home-ip") }.onSuccess { s -> status = s }
+                }
+                .onFailure { note = failed(it) }
+            busy = ""
+        }
     }
 
-    ColumnPage(tr(SettingsTree.Browser.HOME_IP), onBack) {
-        SetFoot(tr("A home internet address for the server browser. Sites that ban accounts or block servers see a home instead of a datacenter, and agents act at a person's pace there."))
+    ColumnPage(tr(B.RESIDENTIAL_IP), onBack) {
+        SetFoot(tr("A residential internet address for the server browser. Sites that ban accounts or block servers see a residential connection instead of a datacenter, and agents act at a person's pace there."))
         NoteRow(note)
         error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
         val st = status
+        val r = routes
         when {
             st == null -> if (error == null) SkeletonRows(3)
             !st.set -> {
@@ -1658,30 +1683,80 @@ internal fun HomeIpPage(
                         Button(onClick = ::setUp, enabled = address.isNotBlank() && busy.isEmpty() && !offline) { Text(tr("Check and save")) }
                     }
                 }
-                SetFoot(if (st.canEdit) tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Taskdesk checks it, then puts the recommended sites on it. The login stays on this server and never shows again.") else tr("Only an admin of this server sets up the home IP."))
+                SetFoot(if (st.canEdit) tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Dreamshift checks it, then puts the recommended sites on it. The login stays on this server and never shows again.") else tr("Only an admin of this server sets up the residential IP."))
             }
             else -> {
                 Block("")
-                LabeledRow(tr(SettingsTree.Browser.HOME_IP), sub = "${st.host.orEmpty()} · ${if (st.source == "server") tr("set up by this server's settings") else tr("set up here")}") {
+                LabeledRow(tr("Proxy"), sub = "${st.host.orEmpty()} · ${if (st.source == "server") tr("set up by this server's settings") else tr("set up here")}") {
                     if (st.source == "app" && st.canEdit) {
-                        OutlinedButton(onClick = { save(mapOf("remove" to true), "remove", done = { tr("Home IP removed: sites use the server's own address again") }) }, enabled = busy.isEmpty() && !offline) { Text(tr("Remove")) }
+                        OutlinedButton(onClick = { save(mapOf("remove" to true), "remove", done = { tr("Residential IP removed: sites use the server's own address again") }) }, enabled = busy.isEmpty() && !offline) { Text(tr("Remove")) }
                     }
                 }
-                SwitchRow(tr("Every site through the home IP"), tr("Off: only the sites below. On: every site, and the switches below no longer matter."), st.always, admin && busy.isEmpty() && !offline) { v ->
+                SwitchRow(tr("Every site through the residential IP"), tr("Off: only the sites below. On: every site, and the list below no longer matters."), st.always, admin && busy.isEmpty() && !offline) { v ->
                     save(mapOf("always" to v), "always")
                 }
-                val onCount = st.sites.count { it.on }
-                val sitesTitle = tr("Recommended sites")
-                Head("$sitesTitle · $onCount/${st.sites.size}") // i18n-ignore
-                st.sites.forEach { x ->
-                    val reason = if (x.why == "locks") tr("may lock accounts signed in from a server") else tr("often blocks servers")
-                    SwitchRow(x.site, "${x.who} · $reason", x.on, admin && !st.always && busy != x.site && !offline) { v ->
-                        save(mapOf("site" to x.site, "on" to v), x.site)
-                    }
-                }
-                SetFoot(if (admin) tr("A site you turn off goes out the server's own way, and Taskdesk does not warn about it again.") else tr("Only an admin changes this list."))
             }
         }
+
+        // Sites: All other sites, Add a site, a search once the list is long.
+        Head(tr("Sites"))
+        val defaultText = when {
+            r == null -> tr("Loading…")
+            st?.always == true -> tr("Through the residential IP")
+            r.defaultExit.startsWith("direct") -> tr("The server's own internet address")
+            else -> tr("The server's default proxy")
+        }
+        InfoRow(tr(B.ALL_OTHER), defaultText, loading = r == null && error == null)
+        val own = r?.exits.orEmpty().filter { it != "default" }.map { it to exitName(it) }
+        if (admin && r != null && own.isNotEmpty() && newExit.isNotEmpty()) {
+            Text(tr(B.ADD_SITE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            Field(newSite, { newSite = it }, tr("Site address"), "example.com", keyboard = KeyboardType.Uri)
+            if (own.size > 1) PickRow(tr("Exit"), newExit, own) { newExit = it }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                OutlinedButton(onClick = { val s = siteOf(newSite); if (s.isEmpty()) note = Note(false, tr("Type a site such as example.com")) else route(s, newExit) { newSite = "" } }, enabled = newSite.isNotBlank() && busy.isEmpty() && !offline) { Text(tr("Add")) }
+            }
+        }
+        val all = r?.sites?.entries?.sortedBy { it.key }.orEmpty()
+        if (all.size > 12 || query.isNotEmpty()) Field(query, { query = it }, tr("Find a site"), tr("Search {n} sites", "n" to all.size))
+        SetFoot(if (admin) tr("A site with a hard bot check (Cloudflare and similar) works better through the residential IP. Agents may move a site there themselves when they hit a check.") else tr("Only an admin changes this list."))
+
+        // One block per exit with its sites (careful first); a recommended site on the residential IP says why.
+        val hard = st?.sites.orEmpty().associateBy { it.site }
+        fun why(site: String): String? = hard[site]?.let { h -> "${h.who} · ${if (h.why == "locks") tr("may lock accounts signed in from a server") else tr("often blocks servers")}" }
+        val q = query.trim().lowercase()
+        val shown = if (q.isEmpty()) all else all.filter { q in it.key }
+        val exits = all.map { it.value }.distinct().sortedWith(compareBy<String>({ it != "careful" }, { it }))
+        exits.forEach { exit ->
+            val sites = shown.filter { it.value == exit }
+            if (sites.isNotEmpty()) {
+                Head("${exitName(exit)} · ${sites.size}") // i18n-ignore: its parts go through tr()
+                sites.forEach { (site, _) ->
+                    val sub = if (exit == "careful") why(site) else null
+                    if (admin && own.size > 1) {
+                        PickRow(site, exit, if (own.any { it.first == exit }) own else own + (exit to exit), enabled = busy != site && !offline) { route(site, it) }
+                        if (sub != null) SetFoot(sub)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { route(site, "default") }, enabled = busy != site && !offline) { Text(tr("Remove")) }
+                        }
+                    } else LabeledRow(site, sub = sub) {
+                        if (admin) TextButton(onClick = { route(site, "default") }, enabled = busy != site && !offline) { Text(tr("Remove")) }
+                    }
+                }
+            }
+        }
+
+        // Recommended sites the admin took off (or routed elsewhere): one Add each puts it back on the residential IP.
+        val offHard = if (st?.set == true && !st.always) st.sites.filter { !it.on && r?.sites?.containsKey(it.site) != true && (q.isEmpty() || q in it.site) } else emptyList()
+        if (offHard.isNotEmpty()) {
+            Head("${tr("Recommended, taken off")} · ${offHard.size}") // i18n-ignore: its parts go through tr()
+            offHard.forEach { x ->
+                LabeledRow(x.site, sub = why(x.site)) {
+                    if (admin) OutlinedButton(onClick = { route(x.site, "careful") }, enabled = busy != x.site && !offline) { Text(tr("Add")) }
+                }
+            }
+            SetFoot(tr("These go out the server's own way, and Dreamshift does not warn about them again."))
+        }
+        if (q.isNotEmpty() && shown.isEmpty() && offHard.isEmpty()) Plain(tr("No site matches “{q}”", "q" to query.trim()))
     }
 }
 
@@ -1701,7 +1776,7 @@ private fun PersonRow(
 ) {
     val pal = LocalPalette.current
     var open by remember { mutableStateOf(false) }
-    val title = p.name + (if (mesh || p.login.isEmpty()) "" else " · ${p.login}")
+    val title = p.name
     val step = p.setup
     if (step != null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1721,7 +1796,7 @@ private fun PersonRow(
             DropdownMenuItem(text = { Text(tr("Remove from server…"), color = pal.danger) }, enabled = !lastAdmin, onClick = { open = false; onAskRemove() })
         }
     }
-    // Not joined yet, on a Taskdesk network server: the link with its time left, or a new one once it ran out.
+    // Not joined yet (the server is on the Dreamshift network): the link with its time left, or a new one once it ran out.
     if (p.invited && mesh) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (live != null) {
@@ -1746,9 +1821,10 @@ private fun PersonRow(
 
 /**
  * Settings › Team (admins of a shared server; web PeoplePage): the people on this server and adding one. Add person
- * (top right) opens one row at the top of the list: name, on a Tailscale server their login, Member or Admin, Add. A
- * root unit makes their account in seconds, without a restart; the new person shows at once with the step it is at,
- * then (Taskdesk network) Copy invite link with the time it is still valid.
+ * (top right) opens one row at the top of the list: name, Member or Admin, Add. A root unit makes their account in
+ * seconds, without a restart; the new person shows at once with the step it is at, then Copy invite link (to the
+ * Dreamshift network) with the time it is still valid. A server without the Dreamshift network cannot add anyone (people
+ * join it with a code): Add person is off and a note says so, like the web and the iPhone.
  */
 @Composable
 internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit) {
@@ -1760,7 +1836,6 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var note by remember { mutableStateOf<Note?>(null) }
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var login by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<String?>(null) }
@@ -1786,12 +1861,13 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     LaunchedEffect(busy) { while (busy) { delay(1000); load() } }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     val installed = d != null && st?.installed != false
-    val canAdd = installed && name.isNotBlank() && (d?.mesh == true || login.isNotBlank()) && !sending && !offline
-    fun closeAdd() { adding = false; name = ""; login = ""; admin = false }
+    val mesh = d?.mesh == true
+    val canAdd = installed && mesh && name.isNotBlank() && !sending && !offline
+    fun closeAdd() { adding = false; name = ""; admin = false }
     fun add() {
         error = null; sending = true
         scope.launch {
-            runCatching { call.send<PersonAdded>("/api/people-admin", buildMap { put("name", name); if (d?.mesh != true) put("login", login); put("admin", admin) }) }
+            runCatching { call.send<PersonAdded>("/api/people-admin", mapOf("name" to name, "admin" to admin)) }
                 .onSuccess { closeAdd(); load() }
                 .onFailure { error = it.message }
             sending = false
@@ -1826,19 +1902,19 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
     }
     ColumnPage(tr(SettingsTree.section("people").key), onBack, actions = {
-        if (d != null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && !offline) { Text(tr("Add person")) }
+        if (d != null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && mesh && !offline) { Text(tr("Add person")) }
     }) {
         SetFoot(tr("Everyone who can sign in to this server. Each person has their own chats, keys and connectors."))
         error?.let { NoteRow(Note(false, it)) }
         NoteRow(note)
         if (d != null && st?.installed == false) NoteRow(Note(false, tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")))
+        if (d != null && st?.installed != false && !mesh) NoteRow(Note(false, tr("Set up the Dreamshift network on this server first: people join it with a code.")))
         if (st?.state == "failed" && st.kind != "remove") NoteRow(Note(false, tr("{name} could not be added.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
         if (st?.state == "failed" && st.kind == "remove") NoteRow(Note(false, tr("Removing {name} did not finish.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
 
         Head(tr(P.ON_SERVER))
-        if (adding && d != null) {
+        if (adding && d != null && mesh) {
             Field(name, { name = it.take(40) }, tr("Name"), enabled = !sending, onDone = { if (canAdd) add() })
-            if (!d.mesh) Field(login, { login = it }, tr("Tailscale login"), "name@example.com", enabled = !sending, keyboard = KeyboardType.Email, onDone = { if (canAdd) add() })
             PickRow(tr("Role"), if (admin) "admin" else "member", listOf("member" to tr("Member"), "admin" to tr("Admin")), enabled = !sending) { admin = it == "admin" }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { closeAdd() }) { Text(tr("Cancel")) }

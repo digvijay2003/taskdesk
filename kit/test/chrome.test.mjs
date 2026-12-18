@@ -19,7 +19,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 process.env.TASKDESK_KIT_CHROME_DIR = CHROME
 const chrome = await import('../lib/chrome.mjs')
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const skip = process.getuid?.() === 0 ? 'root ignores file modes' : false
 
 const varint = n => {

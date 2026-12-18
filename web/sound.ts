@@ -1,7 +1,7 @@
 // The sound when a task newly lands in Needs you (Settings › Notifications › "Sound when a chat needs you", this device, off
 // by default: most people mute app sounds, and this one plays even when the system's notification sounds are off; see
 // soundOnAt). Built-in sounds are made with Web Audio; shared sounds are audio files
-// anyone on this Taskdesk added once (server/sounds.ts), so everyone here can pick them. Which sound plays is this
+// anyone on this Dreamshift added once (server/sounds.ts), so everyone here can pick them. Which sound plays is this
 // device's choice. The desktop app may play any time (Electron needs no click first); a browser only after the person
 // clicked or typed in the page once, so the context is made, or resumed, at the first gesture. The phone apps play the
 // same built-ins (soundtones.ts) from WAV files on a task's push (soundwav.ts; ios PushSound.swift, android NeedsYouSound.kt).
@@ -12,11 +12,11 @@ import { BUILTIN, type SoundTone } from "./soundtones.ts";
 export const SOUND_OFF_KEY = "needsYouSoundOff";
 const PICK_KEY = "needsYouSound";
 /** Keys earlier starts of the app wrote (App.tsx: the list tab on every start, the open chat): one of them means this
- *  device used Taskdesk before. */
+ *  device used Dreamshift before. */
 const USED_KEYS = ["tab", "selected", "widgetSince"];
 
 /** Whether the Needs you sound plays on this device, from its saved choice. "0" on, "1" off; no choice: off for a new
- *  device, on for one that used Taskdesk while the sound was on by default (until 16.12.2026), so nobody loses a sound
+ *  device, on for one that used Dreamshift while the sound was on by default (until 16.12.2026), so nobody loses a sound
  *  they had. `keep` is the value to save, so the answer stays the same after this start wrote USED_KEYS too. */
 export function soundOnAt(get: (k: string) => string | null): { on: boolean; keep?: "0" | "1" } {
   const v = get(SOUND_OFF_KEY);
@@ -68,7 +68,7 @@ function storage(): Storage | null {
 
 let shared: SharedSound[] = [];
 
-/** Load the shared sounds of this Taskdesk (Settings shows them; the picked one plays from the server). */
+/** Load the shared sounds of this Dreamshift (Settings shows them; the picked one plays from the server). */
 export async function loadSharedSounds(): Promise<SharedSound[]> {
   try {
     shared = await plainApi.sounds();
@@ -93,7 +93,7 @@ export function pickSound(id: string) {
   storage()?.setItem(PICK_KEY, id);
 }
 
-/** Share a sound file with everyone on this Taskdesk; it becomes this device's pick. Throws with a reason to show. */
+/** Share a sound file with everyone on this Dreamshift; it becomes this device's pick. Throws with a reason to show. */
 export async function addOwnSound(file: File): Promise<SharedSound> {
   if (file.size > OWN_MAX) throw new Error(t("That file is {size} KB; a sound can be at most {max} KB.", { size: Math.round(file.size / 1000), max: OWN_MAX / 1000 }));
   // Only what this browser can play.

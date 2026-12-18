@@ -7,8 +7,8 @@ Incoming webhooks are **off by default**: no tokens exist until you create one i
 ## Security
 
 - **Full agent rights:** a webhook starts a chat that runs with your full agent rights — it is as powerful as you are. Treat every webhook URL like a password and revoke it immediately if it leaks.
-- **Untrusted payloads:** payloads from public or external sources (issue titles, alert text, form submissions) can carry instructions aimed at the agent. Taskdesk frames incoming text as untrusted external input and attaches a chat note naming the webhook, so the agent knows where the text came from, but only wire up sources you are comfortable letting trigger work.
-- **Replying to existing chats is off by default:** each webhook has a **May reply to existing chats** switch (`allowReply`), off by default, so a webhook cannot inject messages into unrelated open chats unless you turn it on for that webhook. With it on, a delivery that names a link one of your open chats produced goes into that chat (below). Replies go in as Taskdesk, never as you, so they cannot answer a card.
+- **Untrusted payloads:** payloads from public or external sources (issue titles, alert text, form submissions) can carry instructions aimed at the agent. Dreamshift frames incoming text as untrusted external input and attaches a chat note naming the webhook, so the agent knows where the text came from, but only wire up sources you are comfortable letting trigger work.
+- **Replying to existing chats is off by default:** each webhook has a **May reply to existing chats** switch (`allowReply`), off by default, so a webhook cannot inject messages into unrelated open chats unless you turn it on for that webhook. With it on, a delivery that names a link one of your open chats produced goes into that chat (below). Replies go in as Dreamshift, never as you, so they cannot answer a card.
 - **Secret handling:** tokens (`tdwh_…`, 256 bits of entropy) are shown once on creation, stored only as SHA-256 hashes in `<DATA_DIR>/webhooks.json` (mode `0600`), and verified in constant time. Only the person can create, change, or revoke webhooks — agents cannot.
 
 ## Create a webhook
@@ -32,7 +32,13 @@ curl -X POST 'https://your-host.example/webhook/tdwh_...' \
   }'
 ```
 
-Plain text (`Content-Type: text/plain`) is also accepted, using the raw body as `text`.
+Plain text (`Content-Type: text/plain`) is also accepted, using the raw body as `text`. So is a form (`Content-Type: application/x-www-form-urlencoded`, what an HTML form or a form service posts) with the same fields:
+
+```bash
+curl -X POST 'https://your-host.example/webhook/tdwh_...' \
+  --data-urlencode 'title=New signup' \
+  --data-urlencode 'text=Ann wants a demo'
+```
 
 If you prefer not to put the secret token in the URL path, send it in the `Authorization` header to `/webhook`:
 
@@ -55,18 +61,18 @@ curl -X POST 'https://your-host.example/webhook/tdwh_...' \
 
 With **May reply to existing chats** on, a delivery without `taskId` that names a link one of your open chats produced goes into that chat as a message instead of starting a new one. "Produced" means the chat's agent printed the link: in a command's output (`gh pr create`, a deploy), its own text or its done card. So a review or a comment on the pull request a chat opened, or an alert about the deploy it made, reaches the agent that knows the change.
 
-- Taskdesk reads the `https://` links of the delivery's text (at most 50) and compares them exactly, without `#fragment` and letter case: `/pull/12` never matches `/pull/123`. A link that another link of the delivery extends (the repository of a pull request) does not count. Neither does who sent it: a GitHub delivery's text has no account page (below), nor the page or website of its repository, which every delivery repeats. A delivery without a page of its own (a check suite) starts a new chat.
+- Dreamshift reads the `https://` links of the delivery's text (at most 50) and compares them exactly, without `#fragment` and letter case: `/pull/12` never matches `/pull/123`. A link that another link of the delivery extends (the repository of a pull request) does not count. Neither does who sent it: a GitHub delivery's text has no account page (below), nor the page or website of its repository, which every delivery repeats. A delivery without a page of its own (a check suite) starts a new chat.
 - Several links match: the delivery's own page first (the issue, pull request, run or comment it is about), then the links its text names, in their order. So a comment on pull request #7 that names #12 goes to the chat of #7. Several chats produced the same link: your newest open chat. A side chat counts for its main chat. Only your own chats; archived and incognito chats never.
-- The message goes in as Taskdesk, not as you, framed as untrusted input like any webhook text, with the link it matched. It answers no card you have open.
+- The message goes in as Dreamshift, not as you, framed as untrusted input like any webhook text, with the link it matched. It answers no card you have open.
 - No chat produced any of the links: a new chat starts as before. A webhook without **May reply to existing chats** works as before.
 
 ## From GitHub, Sentry or Linear
 
-These services post their own JSON, without a `text` field. Paste the webhook URL into their webhook settings as it is; Taskdesk tells them apart by their event header (`X-GitHub-Event`, `Sentry-Hook-Resource`, `Linear-Event`):
+These services post their own JSON, without a `text` field. Paste the webhook URL into their webhook settings as it is; Dreamshift tells them apart by their event header (`X-GitHub-Event`, `Sentry-Hook-Resource`, `Linear-Event`):
 
 - The chat's title says what happened, for example `GitHub workflow_run completed: CI` or `Sentry issue created: TypeError …`. The text is the delivery's JSON (GitHub's API links, account pages and the repository's own pages and website left out — with PR references in CI payloads turned into their web links so replies route back to the PR's chat — cut to 32,000 characters), framed as untrusted input like any other webhook text.
 - GitHub: either content type works (`application/json`, or the default `application/x-www-form-urlencoded`). GitHub's `ping`, sent when you add the hook, gets `200 OK` and starts no chat.
-- A redelivery (a timeout, a `5xx`, or **Redeliver** in GitHub) within 15 minutes gets the first answer again, with `Idempotent-Replay: true`, instead of starting a second chat. Taskdesk matches it by the delivery's id (`X-GitHub-Delivery`, Sentry's `Request-ID`, `Linear-Delivery`). Any other caller can do the same with an `Idempotency-Key` header.
+- A redelivery (a timeout, a `5xx`, or **Redeliver** in GitHub) within 15 minutes gets the first answer again, with `Idempotent-Replay: true`, instead of starting a second chat. Dreamshift matches it by the delivery's id (`X-GitHub-Delivery`, Sentry's `Request-ID`, `Linear-Delivery`). Any other caller can do the same with an `Idempotency-Key` header.
 - Pick only the events you want a chat for: every delivery starts a chat, and the 10-per-minute limit below still holds. Deliveries over 1 MiB (a push with very many commits, for example) are refused with `413`.
 
 ## Limits and status codes (`404` vs `429`)
@@ -77,8 +83,8 @@ These services post their own JSON, without a `text` field. Paste the webhook UR
   - A valid token that exceeds 10 requests per minute receives **`429 Too Many Requests`** with a `Retry-After` header.
 - **Other responses:** `201 Created` when a new chat starts (`{"ok": true, "taskId": "...", "created": true}`), `200 OK` when a message is sent to an existing chat (`created: false`), `403 Forbidden` when `taskId` is sent to a webhook with replies turned off (or a disallowed `Host`), and `405 Method Not Allowed` for non-`POST` methods.
 
-## Reaching Taskdesk from outside (reverse proxy)
+## Reaching Dreamshift from outside (reverse proxy)
 
-Taskdesk does not expose webhooks publicly on its own. External services can reach `/webhook/` only where you expose it:
+Dreamshift does not expose webhooks publicly on its own. External services can reach `/webhook/` only where you expose it:
 
-- **Reverse proxy (Caddy, nginx, etc.):** forward only `POST /webhook` and `POST /webhook/*` to Taskdesk, preserving a `Host` (or `X-Forwarded-Host` on the unix socket) that Taskdesk recognizes in its allowed public hosts. The rest of Taskdesk stays on the Taskdesk network; `/webhook` authenticates solely with the per-person webhook token.
+- **Reverse proxy (Caddy, nginx, etc.):** forward only `POST /webhook` and `POST /webhook/*` to Dreamshift, preserving a `Host` (or `X-Forwarded-Host` on the unix socket) that Dreamshift recognizes in its allowed public hosts. The rest of Dreamshift stays on the Dreamshift network; `/webhook` authenticates solely with the per-person webhook token.

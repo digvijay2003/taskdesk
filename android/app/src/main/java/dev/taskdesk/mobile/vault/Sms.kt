@@ -40,9 +40,9 @@ data class KeptCode(val code: String, val sender: String?, val at: Long, val sni
 /**
  * SMS codes for agents (server/smscode.ts, tool `sms_code`). Android has no Shortcuts automation, but Google Play
  * services' SMS User Consent API: while a request for a code is open and the app is in front, it listens for the
- * next SMS (5 minutes); when one comes, Android asks the person once whether Taskdesk may read that one message.
+ * next SMS (5 minutes); when one comes, Android asks the person once whether Dreamshift may read that one message.
  * Only on Allow does the app see it, keeps the code here (never on disk) and puts it into the request's field; it goes
- * to Taskdesk only with the approval (`/api/vault/sms/<id>/approve`). Without Play services the field is typed.
+ * to Dreamshift only with the approval (`/api/vault/sms/<id>/approve`). Without Play services the field is typed.
  */
 object SmsConsent {
     private const val KEEP_MS = 10 * 60_000L

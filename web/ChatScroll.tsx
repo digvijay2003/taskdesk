@@ -7,6 +7,8 @@ import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo } from 
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
+import { CHECKS, byPerson, input, newTrace, note, traceText, verdict } from "./scrolldiag.ts";
+import { reportError } from "./errors.ts";
 
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
 export const TO_NEWEST = "taskdesk:to-newest";
@@ -44,6 +46,30 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   const [seen, setSeen] = useState<string | null>(null);
   const evRef = useRef(events);
   evRef.current = events;
+  // What the chat did in its first seconds, for the error log when it opened away from its bottom (scrolldiag.ts).
+  const trace = useRef(newTrace(performance.now()));
+  const mine = useOwns();
+  // Sends the trace to the error log, once per chat open (scrolldiag.ts).
+  const sendTrace = useCallback((why: string) => {
+    const box = scrollRef.current;
+    if (!box || trace.current.sent) return;
+    trace.current.sent = true;
+    const err = new Error(why);
+    err.stack = traceText(trace.current, {
+      at: Math.round(performance.now() - trace.current.start),
+      gap: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight),
+      ...sizes(box),
+      sh: box.scrollHeight,
+      events: evRef.current?.length ?? -1,
+      win: `${window.innerWidth}x${window.innerHeight}`,
+      dpr: window.devicePixelRatio,
+      vis: document.visibilityState,
+      app: /Electron/.test(navigator.userAgent),
+    });
+    reportError("error", err);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef]);
+  const sizes = (el: HTMLElement) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight, ch: el.clientHeight });
 
   const body = () => scrollRef.current?.querySelector(".chat-body") ?? null;
 
@@ -87,16 +113,24 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     if (!el) return;
     const prev = lastTop.current;
     lastTop.current = el.scrollTop;
-    if (atBottom(el.scrollHeight, el.scrollTop, el.clientHeight)) return setStuck(true);
-    if (stick.current && !leavesBottom(prev, el.scrollTop)) {
+    const leaves = leavesBottom(prev, el.scrollTop, el.scrollHeight - el.clientHeight);
+    if (!leaves && atBottom(el.scrollHeight, el.scrollTop, el.clientHeight)) return setStuck(true);
+    if (!leaves && stick.current) {
       // Content grew below while following: back to the bottom, still following.
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
       return;
     }
+    if (stick.current) {
+      const now = performance.now();
+      const person = byPerson(trace.current, now);
+      note(trace.current, now, "leave", { prev, ...sizes(el), up: leaves, person });
+      // Let go of the bottom without the person scrolling: the trace goes out a moment later, with what came next.
+      if (!person) window.setTimeout(() => sendTrace("Chat let go of its bottom by itself"), 600);
+    }
     setStuck(false);
     remember();
-  }, [scrollRef, setStuck, remember]);
+  }, [scrollRef, setStuck, remember, sendTrace]);
 
   /** The person's own action (a send, a pick): the chat follows the bottom again. */
   const follow = useCallback(() => {
@@ -121,7 +155,9 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const box = scrollRef.current;
     const inner = body();
     if (!box || !inner || typeof ResizeObserver === "undefined") return;
+    let seen = 0;
     const ro = new ResizeObserver(() => {
+      if (seen++ < 25) note(trace.current, performance.now(), "size", { ...sizes(box), stick: stick.current });
       if (stick.current) {
         if (box.scrollTop !== box.scrollHeight) box.scrollTop = box.scrollHeight;
         lastTop.current = box.scrollTop;
@@ -160,6 +196,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const r = card.getBoundingClientRect();
     const to = cardTop(r.top - boxTop + box.scrollTop, r.height, box.clientHeight);
     if (to == null) return;
+    note(trace.current, performance.now(), "card", { to, cardH: r.height, ch: box.clientHeight });
     setStuck(false);
     box.scrollTop = to;
     lastTop.current = to;
@@ -167,9 +204,44 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId, loaded]);
 
+  // The diagnosis (scrolldiag.ts): the person's input just before a move makes it theirs; a few seconds after the chat
+  // loaded it checks that it is at its bottom, else the trace goes to the error log once.
+  const evCount = events?.length ?? -1;
+  useEffect(() => {
+    if (evCount >= 0 && trace.current.entries.filter((e) => e.ev === "events").length < 8) note(trace.current, performance.now(), "events", { n: evCount });
+  }, [evCount]);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const on = (e: Event) => input(trace.current, performance.now(), e.type);
+    const key = (e: KeyboardEvent) => ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && mine() && input(trace.current, performance.now(), e.key);
+    box.addEventListener("wheel", on, { passive: true });
+    box.addEventListener("touchstart", on, { passive: true });
+    box.addEventListener("pointerdown", on);
+    window.addEventListener("keydown", key);
+    return () => {
+      box.removeEventListener("wheel", on);
+      box.removeEventListener("touchstart", on);
+      box.removeEventListener("pointerdown", on);
+      window.removeEventListener("keydown", key);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef]);
+  useEffect(() => {
+    if (!loaded) return;
+    const check = () => {
+      const box = scrollRef.current;
+      if (!box || document.visibilityState !== "visible") return;
+      const why = verdict(trace.current, stick.current, box.scrollHeight - box.scrollTop - box.clientHeight, performance.now());
+      if (why) sendTrace(why);
+    };
+    const timers = CHECKS.map((ms) => window.setTimeout(check, ms));
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   // ⌘↓ (Ctrl+↓ outside the Mac; keymap.data.ts task.newest, also ⌘K): to the newest message. In a text field only
   // when the cursor is already at its end, so ⌘↓ still moves the cursor down a longer text first.
-  const mine = useOwns();
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key !== "ArrowDown" || !(isMacLike() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || !mine()) return;

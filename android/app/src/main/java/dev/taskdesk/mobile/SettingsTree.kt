@@ -29,7 +29,7 @@ object SettingsTree {
     val profile = Section("profile", "Profile settings", "")
     const val PROFILE_SUB = ""
 
-    val groups = listOf("Preferences", "AI agents", "Connections", "Taskdesk")
+    val groups = listOf("Preferences", "AI agents", "Connections", "Dreamshift")
 
     val sections = listOf(
         Section("behavior", "Chats", "Preferences"),
@@ -49,10 +49,10 @@ object SettingsTree {
         Section("browser", "Agent browser", "Connections"),
         Section("chats", "Messenger apps", "Connections"),
         Section("webhooks", "Webhooks", "Connections"),
-        Section("mac", "Your computer", "Taskdesk"),
-        Section("places", "Environments", "Taskdesk"),
-        Section("care", "Maintenance", "Taskdesk"),
-        Section("people", "Team", "Taskdesk"),
+        Section("mac", "Your computer", "Dreamshift"),
+        Section("places", "Environments", "Dreamshift"),
+        Section("care", "Maintenance", "Dreamshift"),
+        Section("people", "Team", "Dreamshift"),
     )
 
     /** Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
@@ -108,12 +108,15 @@ object SettingsTree {
         const val SHOW_IN_SIDEBAR = "Show in the sidebar"
         const val TODO_STYLE = "To-do style"
         const val SHOW_DONE = "Show done ones"
+        const val AI_AGENTS = "AI agents"
+        const val AGENT_TODOS = "Add and edit to-dos"
         const val GROUPS = "Groups"
         const val BRING_IN = "Bring in to-dos"
         /** The row that opens Import to-dos (TodoImportPage), the spec's child `todo-import`. */
         const val IMPORT = "Import to-dos"
         val groups = listOf(
             Group(VIEW, listOf(SHOW_IN_SIDEBAR, TODO_STYLE, SHOW_DONE)),
+            Group(AI_AGENTS, listOf(AGENT_TODOS)),
             Group(GROUPS, emptyList()),
             Group(BRING_IN, listOf(IMPORT)),
         )
@@ -165,6 +168,7 @@ object SettingsTree {
     /** Settings › App (AppPage): the app's language, Developer tools, visible sections, links, this device and help. */
     object App {
         const val LANGUAGE = "Language"
+        const val APPEARANCE = "Appearance"
         const val DEVELOPER = "Developer tools"
         const val CLIPBOARD = "Agents may use the clipboard"
         const val SIDEBAR = "Sidebar"
@@ -183,7 +187,7 @@ object SettingsTree {
         const val UNDO_SEND = "Undo send"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
-            Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
+            Group("", listOf(LANGUAGE, APPEARANCE, DEVELOPER, CLIPBOARD)),
             Group(SIDEBAR, listOf(LATER, SCHEDULED)),
             Group(LINKS, listOf(OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
@@ -192,7 +196,7 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Taskdesk itself. */
+    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Dreamshift itself. */
     object Care {
         const val UPDATES = "Updates"
         const val UPDATE_SETTINGS = "Update settings"
@@ -206,11 +210,12 @@ object SettingsTree {
         const val SHOW_FAILURES = "Show all failures"
         const val ADVANCED = "Advanced"
         const val REPAIR = "Repair failures at once"
-        const val REPORT_PROBLEMS = "Send problems to the Taskdesk team"
-        const val OFFER_REPORT = "Offer a report when Taskdesk hits an error"
+        const val REPORT_PROBLEMS = "Send problems to the Dreamshift team"
+        const val OFFER_REPORT = "Offer a report when Dreamshift hits an error"
         val groups = listOf(
             Group("", listOf(UPDATES)),
             Group(UPDATE_SETTINGS, emptyList()),
+            Group(SecurityRules.TITLE, listOf("Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot")),
             Group(HEALTHY, listOf(NIGHTLY, LAST_NIGHTLY)),
             Group(BUG_REPORTS, listOf(REPORT, SHOW_REPORTS)),
             Group(FAILURES, listOf(SHOW_FAILURES)),
@@ -422,17 +427,16 @@ object SettingsTree {
     /** Settings › Agent browser (AgentBrowserPage): a server's browser, and your own Chrome on your computer. */
     object Browser {
         const val LIVE_VIEW = "Live view"
-        const val HOME_IP = "Home IP"
-        const val EXITS = "Network exit per site"
+        const val RESIDENTIAL_IP = "Residential IP"
         const val SIGN_OUT = "Sign out after each chat"
-        // On the child pages Network exit per site and Sign out after each task (not in the spec).
+        // On the child pages Residential IP and Sign out after each task (not in the spec).
         const val ADD_SITE = "Add a site"
         const val YOUR_CHROME = "Your Chrome"
         const val RETRY_ON_COMPUTER = "Retry failed browser steps on my computer"
-        // On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
+        // On the child page Residential IP (not in the spec, like the web's `residential-ip`).
         const val ALL_OTHER = "All other sites"
         val groups = listOf(
-            Group("", listOf(LIVE_VIEW, HOME_IP, EXITS, SIGN_OUT)),
+            Group("", listOf(LIVE_VIEW, RESIDENTIAL_IP, SIGN_OUT)),
             Group(YOUR_CHROME, listOf(YOUR_CHROME, RETRY_ON_COMPUTER)),
         )
     }
@@ -446,7 +450,7 @@ object SettingsTree {
         const val OWN_APP = "Your own GitHub App"
         const val SLUG = "App slug"
         const val CLIENT_ID = "Client ID"
-        const val BACK_TO_DEFAULT = "Back to Taskdesk Agents"
+        const val BACK_TO_DEFAULT = "Back to Dreamshift Agents"
         val groups = listOf(
             Group("", listOf(SIGNED_IN, APP, REPOSITORIES)),
             Group(USE_OWN, listOf(OWN_APP, SLUG, CLIENT_ID, BACK_TO_DEFAULT)),

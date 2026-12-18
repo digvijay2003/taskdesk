@@ -1,6 +1,6 @@
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
@@ -25,10 +25,16 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { chipClass } from "./ui/classes.ts";
+import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
+import type { BotTemplate } from "./Bots.tsx";
+import type { BuildExtra } from "./HireBot.tsx";
+import { lazyPage, PageSkeleton } from "./lazypage.tsx";
+
+const InlineHireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 
 const NEW_FILES = keptKey('new');
 
@@ -41,7 +47,7 @@ const incognitoOk = (provider: string) => providerCan(provider, 'incognito');
 
 type Folder = { path: string; recent: boolean };
 
-/** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
+/** Folder "auto": Dreamshift picks the folder from the task, or makes a new one. */
 /** Event: put the cursor into the New task text field. */
 export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
 /** Event: open the Repeat picker on the New task screen (⌘K, the Scheduled page's New scheduled task). */
@@ -133,6 +139,8 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             </div>
           );
         })}
+        {/* A search typed before the folders are in: more matches are on their way, not "that is all". */}
+        {loading && !!q.trim() && <SkeletonRows rows={2} leading="icon" label={tr('Loading…')} />}
       </div>
     </div>
   );
@@ -151,12 +159,37 @@ export type NewTask = {
   project?: string;
   projectId?: string;
   /** its uploaded files: a failed or undone start brings them back with the text */
-  files?: Promise<DraftFile[]>;
+  files?: ReturnType<typeof startFiles>;
+  /** The repeat choice of this start (not of the next New task). */
+  repeat?: Repeat;
+};
+
+export type BotBuilderProps = {
+  companies: string[];
+  units: string[];
+  onBuild: (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void>;
 };
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
-export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
+export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null, initialMode = 'task', botBuilder }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null; initialMode?: 'task' | 'bot'; botBuilder?: BotBuilderProps }) {
+  const canBot = !!botBuilder && getCaps().bots;
+  const [mode, setMode] = useState<'task' | 'bot'>(() => (initialMode === 'bot' && canBot ? 'bot' : 'task'));
+  const [modeDir, setModeDir] = useState<'left' | 'right' | null>(null);
+  const switchMode = (next: 'task' | 'bot') => {
+    if (next === mode || (next === 'bot' && !canBot)) return;
+    setModeDir(next === 'bot' ? 'right' : 'left');
+    setMode(next);
+  };
+  useEffect(() => {
+    if (initialMode === 'bot' && canBot) {
+      setMode('bot');
+      setModeDir(null);
+    } else if (initialMode === 'task') {
+      setMode('task');
+      setModeDir(null);
+    }
+  }, [initialMode, canBot]);
   const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
@@ -197,7 +230,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | 'project' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
   // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
-  const [repeat, setRepeat] = useState<Repeat>(REPEAT_OFF);
+  const [repeat, setRepeat] = useState<Repeat>(draft.repeat ?? REPEAT_OFF);
   const tr = useT();
   const { places } = usePlaces();
   // The place of the last task; else the default for new tasks (⇧P).
@@ -209,7 +242,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const incognito = incognitoOn && canIncognito;
   const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
   const [localError, setLocalError] = useState<string | null>(null);
-  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
+  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Dreamshift is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
   useEffect(() => {
     setViewOnlyState(isViewOnly());
@@ -244,7 +277,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   }, []);
   // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
   const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
-  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
+  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat), [prompt, project, folder, sameStart, incognito, repeat]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
@@ -390,19 +423,18 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const about = cutLine(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
-    setRepeat(REPEAT_OFF);
     files.clear();
     if (!incognito) {
       write('last-place', placeId);
     }
     saveDraft();
-    const start = { task, text, folder, files: sentFiles, ...(project && !incognito ? { project, projectId } : {}) };
+    const start = { task, text, folder, files: sentFiles, ...(cron ? { repeat } : {}), ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({
         ...start,
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
-        // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
+        // With Dreamshift transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
           const rec = await take.rec;
           if (rec) return api.create({ ...body, prompt: await compose(text), voice: rec, voiceText: true });
@@ -431,7 +463,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes instructions it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
       : []),
     ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: tr('Incognito'), sub: tr('An agent that knows nothing of you · ⇧⌘U'), on: incognito, run: toggleIncognito }] : []),
-    ...(getCaps().bots && !incognito ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
+    ...(getCaps().bots && !incognito && !canBot ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
   ];
 
   const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
@@ -473,6 +505,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       className="new ns"
       {...files.dropProps}
       onKeyDown={(e) => {
+        if (mode === 'bot') return;
         if (e.key === 'Escape') {
           e.stopPropagation();
           if (picker) closePicker();
@@ -502,9 +535,55 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
+          {canBot && (
+            <div className="ns-mode-bar">
+              <Segmented
+                tabs
+                className="ns-mode-seg"
+                label={tr('Create type')}
+                value={mode}
+                onChange={switchMode}
+                options={[
+                  {
+                    value: 'task' as const,
+                    label: (
+                      <>
+                        <I.message />
+                        {tr('New task')}
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'bot' as const,
+                    onPointerEnter: followBotPointer,
+                    onPointerMove: followBotPointer,
+                    onPointerLeave: stopBotPointer,
+                    onPointerCancel: stopBotPointer,
+                    label: (
+                      <>
+                        <BotFace face="g:smile" size={28} mascot rowHover />
+                        {tr('New bot')}
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+          {mode === 'bot' && botBuilder ? (
+            <div key="bot" className={`ns-mode-panel${modeDir ? ` from-${modeDir}` : ''}`} role="tabpanel">
+              <InlineHireBot
+                inline
+                companies={botBuilder.companies}
+                units={botBuilder.units}
+                onClose={onCancel}
+                onBuild={botBuilder.onBuild}
+              />
+            </div>
+          ) : (
+          <div key="task" className={`ns-mode-panel${modeDir ? ` from-${modeDir}` : ''}`} role="tabpanel">
           {voiceOutbox.map((item) => (
             <Notice key={item.task.id} tone="danger">
               {tr('Not sent')} · {item.task.title}
@@ -800,6 +879,8 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
               <span className="hint-item"><Kbd>esc</Kbd> {tr('back')}</span>
             </div>
           </div>
+          </div>
+          )}
         </div>
       </div>
     </div>

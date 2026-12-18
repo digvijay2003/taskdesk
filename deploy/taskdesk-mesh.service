@@ -1,9 +1,9 @@
-# The Taskdesk server's own node on the Taskdesk network (docs/mesh.md): a second tailscaled, userspace (no network
+# The Dreamshift server's own node on the Dreamshift network (docs/mesh.md): a second tailscaled, userspace (no network
 # interface, nothing changes for the system's own Tailscale), logged in to this server's Headscale. Its `serve` hands
-# the web UI (port 80, to Taskdesk's unix socket) and the phone listener (5272) to devices with the person's login.
+# the web UI (port 80, to Dreamshift's unix socket) and the phone listener (5272) to devices with the person's login.
 # Written by scripts/server/mesh.sh.
 [Unit]
-Description=Taskdesk network node
+Description=Dreamshift network node
 After=network-online.target taskdesk-headscale.service
 Wants=network-online.target taskdesk-headscale.service
 

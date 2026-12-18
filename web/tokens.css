@@ -2,7 +2,7 @@
 :root {
   --bg: #ffffff;
   --surface: #ffffff; --surface-hover: #f4f4f5; --surface-strong: #e4e4e7;
-  --sidebar: #fafafa; --sidebar-hover: #f4f4f5; --sidebar-sel: #e4e4e7;
+  --sidebar: #fafafa; --sidebar-hover: #f4f4f5; --sidebar-sel: #ffffff;
   --line: #e4e4e7; --line-soft: #d4d4d8;
   --ink: #09090b; --ink-muted: #52525b; --ink-faint: #71717a; --ink-disabled: #a1a1aa;
   --action: #18181b;
@@ -15,8 +15,9 @@
   --live: #16a34a;
   --prio: #d97706; --prio-soft: #fdf3e3; --prio-line: #f2c57c;
   --warn: #b45309;
+  --st-progress: #b45309; --st-review: #2563eb; --st-done: #16a34a;
   --skeleton: #f4f4f5;
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.04); --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
+  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.04); --shadow-sel: inset 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.05); --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
   --scrim: rgb(28 25 23 / 0.2);
   --ring: #a1a1aa;
   --tile-blue: #007aff; --tile-purple: #af52de; --tile-green: #34c759; --tile-orange: #ff9500; --tile-gray: #8e8e93;
@@ -33,33 +34,34 @@
   --radius-full: 999px;
   --z-sticky: 10; --z-dropdown: 20; --z-popover: 46; --z-overlay: 50; --z-dialog: 60; --z-menu: 80; --z-toast: 90; --z-top: 120; --z-tooltip: 1000;
   --dur-fast: 120ms; --dur: 150ms; --dur-slow: 240ms;
+  --beat: 1.6s;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 25%, transparent);
   --on-tile: #ffffff;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #09090b;
-    --surface: #09090b; --surface-hover: #18181b; --surface-strong: #27272a;
-    --sidebar: #0c0c0e; --sidebar-hover: #18181b; --sidebar-sel: #27272a;
-    --line: #27272a; --line-soft: #3f3f46;
-    --ink: #fafafa; --ink-muted: #a1a1aa; --ink-faint: #8b8b94; --ink-disabled: #52525b;
-    --action: #fafafa;
-    --on-action: #18181b;
-    --bubble-out: #27272a;
-    --info: #9fb2cc; --info-soft: #1f2630;
-    --danger: #f07a6e; --danger-soft: #2d1a17;
-    --add: #4ade80;
-    --del: #f87171;
-    --live: #4ade80;
-    --prio: #f59e0b; --prio-soft: #2e2416; --prio-line: #7a5520;
-    --warn: #f59e0b;
-    --skeleton: #18181b;
-    --shadow-card: 0 0 0 1px var(--line); --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
-    --scrim: rgb(0 0 0 / 0.5);
-    --ring: #52525b;
-    --tile-blue: #0a84ff; --tile-purple: #bf5af2; --tile-green: #30d158; --tile-orange: #ff9f0a; --tile-gray: #8e8e93;
-    color-scheme: dark;
-  }
+/* Dark: <html data-theme="dark"> (web/theme.ts: the Appearance choice or the system). :where keeps the weight of :root. */
+:root:where([data-theme="dark"]) {
+  --bg: #09090b;
+  --surface: #09090b; --surface-hover: #18181b; --surface-strong: #27272a;
+  --sidebar: #0c0c0e; --sidebar-hover: #18181b; --sidebar-sel: #18181b;
+  --line: #27272a; --line-soft: #3f3f46;
+  --ink: #fafafa; --ink-muted: #a1a1aa; --ink-faint: #8b8b94; --ink-disabled: #52525b;
+  --action: #fafafa;
+  --on-action: #18181b;
+  --bubble-out: #27272a;
+  --info: #9fb2cc; --info-soft: #1f2630;
+  --danger: #f07a6e; --danger-soft: #2d1a17;
+  --add: #4ade80;
+  --del: #f87171;
+  --live: #4ade80;
+  --prio: #f59e0b; --prio-soft: #2e2416; --prio-line: #7a5520;
+  --warn: #f59e0b;
+  --st-progress: #f59e0b; --st-review: #60a5fa; --st-done: #4ade80;
+  --skeleton: #18181b;
+  --shadow-card: 0 0 0 1px var(--line); --shadow-sel: inset 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.25); --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
+  --scrim: rgb(0 0 0 / 0.5);
+  --ring: #52525b;
+  --tile-blue: #0a84ff; --tile-purple: #bf5af2; --tile-green: #30d158; --tile-orange: #ff9f0a; --tile-gray: #8e8e93;
+  color-scheme: dark;
 }

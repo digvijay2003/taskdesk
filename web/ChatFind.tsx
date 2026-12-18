@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { useOwns } from "./chatowner.ts";
-import { IconButton } from "./ui.tsx";
+import { IconButton, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { OPEN_FIND, findCount, matchRanges, stepMatch } from "./find.ts";
+import { OPEN_FIND, findCount, keepMatch, matchRanges, stepMatch } from "./find.ts";
 
 const ALL = "taskdesk-find";
 const NOW = "taskdesk-find-now";
@@ -47,13 +47,26 @@ export function ChatFind(props: {
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Changes when the chat's content changes (new events): the matches are found again. */
   version: unknown;
+  /** True while older pages of the chat are still loading or being drawn into the DOM. */
+  loading?: boolean;
+  /** True when loading older pages failed and some older messages are still missing. */
+  incomplete?: boolean;
+  onRetry?: () => void;
+  /** Called right after jumping to a match so the chat's scroll anchor updates synchronously. */
+  onJump?: () => void;
   onClose: () => void;
 }) {
   const tr = useT();
   const [query, setQuery] = useState("");
-  const [current, setCurrent] = useState(-1);
-  const [ranges, setRanges] = useState<Range[]>([]);
+  const [state, setState] = useState<{
+    ranges: Range[];
+    current: number;
+    query: string;
+    whileLoading: boolean;
+  }>({ ranges: [], current: -1, query: "", whileLoading: !!props.loading });
   const input = useRef<HTMLInputElement>(null);
+  const onJumpRef = useRef(props.onJump);
+  onJumpRef.current = props.onJump;
 
   const mine = useOwns();
   useEffect(() => {
@@ -72,26 +85,42 @@ export function ChatFind(props: {
     };
   }, []);
 
-  // Find again when the text changes (at once) or the chat changes (after REFIND_MS, once for a burst of events); keep
-  // the current match where it was, as far as it goes. Only the person's own step or new text scrolls to the match: a
-  // new event must not pull the chat back to it.
+  // Find again when the text changes (at once), when loading finishes (at once, so "No results" never flashes), or
+  // when the chat changes (after REFIND_MS, once for a burst of events). Keep the current match anchored even when
+  // older matches are prepended in front. Only the person's own step or new text scrolls to the match: a new event
+  // must not pull the chat back to it.
   const goTo = useRef(true);
   const lastQuery = useRef(query);
+  const lastLoading = useRef(!!props.loading);
   useEffect(() => {
+    const loading = !!props.loading;
     const find = () => {
       const root = props.scrollRef.current;
       const found = root && query.trim() ? rangesIn(root, query) : [];
-      setRanges(found);
-      setCurrent((c) => (found.length === 0 ? -1 : c < 0 ? found.length - 1 : Math.min(c, found.length - 1)));
+      setState((prev) => {
+        const current =
+          prev.query === query
+            ? keepMatch(prev.ranges, prev.current, found, (a, b) => a.startContainer === b.startContainer && a.startOffset === b.startOffset)
+            : found.length === 0
+              ? -1
+              : found.length - 1;
+        return { ranges: found, current, query, whileLoading: loading };
+      });
     };
-    if (lastQuery.current !== query) {
-      lastQuery.current = query;
+    const queryChanged = lastQuery.current !== query;
+    const loadingFinished = lastLoading.current && !loading;
+    lastQuery.current = query;
+    lastLoading.current = loading;
+    if (queryChanged) {
       goTo.current = true;
       return find();
     }
+    if (loadingFinished) return find();
     const t = window.setTimeout(find, REFIND_MS);
     return () => clearTimeout(t);
-  }, [query, props.version, props.scrollRef]);
+  }, [query, props.version, props.loading, props.scrollRef]);
+
+  const { ranges, current } = state;
 
   // Mark all matches, mark the current one stronger and bring it into view.
   useEffect(() => {
@@ -113,19 +142,34 @@ export function ChatFind(props: {
     const rect = now.getBoundingClientRect();
     if (box && rect.height) {
       const view = box.getBoundingClientRect();
-      if (rect.top < view.top + 60 || rect.bottom > view.bottom - 40)
+      if (rect.top < view.top + 60 || rect.bottom > view.bottom - 40) {
         box.scrollTop += rect.top - view.top - view.height / 3;
-    } else el?.scrollIntoView({ block: "center" });
+        onJumpRef.current?.();
+      }
+    } else if (el) {
+      el.scrollIntoView({ block: "center" });
+      onJumpRef.current?.();
+    }
   }, [ranges, current, props.scrollRef]);
 
   const step = (s: 1 | -1) => {
     goTo.current = true;
-    setCurrent((c) => stepMatch(c, ranges.length, s));
+    setState((prev) => ({ ...prev, current: stepMatch(prev.current, prev.ranges.length, s) }));
   };
-  const count = findCount(current, ranges.length, query);
-  // find.ts gives the English counter ("3 of 12", "No results"); shown in the person's language.
-  const countOf = /^(\d+) of (\d+)$/.exec(count);
-  const shownCount = count === "No results" ? tr("No results") : countOf ? tr("{n} of {count}", { n: countOf[1], count: countOf[2] }) : count;
+  const busy = !!props.loading || (query.trim() !== "" && (state.query !== query || state.whileLoading));
+  const count = findCount(current, ranges.length, query, busy);
+  // find.ts gives the English counter ("3 of 12", "3 of 12…", "Searching…", "Loading…", "No results"); shown in the person's language.
+  const countOf = /^(\d+) of (\d+)(…)?$/.exec(count);
+  const shownCount =
+    count === "No results"
+      ? tr("No results")
+      : count === "Searching…"
+        ? tr("Searching…")
+        : count === "Loading…"
+          ? tr("Loading…")
+          : countOf
+            ? `${tr("{n} of {count}", { n: countOf[1], count: countOf[2] })}${countOf[3] ?? ""}`
+            : count;
 
   return (
     <div className="chat-find" role="search">
@@ -155,7 +199,14 @@ export function ChatFind(props: {
           }
         }}
       />
-      <span className={`chat-find-count${count === "No results" ? " none" : ""}`}>{shownCount}</span>
+      <span className={`chat-find-count${count === "No results" ? " none" : ""}`} role={busy ? "status" : undefined} aria-busy={busy || undefined}>
+        {busy ? <Shimmer>{shownCount}</Shimmer> : shownCount}
+      </span>
+      {props.incomplete && !busy && props.onRetry && (
+        <IconButton onClick={props.onRetry} tip={tr("Earlier messages did not load")} label={tr("Try again")}>
+          <I.refresh />
+        </IconButton>
+      )}
       <IconButton disabled={!ranges.length} onClick={() => step(-1)} tip={tr("Older · ↵")} label={tr("Older match")}>
         <span className="chat-find-up">
           <I.chevron />

@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * The last task list and the chats opened lately, kept in the app's own files (never backed up), so the app opens on
- * them at once and shows them while the Taskdesk is out of reach (view only). Like the iPhone's chat cache.
+ * them at once and shows them while the Dreamshift is out of reach (view only). Like the iPhone's chat cache.
  */
 class ChatCache(ctx: Context) {
     private val dir = File(ctx.filesDir, "cache").apply { mkdirs() }

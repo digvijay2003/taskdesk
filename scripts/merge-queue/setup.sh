@@ -38,7 +38,7 @@ done
 
 cat >"$unit" <<UNIT
 [Unit]
-Description=Taskdesk merge queue (scripts/merge-queue)
+Description=Dreamshift merge queue (scripts/merge-queue)
 After=network-online.target
 
 [Service]

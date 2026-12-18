@@ -74,16 +74,9 @@ struct BellChips: View {
                 ForEach(items) { item in
                     let when = RemindTime.tag(item.at, atMs: item.atMs)
                     Button { tap?(item.id) } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "bell").font(.system(size: 10, weight: .semibold))
-                            Text(when.isEmpty ? item.label : when).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 28)
-                        .background(Palette.surfaceHover, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                        .foregroundStyle(Palette.ink)
-                        .frame(minWidth: 44, minHeight: 44)
+                        ChipText(text: when.isEmpty ? item.label : when, lead: .icon("bell"))
+                            .chipLook(size: .sm)
+                            .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle())
@@ -114,6 +107,7 @@ struct DockAskCard: View {
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
+    var runSecret: ((Int) -> Void)? = nil
     /// Sends the card's form (ask_user `fields`), or all answers of a card with several questions (`more`, MultiAsk.text), as one answer.
     var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
@@ -196,11 +190,7 @@ struct DockAskCard: View {
                             picked = []
                             pickMany(p)
                         } label: {
-                            Label(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), systemImage: "paperplane.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(height: 34)
-                                .background(Palette.ink, in: Capsule())
-                                .foregroundStyle(Palette.onInk)
+                            CapsuleLabel(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), primary: true, icon: "paperplane.fill")
                         }
                         .buttonStyle(PressableStyle())
                     }
@@ -231,7 +221,9 @@ struct DockAskCard: View {
             Button { UIPasteboard.general.string = c.command } label: {
                 Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(tr("Copy the command"))
-            if c.secret == true {
+            if c.secret == true, c.where != "mac", let runSecret {
+                Button(tr("Run")) { runSecret(i) }.buttonStyle(.bordered)
+            } else if c.secret == true {
                 Text(tr("Run it on the web")).font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
             } else if let run {
                 Button {
@@ -240,14 +232,12 @@ struct DockAskCard: View {
                         do { ran[i] = try await run(i) } catch { ran[i] = error.localizedDescription }
                     }
                 } label: {
-                    Text(c.where == "mac" ? tr("Run on computer") : tr("Run")).font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12).frame(height: 30)
-                        .background(Palette.ink, in: Capsule())
-                        .foregroundStyle(Palette.onInk)
+                    CapsuleLabel(c.where == "mac" ? tr("Run on computer") : tr("Run"), primary: true, small: true)
                         .fixedSize()
                 }
                 .buttonStyle(PressableStyle())
                 .disabled(ran[i] != nil)
+                .accessibilityIdentifier("card-cmd-run-\(i)")
             }
         }
         .padding(8)
@@ -344,11 +334,7 @@ struct DockDoneCard: View {
                             picked = []
                             nextMany(p)
                         } label: {
-                            Label(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), systemImage: "paperplane.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(height: 34)
-                                .background(Palette.ink, in: Capsule())
-                                .foregroundStyle(Palette.onInk)
+                            CapsuleLabel(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), primary: true, icon: "paperplane.fill")
                         }
                         .buttonStyle(PressableStyle())
                     }
@@ -365,11 +351,7 @@ struct DockDoneCard: View {
                     FlowLayout(spacing: 10) {
                         if remindMain, let first = reminds.first {
                             Button { remind?(first.id) } label: {
-                                Label(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, systemImage: "bell")
-                                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
-                                    .background(Palette.ink, in: Capsule())
-                                    .foregroundStyle(Palette.onInk)
+                                CapsuleLabel(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, primary: true, icon: "bell", wraps: true)
                             }
                             .buttonStyle(PressableStyle())
                             .disabled(remind == nil)
@@ -377,11 +359,7 @@ struct DockDoneCard: View {
                         }
                         if canArchive {
                             Button(action: archive) {
-                                Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
-                                    .background(archiveMain ? Palette.ink : Palette.surfaceHover, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
-                                    .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)
+                                CapsuleLabel(ArchiveWord.shown(archiveLabel), primary: archiveMain, icon: "archivebox", wraps: true)
                             }
                             .buttonStyle(PressableStyle())
                         }
@@ -426,11 +404,11 @@ enum Takeover {
     }
 }
 
-/// "Taskdesk suggests": a merge, split, move, Mac or Bot takeover card as one slim bar with small buttons.
+/// "Dreamshift suggests": a merge, split, move, Mac or Bot takeover card as one slim bar with small buttons.
 struct SuggestBar: View {
     let event: ChatEvent
     let pick: (Int) -> Void
-    /// The card's tickbox (Report to Taskdesk): the person's tap, sent at once.
+    /// The card's tickbox (Report to Dreamshift): the person's tap, sent at once.
     var setTick: ((Bool) -> Void)? = nil
     @State private var ticked: Bool? = nil
 
@@ -451,10 +429,10 @@ struct SuggestBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Image(systemName: icon).font(.caption2.weight(.semibold))
                     .frame(width: 22, height: 22).background(Palette.surfaceStrong, in: Circle()).foregroundStyle(Palette.inkMuted)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tr(warns ? "Taskdesk warns" : "Taskdesk suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    Text(tr(warns ? "Dreamshift warns" : "Dreamshift suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                     Text(event.question ?? "").font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -480,18 +458,14 @@ struct SuggestBar: View {
             FlowLayout(spacing: 6) {
                 ForEach(Array((event.options ?? []).enumerated()), id: \.offset) { i, o in
                     Button { pick(i) } label: {
-                        Text(o.label).font(.caption.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .background(i == 0 ? Palette.ink : Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(i == 0 ? .clear : Palette.line, lineWidth: 1))
-                            .foregroundStyle(i == 0 ? Palette.onInk : Palette.ink)
+                        CapsuleLabel(o.label, primary: i == 0, small: true)
                     }
                     .buttonStyle(PressableStyle())
                 }
             }
             if let t = event.tick {
                 Toggle(isOn: Binding(get: { ticked ?? t.on }, set: { on in ticked = on; setTick?(on) })) {
-                    Text(t.label == "Report to Taskdesk" ? tr("Report to Taskdesk") : t.label).font(.caption).foregroundStyle(Palette.inkMuted)
+                    Text(t.label == "Report to Dreamshift" ? tr("Report to Dreamshift") : t.label).font(.caption).foregroundStyle(Palette.inkMuted)
                 }
                 .toggleStyle(.switch).controlSize(.mini).tint(Palette.ink)
                 if let h = t.hint { Text(tr(h)).font(.caption2).foregroundStyle(Palette.inkFaint) }
@@ -591,7 +565,7 @@ struct FoldedCard: View {
             Button(action: { withAnimation(.snappy) { toggle() } }) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.inkFaint)
+                        Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)
                         Text(DoneCard.headline(event.summary ?? "")).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
@@ -621,7 +595,7 @@ struct FoldedCard: View {
             Button(action: { withAnimation(.snappy) { toggle() } }) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "questionmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.inkFaint)
+                        Image(systemName: "questionmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)
                         Text(event.question ?? "").font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
@@ -641,7 +615,7 @@ struct FoldedCard: View {
 
 /// An approval card's main action: the passkey page of another site in Safari's in-app view (SFSafariViewController:
 /// Safari's own passkeys, iCloud Keychain, for that site's origin). The sheet closes by itself once the card is no
-/// longer open (Taskdesk saw the approval, or the person tapped Approved on another device).
+/// longer open (Dreamshift saw the approval, or the person tapped Approved on another device).
 struct ApprovalButton: View {
     let approval: ApprovalInfo
     let open: Bool
@@ -707,7 +681,7 @@ struct PastAnswerLine: View {
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
         } else if event.byOrchestrator == true {
-            Text(tr("Answered by Taskdesk")).font(.footnote).foregroundStyle(Palette.inkMuted)
+            Text(tr("Answered by Dreamshift")).font(.footnote).foregroundStyle(Palette.inkMuted)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))
@@ -809,11 +783,9 @@ struct ExplainButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: asked ? "questionmark.bubble.fill" : "questionmark").font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(onDark ? Palette.onInk.opacity(0.75) : Palette.inkFaint)
-                .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+            Image(systemName: asked ? "questionmark.bubble.fill" : "questionmark")
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(IconButtonStyle(tint: onDark ? Palette.onInk.opacity(0.75) : Palette.inkFaint))
         .accessibilityLabel(step ? tr("Ask about this next step") : tr("Ask about this option"))
     }
 }
@@ -822,7 +794,7 @@ struct ExplainButton: View {
 /// message and the agent's answer show right above it. The rules of web/dock.ts `sentAfterCard` and `cardFolded`, the
 /// cases of web/cardfold.cases.json (CardFoldTests).
 enum CardFold {
-    /// The person's messages after the open card (not the agent's, Taskdesk's, or a voice message in which nothing was
+    /// The person's messages after the open card (not the agent's, Dreamshift's, or a voice message in which nothing was
     /// said; the phone's events leave out rewound ones).
     static func sentAfter(_ events: [ChatEvent], card: String) -> Int {
         guard let at = events.firstIndex(where: { $0.id == card }) else { return 0 }
@@ -878,6 +850,7 @@ struct CardForm: View {
                         }
                     }
                     .focused($focus, equals: i)
+                    .accessibilityIdentifier("card-field-\(i)")
                     .padding(.horizontal, 11).padding(.vertical, 9)
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focus == i ? Palette.inkFaint : Palette.line, lineWidth: focus == i ? 1 : 0.5))
@@ -886,14 +859,11 @@ struct CardForm: View {
             HStack {
                 Spacer()
                 Button { send(CardParts.fieldsReply(fields.map(\.label), values)) } label: {
-                    Label(tr("Send"), systemImage: "paperplane.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(height: 34)
-                        .background(ready ? Palette.ink : Palette.surfaceStrong, in: Capsule())
-                        .foregroundStyle(ready ? Palette.onInk : Palette.inkFaint)
+                    CapsuleLabel(tr("Send"), primary: true, icon: "paperplane.fill")
                 }
                 .buttonStyle(PressableStyle())
                 .disabled(!ready)
+                .accessibilityIdentifier("card-fields-send")
             }
         }
         .onAppear {

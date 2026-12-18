@@ -23,7 +23,7 @@ const KOTLIN = /(?:\b(?:Text|Button|Toast\.makeText\([^"]*|setContentTitle|setCo
 // Any call of a capitalised name (a view, a composable, a row part) takes UI text too, but these never show it.
 const NOT_UI = /\b(?:Log|Regex|Uri|URL|URLRequest|URLComponents|URLQueryItem|Color|Locale|Date|DateFormatter|Data|UUID|Notification\.Name|NSPredicate|NSRegularExpression|Image|AsyncImage|SystemImage|Font|Bundle|UserDefaults|Logger|File|FileManager|JSONObject|JSONArray|Json|Intent|ComponentName|Pattern|SimpleDateFormat|DateTimeFormatter|MediaType|Request|Builder|Key|KeyGenParameterSpec|SecretKeySpec|Cipher|Signature|MessageDigest|Mac|CharSet|Charset|Paint|Icon|ImageVector|PathParser|Path|Base64|Process|ProcessBuilder|Thread|Exception|IllegalStateException|IllegalArgumentException|IOException|NSError|Error|Selector|NSPredicate|URLSessionConfiguration|NWEndpoint|NWConnection|WKWebView|WKUserScript|JSContext|SHA256|HKDF|SymmetricKey|AES|P256|Pair|Triple|Regex)\(\s*$/;
 const ANY_UI_CALL = /\b[A-Z][A-Za-z0-9]*\(\s*$/;
-const SAME = /^(Taskdesk|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Passkeys|Face ID|Touch ID|1Password|Bitwarden|KeePassXC|Gmail|Admin|admin|Beta|Stable|Edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Login|Logins|Token|Tokens|Cache|Push|Web Push|Taskdesk network|Demo|Markdown|JSON|PDF|QR|Cua Driver|Xcode|TestFlight)$/;
+const SAME = /^(Dreamshift|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Passkeys|Face ID|Touch ID|1Password|Bitwarden|KeePassXC|Gmail|Admin|admin|Beta|Stable|Edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Login|Logins|Token|Tokens|Cache|Push|Web Push|Dreamshift network|Demo|Markdown|JSON|PDF|QR|Cua Driver|Xcode|TestFlight)$/;
 
 const letters = (s) => /[A-Za-z]{2,}/.test(s);
 export function flagged(text) {
@@ -115,17 +115,22 @@ export function scanApp(app, files) {
   return list.flatMap((f) => scanSource(app, f, readFileSync(join(root, f), 'utf8')));
 }
 
-/** The app's German, per file: { file: { key: german } }. */
-export function dictFiles(app) {
+/** The app's dictionary for `lang` (default 'de'), per file: { file: { key: translation } }. */
+export function dictFiles(app, lang = 'de') {
   const a = APPS[app];
   const dir = join(root, a.dict);
+  const prefix = app === 'ios' ? `i18n-${lang}-` : `${lang}-`;
   const out = {};
-  for (const n of readdirSync(dir)) if (n.startsWith(a.prefix) && n.endsWith('.json')) out[join(a.dict, n)] = JSON.parse(readFileSync(join(dir, n), 'utf8'));
+  for (const n of readdirSync(dir)) if (n.startsWith(prefix) && n.endsWith('.json')) out[join(a.dict, n)] = JSON.parse(readFileSync(join(dir, n), 'utf8'));
   return out;
 }
 
+export function dictOf(app, lang = 'de') {
+  return Object.assign({}, ...Object.values(dictFiles(app, lang)));
+}
+
 export function german(app) {
-  return Object.assign({}, ...Object.values(dictFiles(app)));
+  return dictOf(app, 'de');
 }
 
 /** Every literal key passed to tr("…") (interpolation-free). */

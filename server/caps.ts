@@ -1,4 +1,4 @@
-// What this Taskdesk has set up, for the UI: a button, key, ⌘K command, `?` row, Settings row or tour tip shows only
+// What this Dreamshift has set up, for the UI: a button, key, ⌘K command, `?` row, Settings row or tour tip shows only
 // when its prerequisite is here (GET /api/setup and /api/me, `caps`). Pure: routes/system.ts gathers the inputs.
 // A client that gets no `caps` (an older server) shows everything as before.
 import type { Mode } from './mode.ts';
@@ -8,7 +8,7 @@ export type UiCaps = {
   multiplayer: boolean;
   /** Server-wide settings (/etc/taskdesk/env, places, the server's name): the admin in multiplayer, else everyone. */
   admin: boolean;
-  /** Mac mode: this Mac knows a Taskdesk server (the Mac app's server, the Taskdesk Chrome's server, the Mac channel). */
+  /** Mac mode: this Mac knows a Dreamshift server (the Mac app's server, the Dreamshift Chrome's server, the Mac channel). */
   serverLinked: boolean;
   /** The iPhone can pair: the iPhone listener is up here, or (Mac) the pairing goes to the linked server. */
   mobile: boolean;
@@ -22,13 +22,15 @@ export type UiCaps = {
   logins: boolean;
   /** Protected connectors (TASKDESK_VAULT_*_CLIENT_ID) are configured on this server. */
   vault: boolean;
-  /** Mac mode: keep awake may switch pmset (the sudoers rule is there). */
+  /** Local computer mode: keep awake can prevent sleep right now (pmset sudoers on macOS, systemd-inhibit on Linux, PowerShell on Windows). */
   awakeReady: boolean;
+  /** Local computer mode: keep awake also prevents sleep when the lid closes (macOS and Linux; Windows follows the power plan). */
+  awakeLid: boolean;
   /** Incognito tasks (the incognito box). */
   incognito: boolean;
   /** Bots (docs/bots.md) for this person: a feature flag while they are new (`TASKDESK_BOTS`, botsOn in bots.ts). */
   bots: boolean;
-  /** The Taskdesk network (mesh.ts, docs/mesh.md) is set up on this server: Settings › Environments › Taskdesk network. */
+  /** The Dreamshift network (mesh.ts, docs/mesh.md) is set up on this server: Settings › Environments › Dreamshift network. */
   mesh: boolean;
 };
 
@@ -46,8 +48,10 @@ export type CapsInput = {
   voice: boolean;
   loginVaults: boolean;
   vaultProviders: number;
-  /** Asked only in Mac mode (it runs `sudo -n -l`). */
+  /** Asked only in local computer mode (runs `sudo -n -l` on macOS, `systemd-inhibit` on Linux, PowerShell path on Windows). */
   sudoersReady: () => boolean;
+  /** Whether lid-close sleep is held on this OS (defaults to true when omitted). */
+  awakeLid?: boolean;
   incognito: boolean;
   bots: boolean;
   mesh?: boolean;
@@ -67,6 +71,7 @@ export function uiCaps(i: CapsInput): UiCaps {
     logins: !mac && i.loginVaults,
     vault: !mac && i.vaultProviders > 0,
     awakeReady: mac && i.sudoersReady(),
+    awakeLid: i.awakeLid !== false,
     incognito: !mac && i.incognito,
     bots: i.bots,
     mesh: !mac && i.mesh === true,

@@ -1,7 +1,7 @@
 // The Inbox's Slack view on its way to the browser (docs/inbox.md, "Reading Slack"; pure, tested in slackview.test.ts):
 // avatars, app icons and custom emoji are public addresses on Slack's CDN; the page loads them only through the image
 // proxy (mailimg.ts), signed for the person, so Slack's CDN never sees the person's browser and the page's CSP stays
-// "images from Taskdesk only". An address that is not https is dropped.
+// "images from Dreamshift only". An address that is not https is dropped.
 import type { SlackView } from '../kit/lib/slackview.mjs';
 
 export function slackForView(v: SlackView, sign: (address: string) => string): SlackView {

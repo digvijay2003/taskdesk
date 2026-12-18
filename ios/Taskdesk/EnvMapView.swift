@@ -73,7 +73,7 @@ struct EnvMapView: View {
 
     private func control(_ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 13)).frame(width: 38, height: 38)
+            Image(systemName: icon).iconSize(.small).frame(width: 38, height: 38)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(Palette.ink)
@@ -94,7 +94,7 @@ struct EnvMapView: View {
                 .stroke(line.state == .working ? Palette.live : Palette.inkFaint,
                         style: StrokeStyle(lineWidth: 1.5, dash: line.state == .offline ? [5, 5] : []))
             }
-            Label(tr("Taskdesk network"), systemImage: "shield")
+            Label(tr("Dreamshift network"), systemImage: "shield")
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.info)
                 .offset(x: layout.label.x, y: layout.label.y)
             ForEach(layout.pills, id: \.id) { pill in
@@ -170,7 +170,7 @@ struct EnvDeviceLabel: View {
                 if let detail = device.me ? (device.netName ?? device.name) : state {
                     HStack(spacing: 4) {
                         if inMap && !device.me && device.state == .working {
-                            Circle().fill(Palette.live).frame(width: 5, height: 5).accessibilityHidden(true)
+                            Dot(tone: .ok, size: .sm)
                         }
                         Text(detail).font(.system(size: inMap ? 11 : 12)).lineLimit(1)
                             .foregroundStyle(!device.me && device.state == .working ? Palette.live : Palette.inkFaint)

@@ -14,48 +14,45 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Host, port and token of the phone listener (server/mobile.ts), like `Pairing` in ios/Taskdesk/API.swift. Host and
+ * Host, port and token of the phone listener (server/mobile.ts), like `Pairing` in ios/Taskdesk/API.swift: on the
+ * Dreamshift network (`mesh`) host and port are the server's name there; only the demo has none. Host and
  * port live in the app's preferences; the token only in a file encrypted with an Android Keystore key that never
  * leaves the phone (no backup: data_extraction_rules.xml).
  */
 data class Pairing(val host: String, val port: Int, val token: String, val mesh: MeshLink? = null) {
     /** The demo ("Try the demo"): `Api` answers from `Demo`, nothing leaves the phone. */
     val isDemo: Boolean get() = host == Demo.HOST
-    /** Paired over Tailscale (not the Taskdesk network, not the demo): the transition banner shows
-     *  (ServerInfo.tailscaleNotice, ui `TailscaleNote`). Remove with the Tailscale code (TAS-298). */
-    val overTailscale: Boolean get() = mesh == null && !isDemo
-    /** The phone listener's address on the tailnet. On the Taskdesk network the requests go to the local proxy instead
-     *  (`MeshNode.base`); this is then only the server's name, for Settings. */
-    val baseUrl: String get() = if (mesh != null) tr("Taskdesk network · {host}", "host" to host) else "http://${if (host.contains(':')) "[$host]" else host}:$port"
+    /** A pairing of an older build that went straight to host:port (over Tailscale, which Dreamshift no longer uses): it
+     *  no longer loads (`SavedServers.pairing`), and the pairing screen says to make a phone code (`OLD_CODE`). */
+    val isOld: Boolean get() = mesh == null && !isDemo
+    /** On the Dreamshift network the requests go to the local proxy (`MeshNode.base`); this is only the server's name,
+     *  for Settings. The demo: its own address, which `Api` answers from `Demo`. */
+    val baseUrl: String get() = if (mesh != null) tr("Dreamshift network · {host}", "host" to host) else "http://${if (host.contains(':')) "[$host]" else host}:$port"
 
     companion object {
         const val DEFAULT_PORT = 5272
         val demo = Pairing(Demo.HOST, DEFAULT_PORT, "demo")
 
-        /** taskdesk://pair?host=100.x.y.z&port=5272&token=… (⇧I in the web UI). Only tailnet hosts. */
-        fun parse(link: String): Pairing? {
-            val u = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-            if (u.scheme != "taskdesk" || u.host != "pair") return null
-            val q = (u.rawQuery ?: return null).split('&').mapNotNull {
-                val i = it.indexOf('=')
-                if (i <= 0) null else it.substring(0, i) to URLDecoder.decode(it.substring(i + 1), "UTF-8")
-            }.toMap()
-            val host = q["host"] ?: return null
-            val token = q["token"] ?: return null
-            if (!isTailnet(host) || token.length < 32) return null
-            return Pairing(host, q["port"]?.toIntOrNull() ?: DEFAULT_PORT, token)
+        /** What a scanned or pasted old pairing link (`isOldCode`) and an old saved pairing (`Pairing.isOld`) say. */
+        val OLD_CODE: String get() = tr("This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Dreamshift network on a device that is in already.")
+
+        /** A `taskdesk://pair?…` link of older servers (a pairing over Tailscale): no longer accepted (`OLD_CODE`). */
+        fun isOldCode(link: String): Boolean {
+            val u = runCatching { URI(DeepLink.canonical(link).trim()) }.getOrNull() ?: return false
+            return u.scheme == "taskdesk" && u.host == "pair"
         }
 
         /**
          * taskdesk://join?control=https://…&target=<name>:<port>&key=…[&token=…] (docs/mesh.md, docs/phone-setup.md): the
-         * server's own network instead of Tailscale. With `token` (Settings › Environments › Taskdesk network › Add a phone) the target
+         * server's own network. With `token` (Settings › Environments › Dreamshift network › Add a phone) the target
          * is the phone listener and the pairing is complete. Without it (a computer's join code: a new server's setup
          * code, Add a computer) the target is the web UI (port 80): the phone joins there and asks for its own token
          * (`POST /api/mobile/token`, `Join.needsToken`, Store.join). The key joins this phone's node once; it is never
          * stored. Only an https control URL and a plain host name as the target.
          */
         fun parseJoin(link: String): Join? {
-            val u = runCatching { URI(link.trim()) }.getOrNull() ?: return null
+            // A scanned, pasted or opened `dreamshift://join` is the same link (DeepLink).
+            val u = runCatching { URI(DeepLink.canonical(link).trim()) }.getOrNull() ?: return null
             if (u.scheme != "taskdesk" || u.host != "join") return null
             val q = query(u.rawQuery ?: return null)
             val control = q["control"] ?: return null
@@ -71,14 +68,12 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
         }
 
         /**
-         * A pairing or invite link opened from outside the app (a web page, another app, a preview): the Taskdesk it
-         * would connect to, for "Connect to this Taskdesk?" (MainActivity), or null when it is no such link. Such a link
+         * An invite link opened from outside the app (a web page, another app, a preview): the Dreamshift it
+         * would connect to, for "Connect to this Dreamshift?" (MainActivity), or null when it is no such link. Such a link
          * never pairs by itself, like the iPhone (`Pairing.label` in ios/Taskdesk/API.swift).
          */
-        fun offer(link: String): String? {
-            parseJoin(link)?.let { j -> return "${URI(j.pairing.mesh!!.control).host} (Taskdesk network)" } // i18n-ignore: as the iPhone shows it
-            return parse(link)?.let { "${it.host}:${it.port}" }
-        }
+        fun offer(link: String): String? =
+            parseJoin(link)?.let { j -> "${URI(j.pairing.mesh!!.control).host} (Dreamshift network)" } // i18n-ignore: as the iPhone shows it
 
         /** "<name>:<port>" with a plain host name and a port, or null. */
         fun splitTarget(target: String): Pair<String, Int>? {
@@ -107,21 +102,12 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
 
         /** Full error text for a `taskdesk://join` link that could not be used (#1358). */
         @Suppress("UNUSED_PARAMETER")
-        fun joinLinkError(link: String): String = tr("Not a Taskdesk network invite link.")
+        fun joinLinkError(link: String): String = tr("Not a Dreamshift network invite link.")
 
         private fun query(raw: String): Map<String, String> = raw.split('&').mapNotNull {
             val i = it.indexOf('=')
             if (i <= 0) null else it.substring(0, i) to URLDecoder.decode(it.substring(i + 1), "UTF-8")
         }.toMap()
-
-        /** Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a link cannot point the app at another server. */
-        fun isTailnet(host: String): Boolean {
-            if (host.endsWith(".ts.net") && host.length > ".ts.net".length) return true
-            val p = host.split('.')
-            if (p.size != 4) return false
-            val n = p.map { it.toIntOrNull() ?: return false }
-            return n.all { it in 0..255 } && n[0] == 100 && n[1] in 64..127
-        }
 
         /** The current server (SavedServers), or the demo; null: not connected. */
         fun load(ctx: Context): Pairing? = SavedServers.currentPairing(ctx)
@@ -130,7 +116,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
 
 /**
  * A phone code typed by hand (web/paircode.ts, the same rules and cases: web/paircode.cases.json, PairCodeTest): the
- * server's address and a 12-sign code from Add phone (Settings › Environments › Taskdesk network, ⇧I) for when the
+ * server's address and a 12-sign code from Add phone (Settings › Environments › Dreamshift network, ⇧I) for when the
  * camera cannot scan. The phone asks the server's public sign-in address for the invite link behind the code
  * (`GET /pair/<code>`, server/paircodes.ts) and pairs with it like with a scanned one (Store.pair).
  */
@@ -216,13 +202,13 @@ object PairCode {
                 val link = field("link").orEmpty()
                 val join = Pairing.parseJoin(link)
                 val control = join?.pairing?.mesh?.control?.let { runCatching { URI(it).host?.lowercase() }.getOrNull() }
-                if (join == null || control != a.host) Result.Problem(tr("The server sent no Taskdesk code.")) else Result.Link(link)
+                if (join == null || control != a.host) Result.Problem(tr("The server sent no Dreamshift code.")) else Result.Link(link)
             }
         }
     }
 }
 
-/** The Taskdesk network of a pairing: the server's control URL and its name and phone port on the network. */
+/** The Dreamshift network of a pairing: the server's control URL and its name and phone port on the network. */
 data class MeshLink(val control: String, val target: String)
 
 /** A scanned invite link: the pairing and the one-time key for this phone's first start. */

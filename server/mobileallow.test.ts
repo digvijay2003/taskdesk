@@ -59,6 +59,8 @@ test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings/name'), true);
   assert.equal(ok('POST', '/api/settings/names-in-app-language'), true);
+  assert.equal(ok('POST', '/api/settings/brand-revealed'), true);
+  assert.equal(ok('GET', '/api/settings/brand-revealed'), false);
   assert.equal(ok('GET', '/api/settings/name'), false);
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
@@ -107,15 +109,24 @@ test('the phone reports its time zone through the dedicated write route', () => 
   assert.equal(ok('POST', '/api/settings/time-zone/other'), false);
 });
 
-test('the phone reads the Bots list, nothing more of the Bots API', () => {
+test('the phone reads the Bots list and templates, and prepares a hiring brief', () => {
   assert.equal(ok('GET', '/api/bots'), true);
   assert.equal(ok('POST', '/api/bots'), false);
   assert.equal(ok('GET', '/api/bots/x'), false);
+  assert.equal(ok('GET', '/api/bots/templates'), true);
+  assert.equal(ok('POST', '/api/bots/templates'), false);
+  assert.equal(ok('POST', '/api/bots/brief'), true);
+  assert.equal(ok('GET', '/api/bots/brief'), false);
+  assert.equal(ok('POST', '/api/bots/brief/x'), false);
 });
 
 test('the phone manages a Bot: settings, End Bot, rename, its routines', () => {
-  for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
-  for (const a of ['unschedule', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
+  for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job', 'schedule-title', 'unschedule', 'work']) {
+    assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
+    assert.equal(ok('GET', `/api/tasks/t1/${a}`), false, a);
+    assert.equal(ok('POST', `/api/tasks/t1/${a}/x`), false, a);
+  }
+  for (const a of ['name-job', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
 });
 
 test('the phone starts a task that waits for room and says the computer closes', () => {
@@ -216,6 +227,22 @@ test('the phone may turn a task\'s priority on and off', () => {
 
 test('the phone may compact a task (the iPhone\'s Compact session)', () => {
   assert.equal(ok('POST', '/api/tasks/abc12345/compact'), true);
+});
+
+test('the phone reads, adds, plays and removes shared notification sounds (Settings › Notifications)', async () => {
+  const { bodyLimitOf } = await import('./mobile.ts');
+  for (const [m, p] of [
+    ['GET', '/api/sounds'],
+    ['POST', '/api/sounds'],
+    ['GET', '/api/sounds/s-abc123'],
+    ['DELETE', '/api/sounds/s-abc123'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['DELETE', '/api/sounds'],
+    ['POST', '/api/sounds/s-abc123'],
+    ['GET', '/api/sounds/s-abc123/extra'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+  assert.ok(bodyLimitOf('/api/sounds') > 1_000_000);
 });
 
 test('the phone reads, adds and changes issues, manages groups and imports (Settings › To-dos), edits tags, deletes and restores', () => {
@@ -347,7 +374,7 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('POST', '/api/chromebridge/open-store'), true);
   assert.equal(ok('GET', '/api/chromebridge/open-store'), false);
   assert.equal(ok('POST', '/api/chromebridge/open-store/x'), false);
-  // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
+  // Agent browser › Dreamshift Chrome: state, sites, cookie names, open, send, share; never its settings.
   assert.equal(ok('GET', '/api/macbrowser'), true);
   assert.equal(ok('GET', '/api/macbrowser/sites'), true);
   assert.equal(ok('GET', '/api/macbrowser/preview'), true);
@@ -490,10 +517,11 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
 
-test('Settings › Environments: Load (read only) and the pairing link (GET only); the rest of /api/system and /api/mobile stays off', () => {
+test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Dreamshift network) stays off', () => {
+  assert.equal(allowed('GET', ['api', 'system']), true);
+  assert.equal(allowed('POST', ['api', 'system', 'fix']), true);
   assert.equal(allowed('GET', ['api', 'system', 'history']), true);
-  assert.equal(allowed('GET', ['api', 'mobile', 'pair']), true);
-  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
+  for (const [m, p] of [['POST', 'system'], ['POST', 'system/history'], ['GET', 'system/fix'], ['GET', 'system/history/x'], ['GET', 'mobile/pair'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
     assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
   }
 });
@@ -581,4 +609,49 @@ test('Inbox on a phone uses only the person’s actions and the keyed outbox', (
       assert.equal(ok(method, '/api/inbox' + suffix), cases[method]?.includes(suffix) ?? false, method + ' ' + suffix);
     }
   }
+});
+
+test('chat parity: Linear issues are read-only and task chat actions pass the phone allowlist', () => {
+  assert.equal(ok('GET', '/api/tasks/abc/linear'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/linear'), false);
+  assert.equal(ok('GET', '/api/tasks/abc/linear/extra'), false);
+  assert.equal(ok('POST', '/api/tasks/abc/route-mode'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/pin'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/model'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/reply'), true);
+  assert.equal(ok('GET', '/api/providers'), true);
+});
+
+test('Message actions parity: the phone may react to a message, take back a queued one, and read a tool step input as JSON', () => {
+  assert.equal(ok('POST', '/api/tasks/t1/react'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/react'), false);
+  assert.equal(ok('POST', '/api/tasks/t1/cancel-queued'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1/input'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/events/e1/input'), false);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1/other'), false);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1'), false);
+});
+
+test('chat details are read-only, schedule editing excludes gates, and only a task phone terminal opens', () => {
+  for (const method of ['GET', 'POST']) {
+    const reads = ['info', 'files', 'changes', 'linear', 'published', 'panel'];
+    const writes = ['schedule-time', 'unschedule', 'brief', 'phone-terminal', 'phone-terminal-read', 'phone-terminal-input'];
+    for (const action of [...reads, ...writes, 'command', 'terminal', 'name-job', 'file', 'open-claude', 'publish']) {
+      const url = '/api/tasks/t1/' + action;
+      assert.equal(ok(method, url), (method === 'GET' ? reads : writes).includes(action), method + ' ' + url);
+      assert.equal(ok(method, url + '/extra'), false);
+      assert.equal(ok('DELETE', url), false);
+    }
+    assert.equal(ok(method, '/api/terminal'), false);
+  }
+  assert.equal(ok('GET', '/api/folders/sub'), true);
+  assert.equal(ok('POST', '/api/folders/sub'), false);
+  assert.equal(ok('GET', '/api/folders/sub/extra'), false);
+});
+
+test('Settings › Keybindings on the phone reads and changes the person’s shortcuts', () => {
+  assert.equal(ok('GET', '/api/keybindings'), true);
+  assert.equal(ok('POST', '/api/keybindings'), true);
+  assert.equal(ok('DELETE', '/api/keybindings'), false);
+  assert.equal(ok('GET', '/api/keybindings/extra'), false);
 });

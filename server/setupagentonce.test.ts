@@ -1,4 +1,4 @@
-// POST /api/setup-items/agent: two quick clicks start one "Set up Taskdesk" task (routes/setup.ts startSetupAgent).
+// POST /api/setup-items/agent: two quick clicks start one "Set up Dreamshift" task (routes/setup.ts startSetupAgent).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The one search field of the iPhone and iPad app (docs/search.md), like the web's web/ui/SearchField.tsx: a magnifier,
-/// the field, a clear button while it has text. An inline Taskdesk field, not `.searchable`: no system search
+/// the field, a clear button while it has text. An inline Dreamshift field, not `.searchable`: no system search
 /// controller, so nothing dims or blurs the page and no Liquid Glass capsule can stay behind (#2712). Pin it at the
 /// top of a page with `.pinnedSearch($query, prompt: tr("Search to-dos"))`; the matching is SearchMatch.swift.
 struct SearchField: View {

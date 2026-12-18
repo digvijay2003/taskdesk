@@ -90,6 +90,16 @@ test('groups: keys, shared with the team or private, a move changes the key and 
   assert.throws(() => issues.updateGroup('bob', td.id, { shared: false }), /Only the person who made/);
 });
 
+test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
+  const g = issues.addGroup('ann', { name: 'Office', shared: false });
+  const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });
+  const own = issues.addIssue(ann, { title: 'Plan the move', group: g.id });
+  assert.equal(issues.findIssue('bob', given.id)?.text, 'Order the printer');
+  assert.equal(issues.findIssue('bob', own.id), undefined);
+  // The editors send the group back unchanged.
+  assert.equal(issues.updateIssue(bob, given.id, { title: 'Order two printers', group: g.id }).group, g.id);
+});
+
 test('fields: status keeps done in step, bad values are refused, a backlog issue has nobody', () => {
   const b = issues.addIssue(ann, { title: 'Someday', assignee: null });
   assert.deepEqual([b.status, b.assignee], ['backlog', null]);
@@ -233,6 +243,7 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
 
   const t3 = store.createTask({ prompt: 'Quick question', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const i3 = issues.issueForTask('ann', t3)!;
+  issues.updateIssue({ person: 'ann', agent: true }, i3.id, { title: 'Answer a quick question' });
   store.deleteTask(t3.id);
   assert.equal(issues.findIssue('ann', i3.id), undefined, 'an issue Taskdesk made goes with its task');
 
@@ -328,6 +339,47 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   assert.equal(kept.card, undefined);
 });
 
+test("a teammate's tick, edit and delete of a done card's to-do stay, and the owner's card follows", () => {
+  // Given: Bob does one, nobody does one in a shared group, and Ann still has one there.
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }, { text: 'Pay' }, { text: 'Print' }] });
+  issues.syncCardTodos(task.id);
+  const [pack, pay, print] = [0, 1, 2].map((i) => issues.issueOfCard(task.id, i)!);
+  const team = issues.addGroup('ann', { name: 'Trip team' });
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.updateIssue(ann, pay.id, { group: team.id, assignee: null });
+  issues.updateIssue(ann, print.id, { group: team.id });
+
+  // When: Bob changes all three, then the card syncs again (a restart, a change of the card).
+  issues.updateIssue(bob, pack.id, { text: 'Packed', due: '2099-05-01', status: 'done' });
+  issues.updateIssue(bob, pay.id, { status: 'done' });
+  issues.removeIssue('bob', print.id);
+  issues.syncCardTodos(task.id);
+
+  // Then
+  const packed = issues.findIssue('ann', pack.id)!;
+  assert.deepEqual([packed.text, packed.due, packed.status], ['Packed', '2099-05-01', 'done']);
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'done');
+  assert.equal(issues.issueOfCard(task.id, 2), undefined, 'a deleted one stays gone');
+  const { todos } = store.getEvents(task.id).find((e) => e.id === card.id) as { todos: { text: string; due?: string; done?: boolean }[] };
+  assert.deepEqual(todos.map((t) => [t.text, t.due, t.done]), [['Packed', '2099-05-01', true], ['Pay', undefined, true], ['Print', undefined, true]]);
+});
+
+test("a teammate's Undo leaves a to-do the owner opened again on the card alone", () => {
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }] });
+  issues.syncCardTodos(task.id);
+  const pack = issues.issueOfCard(task.id, 0)!;
+  issues.updateIssue(ann, pack.id, { assignee: 'bob' });
+  issues.removeIssue('bob', pack.id);
+  store.patchEvent(task.id, card.id, { todos: [{ text: 'Pack for two' }] });
+  issues.syncCardTodos(task.id);
+
+  assert.equal(issues.restoreIssue('bob', pack.id).text, 'Pack');
+  issues.syncCardTodos(task.id);
+  assert.equal(issues.issueOfCard(task.id, 0)!.text, 'Pack for two');
+});
+
 test('an unreadable card history keeps the existing board items', () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
@@ -398,6 +450,21 @@ test('the Linear import: statuses, keys, labels, people by email; again only the
   assert.equal(next.key, 'LIN-389', 'new ones go on after the highest imported number');
 });
 
+test('agentTodos: an agent cannot restore a removed personal to-do by sending assignee: agent', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'restore todos', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: task.id, person: 'ann' }, via: task.id };
+  const mine = issues.addIssue(ann, { title: 'Call the bank' });
+  issues.removeIssue('ann', mine.id);
+  try {
+    assert.equal((await callApi(ctx, 'POST', '/api/issues/restore', { issue: { id: mine.id, assignee: 'agent' } })).status, 403);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});
+
 test('the API: an agent\'s call is the agent in the activity; ?task= lists a task\'s issues', async () => {
   const { callApi } = await import('./tools.ts');
   const task = store.createTask({ prompt: 'api task', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
@@ -453,4 +520,78 @@ test('changing only the assignee re-arms a reminder still ahead in their zone', 
   const moved = issues.updateIssue(ann, issue.id, { assignee: 'bob' });
   const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
   assert.deepEqual(send.map((f) => f.before), [0]);
+});
+
+test('agentTodos: server guard and prompt rules for auto, ask (default) and off', async () => {
+  const { agentAppend, todoRule } = await import('./prompts.ts');
+  const offFor = (p: string) => p === 'ann';
+  // New issue without assignee defaults to the person -> refused when off.
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill', assignee: 'me' }, offFor));
+  // Backlog (assignee: null) or agent's own issue: allowed even when off.
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Refactor', assignee: null }, offFor), null);
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Chat work', assignee: 'agent' }, offFor), null);
+  // Editing or deleting Ann's own to-do: refused; editing an agent issue: allowed.
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, { status: 'done' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, undefined, offFor));
+  assert.equal(issues.agentTodoRefusal('ann', { assignee: 'agent' }, { status: 'review' }, offFor), null);
+  // Reassigning a backlog issue to Ann: refused; to Bob (not off): allowed.
+  assert.ok(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'ann' }, offFor));
+  assert.equal(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'bob' }, offFor), null);
+
+  // Prompt rules for all three modes.
+  assert.equal(todoRule('Ann', 'auto'), '');
+  assert.match(todoRule('Ann', 'ask'), /only when Ann tells you to/);
+  assert.match(todoRule('Ann', 'off'), /turned off agent edits of their to-dos/);
+  const offPrompt = agentAppend('Ann', { agentTodos: 'off' });
+  assert.doesNotMatch(offPrompt, /tick it yourself/);
+  assert.match(offPrompt, /only for the backlog/);
+  const askPrompt = agentAppend('Ann', { agentTodos: 'ask' });
+  assert.match(askPrompt, /tick it yourself/);
+  assert.match(askPrompt, /only when Ann tells you to/);
+});
+
+test('agentTodos: an agent that assigns a to-do by display name meets that person\'s setting', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'agent todos', cwd: dir, model: 'm', owner: 'bob' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'bob', actor: { kind: 'agent' as const, taskId: task.id, person: 'bob' }, via: task.id };
+  try {
+    assert.equal((await callApi(ctx, 'POST', '/api/issues', { title: 'Call Ann', assignee: 'Ann' })).status, 403);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});
+
+test('failed writes roll back the in-memory cache and keep Undo retryable', (t) => {
+  const file = path.join(data, 'issues.json');
+  const origRename = fs.renameSync;
+  let fail = false;
+  t.mock.method(fs, 'renameSync', (src: fs.PathLike, dst: fs.PathLike) => {
+    if (fail && dst === file) throw new Error('Simulated persistence failure');
+    return origRename(src, dst);
+  });
+
+  const seed = issues.addIssue(ann, { title: 'Seed before failure' });
+  const beforeDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const beforeIds = issues.listIssues('ann').issues.map((i) => i.id);
+
+  fail = true;
+  assert.throws(() => issues.addIssue(ann, { title: 'Lost write', labels: ['never-saved'] }), /Simulated persistence failure/);
+  fail = false;
+  assert.deepEqual(issues.listIssues('ann').issues.map((i) => i.id), beforeIds);
+
+  const next = issues.addIssue(ann, { title: 'Saved after recovery' });
+  const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(disk.issues.map((i: { id: string }) => i.id), [...beforeDisk.issues.map((i: { id: string }) => i.id), next.id]);
+  assert.deepEqual(disk.labels, beforeDisk.labels);
+
+  issues.removeIssue('ann', seed.id);
+  fail = true;
+  assert.throws(() => issues.restoreIssue('ann', seed.id), /Simulated persistence failure/);
+  fail = false;
+  assert.equal(issues.findIssue('ann', seed.id), undefined);
+  assert.equal(issues.restoreIssue('ann', seed.id).id, seed.id);
+  assert.ok(issues.findIssue('ann', seed.id));
 });

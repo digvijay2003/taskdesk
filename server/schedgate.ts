@@ -1,13 +1,16 @@
 // Cheap scheduled runs (WorkflowJob.gate / fresh / model). A gate is a shell command that runs as the task's user
 // before a scheduled run: a quiet run then costs a process start instead of an agent turn with the task's whole chat.
+// It runs where the chat works: here, or on its place (runner.ts gateAway).
 //
 //   exit 0                          → the run starts; the gate's output goes along with the prompt
 //   exit 1, or a line TASKDESK_SKIP → no run, nothing in the chat (like `test`, `grep -q`, `jq -e`)
 //   any other exit, a timeout       → the run starts with a note that the gate failed (a broken gate never hides a run)
 //   a TASKDESK_SKIP line, then a timeout → no run: the gate had already answered (gateFailure logs no failure either)
 import { spawn } from 'node:child_process';
+import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
+import type { Readable } from 'node:stream';
 import { runAs, type RunAsPerson } from './runas.ts';
 
 export const SKIP_CODE = 1;
@@ -16,23 +19,25 @@ const GATE_TIMEOUT = 60_000;
 const MAX_OUT = 4000;
 const SKIP_LINE = new RegExp(`^${SKIP_MARKER}\\b`, 'm');
 
-export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean };
+/** `unreachable`: the gate could not run on the chat's place (offline, SSH failed): why, for the log (`gated`). */
+export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean; unreachable?: string };
 export type GateDecision = { run: false } | { run: true; note: string };
 
 /** What a gate's result means for the run (pure). */
 export function gateDecision(r: GateResult): GateDecision {
   if ((!r.timedOut && r.code === SKIP_CODE) || SKIP_LINE.test(r.out)) return { run: false };
   const out = r.out.trim().slice(-MAX_OUT);
-  if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Taskdesk: the gate of this run printed:]\n${out}` : '' };
+  if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Dreamshift: the gate of this run printed:]\n${out}` : '' };
   const why = r.timedOut ? `did not finish in ${GATE_TIMEOUT / 1000} s` : `exited with ${r.code}`;
   const err = r.err.trim().slice(-1000);
-  return { run: true, note: `\n\n[Taskdesk: the gate of this run ${why}, so the run starts anyway. Check the gate command (it is in the schedule).${err ? `\nIts error output: ${err}` : ''}${out ? `\nIts output: ${out}` : ''}]` };
+  return { run: true, note: `\n\n[Dreamshift: the gate of this run ${why}, so the run starts anyway. Check the gate command (it is in the schedule).${err ? `\nIts error output: ${err}` : ''}${out ? `\nIts output: ${out}` : ''}]` };
 }
 
 /** A gate that went wrong, for the care failure log (care.ts; pure): a timeout, or an exit other than 0 (run) and 1 /
  *  TASKDESK_SKIP (skip). null: the gate worked. */
 export function gateFailure(r: GateResult): 'gate-timeout' | 'gate-error' | null {
-  if (r.code === SKIP_CODE || SKIP_LINE.test(r.out)) return null;
+  // As gateDecision: exit 1 after a timeout is not a skip (the shell can exit before a child closes its output).
+  if ((!r.timedOut && r.code === SKIP_CODE) || SKIP_LINE.test(r.out)) return null;
   if (r.timedOut) return 'gate-timeout';
   if (r.code === 0) return null;
   return 'gate-error';
@@ -53,6 +58,25 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
       return;
     }
     if (owner) child.stdin?.end();
+    const proc = child;
+    void gateResult(proc, timeout, () => {
+      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
+      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
+      if (!owner && proc.pid) {
+        try {
+          process.kill(-proc.pid, 'SIGKILL');
+        } catch {
+          proc.kill('SIGKILL');
+        }
+      } else proc.kill('SIGKILL');
+    }).then(resolve);
+  });
+}
+
+/** A started gate's output and exit, wherever it runs (here, on an SSH place: places.ts sshGate, or on the person's
+ *  computer through the channel): `stop` ends it when `timeout` is over. */
+export function gateResult(child: EventEmitter & { stdout: Readable | null; stderr: Readable | null }, timeout = GATE_TIMEOUT, stop: () => void): Promise<GateResult> {
+  return new Promise((resolve) => {
     let out = '';
     let err = '';
     let timedOut = false;
@@ -74,15 +98,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
-      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
-      if (!owner && child.pid) {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-      } else child.kill('SIGKILL');
+      stop();
       // A child that holds the pipes anyway does not keep the caller waiting.
       late = setTimeout(() => finish(null), 2_000);
     }, timeout);
@@ -102,7 +118,7 @@ export const QUIET_PREFIX = 'Quiet:';
 
 /** The start of the one line a scheduled run ends with when it could not do its work (blocked, a tool or access failed). */
 export const FAILED_PREFIX = 'Failed:';
-/** Failed runs in a row after which Taskdesk pauses the job and asks the person once. */
+/** Failed runs in a row after which Dreamshift pauses the job and asks the person once. */
 export const FAIL_PAUSE = 3;
 
 /** A scheduled run's last text says it failed: one line that starts with `Failed:`. */
@@ -142,7 +158,7 @@ export function jobConnectors(v: unknown): string[] | null {
   return [...new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter((x) => /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(x)))];
 }
 
-/** The servers of a fresh run limited to the job's connectors; `keep`: always there (Taskdesk's own tools). */
+/** The servers of a fresh run limited to the job's connectors; `keep`: always there (Dreamshift's own tools). */
 export function limitServers<T>(servers: Record<string, T>, allowed: string[] | null, keep: string[] = ['taskdesk']): Record<string, T> {
   if (!allowed) return servers;
   return Object.fromEntries(Object.entries(servers).filter(([name]) => keep.includes(name) || allowed.includes(name)));
@@ -185,7 +201,7 @@ export function doneBackToWorkflows(jobs: number, done: { nextSteps?: unknown[];
  */
 export function workflowEnd(lastText: string, openCards: number, prior?: { status: string; pending: Pending }, fyi = false): Pending {
   if (openCards) return 'ask';
-  // A failed run is quiet too: Taskdesk counts them and asks once after FAIL_PAUSE in a row (runner.ts).
+  // A failed run is quiet too: Dreamshift counts them and asks once after FAIL_PAUSE in a row (runner.ts).
   if (!isQuietEnd(lastText, fyi) && !isFailedEnd(lastText)) return 'reply';
   if (prior && prior.status !== 'archived' && (prior.pending === 'reply' || prior.pending === 'done')) return prior.pending;
   return null;
@@ -195,5 +211,5 @@ export function workflowEnd(lastText: string, openCards: number, prior?: { statu
  *  quietFyi setting): the run also decides itself whether a report is worth a place under Needs you. */
 export const quietNote = (n: string, fyi = false) =>
   fyi
-    ? `\n\n[Taskdesk: you decide whether ${n} must see this run. Needs you is only for what ${n} must act on, decide or would want to know now: a decision or approval, a risk, money, a message from a person to answer, something that went wrong and needs ${n}. Routine work done as planned, a short FYI, nothing new: end with a last line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} merged #12, nothing else needs ${n}.") and no tool call; a short report above that line may stay, ${n} can read it in the chat, and the chat stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`
-    : `\n\n[Taskdesk: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the chat then stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`;
+    ? `\n\n[Dreamshift: you decide whether ${n} must see this run. Needs you is only for what ${n} must act on, decide or would want to know now: a decision or approval, a risk, money, a message from a person to answer, something that went wrong and needs ${n}. Routine work done as planned, a short FYI, nothing new: end with a last line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} merged #12, nothing else needs ${n}.") and no tool call; a short report above that line may stay, ${n} can read it in the chat, and the chat stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Dreamshift pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`
+    : `\n\n[Dreamshift: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the chat then stays in Scheduled. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Dreamshift pauses this schedule and asks ${n} once. Any other end shows this chat to ${n} under Needs you.]`;

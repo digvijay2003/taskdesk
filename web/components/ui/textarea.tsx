@@ -1,4 +1,4 @@
-// shadcn's Textarea on Taskdesk's tokens. `bare` for the reply box and other fields that draw no box of their own.
+// shadcn's Textarea on Dreamshift's tokens. `bare` for the reply box and other fields that draw no box of their own.
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.ts";
 import { bareInputClass } from "./input.tsx";

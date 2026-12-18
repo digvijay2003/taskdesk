@@ -1,4 +1,4 @@
-# Taskdesk's own updates on a server (scripts/update-server.sh --auto). Installed by scripts/install-server.sh to
+# Dreamshift's own updates on a server (scripts/update-server.sh --auto). Installed by scripts/install-server.sh to
 # /etc/systemd/system/taskdesk-update.service with the deploy checkout filled in. Started by taskdesk-update.timer
 # (every 5 minutes) and by taskdesk-update.path (at once, when an admin asks in the app: ⇧U, Settings › Maintenance).
 # It follows the update channel (/etc/taskdesk/update-channel: stable, beta or edge) and restarts taskdesk.service only when
@@ -6,7 +6,7 @@
 # Off: TASKDESK_AUTO_UPDATE=0 when you run install-server.sh, or the switch in the app (Update now keeps working).
 
 [Unit]
-Description=Taskdesk update (follows the update channel)
+Description=Dreamshift update (follows the update channel)
 Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
 After=network-online.target
 Wants=network-online.target
@@ -15,7 +15,6 @@ Wants=network-online.target
 Type=oneshot
 User=root
 ExecStart=@CHECKOUT@/scripts/update-server.sh --auto
-Nice=10
-IOSchedulingClass=idle
-# A first install of new tools (Chrome, Docker, Node) can take a while; a normal update takes a minute or two.
+Nice=5
+# A first install of new tools (Chrome, Docker, Node) can take a while; a normal update takes well under a minute.
 TimeoutStartSec=3600

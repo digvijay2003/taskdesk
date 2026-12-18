@@ -1,8 +1,8 @@
 pkgbase = taskdesk-bin
-	pkgdesc = Desktop app for Taskdesk: background Claude Code agents that work until they are done or need you
+	pkgdesc = Desktop app for Dreamshift: background Claude Code agents that work until they are done or need you
 	pkgver = 0.3.51
 	pkgrel = 1
-	url = https://taskdesk.dev
+	url = https://dreamshift.dev
 	arch = x86_64
 	arch = aarch64
 	license = MIT

@@ -22,7 +22,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
         case missing, gone, js(String)
         var errorDescription: String? {
             switch self {
-            case .missing: return tr("This build has no 1Password SDK. Update Taskdesk (TestFlight).")
+            case .missing: return tr("This build has no 1Password SDK. Update Dreamshift (TestFlight).")
             case .gone: return tr("The 1Password reader's web view process was ended by iOS.")
             case .js(let m): return m
             }
@@ -211,7 +211,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
       const k = await digest(`${name || ''}\n${token}`);
       const had = clients.get(k);
       if (had && Date.now() - had.at < 5 * 60000) return had.c;
-      const c = (async () => { const client = await sdk.createClient({ auth: token, integrationName: 'Taskdesk iPhone', integrationVersion: '1' }); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id, title: v.title }; })();
+      const c = (async () => { const client = await sdk.createClient({ auth: token, integrationName: 'Dreamshift iPhone', integrationVersion: '1' }); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id, title: v.title }; })();
       clients.set(k, { at: Date.now(), c });
       c.catch(() => clients.delete(k));
       return c;
@@ -221,7 +221,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
     window.td = {
       read: safe(async ({ token, vault, id }) => { const { client, vaultId } = await clientFor(token, vault); return await ops.read(client, vaultId, id); }),
       listing: safe(async ({ token, vault, known }) => { const { client, vaultId, title } = await clientFor(token, vault); return { ...(await ops.listing(client, vaultId, known || {})), title }; }),
-      vaults: safe(async ({ token }) => { const client = await sdk.createClient({ auth: token, integrationName: 'Taskdesk iPhone', integrationVersion: '1' }); return await ops.vaults(client); }),
+      vaults: safe(async ({ token }) => { const client = await sdk.createClient({ auth: token, integrationName: 'Dreamshift iPhone', integrationVersion: '1' }); return await ops.vaults(client); }),
       change: safe(async ({ vaults, change, secrets, before }) => {
         const vs = {};
         for (const [slug, v] of Object.entries(vaults)) vs[slug] = await clientFor(v.token, v.name);

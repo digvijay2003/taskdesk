@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,8 @@ data class Palette(
     val warn: Color,
     /** The soft fill of a danger Notice: the web's danger-soft. */
     val dangerSoft: Color,
+    /** The status marks of to-dos and issues (web --st-*): in progress amber, in review blue, done green. */
+    val stProgress: Color, val stReview: Color, val stDone: Color,
 )
 
 private val Light = Palette(
@@ -57,21 +61,30 @@ private val Light = Palette(
     ink = Color(0xFF09090B), onInk = Color(0xFFFAFAFA), inkMuted = Color(0xFF52525B), inkFaint = Color(0xFF71717A),
     bubble = Color(0xFFF4F4F5), live = Color(0xFF15803D), danger = Color(0xFFB42318), info = Color(0xFF4A5F7A),
     amber = Color(0xFFB45309), warn = Color(0xFFB45309), dangerSoft = Color(0xFFFDECEA),
+    stProgress = Color(0xFFB45309), stReview = Color(0xFF2563EB), stDone = Color(0xFF16A34A),
 )
 private val Dark = Palette(
     bg = Color(0xFF0C0C0E), surface = Color(0xFF09090B), surfaceStrong = Color(0xFF27272A), line = Color(0xFF27272A),
     ink = Color(0xFFFAFAFA), onInk = Color(0xFF18181B), inkMuted = Color(0xFFA1A1AA), inkFaint = Color(0xFF8B8B94),
     bubble = Color(0xFF27272A), live = Color(0xFF4ADE80), danger = Color(0xFFF07A6E), info = Color(0xFF9FB2CC),
     amber = Color(0xFFFBBF24), warn = Color(0xFFF59E0B), dangerSoft = Color(0xFF2D1A17),
+    stProgress = Color(0xFFF59E0B), stReview = Color(0xFF60A5FA), stDone = Color(0xFF4ADE80),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }
+
+/** Whether the app renders dark right now (Settings › App › Appearance, else the system's look). */
+@Composable
+fun isAppDark(): Boolean {
+    val pref by dev.taskdesk.mobile.AppTheme.mode.collectAsState()
+    return dev.taskdesk.mobile.AppTheme.isDark(pref, isSystemInDarkTheme())
+}
 
 /** Settings › AI cost: each provider keeps one colour on its share bar and the day chart (web/css/ai-cost.css `--pv-*`,
  *  the same set, validated for colour vision deficiencies in light and dark). Never a status colour. */
 @Composable
 fun providerColor(kind: String): Color {
-    val dark = isSystemInDarkTheme()
+    val dark = isAppDark()
     return when (kind) {
         "claude" -> if (dark) Color(0xFFE76624) else Color(0xFFF47230)
         "codex" -> if (dark) Color(0xFF338CED) else Color(0xFF257DE0)
@@ -86,8 +99,9 @@ fun providerColor(kind: String): Color {
 
 @Composable
 fun TaskdeskTheme(content: @Composable () -> Unit) {
-    val p = if (isSystemInDarkTheme()) Dark else Light
-    val scheme = if (isSystemInDarkTheme()) {
+    val dark = isAppDark()
+    val p = if (dark) Dark else Light
+    val scheme = if (dark) {
         darkColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
             outline = p.line, outlineVariant = p.line, error = p.danger,

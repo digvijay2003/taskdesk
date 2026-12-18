@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 
 /**
  * Dictation's live text, like ios/Taskdesk/LiveText.swift: while you speak, the phone's own speech recognizer shows a
- * quick preview (on the device when it can); the final text always comes from Taskdesk (POST /api/dictate, then the
+ * quick preview (on the device when it can); the final text always comes from Dreamshift (POST /api/dictate, then the
  * clean-up). Android 13 and newer: the recognizer reads the same recording through a pipe (`EXTRA_AUDIO_SOURCE`), so the
  * mic is used once. Older Android: no preview.
  */

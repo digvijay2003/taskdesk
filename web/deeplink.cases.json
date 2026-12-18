@@ -1,0 +1,16 @@
+{
+  "about": "The app's deep links under both names (Taskdesk is being renamed to Dreamshift): a dreamshift:// link is the same link as its taskdesk:// form, so every handler sees taskdesk:// (canonicalLink). taskdesk:// is accepted forever; links Taskdesk makes stay taskdesk:// until every app in use knows dreamshift:// (LINK_SCHEME). Run by web/deeplink.test.ts, electron/deeplink.test.cjs, iOS DeepLinkTests and Android DeepLinkTest.",
+  "cases": [
+    { "name": "an invite link under the new name", "url": "dreamshift://join?control=https%3A%2F%2Fmesh.example.com&target=t%3A80&key=k1", "want": "taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=t%3A80&key=k1" },
+    { "name": "a share link under the new name", "url": "dreamshift://netshare/0123456789abcdef/app?x=1#top", "want": "taskdesk://netshare/0123456789abcdef/app?x=1#top" },
+    { "name": "the scheme in any case", "url": "DreamShift://setup?c=tdc1_abc", "want": "taskdesk://setup?c=tdc1_abc" },
+    { "name": "a connector sign-in that is done", "url": "dreamshift://logins?connectorLogin=notion&ok=1", "want": "taskdesk://logins?connectorLogin=notion&ok=1" },
+    { "name": "the share extension's link", "url": "dreamshift://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC", "want": "taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC" },
+    { "name": "the old name stays as it is", "url": "taskdesk://join?control=https%3A%2F%2Fmesh.example.com&key=k1", "want": "taskdesk://join?control=https%3A%2F%2Fmesh.example.com&key=k1" },
+    { "name": "a web page named like the app is no deep link", "url": "https://dreamshift.example.com/join", "want": "https://dreamshift.example.com/join" },
+    { "name": "another scheme that starts with the name", "url": "dreamshift-preview://x", "want": "dreamshift-preview://x" },
+    { "name": "the name without slashes", "url": "dreamshift:join", "want": "dreamshift:join" },
+    { "name": "the link inside other text is left to the text's own rule", "url": "see dreamshift://join?key=k1", "want": "see dreamshift://join?key=k1" },
+    { "name": "empty", "url": "", "want": "" }
+  ]
+}

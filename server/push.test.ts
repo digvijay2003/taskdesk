@@ -100,7 +100,9 @@ test('cardOf: the open question and its first real option answer from the notifi
   assert.deepEqual(cardOf({ pending: 'ask' } as never, [ask({ options: opts })] as never), { kind: 'ask', askId: 'a1', answer: 'Ship it.', answerLabel: 'Yes, ship (Recommended)' });
   // A text-field card: options are only suggestions, so no one-tap answer.
   assert.deepEqual(cardOf({ pending: 'ask' } as never, [ask({ options: opts, input: {} })] as never), { kind: 'ask', askId: 'a1' });
-  // A merge, split or Mac proposal is Taskdesk's own question: never answered blind from the lock screen.
+  // Several questions on one card: one tap would answer only the first.
+  assert.deepEqual(cardOf({ pending: 'ask' } as never, [ask({ options: opts, more: [{ question: 'When?', options: [{ label: 'Now' }] }] })] as never), { kind: 'ask', askId: 'a1' });
+  // A merge, split or Mac proposal is Dreamshift's own question: never answered blind from the lock screen.
   assert.deepEqual(cardOf({ pending: 'ask', asking: true } as never, [ask({ options: [{ label: 'Split' }], proposal: { kind: 'split' } })] as never), { kind: 'ask', askId: 'a1' });
   // Answered or closed cards do not count; a done card does.
   assert.equal(cardOf({ pending: 'ask' } as never, [ask({ options: opts, answered: true })] as never), null);
@@ -305,4 +307,15 @@ test('webActions: recommended answer, archive on done, remind and reply, transla
   const askDe = webActions({ kind: 'ask', askId: 'a1', answer: 'Go', answerLabel: 'Go' }, null);
   assert.equal(askDe.actions?.[0]?.title, 'Empfohlene Antwort senden');
   saveSettings({ language: 'en' });
+});
+
+test('the badge counts what the lists show: not the assistant’s chat between its answers (#4713)', async () => {
+  const { createTask, updateTask } = await import('./store.ts');
+  const { badgeFor } = await import('./push.ts');
+  const before = badgeFor(null);
+  const assistant = createTask({ prompt: 'What is on my calendar today?', cwd: '/tmp', model: 'sonnet', channel: 'whatsapp', title: 'WhatsApp' });
+  updateTask(assistant.id, { status: 'input', pending: 'reply' });
+  assert.equal(badgeFor(null), before, 'a reply read in the messenger has no row');
+  updateTask(assistant.id, { pending: 'ask', asking: true });
+  assert.equal(badgeFor(null), before + 1, 'an open card does');
 });

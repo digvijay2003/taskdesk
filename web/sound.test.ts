@@ -22,7 +22,7 @@ test("the built-ins come first, Chime the default", () => {
   assert.deepEqual(soundChoices().map((c) => c.id).slice(0, 2), ["chime", "pop"]);
 });
 
-test("the Needs you sound: off on a new device, kept on a device that used Taskdesk before, a saved choice wins", () => {
+test("the Needs you sound: off on a new device, kept on a device that used Dreamshift before, a saved choice wins", () => {
   const at = (m: Record<string, string>) => soundOnAt((k) => m[k] ?? null);
   assert.deepEqual(at({}), { on: false, keep: "1" });
   assert.deepEqual(at({ widgetSince: "1797400000000" }), { on: true, keep: "0" });

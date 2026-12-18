@@ -12,7 +12,7 @@
 import { STAR_REPO } from './githubstar.ts';
 import type { Channel } from './serverupdate.ts';
 import { newestBeta, newestRelease, repoOf } from './serverversion.ts';
-import { PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
+import { APP_STORE as APP_STORE_PAGE, PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
 
 export type Platform = 'ios' | 'android';
 /** Where a phone app came from, when it knows: the store or a test track. */
@@ -37,8 +37,8 @@ export type TrackReport = {
 };
 
 export { PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC };
-/** The iPhone app is not on the App Store yet (scripts/appstore-release.mjs skips until the first release): the guide says where to get it. */
-export const APP_STORE = process.env.TASKDESK_APP_STORE_URL || 'https://github.com/taskdeskdev/taskdesk/blob/master/docs/iphone.md';
+/** The iPhone app's App Store page (`TASKDESK_APP_STORE_URL` overrides it, for a fork with an app of its own). */
+export const APP_STORE = process.env.TASKDESK_APP_STORE_URL || APP_STORE_PAGE;
 /** Edge on a phone is an internal test: the team invites by mail when `TASKDESK_INVITE_MAIL` names an address, else the people ask in the Discussions (SUPPORT.md). */
 export const INVITE_MAIL = process.env.TASKDESK_INVITE_MAIL || '';
 export const INVITE_DISCUSSIONS = 'https://github.com/taskdeskdev/taskdesk/discussions';
@@ -97,10 +97,10 @@ export function phoneChannels(platform: Platform, build: number, builds: Channel
 
 /** The links and the mail for a phone that has to move to a channel: store, opt-in page or the invitation mail. */
 export function joinActions(platform: Platform, channel: Channel): TrackAction[] {
-  if (channel === 'stable') return [{ kind: 'link', label: platform === 'ios' ? 'Get Taskdesk from the App Store' : 'Get Taskdesk from Google Play', url: platform === 'ios' ? APP_STORE : PLAY_STORE }];
+  if (channel === 'stable') return [{ kind: 'link', label: platform === 'ios' ? 'Get Dreamshift from the App Store' : 'Get Dreamshift from Google Play', url: platform === 'ios' ? APP_STORE : PLAY_STORE }];
   if (channel === 'beta') return [{ kind: 'link', label: platform === 'ios' ? 'Join the beta on TestFlight' : 'Join the beta on Google Play', url: platform === 'ios' ? TESTFLIGHT_PUBLIC : PLAY_OPT_IN }];
   if (!INVITE_MAIL) return [{ kind: 'link', label: 'Ask us for the internal test (edge)', url: INVITE_DISCUSSIONS }];
-  const subject = encodeURIComponent(`Taskdesk edge: invite me to the internal test (${platform === 'ios' ? 'iPhone' : 'Android'})`);
+  const subject = encodeURIComponent(`Dreamshift edge: invite me to the internal test (${platform === 'ios' ? 'iPhone' : 'Android'})`);
   return [{ kind: 'link', label: 'Ask us for the internal test (edge)', url: `mailto:${INVITE_MAIL}?subject=${subject}` }];
 }
 
@@ -131,7 +131,7 @@ let inFlight: Promise<void> | null = null;
 /** Reads the builds of the channels from GitHub's releases. */
 export async function fetchChannelBuilds(repo: string, fetcher: typeof fetch = fetch): Promise<ChannelBuilds> {
   const res = await fetcher(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);

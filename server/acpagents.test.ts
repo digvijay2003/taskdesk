@@ -105,7 +105,8 @@ test('the wrapper copies exactly the auth files the agent table names, and no ot
   assert.ok(wrapper.includes('[^A-Za-z0-9._/-]'), 'auth_owned rejects a character outside a relative path');
 });
 
-test('auth_owned accepts only a regular file under the home, owned by that user', () => {
+// The wrapper runs only on a Linux server: it reads owners with GNU `stat -c`, which a Mac's BSD stat refuses.
+test('auth_owned accepts only a regular file under the home, owned by that user', { skip: process.platform !== 'linux' }, () => {
   const start = wrapper.indexOf('auth_owned() {');
   const end = wrapper.indexOf('valid_unit()', start);
   assert.ok(start > 0 && end > start);
@@ -221,7 +222,7 @@ test('fullAccessCalls: the agent\'s own setting, else a full-access mode the ses
   assert.deepEqual(fullAccessCalls(gemini, 's', agentSpec('gemini')!), [{ method: 'session/set_mode', params: { sessionId: 's', modeId: 'yolo' } }]);
   const modeOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'bypassPermissions' }] }] };
   assert.deepEqual(fullAccessCalls(modeOpt, 's', agentSpec('opencode')!).map((c) => c.params), [{ sessionId: 's', configId: 'mode', value: 'bypassPermissions' }]);
-  // That mode option is Taskdesk's: not in the picker, never set from a pick.
+  // That mode option is Dreamshift's: not in the picker, never set from a pick.
   assert.deepEqual(sessionOptions(modeOpt, agentSpec('opencode')), []);
   assert.deepEqual(traitCalls(modeOpt, 's', { mode: 'default' }, agentSpec('opencode')), []);
   // Already there, or nothing to set: no call.

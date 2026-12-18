@@ -2,7 +2,7 @@ import AuthenticationServices
 import LocalAuthentication
 import SwiftUI
 
-/// Taskdesk as an iOS password manager (AutoFill credential provider, docs/passwords.md "On the phone"). It reads the
+/// Dreamshift as an iOS password manager (AutoFill credential provider, docs/passwords.md "On the phone"). It reads the
 /// vaults the app last saw (PwShared: sealed fields only, no network) and opens the one login picked with Face ID:
 /// this phone's Secure Enclave key opens the vault's keep copy, its key the username, password or one-time code.
 /// Nothing is cached in the clear. It fills passwords, verification codes (iOS 18+, `ProvidesOneTimeCodes`) and text
@@ -29,7 +29,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         show(.password, sites: serviceIdentifiers.map(\.identifier))
     }
 
-    /// iOS 17+ asks this way when the page could also take a passkey: Taskdesk offers the site's passkeys and its
+    /// iOS 17+ asks this way when the page could also take a passkey: Dreamshift offers the site's passkeys and its
     /// passwords.
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier], requestParameters: ASPasskeyCredentialRequestParameters) {
         passkeyAsk = PasskeyAsk(rpId: requestParameters.relyingPartyIdentifier, clientDataHash: requestParameters.clientDataHash, allowed: requestParameters.allowedCredentials)
@@ -89,7 +89,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     // MARK: A new passkey
 
-    // A site asks for a new passkey and the person picked Taskdesk: the sheet shows the site, the account and the
+    // A site asks for a new passkey and the person picked Dreamshift: the sheet shows the site, the account and the
     // vault; Save asks Face ID, makes the key here, seals it to the vault and answers iOS. The sealed item waits on
     // the phone (PwShared.pending) until it reaches the server, and signs in at once from the phone's copy.
     override func prepareInterface(forPasskeyRegistration registrationRequest: ASCredentialRequest) {
@@ -106,7 +106,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     @MainActor private func register(vault slug: String, rpId: String, user: String, userHandle: Data, clientDataHash: Data) async -> String? {
-        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Taskdesk once.") }
+        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Dreamshift once.") }
         let ctx = LAContext()
         do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Save a passkey for {site} to {vault}", ["site": rpId, "vault": v.name])) } catch { return nil }
         do {
@@ -115,7 +115,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             let body = try PwPasskeySave.body(person: page.person, vault: v, passkey: pk)
             PwShared.addLocally(body, user: user, passkey: pk)
             PwShared.queue(body)
-            if let server = PwShared.server() { await PwShared.flush(for: server.sid) { try await PwSave.sendDirect($0, to: server) } }
             extensionContext.completeRegistrationRequest(using: ASPasskeyRegistrationCredential(relyingParty: pk.rpId, clientDataHash: clientDataHash, credentialID: pk.credentialIdData, attestationObject: reg.attestationObject), completionHandler: nil)
             return nil
         } catch { return error.localizedDescription }
@@ -145,7 +144,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// Face ID, then the sealed save: a login already in that vault for the site and username gets the new password.
     @available(iOS 26.2, *)
     @MainActor private func save(vault slug: String, site: String, title: String, user: String, password: String) async -> String? {
-        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Taskdesk once.") }
+        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Dreamshift once.") }
         let ctx = LAContext()
         do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Save {name} to {vault}", ["name": title.isEmpty ? user : title, "vault": v.name])) } catch { return nil }
         do {
@@ -159,7 +158,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             let body = try PwSave.body(person: page.person, vault: v, title: title, url: PwSave.url(for: site), user: user, password: password, existing: existing)
             PwShared.addLocally(body, user: user)
             PwShared.queue(body)
-            if let server = PwShared.server() { await PwShared.flush(for: server.sid) { try await PwSave.sendDirect($0, to: server) } }
             extensionContext.completeSavePasswordRequest(completionHandler: nil)
             return nil
         } catch { return error.localizedDescription }
@@ -208,7 +206,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         guard !model.busy else { return }
         guard let page = PwShared.page(), let blob = PwShared.keyBlob(),
               let v = page.vaults.first(where: { $0.slug == slug }), let it = v.items.first(where: { $0.id == id }) else {
-            model.error = tr("This login is not on this phone yet. Open Taskdesk › Settings › Passwords and keys › Your vaults once.")
+            model.error = tr("This login is not on this phone yet. Open Dreamshift › Settings › Passwords and keys › Your vaults once.")
             return
         }
         model.busy = true
@@ -299,7 +297,7 @@ struct PickView: View {
             Group {
                 if let c = model.choices { choose(c.title, c.list) } else { list }
             }
-            .navigationTitle(mode == .code ? tr("Verification code") : "Taskdesk")
+            .navigationTitle(mode == .code ? tr("Verification code") : "Dreamshift")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(mode == .configure ? tr("Done") : tr("Cancel"), action: cancel) }
@@ -312,11 +310,11 @@ struct PickView: View {
         List {
             if let e = model.error { Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
             if mode == .configure {
-                Section { Text(tr("Taskdesk fills your passwords and verification codes. Open Taskdesk › Settings › Passwords and keys › Your vaults once with Face ID so iOS knows your logins.")) }
+                Section { Text(tr("Dreamshift fills your passwords and verification codes. Open Dreamshift › Settings › Passwords and keys › Your vaults once with Face ID so iOS knows your logins.")) }
             } else if page == nil {
-                Section { Text(tr("Open Taskdesk › Settings › Passwords and keys › Your vaults once, then try again.")).foregroundStyle(.secondary) }
+                Section { Text(tr("Open Dreamshift › Settings › Passwords and keys › Your vaults once, then try again.")).foregroundStyle(.secondary) }
             } else if rows.isEmpty {
-                Section { Text(mode == .code ? tr("No login in your vaults has a one-time code yet. Add one in Taskdesk › Settings › Passwords and keys › Your vaults.") : tr("No logins on this phone yet. Open Taskdesk › Settings › Passwords and keys › Your vaults once.")).foregroundStyle(.secondary) }
+                Section { Text(mode == .code ? tr("No login in your vaults has a one-time code yet. Add one in Dreamshift › Settings › Passwords and keys › Your vaults.") : tr("No logins on this phone yet. Open Dreamshift › Settings › Passwords and keys › Your vaults once.")).foregroundStyle(.secondary) }
             } else {
                 let fit = rows.filter { r in sites.contains { PwShared.fits(r.item.hosts, $0) } }
                 if !fit.isEmpty, query.isEmpty {
@@ -326,7 +324,7 @@ struct PickView: View {
                 Section {
                     ForEach(all.sorted(by: inOrder)) { row($0) }
                 } header: { Text(query.isEmpty ? tr("All logins") : tr("Found")) } footer: {
-                    if rows.contains(where: { $0.user == nil }) { Text(tr("Open Taskdesk › Settings › Passwords and keys › Your vaults once with Face ID to show every username here.")) }
+                    if rows.contains(where: { $0.user == nil }) { Text(tr("Open Dreamshift › Settings › Passwords and keys › Your vaults once with Face ID to show every username here.")) }
                 }
             }
         }
@@ -371,7 +369,7 @@ struct PickView: View {
     }
 }
 
-/// "Save to Taskdesk": the login iOS hands over, its title and username, and the vault. Save asks for Face ID.
+/// "Save to Dreamshift": the login iOS hands over, its title and username, and the vault. Save asks for Face ID.
 struct SaveView: View {
     let page: PwPage?
     let site: String
@@ -419,10 +417,10 @@ struct SaveView: View {
                     }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
                 } else {
-                    Section { Text(tr("Open Taskdesk › Settings › Passwords and keys › Your vaults once, then save again.")).foregroundStyle(.secondary) }
+                    Section { Text(tr("Open Dreamshift › Settings › Passwords and keys › Your vaults once, then save again.")).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle(tr("Save to Taskdesk"))
+            .navigationTitle(tr("Save to Dreamshift"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Not now"), action: cancel) }
@@ -437,7 +435,7 @@ struct SaveView: View {
     }
 }
 
-/// "Save passkey to Taskdesk": the site, the account and the vault (only vaults this phone opens, so the passkey signs
+/// "Save passkey to Dreamshift": the site, the account and the vault (only vaults this phone opens, so the passkey signs
 /// in here). Save asks for Face ID, then the key is made and sealed on this phone.
 struct RegisterView: View {
     let page: PwPage?
@@ -471,7 +469,7 @@ struct RegisterView: View {
                     } footer: { Text(tr("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for Face ID each time. Agents never use it.")) }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
                 } else {
-                    Section { Text(tr("Open Taskdesk › Settings › Passwords and keys › Your vaults once with Face ID, then try again.")).foregroundStyle(.secondary) }
+                    Section { Text(tr("Open Dreamshift › Settings › Passwords and keys › Your vaults once with Face ID, then try again.")).foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle(tr("Save passkey"))

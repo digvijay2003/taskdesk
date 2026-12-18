@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts a Taskdesk server on its own Taskdesk network (docs/mesh.md, no Tailscale account) and makes its first person.
+# Puts a Dreamshift server on its own Dreamshift network (docs/mesh.md, no Tailscale account) and makes its first person.
 # bootstrap.sh runs it after install-server.sh; run it alone (as root) to finish a server by hand or to repeat a step:
 #
 #   sudo ./scripts/server/mesh-first.sh             # set up the network, the first person, print an invite link
@@ -9,15 +9,15 @@
 # Safe to run again. What it does, each step skipped when already done:
 #  1. scripts/server/mesh.sh: Headscale on 443/tcp + 3478/udp with a Let's Encrypt certificate for TASKDESK_MESH_HOST
 #     (default <public IPv4 with dashes>.sslip.io), the server's own node, `sudo taskdesk-join`.
-#  2. The first person (admin): scripts/add-person.sh <id> --login <id>@taskdesk.invalid --admin. The id is
+#  2. The first person (admin): scripts/add-person.sh <id> --admin (their devices sign in as <id>@taskdesk.invalid). The id is
 #     TASKDESK_OWNER_ID (default "admin"), the name TASKDESK_OWNER_NAME (default "Admin"; the welcome tour asks for
 #     yours). A server that already has people.json keeps it.
 #  3. install-server.sh again with TASKDESK_MULTIPLAYER=1 (the service may now write the person's home) and a restart.
-#  4. The base hardening (scripts/server/harden.sh) unless WITH_HARDEN=0. Without Tailscale SSH it keeps root's SSH key
+#  4. The base hardening (scripts/server/harden.sh) unless WITH_HARDEN=0. It keeps root's SSH key
 #     login (key only, no passwords) when root has an authorized key, else it leaves SSH as it is and says so.
 #  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh invite link until the first device is connected) and an invite
 #     link with a QR code for a computer: paste it into the desktop app's start page. 30 minutes, one device; a new
-#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Environments › Taskdesk network
+#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Environments › Dreamshift network
 #     › Add a phone).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -52,7 +52,7 @@ motd() {  # motd <line>...: what an SSH login shows (update-motd.d/90-taskdesk p
 # A setup without SSH: each step goes to the person's setup page too (lib.sh setup_step; nothing without a claim).
 setup_fail_trap
 
-step "1. The Taskdesk network"
+step "1. The Dreamshift network"
 setup_step network "Headscale, the network's own relay and its certificate"
 margs=()
 dry && margs+=(--dry-run)
@@ -75,7 +75,7 @@ if [ -f "$PEOPLE" ] && [ "$(jq '[.people[]?] | length' "$PEOPLE" 2>/dev/null || 
   ok "people.json has people already (admin: ${ADMIN:-none})"
   [ -n "$ADMIN" ] && OWNER_ID="$ADMIN"
 else
-  args=("$OWNER_ID" --login "$OWNER_ID@taskdesk.invalid" --admin --name "$OWNER_NAME")
+  args=("$OWNER_ID" --admin --name "$OWNER_NAME")
   dry && args+=(--dry-run)
   rc=0
   "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
@@ -84,7 +84,7 @@ else
   NEED_INSTALL=1
 fi
 
-step "3. Taskdesk for several people"
+step "3. Dreamshift for several people"
 DROPIN=/etc/systemd/system/taskdesk.service.d/multiplayer.conf
 if [ "$NEED_INSTALL" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$OWNER_ID" "$DROPIN" 2>/dev/null; then
   if dry; then
@@ -108,7 +108,7 @@ if [ "${WITH_HARDEN:-1}" = 1 ]; then
   dry && hargs+=(--dry-run)
   rc=0
   "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
-  if [ "$rc" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
+  if [ "$rc" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Dreamshift works anyway"; setup_done "harden.sh failed; Dreamshift works anyway"; fi
 elif [ "${TASKDESK_SETUP_HARDENED:-0}" = 1 ]; then
   setup_report step harden "done" "Set up with the install"
 else
@@ -121,10 +121,10 @@ if [ -f /etc/ssh/sshd_config.d/10-taskdesk.conf ]; then
 else
   SSH_NOTE="as before: no SSH key for root, so passwords still work (add a key to /root/.ssh/authorized_keys, then sudo $DEPLOY_DIR/scripts/server/harden.sh)"
 fi
-motd "Taskdesk is on its own Taskdesk network (${CONTROL:-not set up}), nothing else of it is public." \
+motd "Dreamshift is on its own Dreamshift network (${CONTROL:-not set up}), nothing else of it is public." \
   "  Open it:  the desktop app on a computer (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop), with an invite link:" \
   "            sudo taskdesk-join   (one computer, 30 minutes; for $OWNER_ID, the admin)" \
-  "  Phone:    after that, on the computer: Settings › Environments › Taskdesk network › Add a phone, and scan that code" \
+  "  Phone:    after that, on the computer: Settings › Environments › Dreamshift network › Add a phone, and scan that code" \
   "  SSH:      $SSH_NOTE" \
   "  Update:   sudo $DEPLOY_DIR/scripts/update-server.sh" \
   "  Check:    sudo /srv/taskdesk/app/scripts/doctor-server.sh" \
@@ -144,6 +144,7 @@ if [ -s "$ETC/claim" ]; then
   setup_step join "An invite link for $OWNER_ID"
   code="$("$HERE/mesh.sh" --join "$OWNER_ID" --raw)" || die "no invite link (mesh.sh --join failed)"
   printf '%s' "$code" | setup_report join "$(($(date +%s) * 1000 + 30 * 60 * 1000))"
+  # shellcheck disable=SC2034 # read by lib.sh's EXIT trap
   SR_STEP=""
   install_copy "$HERE/taskdesk-claim" /usr/local/sbin/taskdesk-claim 0755
   install_copy "$ROOT/deploy/taskdesk-claim.service" /etc/systemd/system/taskdesk-claim.service
@@ -161,5 +162,5 @@ else
 fi
 echo "SSH: $SSH_NOTE"
 echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). Connecting also sets that computer up as yours."
-echo "Your phone: after that, open Settings › Environments › Taskdesk network › Add a phone on the computer and scan that code with the phone app."
+echo "Your phone: after that, open Settings › Environments › Dreamshift network › Add a phone on the computer and scan that code with the phone app."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

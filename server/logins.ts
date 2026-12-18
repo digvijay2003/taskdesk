@@ -180,10 +180,10 @@ export function noticeText(list: Broken[]): string {
   return list.length === 1 ? first : `${first} (and ${list.length - 1} more)`;
 }
 
-/** The WhatsApp line: what broke and where to fix it (the app's public address when the server has one). A tailnet or
- *  Taskdesk network name is no address for a messenger: a phone with only the Taskdesk network cannot open it. */
+/** The WhatsApp line: what broke and where to fix it (the app's public address when the server has one). A Dreamshift network
+ *  name is no address for a messenger: a phone with only the Dreamshift network cannot open it. */
 export function chatText(list: Broken[], host?: string): string {
-  if (host && /(^|\.)(ts\.net|internal|invalid|localhost)$/i.test(host)) host = undefined;
+  if (host && /(^|\.)(internal|invalid|localhost)$/i.test(host)) host = undefined;
   const where = host ? `https://${host}/` : 'Connectors';
   return `🔑 ${noticeText(list)}. Sign in again in Settings › Connectors${host ? `: ${where}` : '.'}`;
 }
@@ -214,7 +214,7 @@ export const lastLogins = (person: string) => last.get(person);
 type Reader = (p: KitPerson) => Promise<Logins>;
 const readKit: Reader = async (p) => {
   let [status, secrets] = await Promise.all([gatewayStatus(p), secretItems(p).catch(() => [] as SecretItem[])]);
-  // The connectors at "Asks you" whose key or sign-in the kit keeps: Taskdesk hands them to tasks (vault.ts kitAsks),
+  // The connectors at "Asks you" whose key or sign-in the kit keeps: Dreamshift hands them to tasks (vault.ts kitAsks),
   // also when the level was set in a terminal (`taskdesk level <name> approval`).
   settleMoved(p.id, status.connectors);
   syncKitAsks(p.id, status.connectors.filter((c) => !c.protected && c.level === 'approval').map((c) => c.name));
@@ -258,7 +258,7 @@ export function signinFailedOf(person: string, name: string, signedInAt?: string
   return signedInAt && Date.parse(signedInAt) > Date.parse(f.at) ? null : f;
 }
 
-/** Taskdesk's own side of the seal (connseal.ts): sealed to no linked device (locked), an unseal waiting. */
+/** Dreamshift's own side of the seal (connseal.ts): sealed to no linked device (locked), an unseal waiting. */
 export function withSeal(status: GatewayStatus, person: string): GatewayStatus {
   return {
     ...status,
@@ -337,7 +337,7 @@ export function startLogins(people: () => KitPerson[] = () => listPeople()) {
 // ---- A login started from the iPhone app: the callback sends the browser back into the app ----
 
 /** The app's own address an in-app sign-in (ASWebAuthenticationSession) ends on. */
-export const APP_RETURN = 'taskdesk://logins';
+export const APP_RETURN = 'taskdesk://logins'; // the scheme the phone apps give their sign-in session; stays taskdesk (web/deeplink.ts LINK_SCHEME)
 const APP_MS = 15 * 60_000;
 const appLogins = new Map<string, number>();
 const appKey = (person: string, connector: string) => `${person}/${connector}`;
