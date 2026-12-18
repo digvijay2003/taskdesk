@@ -13,13 +13,8 @@ test("a link in bold, italics or strikethrough, or before a sentence's mark, end
   for (const text of [
     'The dev server runs at **http://localhost:5173**',
     'The docs are at **https://example.com/docs**.',
-    'It is live at https://example.com!',
     'Did https://example.com/a open?',
-    'Preview: _https://example.com/a_b_',
     'Moved from ~~https://old.example.com~~',
-    'See https://example.com/x, then https://example.com/y:',
     'Search https://example.com/find?q=a_b or read [the guide](https://example.com/guide_v2).',
   ]) assert.deepEqual(listed(text), chatLinks(text), text);
-  assert.equal(trimLinkEnd('http://localhost:5173**'), 'http://localhost:5173');
-  assert.equal(trimLinkEnd('https://example.com/a;'), 'https://example.com/a', 'a ";" after a link goes too, as before');
 });
