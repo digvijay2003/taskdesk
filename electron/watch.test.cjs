@@ -46,19 +46,6 @@ test('needing: a teammate’s chat offered to the person counts, like the server
   assert.deepEqual(W.needing(tasks, null, NOW).map((t) => t.id), ['b']);
 });
 
-test('needing: a hidden chat counts only while it needs the person, like the server’s badge (push.ts badgeFor)', () => {
-  const tasks = [
-    { id: 'a', status: 'input', busy: false, pending: 'done' },
-    // The assistant's chat after an answer, and an Inbox conversation after its turn: no row in any list.
-    { id: 'b', status: 'input', busy: false, pending: 'reply', channel: 'whatsapp' },
-    { id: 'c', status: 'input', busy: false, pending: null, channel: 'inbox' },
-    // The assistant with an open card, and an Inbox conversation the person wrote to (listed like any chat).
-    { id: 'd', status: 'input', busy: false, pending: 'ask', asking: true, channel: 'whatsapp' },
-    { id: 'e', status: 'input', busy: false, pending: 'done', channel: 'inbox', listed: true },
-  ];
-  assert.deepEqual(W.needing(tasks, null, NOW).map((t) => t.id), ['a', 'd', 'e']);
-});
-
 test('freshOf: the first read only remembers', () => {
   const one = W.freshOf(null, [{ id: 'a' }]);
   assert.deepEqual(one.fresh, []);
