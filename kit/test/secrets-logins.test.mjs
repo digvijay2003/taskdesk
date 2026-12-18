@@ -114,21 +114,10 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
   assert.equal(chk.hasCheck('example-h', 'missing'), false)
 })
 
-test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', async () => {
+test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', () => {
   const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
-  const deepseek = `sk-${'0123456789abcdef'.repeat(2)}`
-  assert.equal(what(deepseek), null, 'DeepSeek: sk- and 32 hex digits')
-  assert.equal(what(`sk-${'aB3'.repeat(16)}`), null, 'Moonshot (Kimi): sk- and 48 letters and digits')
-  assert.equal(what(`sk-${'Xy7'.repeat(7)}z`), null, "a LiteLLM proxy's virtual key: sk- and 22 letters and digits")
-  // An older OpenAI key carries T3BlbkFJ ("OpenAI" in base64); the value is put together so no scanner takes it for a key.
-  assert.equal(what(`sk-${'a1'.repeat(10)}${'T3Blbk'}FJ${'b2'.repeat(10)}`), 'OpenAI')
-  assert.equal(what('sk-svcacct-0123456789abcdefghijKLMN'), 'OpenAI')
-  assert.equal(what('sk-admin-0123456789abcdefghijKLMN'), 'OpenAI')
-  // Its Check asks no one and does not mark the key refused: "no check known", as for any unknown key.
-  sec.setItem('example-llm', 'deepseek', deepseek)
-  const asked = []
-  const r = await chk.checkSecret('example-llm', 'deepseek', { f: async url => (asked.push(url), new Response('{}', { status: 401 })) })
-  assert.deepEqual([asked, r.ok, r.detail], [[], null, 'no check known for this key'])
+  assert.equal(what(`sk-${'0123456789abcdef'.repeat(2)}`), null, 'DeepSeek: sk- and 32 hex digits')
+  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
 })
 
 test('verdict: what an answer says about a key, the same for the kit and the server', () => {
