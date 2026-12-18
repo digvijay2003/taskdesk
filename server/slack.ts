@@ -87,7 +87,8 @@ export function toSlack(md: string): string {
     .replace(/\*\*(.+?)\*\*/g, '\u0001$1\u0001')
     .replace(/__(.+?)__/g, '\u0001$1\u0001')
     .replace(/~~(.+?)~~/g, '~$1~')
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
+    // A single star marks emphasis only with no space inside next to it, as in Markdown: `*.log and *.tmp` and `5 * 60 * 1000` keep their stars.
+    .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
     .replace(/\u0001/g, '*')
     .replace(/\n{3,}/g, '\n\n');
   return s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)]).trim();

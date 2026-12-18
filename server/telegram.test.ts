@@ -158,6 +158,10 @@ test('Telegram HTML: no mark rule runs inside an address, a link\'s or a bare on
   assert.equal(tg.toTelegram('(see https://example.com/x_(y)_z)'), '(see https://example.com/x_(y)_z)');
 });
 
+test('Telegram HTML: a star with a space next to it stays a star (a glob, a product); *word* is still bold', () => {
+  assert.equal(tg.toTelegram('Add *.log and *.tmp, wait 5 * 60 * 1000 ms, *done*'), 'Add *.log and *.tmp, wait 5 * 60 * 1000 ms, <b>done</b>');
+});
+
 test('Telegram HTML: a command keeps its first word, on a card and in a one-line ``` span', () => {
   for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {
     const card = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Run it?', options: [], links: [], commands: [{ label: 'Run', command }] } as never);
