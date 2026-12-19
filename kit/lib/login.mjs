@@ -115,6 +115,9 @@ function checkGoogleAccount(dir, email) {
   const other = fs.readdirSync(dir).find(f => /^[^@]+@[^@]+\.json$/.test(f) && f !== `${email}.json`)
   if (!other) return
   const actual = other.slice(0, -5)
+  // The same account in Google's own letter case: keep the token under the connector's spelling, the one tokenFile,
+  // the Inbox sync and workspace-mcp (USER_GOOGLE_EMAIL) read it by.
+  if (actual.toLowerCase() === email.toLowerCase()) return fs.renameSync(path.join(dir, other), path.join(dir, `${email}.json`))
   const known = Object.values(loadConnectors()).some(c => googleAccount(c) && emailOf(c) === actual)
   const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Dreamshift.'
   throw new Error(`Google returned ${actual} instead of ${email}. ${action}`)

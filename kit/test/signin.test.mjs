@@ -94,19 +94,20 @@ test('taskdesk max-age sets it and reports the end; gateway status shows it', ()
 
 function fakeWorkspace() {
   // A stand-in for workspace-mcp: without its token file it answers with Google's address and, as Google's consent
-  // would, the token file appears a moment later.
+  // would, the token file appears a moment later, under the address Google returned. It reads by the address asked for.
   const fake = path.join(root, 'fake-workspace.mjs')
   fs.writeFileSync(fake, `import fs from 'node:fs'
 import readline from 'node:readline'
-const f = process.env.WORKSPACE_MCP_CREDENTIALS_DIR + '/' + (process.env.RETURNED_EMAIL || process.env.USER_GOOGLE_EMAIL) + '.json'
+const file = (email) => process.env.WORKSPACE_MCP_CREDENTIALS_DIR + '/' + email + '.json'
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 readline.createInterface({ input: process.stdin }).on('line', (l) => {
   const m = JSON.parse(l)
   if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } })
   if (m.method !== 'tools/call') return
+  const f = file(m.params.arguments?.user_google_email || process.env.USER_GOOGLE_EMAIL)
   if (fs.existsSync(f) && process.env.FAIL_PROBE) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Calendar denied' }] } })
   if (fs.existsSync(f)) return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'calendars:\\n- Work' }] } })
-  setTimeout(() => fs.writeFileSync(f, JSON.stringify({ token: 'at', refresh_token: 'rt', client_id: 'cid', client_secret: 'cs', token_uri: 'https://oauth2.googleapis.com/token', scopes: ['a'] })), 200)
+  setTimeout(() => fs.writeFileSync(file(process.env.RETURNED_EMAIL || process.env.USER_GOOGLE_EMAIL), JSON.stringify({ token: 'at', refresh_token: 'rt', client_id: 'cid', client_secret: 'cs', token_uri: 'https://oauth2.googleapis.com/token', scopes: ['a'] })), 200)
   out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Authorization required: https://accounts.google.com/o/oauth2/auth?client_id=cid' }] } })
 })
 `)
@@ -154,6 +155,18 @@ test('a fresh sign-in checks the returned account and the Calendar probe before 
   assert.equal(JSON.parse(fs.readFileSync(tokenFile(requested))).token, 'at')
   assert.ok(loadSignins().requested.signedInAt)
   clean()
+})
+
+test('an address saved with capitals signs in as the same account Google spells in lower case', () => {
+  const c = google('Alice.Smith@Example.com', { command: process.execPath, args: [fakeWorkspace()] })
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { capitals: c } }))
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/taskdesk', import.meta.url)), 'login', 'capitals', '--fresh'], {
+    env: { ...process.env, TASKDESK_KIT_SECRETS: 'file', TASKDESK_RUN_EXEC: '0', RETURNED_EMAIL: 'alice.smith@example.com' },
+    encoding: 'utf8', timeout: 15_000,
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(JSON.parse(fs.readFileSync(tokenFile(c))).token, 'at', 'under Alice.Smith@Example.com.json, where the connector reads it')
+  assert.ok(loadSignins().capitals.signedInAt)
 })
 
 test('a sealed connector (no token file here) signs in again with login --fresh: a clear sign-in Dreamshift seals, with a mint part', () => {

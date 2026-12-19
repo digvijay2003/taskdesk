@@ -28,5 +28,7 @@ The sign-in listener serves a client metadata document at `/oauth/client-metadat
 
 Microsoft 365 connectors (`ms365`) keep their token cache and selected account per connector under `${TASKDESK_KIT_HOME}/ms365/<name>/`, stage `taskdesk login` before verifying the returned account and running the mail probe, report `codeLogin` and `signedIn` in `gateway status`, and filter/strip legacy shared caches by account during sealing and minting.
 
+A Google address that Google returns in other letter case than the connector's (`Alice.Smith@Example.com` saved, `alice.smith@example.com` returned) is the same account, not a different primary address: `checkGoogleAccount` (`kit/lib/login.mjs`) moves the staged token to the connector's own spelling, the name `tokenFile`, the Inbox sync, `credseal` and the running workspace-mcp (`USER_GOOGLE_EMAIL`, an exact file name, so letter case counts on a case-sensitive file system) look for. No lookup changes, so a token already saved under the connector's spelling stays found. Test: `kit/test/signin.test.mjs`.
+
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `mac-guard`, `connectors-asks-you`.
 - Connector keys live in the person's vaults now (Settings › Passwords and keys › Keys, `.claude/rules/secrets.md`); the kit reads them through its link, the old stores only until 2027-06-30.
