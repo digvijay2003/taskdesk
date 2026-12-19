@@ -48,10 +48,22 @@ export function pagePath(dir: string, urlPath: string): { file: string; key: str
   return { file: path.join(dir, key, `v${n}.html`), key, n };
 }
 
-/** A fragment becomes a plain page; a whole page stays as it is. */
+/** The app's colors, the CSS variables the widget tool tells the agent to paint with (web/widget.ts gives them to the
+ *  chat's frame), in the light theme as the local browser's copy has them (localbrowser.ts WIDGET_THEME). Written out
+ *  here: this server imports nothing. */
+const COLORS = '<style>:root{--ink:#1c1917;--muted:#5c554f;--line:#e7e4de;--surface:#fff;--soft:#f4f3ef;--accent:#4a5f7a;--add:#15803d;--del:#b42318;color-scheme:light}</style>';
+/** The opening of a whole page, as web/widget.ts reads it: comments, <!doctype html>, <html …>, <head …>, each optional
+ *  (an attribute may hold a quoted ">"); group 1 is the <head>. A <head> in a comment or a script never counts. */
+const PROLOGUE = /^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\s+html[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*)?(?:<html(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>\s*(?:<!--[\s\S]*?-->\s*)*)?(<head(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)?/i;
+
+/** A fragment becomes a plain page; a whole page keeps its own. Both get the app's colors first, so a page painted with
+ *  var(--accent) looks as it did in the chat. */
 export function pageDoc(html: string): string {
-  if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/i.test(html)) return html;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}</style></head><body>${html}</body></html>`;
+  if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/i.test(html)) {
+    const m = PROLOGUE.exec(html)!;
+    return html.slice(0, m[0].length) + (m[1] ? COLORS : `<head>${COLORS}</head>`) + html.slice(m[0].length);
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${COLORS}<style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}</style></head><body>${html}</body></html>`;
 }
 
 const HEADERS = {
