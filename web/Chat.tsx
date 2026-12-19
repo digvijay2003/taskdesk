@@ -79,7 +79,7 @@ import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from ".
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -1983,12 +1983,12 @@ export function Chat(props: {
     () => new Set([...Object.values(answers).filter((a) => a.picked.length).map((a) => a.evId), ...Object.values(dones).map((a) => a.evId)]),
     [answers, dones],
   );
-  // The messages a reply can quote: the agent's and the people's, as the chat shows them (no picks, no system lines).
+  // The messages a reply can quote: the agent's and the people's, as the chat shows them (`isQuotable`, quote.ts).
   const quotable = useMemo(
     () =>
       (events ?? []).filter(
         (e): e is Ev<"user"> | Ev<"assistant"> =>
-          !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && !picks.has(e.id) && !e.local)) && !!excerptOfEvent(e),
+          isQuotable(e, picks),
       ),
     [events, picks],
   );

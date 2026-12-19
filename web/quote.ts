@@ -108,6 +108,14 @@ export function sourceOf<E extends { id: string; text: string }>(events: E[], qu
   return undefined;
 }
 
+/** The messages a reply can quote (⌥↑ ⌥↓, A, ↩): the agent's and the people's as the chat shows them. No picks, no
+ *  system lines, no reply still on its way, and not the orchestrator's message to the agent: the chat never draws it
+ *  (chatitems.ts), so a quote of it would be a message the person never saw. The phone apps' rule (Android
+ *  `Quotes.quotable`, the iPhone's ChatModel.swift). */
+export function isQuotable(e: { id: string; kind: string; by?: string; hidden?: unknown; local?: unknown; text?: string }, picks: Set<string>): boolean {
+  return !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && e.by !== "orchestrator" && !picks.has(e.id) && !e.local)) && !!excerptOfEvent(e as { text: string });
+}
+
 /** A (App's key) and ⌘K "Reply to a message": quote the agent's last message in the reply box. */
 /** ⌘K "Reply quoting the selected text" (Chat.tsx; ⌘L does the same). */
 export const QUOTE_SELECTION = "taskdesk:quote-selection";
