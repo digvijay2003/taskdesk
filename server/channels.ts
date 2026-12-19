@@ -474,7 +474,8 @@ const linkLine = (l: { label: string; url: string }, tr: (s: string) => string) 
 /** A done card as one message (markdown), its own words in `lang` like cardAsk. */
 export function cardDone(ev: DoneEv, buttons = false, lang: Language = 'en'): string {
   const tr = (s: string) => serverTextIn(lang, s);
-  const lines = [`✅ ${ev.summary}`];
+  // A summary that starts with a heading keeps its marks first ("## ✅ …"): each messenger reads a heading only at a line start.
+  const lines = [ev.summary.replace(/^(#{1,6}[ \t]+)?/, '$1✅ ')];
   const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
   if (steps.length) {
     lines.push('', `**${tr('Next:')}**`);

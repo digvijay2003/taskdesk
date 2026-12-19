@@ -134,6 +134,15 @@ test('a card link the phone cannot open from a messenger says where to open it',
   assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
 });
 
+test('cardDone: a summary that starts with a heading keeps it at the line start, so messengers show a heading, not "✅ ##"', () => {
+  const done = (summary: string) => ch.cardDone({ id: 'd', at: 1, kind: 'done', summary, links: [] } as never);
+  const md = done('## Shipped the login fix\n\nThe form now keeps the email.');
+  assert.match(md, /^## ✅ Shipped the login fix\n/);
+  assert.equal(ch.toChatText(md).split('\n')[0], '*✅ Shipped the login fix*');
+  assert.equal(done('Booked.'), '✅ Booked.');
+  assert.equal(done('#3 is fixed.'), '✅ #3 is fixed.');
+});
+
 test('cards: the hints follow the person’s language, the agent’s words stay as they are', () => {
   const ask = (more: object, buttons = false, lang: 'en' | 'de' = 'de') =>
     ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Welche Routinen?', options: [{ label: 'Morgenbriefing' }, { label: 'Abendcheck' }], links: [], commands: [], ...more } as never, buttons, lang);
