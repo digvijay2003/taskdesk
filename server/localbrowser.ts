@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { Marked } from 'marked';
+import { Marked, type Tokens } from 'marked';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
@@ -355,8 +355,11 @@ const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: str
 
 /** A Markdown file as a page. Raw HTML in it is shown as text, so the page stays without scripts of its own. */
 export function markdownPage(name: string, md: string, shim: string): string {
-  const html = md2html.parse(md, { async: false }) as string;
-  const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() || name;
+  const tokens = md2html.lexer(md);
+  const html = md2html.parser(tokens);
+  // The title is the page's first h1, read from the same tokens: a `# comment` in a code block is code, not a heading.
+  const h1 = tokens.find((t): t is Tokens.Heading => t.type === 'heading' && t.depth === 1);
+  const title = h1?.text.trim() || name;
   return page(title, html, shim);
 }
 

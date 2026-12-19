@@ -258,6 +258,13 @@ test('a Markdown file saved with a UTF-8 byte order mark shows its first heading
   assert.doesNotMatch(body, /\uFEFF/);
 });
 
+test('a Markdown page is titled by its first heading, never by a # comment in a code block; without one, by its name', () => {
+  const title = (md: string) => /<title>([^<]*)<\/title>/.exec(pv.markdownPage('notes.md', md, ''))?.[1];
+  assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
+  assert.equal(title('Sales report\n============\n'), 'Sales report');
+  assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+});
+
 test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
   fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
   const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
