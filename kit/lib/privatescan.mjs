@@ -380,15 +380,16 @@ export function scanDiff(diff, opts = {}) {
   return out
 }
 
-/** A commit message without git's comment lines and the diff of `commit -v`. */
-export function cleanMessage(msg) {
+/** A commit message without git's comment lines and the diff of `commit -v`. `comments: false` keeps lines that start
+ *  with "#": in a commit that already exists (CI reads them from git log) they are part of the message, not git's comments. */
+export function cleanMessage(msg, { comments = true } = {}) {
   const lines = []
   for (const line of String(msg).split('\n')) {
     if (/^# -+ >8 -+/.test(line)) break
     // A sign-off or co-author trailer names a commit's author, which git records anyway: not a leak
     // (a squash merge of a PR adds one per person who worked on it).
     if (/^(Signed-off-by|Co-authored-by): /i.test(line)) continue
-    if (!line.startsWith('#')) lines.push(line)
+    if (!comments || !line.startsWith('#')) lines.push(line)
   }
   return lines.join('\n')
 }
@@ -551,7 +552,7 @@ function ci(root, opts, env) {
     const msgs = log.split('\x01').map(s => s.trim()).filter(Boolean)
     bad |= report(msgs.flatMap(s => {
       const [sha1, body] = s.split('\0')
-      return scanText(cleanMessage(body), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
+      return scanText(cleanMessage(body, { comments: false }), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
     }), { ...r, title: 'commit messages' })
   }
   if (env.PR_TITLE) bad |= report(scanText(env.PR_TITLE, { ...opts, where: 'PR title' }), { ...r, title: 'PR title' })
