@@ -106,6 +106,13 @@ test('similar titles: two shared words that say what it is about, more than half
   assert.equal(o.findSimilar([{ ...a, busy: false }, b]).length, 0, 'nobody works');
 });
 
+test('similar titles: a word with vowel signs (Hindi, Tamil) stays one word, so only titles about the same thing match', () => {
+  assert.ok(o.titleWords('लॉगिन पेज').has('लॉगिन'.normalize('NFKD')));
+  assert.equal(o.similarTitles('डार्क मोड बनाओ', 'डाउनलोड बटन बनाओ'), null);
+  assert.equal(o.similarTitles('மொழி மாற்று', 'மெனு மாற்று'), null);
+  assert.equal(o.similarTitles('लॉगिन पेज बदलो', 'लॉगिन पेज का रंग')?.length, 2);
+});
+
 test('startNote: the chats in the same repository first, then the working ones; whose each is; none: no note', () => {
   const now = 50 * 3600_000;
   const me = live('me', [], { repo: '/r' });

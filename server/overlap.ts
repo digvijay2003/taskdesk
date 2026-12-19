@@ -117,7 +117,8 @@ const STOP = new Set(('about after again also from have into just make more only
 /** The words of a title that say what it is about: 4+ letters, no filler, a plural's "s" off. */
 export function titleWords(title: string): Set<string> {
   const text = title.toLowerCase().replace(/ß/g, 'ss').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  const words = (text.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /[^\x00-\x7F]/.test(w));
+  // A vowel sign (\p{M}: Hindi, Tamil, Thai) belongs to its word; without it a word falls apart into letters.
+  const words = (text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /[^\x00-\x7F]/.test(w));
   return new Set(words.filter((w) => !STOP.has(w)).map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)));
 }
 /** The words two titles share when they look like the same work (at least two, more than half of the shorter title), else null. */
