@@ -61,6 +61,13 @@ export function rowWord(t: RowTask, view: string, needsYou: boolean, hasRun = fa
   return ({ bad: 'error', done: 'done', need: 'yourTurn', idle: 'done' } as const)[kind];
 }
 
+/** A Scheduled row's next run (`hasRun`): the soonest job that is not paused, else null. A paused job keeps its old
+ *  `nextRunAt` until Resume but does not run, as the phone apps' `nextRunAt` (RowStatus.swift) and `nextRun` (RowStatus.kt). */
+export function nextRunOf(t: { workflow?: { jobs: { nextRunAt: number; paused?: number | null }[] } | null }): number | null {
+  const runs = (t.workflow?.jobs ?? []).filter((j) => !j.paused).map((j) => j.nextRunAt);
+  return runs.length ? Math.min(...runs) : null;
+}
+
 /** The round mark at the start of a row, so the state reads at a glance: a spinner while it works, "?" when it is the
  * person's turn, a key for a passkey, "!" for an error, a gauge for a limit, a check when done, a clock in Later, the
  * repeat arrows for a workflow between runs, the box when archived, an empty ring else. */

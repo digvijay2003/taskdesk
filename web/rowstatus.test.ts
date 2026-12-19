@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rowKind, rowMark, rowWord } from './rowstatus.ts';
+import { nextRunOf, rowKind, rowMark, rowWord } from './rowstatus.ts';
 
 const { cases } = JSON.parse(readFileSync(new URL('./rowstatus.cases.json', import.meta.url), 'utf8'));
 
@@ -22,4 +22,11 @@ test('a limit mark says what the wait really is: no model or an expired login, e
   assert.equal(rowMarkLabel({ ...wait, limitRemoved: 'gone-provider' }, 'limit'), 'No model');
   assert.equal(rowMarkLabel(wait, 'limit'), null, 'a real usage limit keeps "Limit"');
   assert.equal(rowMarkLabel({ ...wait, limitNoModel: true }, 'question'), null);
+});
+
+test('nextRunOf: a paused job is not the next run, as on the phone apps', () => {
+  const paused = { nextRunAt: Date.UTC(2026, 11, 14, 9), paused: Date.UTC(2026, 11, 13, 9) };
+  assert.equal(nextRunOf({ workflow: { jobs: [paused] } }), null);
+  assert.equal(nextRunOf({ workflow: { jobs: [paused, { nextRunAt: Date.UTC(2026, 11, 19, 9) }] } }), Date.UTC(2026, 11, 19, 9));
+  assert.equal(nextRunOf({ workflow: null }), null);
 });

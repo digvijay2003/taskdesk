@@ -61,7 +61,7 @@ import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from 
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
-import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
+import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText, dayMonth } from "./ago.ts";
@@ -343,10 +343,7 @@ const archivedTime = (t: Task) => t.archivedAt ?? t.updatedAt;
 
 /** How many tasks from the top of the open list load before they are opened. */
 const PREFETCH_TOP = 8;
-const nextRun = (t: Task) =>
-  t.workflow?.jobs.length
-    ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
-    : null;
+const nextRun = (t: Task) => nextRunOf(t);
 /** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
 function runAtShort(at: number, now: number) {
   const left = at - now;
