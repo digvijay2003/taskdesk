@@ -176,7 +176,7 @@ export async function importLinear(person: string | null, key: string, teams?: s
   const gone = matching.concat(unknown, other).slice(0, 1000);
   for (let i = 0; i < gone.length; i += 100) {
     const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, selection ? QUERY_IDS : QUERY_IDS_ALL, { ids: gone.slice(i, i + 100), ...selection });
-    nodes.push(...d.issues.nodes.filter((n) => !selection || selection.teams.includes(n.team.key)));
+    nodes.push(...d.issues.nodes.filter((n) => !selection || picked.has(n.team.key.toUpperCase())));
   }
   const personOf = personByEmail();
   return importIssues(person, nodes.map((n) => fromLinear(n, personOf)));
