@@ -176,11 +176,12 @@ export function vapidAuth(v: Vapid, endpoint: string, now = Date.now()): string 
 // ---------- encryption (RFC 8291 + RFC 8188, one record) ----------
 
 const RECORD = 4096;
+const MAX_PLAIN = RECORD - 17 - 86;
 
 /** The body of one push: salt, record size, the server's ephemeral public key, then the sealed message. `as` and
  *  `salt` only for tests. */
 export function encrypt(plain: Buffer, sub: Pick<WebSub, 'p256dh' | 'auth'>, opts: { as?: Buffer; salt?: Buffer } = {}): Buffer {
-  if (plain.length > RECORD - 17 - 86) throw new Error('Push message too large');
+  if (plain.length > MAX_PLAIN) throw new Error('Push message too large');
   const uaPublic = unb64(sub.p256dh);
   const ecdh = createECDH('prime256v1');
   if (opts.as) ecdh.setPrivateKey(opts.as);
@@ -201,10 +202,53 @@ export function encrypt(plain: Buffer, sub: Pick<WebSub, 'p256dh' | 'auth'>, opt
 
 // ---------- send ----------
 
-/** The text of a notification, cut to what fits one record. */
+/** The text of a notification, cut to what fits one record (total UTF-8 JSON bytes <= MAX_PLAIN). */
 export function noteBody(n: WebNote): Buffer {
   const cut = (s: string | undefined, max: number) => (s && s.length > max ? `${clip(s, max - 1)}…` : s);
-  return Buffer.from(JSON.stringify({ ...n, title: cut(n.title, 120), body: cut(n.body, 400) }));
+  const out: WebNote = { ...n, title: cut(n.title, 120) ?? '', body: cut(n.body, 400) };
+  const encode = (note: WebNote) => Buffer.from(JSON.stringify(note));
+  let buf = encode(out);
+  if (buf.length <= MAX_PLAIN) return buf;
+  // Drop optional fields before trimming text; if the recommended answer goes, drop its button too.
+  if (out.answer !== undefined || out.askId !== undefined) {
+    delete out.answer;
+    delete out.askId;
+    if (out.actions) {
+      const rest = out.actions.filter((a) => a.action !== 'answer');
+      if (rest.length) out.actions = rest;
+      else delete out.actions;
+    }
+    buf = encode(out);
+    if (buf.length <= MAX_PLAIN) return buf;
+  }
+  for (const k of ['actions', 'taskVersion', 'url'] as const) {
+    if (out[k] === undefined) continue;
+    delete out[k];
+    buf = encode(out);
+    if (buf.length <= MAX_PLAIN) return buf;
+  }
+  // Shrink body, then title, by binary searching UTF-16 length (with clip so surrogates never split).
+  for (const k of ['body', 'title'] as const) {
+    const orig = out[k];
+    if (!orig) continue;
+    let lo = 0;
+    let hi = orig.length;
+    let best = '';
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const cand = mid === 0 ? '' : mid < orig.length ? `${clip(orig, mid - 1)}…` : orig;
+      if (encode({ ...out, [k]: cand }).length <= MAX_PLAIN) {
+        best = cand;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    out[k] = best;
+    buf = encode(out);
+    if (buf.length <= MAX_PLAIN) return buf;
+  }
+  return buf;
 }
 
 export type WebSent = { ok: boolean; gone?: boolean; status: number };

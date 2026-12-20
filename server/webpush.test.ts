@@ -180,6 +180,34 @@ test('noteBody: cutting at the title or body limit never splits an emoji in two'
   assert.equal(note.body, 'a'.repeat(398) + '…');
 });
 
+test('noteBody: keeps the serialized payload within the RFC 8291 single-record limit', () => {
+  const sub = browser();
+  // Realistic notifyTask payload: 120-char title + 400-char body with JSON-escaped control chars (6 bytes each),
+  // plus a 900-byte recommended answer (push.ts webActions cap), actions, askId, tag, taskId, and taskVersion.
+  const raw = {
+    title: '\u0001'.repeat(120),
+    body: '\u0002'.repeat(400),
+    tag: 'task-1234567890',
+    taskId: 'task-1234567890',
+    taskVersion: '1797800000000/42',
+    askId: 'ask-1234567890',
+    answer: 'a'.repeat(898),
+    actions: [
+      { action: 'answer' as const, title: 'Send the recommended answer' },
+      { action: 'remind' as const, title: 'Remind in 1 hour' },
+      { action: 'reply' as const, title: 'Reply' },
+    ],
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(raw), 'utf8') > 3993, 'input must exceed RFC 8291 single-record cap before trimming');
+  const body = noteBody(raw);
+  assert.ok(body.length <= 3993, `expected <= 3993 bytes, got ${body.length}`);
+  const parsed = JSON.parse(sub.open(encrypt(body, sub.keys))) as { answer?: string; askId?: string; actions?: { action: string }[] };
+  if (!parsed.answer) {
+    assert.equal(parsed.askId, undefined);
+    assert.equal(parsed.actions?.some((a) => a.action === 'answer'), false);
+  }
+});
+
 test('kinds per browser: a browser with a kind off gets no push of that kind, the others still come', async () => {
   const { notifyTodo, notifyPerson, wants } = await import('./push.ts');
   const quiet = browser();
