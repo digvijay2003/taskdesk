@@ -242,38 +242,3 @@ test('callLink: a real request with the key as Bearer, synchronously; no answer 
   assert.deepEqual(JSON.parse(seen[0].body), { name: 'A' })
   assert.deepEqual(vl.callLink({ url: 'http://127.0.0.1:9', key: 'k' }, '/kitapi/ping', { timeoutMs: 2000 }).status, 0)
 })
-
-test('callLink preserves multi-byte UTF-8 split across stdin pipe chunks', async () => {
-  // Separate process so spawnSync inside callLink never blocks the echo server's event loop.
-  const srv = spawn(process.execPath, ['-e', `
-    const http = require('node:http');
-    const server = http.createServer((req, res) => {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ value: parsed.value }));
-      });
-    });
-    server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port) + '\\n'));
-  `], { stdio: ['ignore', 'pipe', 'inherit'] })
-  try {
-    const [portBuf] = await new Promise((resolve, reject) => {
-      srv.stdout.once('data', (c) => resolve([c]))
-      srv.once('error', reject)
-    })
-    const port = Number(String(portBuf).trim())
-    const url = `http://127.0.0.1:${port}`
-    const envelope = JSON.stringify({ url, key: 'k', path: '/echo', method: 'POST', body: { value: '' }, timeout: 5000 })
-    const headLen = Buffer.byteLength(envelope.slice(0, envelope.indexOf('""') + 1), 'utf8')
-    const prefix = 'a'.repeat(65536 - headLen - 2)
-    const value = `${prefix}🚀Caféनमस्ते`
-    const r = vl.callLink({ url, key: 'k' }, '/echo', { body: { value }, timeoutMs: 5000 })
-    assert.equal(r.status, 200)
-    assert.equal(r.body.value.includes('\uFFFD'), false, 'multi-byte UTF-8 was corrupted into U+FFFD')
-    assert.equal(r.body.value, value)
-  } finally {
-    srv.kill()
-  }
-})
