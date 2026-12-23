@@ -7375,6 +7375,15 @@ function rewindable(task: Task, eventId: string): UserEv {
   return ev;
 }
 
+/** The person's messages Claude Code got as one with `ev` (one uuid: a Send now with the ones queued before it, a
+ *  message after a Stop that kept others queued), in chat order. The session has no point between them, so a rewind or
+ *  a fork at any of them goes back to before the first. Other engines: `ev` alone. */
+export function sentWith(taskId: string, ev: UserEv): UserEv[] {
+  if (!ev.uuid || engineOf(getProvider(getTask(taskId)?.provider)) !== 'claude') return [ev];
+  const group = getEvents(taskId).filter((e): e is UserEv => e.kind === 'user' && !e.hidden && e.uuid === ev.uuid);
+  return group.length ? group : [ev];
+}
+
 /** Runs `fn` with the task's session open but idle (no prompt): for control requests such as rewindFiles. */
 async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => Promise<T>): Promise<T> {
   if (!task.sessionId) throw new Error('The session has not started yet.');
@@ -7520,7 +7529,8 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   if (!task) throw new Error('No such chat.');
   const ev = rewindable(task, eventId);
   const list = getEvents(taskId);
-  const later = list.length - list.findIndex((e) => e.id === eventId);
+  const first = sentWith(taskId, ev)[0].id;
+  const later = list.length - list.findIndex((e) => e.id === first);
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
   if (engine !== 'claude') return { files: await snapshotRestore(task, ev, true), conversation: { ok: true, later } };
@@ -7616,6 +7626,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     task = getTask(taskId)!;
   }
   // What leaves the chat: the message (and the messages sent with it as one) and everything after it, as it is now.
+  const sent = sentWith(taskId, ev);
   const list = getEvents(taskId);
   const from = list.findIndex((x) => x.kind === 'user' && (x.id === eventId || x.uuid === ev.uuid));
   const hide = from < 0 ? [] : list.slice(from).map((x) => x.id);
@@ -7641,7 +7652,8 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     : `Restored the code to before “${first}”: ${code}. The conversation stays.`;
   addEvent(taskId, { kind: 'status', text });
   updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
-  return { text: ev.text, files };
+  // The messages sent with it as one left the chat too: all go back into the reply box, as the turn joined them.
+  return { text: opts.conversation ? sent.map((e) => e.text).join('\n\n') : ev.text, files };
 }
 
 /** The session of a fork that starts at a message: a copy of the conversation before it (local sessions only). null:

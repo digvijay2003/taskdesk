@@ -28,6 +28,7 @@ import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
+import { sentWith } from '../runner.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
 import { can as engineCan, unsupported } from '../engines.ts';
@@ -2324,7 +2325,9 @@ export function register(router: Router) {
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
           const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
-          copyEvents(task.id, next.id, ev.id);
+          // Sent as one with it to Claude Code (sentWith): the copy ends before the first, all go into the reply box.
+          const sent = sentWith(task.id, ev);
+          copyEvents(task.id, next.id, sent[0].id);
           addEvent(next.id, { kind: 'status', text: `Forked from “${task.title}” before “${clip(ev.text.split('\n')[0], 80)}”.` });
           updateTask(next.id, {
             status: 'input',
@@ -2337,7 +2340,7 @@ export function register(router: Router) {
             // No session copy: its first turn starts a new session, which hears the conversation so far (runTurn).
             ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : {}),
           });
-          return json(res, 200, { ok: true, newTaskId: next.id, text: ev.text });
+          return json(res, 200, { ok: true, newTaskId: next.id, text: sent.map((e) => e.text).join('\n\n') });
         }
         if (action === 'stop') {
           stop(task.id, byOf(ctx, task.id));

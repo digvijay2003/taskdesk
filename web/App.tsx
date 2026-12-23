@@ -2152,9 +2152,11 @@ export function App() {
   const forkTask = useCallback(
     (from: Task, evId: string) => {
       const evs = eventsOf(from.id) ?? [];
-      const at = evs.findIndex((e) => e.id === evId);
-      const ev = evs[at];
+      const ev = evs.find((e) => e.id === evId);
       if (!ev || ev.kind !== "user") return;
+      // Sent as one with it to Claude Code (one uuid): the copy ends before the first, all go into the reply box.
+      const sent = evs.filter((e): e is typeof ev => e === ev || (!!ev.uuid && e.kind === "user" && !e.hidden && e.uuid === ev.uuid));
+      const at = evs.indexOf(sent[0]);
       const id = newTaskId();
       const now = Date.now();
       const t: Task = {
@@ -2173,7 +2175,7 @@ export function App() {
         remindAt: null,
         archivedAt: undefined,
       };
-      keepMessage(id, ev.text);
+      keepMessage(id, sent.map((e) => e.text).join("\n\n"));
       storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });

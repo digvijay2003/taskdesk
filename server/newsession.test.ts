@@ -10,11 +10,12 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-newsession-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
+delete process.env.CLAUDE_CONFIG_DIR; // the session files are in HOME/.claude
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
-const { transcript, unseenConversation } = await import('./runner.ts');
+const { rewind, transcript, unseenConversation } = await import('./runner.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
@@ -115,4 +116,44 @@ test('a fork keeps the reasoning, Automatic and context window picked for the ch
   const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/fork`, { eventId: at.id });
   const { traits, route, contextWindow } = store.getTask((r.body as { newTaskId: string }).newTaskId)!;
   assert.deepEqual({ traits, route, contextWindow }, picked);
+});
+
+test('rewind and fork at the second of two messages sent as one go back to before the first', async () => {
+  // Send now on the second of two queued messages: Claude Code got both as one entry, so both rows have its uuid and
+  // its session has no point between them.
+  const work = fs.realpathSync(dir);
+  const sid = 'b9d4f1e2-0c3a-4e5b-8f6d-7a1b2c3d4e5f';
+  const entry = (type: string, uuid: string, parentUuid: string | null, content: unknown) => ({ type, uuid, parentUuid, sessionId: sid, cwd: work, isSidechain: false, timestamp: new Date().toISOString(), message: { role: type, content } });
+  const projects = path.join(dir, '.claude', 'projects', work.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(projects, { recursive: true });
+  const lines = [
+    entry('user', 'u1', null, 'Plan the launch'),
+    entry('assistant', 'a1', 'u1', [{ type: 'text', text: 'Okay.' }]),
+    entry('user', 'u2', 'a1', 'Add a budget\n\nIn euros'),
+    entry('assistant', 'a2', 'u2', [{ type: 'text', text: 'Done.' }]),
+  ];
+  fs.writeFileSync(path.join(projects, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const t = store.createTask({ prompt: 'Plan the launch', cwd: work, model: 'opus' });
+  store.updateTask(t.id, { sessionId: sid, sessionProvider: 'claude' });
+  const said = (text: string, uuid: string, parentUuid: string | null) => {
+    const ev = store.addEvent(t.id, { kind: 'user', text, by: 'person', mode: 'continue' });
+    store.patchEvent(t.id, ev.id, { uuid, parentUuid, sessionId: sid });
+    return ev;
+  };
+  said('Plan the launch', 'u1', null);
+  store.addEvent(t.id, { kind: 'assistant', text: 'Okay.' });
+  said('Add a budget', 'u2', 'a1');
+  const at = said('In euros', 'u2', 'a1');
+  store.addEvent(t.id, { kind: 'assistant', text: 'Done.' });
+  const shown = (id: string) => store.getEvents(id).filter((e) => e.kind === 'user' && !e.hidden).map((e) => (e as { text: string }).text);
+
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/fork`, { eventId: at.id });
+  const fork = store.getTask((r.body as { newTaskId: string }).newTaskId)!;
+  assert.ok(fork.sessionId, 'the session was copied');
+  assert.deepEqual(shown(fork.id), ['Plan the launch'], 'the fork shows no message its session does not hold');
+  assert.equal((r.body as { text: string }).text, 'Add a budget\n\nIn euros', "both messages go into the fork's reply box");
+
+  const back = await rewind(t.id, at.id, { code: false, conversation: true });
+  assert.deepEqual(shown(t.id), ['Plan the launch']);
+  assert.equal(back.text, 'Add a budget\n\nIn euros', 'both messages go back into the reply box');
 });
