@@ -282,6 +282,16 @@ test('computer use on a server: about the person\'s computer, back on the list a
   assert.deepEqual([failed.state, failed.detail, failed.retryAt], ['todo', "GitHub's rate limit stopped the Cua Driver install on your computer.", 5]);
 });
 
+test('computer use on a server: a computer that is away keeps what it said last, as "Paired, offline now" does', () => {
+  // Asleep or its lid closed: no computer online, and the last one online said Cua Driver is ready.
+  assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: false, online: false, seen: true }), { ok: true, detail: 'Ready on your computer' });
+  assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: false, online: false, seen: false }), { ok: false, detail: 'Install and allow it on your computer' });
+  // Back online, what it says now counts.
+  assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: false, mac: { accessibility: true, screenRecording: false }, online: true, seen: true }), { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' });
+  assert.deepEqual(serverCuaState({ allowed: false, computer: true, cua: false, online: false, seen: true }), { ok: false, detail: 'Waiting for your yes to computer use' }, 'no yes, no tick');
+  assert.deepEqual(serverCuaState({ allowed: true, computer: false, cua: false, online: false, seen: true }), { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' });
+});
+
 test('#1334: setup prompt and security item keep internal notes and tool names out of the chat', async () => {
   const { setupAgentPrompt } = await import('./setupPrompt.ts');
   for (const platform of ['mac', 'server'] as const) {

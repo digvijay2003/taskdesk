@@ -457,6 +457,8 @@ export type Stored = {
   task?: string;
   /** When Dreamshift first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
   desktopAt?: number;
+  /** A server: when the person's computer last said Computer use is ready there (`serverCuaState` `seen`). */
+  cuaSeenAt?: number;
 };
 export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number; retryAt?: number };
 
@@ -503,9 +505,11 @@ export function messengerState(all: MessengerSeen[]): Detected {
  * a Windows PC or a Linux desktop) or the setup agent checked it there and marked it (a Mac's permissions are only
  * known on the Mac). Fixed texts only: the web translates the detail as a whole.
  */
-export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null; windows?: CuaFailed | null }): Detected {
+export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null; windows?: CuaFailed | null; online?: boolean; seen?: boolean }): Detected {
   if (!o.allowed) return { ok: false, detail: 'Waiting for your yes to computer use' };
   if (!o.computer) return { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' };
+  // No computer online (asleep, its lid closed): what it said last stands, as "Paired, offline now" does for the pairing.
+  if (!o.online && o.seen) return { ok: true, detail: 'Ready on your computer' };
   if (o.cua) return { ok: true, detail: 'Ready on your computer' };
   // A Mac says it has Cua Driver with its two macOS switches (macagent.ts `cuaHere`), not as a cap.
   if (o.mac) return o.mac.accessibility && o.mac.screenRecording ? { ok: true, detail: 'Ready on your computer' } : { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
@@ -593,6 +597,7 @@ export function loadStored(person: string | null): Stored {
       done: raw.done ?? {},
       ...(typeof raw.task === 'string' ? { task: raw.task } : {}),
       ...(typeof raw.desktopAt === 'number' ? { desktopAt: raw.desktopAt } : {}),
+      ...(typeof raw.cuaSeenAt === 'number' ? { cuaSeenAt: raw.cuaSeenAt } : {}),
     };
   } catch {
     return { skipped: {}, done: {} };
