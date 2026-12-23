@@ -27,7 +27,7 @@ import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
-import { ownerName } from '../tools.ts';
+import { callApi, ownerName } from '../tools.ts';
 import { sentWith } from '../runner.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -60,9 +60,10 @@ import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolder
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
-import { costOf, flushUsage, loadRows } from '../usagelog.ts';
+import { costOf, taskRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
+import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
@@ -288,8 +289,7 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
         };
       }
     }
-    flushUsage(false);
-    const mine = loadRows(task.createdAt).filter((r) => r.task === task.id);
+    const mine = await taskRows(task.id, task.createdAt);
     d.spend = mine.reduce((s, r) => ({ cost: s.cost + costOf(r), input: s.input + r.i, output: s.output + r.o, cacheRead: s.cacheRead + r.cr, cacheWrite: s.cacheWrite + r.cw, calls: s.calls + 1 }), { cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 });
   }
   if (name === 'todos') d.steps = planOf(evs as never) ?? null;
@@ -664,6 +664,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   const p = card.proposal!;
   // A task or Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
   if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
+  // A teammate's message held for the owner (teammatemsg.ts): Allow sends it as they sent it, Decline drops it.
+  if (p.kind === 'teammate') {
+    return answerTeammate(ctx, task, card, choice, (as, action, body) => callApi(as, 'POST', `/api/tasks/${encodeURIComponent(task.id)}/${action}`, body));
+  }
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
   if (p.kind === 'bug') {
@@ -916,6 +920,8 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       return { status: 200, body: { ok: true } };
     }
     if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+    // The other chat goes on with this one's work, as its owner: only into a chat of your own (or a Bot's you work with).
+    if (heldFor(ctx, into, 'reply')) return { status: 403, body: { error: `Only ${ownerName(into)} can merge chats into “${into.title}”.` } };
     // updateTask mutates the source in place. Keep its jobs before archiving it, including the
     // original state file for a routine that has already been through a merge.
     const jobs = task.workflow?.jobs ?? [];
@@ -1349,6 +1355,14 @@ export function register(router: Router) {
       if (method === 'POST' && task.ownerOffer?.taken && !task.bot && TURN_ACTIONS.has(action ?? '')) {
         const to = getPerson(task.ownerOffer.to)?.name ?? task.ownerOffer.to;
         return json(res, 409, { error: `This chat moves to ${to} when its current step ends. Send your message after that.` });
+      }
+      // A shared chat runs as its owner: a teammate's message (an answer, a next step, Resume, …) waits on a card for the
+      // owner's OK and runs only once they allow it (teammatemsg.ts). Stop and reading stay open to everyone.
+      if (method === 'POST' && heldFor(ctx, task, action ?? '', body)) {
+        // What the reply would refuse anyway (a slash command a teammate may not run) is refused now, not held.
+        const said = action === 'reply' ? withNote(String(body.text ?? '').trim(), typeof body.note === 'string' ? body.note.trim() : '') : '';
+        if (said && commandRefused(ctx, task, said)) return json(res, 403, { error: commandRefused(ctx, task, said) });
+        return json(res, 200, holdRequest(ctx, task, action!, body));
       }
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
