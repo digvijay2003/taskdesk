@@ -25,6 +25,7 @@
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -72,6 +73,24 @@ export function mergeTarget(call) {
     if (!target) target = w.replace(/^['"]|['"]$/g, '')
   }
   return { target, repo }
+}
+
+// What moves the folder: `cd` (to home, or to one plain or quoted folder) as a command of its own, and the ( ) of a
+// subshell; quoted text is passed over whole.
+const CD = /"(?:\\.|[^"\\])*"|'[^']*'|[()]|(?<=(?:^|[;&|(\n])[ \t]*)cd(?:[ \t]+("[^"$`\\]*"|'[^']*'|[^\s"'$`\\;&|()<>]+))?(?=[ \t]*(?:[;&|)\n]|$))/g
+/** The folder the cds of `before` (the command line up to the merge) leave the shell in: `cd app && gh pr merge 5`
+ *  merges in app. A subshell's cd ends with its `)`. A folder the hook cannot know (`cd -`, `cd "$DIR"`) is not guessed. */
+function folderAfter(before, cwd, home = os.homedir()) {
+  const dirs = [cwd]
+  for (const [w, dir] of before.matchAll(CD)) {
+    if (w === '(') dirs.push(dirs.at(-1))
+    else if (w === ')') { if (dirs.length > 1) dirs.pop() }
+    else if (w.startsWith('cd') && dir !== '-') {
+      const to = !dir ? home : /^["']/.test(dir) ? dir.slice(1, -1) : dir.replace(/^~(?=\/|$)/, home)
+      dirs[dirs.length - 1] = path.resolve(dirs.at(-1), to)
+    }
+  }
+  return dirs.at(-1)
 }
 
 /** Commands that cancel a workflow run (also behind xargs or inside a quoted `bash -c '…'`). */
@@ -168,12 +187,15 @@ if (isMain) {
   const t = mergeTarget(call)
   if (!t) process.exit(0)
   const repo = repoOf(t)
-  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 })
+  // gh answers for the folder the merge runs in: the session's, or where the command's cd took it (`cd app && gh pr merge 5`).
+  const command = String(call.tool_input?.command ?? '')
+  const cwd = folderAfter(command.slice(0, (MERGE.exec(command) ?? MERGE_API.exec(command))?.index ?? 0), call.cwd || process.cwd())
+  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd, encoding: 'utf8', timeout: 10_000 })
   let labels = []
   try { labels = (JSON.parse(lr.stdout || '[]') || []).map((l) => l.name) } catch {}
   let pr = null
   if (labels.includes('queue')) {
-    const opt = { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 }
+    const opt = { cwd, encoding: 'utf8', timeout: 10_000 }
     const rr = repo ? ['--repo', repo] : []
     try {
       const p = JSON.parse(spawnSync('gh', ['pr', 'view', ...(t.target ? [t.target] : []), ...rr, '--json', 'baseRefName,headRefName,isCrossRepository'], opt).stdout)
@@ -188,7 +210,7 @@ if (isMain) {
   }
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
   const ask = (extra) => {
-    const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
+    const r = spawnSync('gh', [...args, ...extra], { cwd, encoding: 'utf8', timeout: 25_000 })
     try { const v = JSON.parse(r.stdout || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
   }
   // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),

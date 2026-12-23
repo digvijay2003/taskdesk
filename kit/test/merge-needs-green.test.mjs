@@ -1,7 +1,12 @@
 // merge-needs-green (hooks/merge-needs-green.mjs): which calls are merges, and when the checks block them.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf, watchBlock } from '../hooks/merge-needs-green.mjs'
 import { HOOKS } from '../lib/hooks.mjs'
 
@@ -170,4 +175,23 @@ test('the GitHub plugin and the claude.ai connector merge and cancel like a GitH
   const runs = (name) => new RegExp(`^(?:${matcher})$`).test(name)
   for (const name of ['Bash', 'mcp__github__merge_pull_request', 'mcp__plugin_github_github__merge_pull_request', 'mcp__claude_ai_GitHub__cancel_workflow_run', 'mcp__plugin_github_github__actions_run_trigger']) assert.ok(runs(name), name)
   assert.equal(runs('mcp__plugin_github_github__get_pull_request'), false)
+})
+
+test('a merge after cd is checked in the folder the cd goes to', (t) => {
+  // The session's folder ~/Source is no repository; "my app" in it is one whose PR 12 has a failed check. The stand-in
+  // gh answers like gh: for the repository of the folder it runs in, with an error outside one.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mng-cd-'))
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+  const source = path.join(tmp, 'Source')
+  fs.mkdirSync(path.join(source, 'my app', '.git'), { recursive: true })
+  fs.mkdirSync(path.join(tmp, 'bin'))
+  fs.writeFileSync(path.join(tmp, 'bin', 'gh'), `#!/bin/sh\n[ -d .git ] || exit 1\n[ "$1 $2" = 'pr checks' ] && echo '[{"name":"test","bucket":"fail"}]' || echo '[]'\n`, { mode: 0o755 })
+  const env = { ...process.env, HOME: tmp, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, TASKDESK_BOT_LEVEL: '' }
+  const hook = fileURLToPath(new URL('../hooks/merge-needs-green.mjs', import.meta.url))
+  const exit = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: source }), env }).status
+  for (const c of ['cd "my app" && gh pr merge 12 --squash', `cd '${source}/my app' && gh pr merge 12`, '(cd "my app" && gh pr merge 12)', 'cd ~/Source; cd "my app" && gh pr merge 12']) {
+    assert.equal(exit(c), 2, c)
+  }
+  // A subshell's cd ends with it: this merge runs in ~/Source, where gh has no answer.
+  assert.equal(exit('(cd "my app" && git pull) && gh pr merge 12'), 0)
 })
