@@ -24,6 +24,7 @@ import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { taskVoiceFiles } from './voice.ts';
 import { type Provider, engineOf } from './providers.ts';
 import { notReadyOn } from './agentready.ts';
+import { downloadProfile } from './uploadpaths.ts';
 
 /** The id of "my Mac" in every person's list of places (each person sees only their own). */
 export const MAC_PLACE = 'my-mac';
@@ -183,7 +184,17 @@ export async function fetchMacFiles(person: string | null, files: string[], task
 export async function sendUploadsToMac(person: string | null, taskId: string, message: string, writers: readonly (string | null | undefined)[] = [person]): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
   const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile() && uploadMayGo(p, writers);
-  const files = [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)];
+  // Files the server browser downloaded (the downloads chip's Send to agent), as shareUploads in runner.ts takes them:
+  // one folder per profile, the person's id on a shared server, so there only the owner's or a writer's own go. The
+  // folder is BROWSER_DIR's (browser.ts), named here so this module does not load the browser.
+  const dlRoot = path.join(DATA_DIR, 'browser', 'downloads') + path.sep;
+  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
+  const isDownload = (p: string) => {
+    const real = fs.realpathSync(p);
+    const profile = downloadProfile(real, dlReal);
+    return !!profile && (!isMultiplayer() || writers.includes(profile)) && fs.statSync(real).isFile();
+  };
+  const files = [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)];
   const home = macStatusOf(person).info?.home;
   if (!files.length || !home) return message;
   let out = message;

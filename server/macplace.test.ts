@@ -252,6 +252,21 @@ test('a voice message whose transcription failed: its audio goes to the Mac too,
   assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');
 });
 
+test('a server-browser download sent to the agent goes to the Mac too, from the person’s own profile only', async () => {
+  const mine = path.join(data, 'browser', 'downloads', 'ann', 'Quarterly report.pdf');
+  const bobs = path.join(data, 'browser', 'downloads', 'bob', 'bank.csv');
+  for (const f of [mine, bobs]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, path.basename(f));
+  }
+  // The downloads chip's Send to agent (web/Browser.tsx) names the file in the chat like this.
+  const said = `The server browser downloaded a file: ${mine} (Quarterly report.pdf, 20 B).`;
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(mine));
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', said), said.replace(mine, onMac));
+  assert.equal(fs.readFileSync(onMac, 'utf8'), 'Quarterly report.pdf');
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', `see ${bobs}`), `see ${bobs}`, 'another person’s download keeps its path');
+});
+
 test('an agent asks with a card; it is shown once', () => {
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
   const r = streams.proposeMacMove(task, 'anns-mac');
