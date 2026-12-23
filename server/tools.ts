@@ -517,10 +517,10 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
-        // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
+        // The same card again while it is still open and unanswered (a model that ignores "End your turn now"
         // and calls ask_user in a loop): keep the card that is up instead of replacing it with a copy, and no new
         // orchestrator call for it.
-        const same = openAsks(taskId).find((a) => sameCard(a, args.question, (args.options ?? []).map((o) => o.label)));
+        const same = openAsks(taskId).find((a) => sameCard(a, { ...args, links: cleanLinks(args.links as Link[] | undefined) }));
         if (same) return text(`This card is already shown to ${n} and waits for their answer. Do not call ask_user again for it: end your turn now.`);
         const want = isServer() && typeof (args as { browser?: unknown }).browser === 'string' ? (args as { browser: string }).browser : '';
         // Only a real http(s) URL (`https://` alone passes a prefix check but makes new URL throw).
@@ -1438,7 +1438,6 @@ export function orchestratorMayAnswer(card: { commands: { where?: string }[]; ap
   return !card.commands.some((c) => c.where === 'mac') && !card.approval && !card.more?.length && !card.offer && channel !== 'inbox';
 }
 
-/** An open card asks the same: the same question and the same option labels (spaces and case aside). */
 /** Why an ask_user call that uses `more`, `multi` or `offer` without `options` cannot go up, or null when it can. */
 export function needsOptions(args: { options?: unknown[]; more?: unknown[]; multi?: boolean; offer?: boolean }): string | null {
   if (args.options?.length) return null;
@@ -1447,10 +1446,24 @@ export function needsOptions(args: { options?: unknown[]; more?: unknown[]; mult
   return `Not shown: ${parts.join(' and ')} ${parts.length > 1 ? 'need' : 'needs'} \`options\` (the choices of the first question, recommended first). Call ask_user again with \`options\`, or leave ${parts.length > 1 ? 'them' : 'it'} out for a question without choices.`;
 }
 
-export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
+type CardParts = { question: string; options?: { label: string }[]; commands?: { command: string; cwd?: string; where?: unknown }[]; fields?: { label: string }[]; links?: { url: string }[]; more?: { question: string; options: { label: string }[] }[]; input?: unknown };
+/** An open card asks the same: the same question and option labels (spaces and case aside) and the same things to do
+ *  on it (commands, form fields, links, pages, a written answer); not its context, which a model in a loop words anew.
+ *  Another command makes a new card that replaces the open one, like other options: after a failed command the agent
+ *  is told to put its fix up on a new card (afterCardCommand in asks.ts). */
+export function sameCard(a: CardParts, b: CardParts): boolean {
   const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
-  const mine = (a.options ?? []).map((o) => norm(o.label));
-  return norm(a.question) === norm(question) && mine.length === labels.length && labels.every((l, i) => norm(l) === mine[i]);
+  const key = (c: CardParts) =>
+    JSON.stringify([
+      norm(c.question),
+      (c.options ?? []).map((o) => norm(o.label)),
+      (c.commands ?? []).map((x) => [x.command.trim(), x.cwd ?? '', x.where === 'mac']),
+      (c.fields ?? []).map((f) => norm(f.label)),
+      (c.links ?? []).map((l) => l.url),
+      (c.more ?? []).map((m) => [norm(m.question), m.options.map((o) => norm(o.label))]),
+      !!c.input,
+    ]);
+  return key(a) === key(b);
 }
 
 /** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */

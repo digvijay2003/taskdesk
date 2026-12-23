@@ -163,6 +163,20 @@ test('ask_user: the same question again while its card is open keeps that card (
   assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
 });
 
+test('ask_user: the same question with another command (the fix of one that failed) replaces the open card', async () => {
+  const t = newTask();
+  const { tool } = tools(t.id);
+  const q = { question: 'Sign in to Fly.io, then pick the region to deploy to', options: [{ label: 'Frankfurt (fra)' }, { label: 'Ashburn (iad)' }] };
+  await tool('ask_user').handler({ ...q, commands: [{ label: 'Sign in to Fly.io', command: 'fly auth login' }] });
+  const first = openAsks(t.id)[0];
+  const fixed = { ...q, commands: [{ label: 'Sign in to Fly.io', command: '~/.fly/bin/flyctl auth login' }] };
+  assert.doesNotMatch((await tool('ask_user').handler(fixed)).content[0].text, /already shown/);
+  assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
+  assert.deepEqual(openAsks(t.id).map((a) => a.commands[0].command), ['~/.fly/bin/flyctl auth login']);
+  // The same card once more is still kept as it is.
+  assert.match((await tool('ask_user').handler(fixed)).content[0].text, /already shown/);
+});
+
 test('hasOpenCard: an open proposal card counts (until answered or rewound), so the card nudge never asks for a duplicate (#5194)', () => {
   const task = newTask();
   assert.equal(store.hasOpenCard(task.id), false);
