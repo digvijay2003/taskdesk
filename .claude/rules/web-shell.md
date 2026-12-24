@@ -5,12 +5,16 @@ paths:
   - "web/Panel.tsx"
   - "web/NewSession.tsx"
   - "web/dialogs.tsx"
+  - "web/ModelPicker.tsx"
+  - "web/modelpickerundo.test.ts"
   - "web/sidehide.ts"
 ---
 
 The desktop sidebar saves hidden rows on this device (`web/sidehide.ts`). Settings › App › Sidebar lists Later and Scheduled with switches (To-dos has its switch under Settings › To-dos, and Inbox under Settings › App › Advanced; iPhone and Android store the same device-local flags in `SideHide.swift` / `SideHide.kt`, hiding the corresponding tiles and tabs). Bots are not a sidebar row: Settings › Chats › Show Bots (the person's own, on all devices, `caps.bots`) is their one switch, and every client reads only `caps.bots`. The switches and command palette use the same hide and restore action.
 
 `web/App.tsx` (shell, keys, footer), `Chat.tsx`, `Panel.tsx`, `NewSession.tsx` (New task: folder chips, the Repeat chip, the composer), `Models.tsx` (the model list cache and labels), `ModelPicker.tsx` (the model picker for all providers: a bar of provider icons on top, search, favourites (the ♥ tab also lists each ready provider's last used model, kept on this device, and its recommended one; the phone apps have the same picker: iOS `ModelPicker.swift` + `ModelRows.swift`, Android `ui/ModelSheet.kt` + `ModelRows.kt`, all three run `web/modelpicker.cases.json`; their logos are made from `web/Logo.tsx` by `scripts/phone-logos.mjs`, checked in `pnpm test`; the phone reads and saves the favourites through `/api/settings/favorites`; the phones show the picked model's options as chips under the list (iOS `ModelOptions.swift`, Android `ModelOptions.kt`, the rules of `modeloptions.ts` with `nextTraits`, all three run `web/modeloptions.cases.json`; the phone sets them with the task action `traits`; New task on both phones opens the same picker from its Model row (Android `ui/NewTaskScreen.kt` `ModelField`, iOS `NewTaskView.swift` `modelField`: Default, Automatic or a model with its options) and starts the task with `provider`, `model` and `traits`, a voice task too (`VoiceOutbox.Item.NewTask`); shots `SHOTS_ONLY=models` 87/88), ⌘1–9, the Reasoning column and Speed/Ultracode for the picked model; the reply box's model button `ModelTrigger`, ⌘⇧M / ⌘⇧E; rules in `modelpicker.ts`, the options per model in `modeloptions.ts`, a task's picks in `Task.traits`, tested), `dialogs.tsx` (also ⇧A accounts and providers), `Onboarding.tsx` (welcome tour), `styles.css`.
+
+A model picked with the reply box's button is one undo step (`undoable` in `ModelTrigger`'s `onPick`; `setModel` is in `AT_CLICK` of `web/undoapi.ts`, so each place that calls it records the step itself): Z puts back the model on the account it ran on, or Automatic, and the options that changed with the pick. A chat's own Automatic mode does not come back: it runs in the person's mode then. Tested in `web/modelpickerundo.test.ts`.
 
 When a new chat is refused, the selection waits for recovery and the composer returns with its draft and error. This keeps a neighboring chat from opening and being marked as read (#5368).
 

@@ -13,7 +13,8 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
-import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
+import { AUTO_PICK, isAutoPick, modelName, useModels, type Pick } from './Models.tsx';
+import { quiet, undoable } from './undo.ts';
 import { Badge, Chip, Count, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
 import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
@@ -537,9 +538,23 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(failed)}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
-                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(failed);
-                if (isAutoPick(p)) return;
-                if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(failed);
+                const was = task.traits ?? {};
+                const options = !isAutoPick(p) && t && JSON.stringify(t) !== JSON.stringify(was) ? t : null;
+                if (p.provider === (isAutoPick(current) ? current.provider : real.provider) && p.model === current.model) {
+                  if (options) void api.setTraits(task.id, options, was).catch(failed);
+                  return;
+                }
+                // One pick is one undo step: Z puts back the model (on the account it ran on) and the options before.
+                const before = isAutoPick(current) ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
+                void undoable(
+                  tr('Model {model} for “{title}”', { model: modelName(models, providers, p), title: task.title.slice(0, 40) }),
+                  () => {
+                    const set = api.setModel(task.id, p.provider, p.model);
+                    if (options) void quiet(() => api.setTraits(task.id, options, was)).catch(failed);
+                    return set;
+                  },
+                  () => Promise.all([api.setModel(task.id, before.provider, before.model), options && api.setTraits(task.id, was, options)]),
+                ).catch(failed);
               }}
               onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(failed)}
             />
