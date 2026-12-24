@@ -335,6 +335,17 @@ function renameGatewayLogin(from, to) {
   return Boolean(login)
 }
 
+/** The answers the gateway keeps by name for a connector at "Asks you" (protected.mjs readCache): initialize and its tools. */
+export const keptAnswersFile = (dir, name) => path.join(dir, 'protected-cache', `${name}.json`)
+
+// While its sign-in is sealed, a chat sees the connector's tools only from these. A leftover under the new name is not
+// this connector's, unless it had that name before (`was`): an older rename left them there.
+function renameKeptAnswers(from, to, was = []) {
+  const [old, next] = [from, to].map(n => keptAnswersFile(CONFIG_DIR, n))
+  if (fs.existsSync(old)) fs.renameSync(old, next)
+  else if (!was.includes(to)) fs.rmSync(next, { force: true })
+}
+
 /** The service part of a connector's name: its recipe, else the name without its account (linear-acme → linear). */
 export function serviceOf(name, c) {
   if (c?.recipe) return c.recipe
@@ -396,6 +407,7 @@ export function renameConnector(from, to) {
   save(all)
   const gatewayLogin = renameGatewayLogin(from, to)
   renameSignin(from, to)
+  renameKeptAnswers(from, to, c.was)
   const registered = !blockers(c).length
   if (registered) register(to, all[to])
   if (Object.keys(moved).length) restoreLogins(moved)

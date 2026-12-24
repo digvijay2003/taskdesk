@@ -15,6 +15,7 @@ fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 
 process.env.PATH = `${bin}:${process.env.PATH}`
 const { loadConnectors, renameConnector, saveConnectors } = await import('../lib/connectors.mjs')
 const { loadLogins, saveLogin } = await import('../lib/gateway.mjs')
+const { readCache, writeCache } = await import('../lib/protected.mjs')
 const { loadSignins, recordSignin, setMaxAge } = await import('../lib/signin.mjs')
 
 const remote = { source: 'url', type: 'http', url: 'https://mcp.example.com/mcp', login: 'login' }
@@ -48,4 +49,23 @@ test('a sealed connector stays sealed and names its old name for Dreamshift to m
   assert.deepEqual(Object.keys(loadConnectors()), ['notes-2'])
   assert.deepEqual(loadConnectors()['notes-2'].sealed, { at: 1 })
   assert.deepEqual(loadConnectors()['notes-2'].was, ['notes'])
+})
+
+test('a sealed connector keeps its tool list, all a chat sees its tools from, under the new name', () => {
+  const store = { dir: process.env.TASKDESK_KIT_HOME }
+  const kept = { init: { serverInfo: { name: 'notes' } }, tools: [{ name: 'list_notes' }] }
+  saveConnectors({ notes: { ...remote, level: 'approval', sealed: { at: 1 } } })
+  writeCache(store, 'notes', kept)
+  writeCache(store, 'notes-work', { tools: [{ name: 'of_a_removed_account' }] })
+
+  renameConnector('notes', 'notes-work')
+
+  assert.deepEqual(readCache(store, 'notes-work'), kept)
+  assert.equal(readCache(store, 'notes'), null)
+
+  // Renamed by a version that left the list under the old name: renaming it back finds it there.
+  writeCache(store, 'notes', kept)
+  fs.rmSync(path.join(store.dir, 'protected-cache', 'notes-work.json'))
+  renameConnector('notes-work', 'notes')
+  assert.deepEqual(readCache(store, 'notes'), kept)
 })
