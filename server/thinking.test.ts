@@ -104,6 +104,22 @@ test('Codex: a file change step runs until its item completes, then completes or
   assert.deepEqual([row(second.id).status, row(second.id).isError], ['completed', false]);
 });
 
+test('Codex: a long patch keeps every file and its kind in the step, its diffs shortened', () => {
+  const t = store.createTask({ prompt: 'x', cwd: '/tmp', model: 'm' });
+  const step = (changes: { path: string; kind: string; diff: string }[]) => {
+    const steps = new Map<string, string>();
+    runner.handleCodexEvent(t.id, { id: 'codex' } as never, { type: 'item.completed', item: { id: 'f1', type: 'file_change', status: 'completed', changes } } as never, {} as never, steps);
+    return store.getEvents(t.id).find((e) => e.id === steps.get('f1')) as Extract<ChatEvent, { kind: 'tool' }>;
+  };
+  const diff = '+const team = "🎉🎉🎉🎉🎉🎉🎉🎉";\n'.repeat(200);
+  assert.equal(step([{ path: '/w/a.ts', kind: 'add', diff }]).label, 'Created a.ts');
+  assert.equal(step([{ path: '/w/a.ts', kind: 'delete', diff }]).label, 'Deleted a.ts');
+  const many = step(['a', 'b', 'c'].map((f) => ({ path: `/w/${f}.ts`, kind: 'update', diff })));
+  assert.equal(many.label, 'Edited 3 files');
+  assert.ok(many.input.length <= 4000, `${many.input.length} characters`);
+  assert.ok((JSON.parse(many.input) as { diff: string }[]).every((c) => c.diff.length > 500 && c.diff.isWellFormed()), 'each diff keeps its start, no half emoji');
+});
+
 test('Codex: a command summary cut at 160 never ends in half an emoji', () => {
   const t = store.createTask({ prompt: 'x', cwd: '/tmp', model: 'm' });
   const item = { id: 'c1', type: 'command_execution', command: `${'a'.repeat(159)}📅tail`, aggregated_output: 'ok', status: 'completed', exit_code: 0 };

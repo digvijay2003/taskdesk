@@ -23,7 +23,7 @@ import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from 
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { type SessionState, codexSessionEvents } from './sessionstate.ts';
 import { codexFailure } from './turnfailure.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../web/imagerefs.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };
@@ -146,6 +146,16 @@ export function sdkItem(item: Item): ThreadItem | null {
     default:
       return null;
   }
+}
+
+/** A patch as its step's input: always whole JSON with every file's path and kind, which the step's label and opened
+ *  lines read. Past `max` each diff keeps only its start; a list too long even without its diffs is not cut. */
+export function changesInput(changes: { path: string; kind: string; diff?: string }[], max = 4000): string {
+  for (let room = max; room >= 40; room = Math.floor(room * 0.8)) {
+    const text = JSON.stringify(changes.map((c) => (c.diff && c.diff.length > room ? { ...c, diff: `${clip(c.diff, room)}…` } : c)), null, 2);
+    if (text.length <= max) return text;
+  }
+  return JSON.stringify(changes.map(({ path, kind }) => ({ path, kind })), null, 2);
 }
 
 /**

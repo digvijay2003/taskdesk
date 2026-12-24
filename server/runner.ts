@@ -34,7 +34,7 @@ import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
 import { codexJudgeTiming, codexOneShotText, type CodexJudgeTiming } from './codexjudge.ts';
-import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
+import { AppServerMapper, AppServerUnavailable, appServerThread, changesInput, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
 import { stepSubOf } from '../web/stepsub.ts';
 import { codexChangeStats, diffStats, toolStats } from './editstats.ts';
 export { toolStats };
@@ -4733,7 +4733,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: 'Edit',
         summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
-        input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
+        input: changesInput(item.changes),
         file: item.changes[0]?.path,
         isError: failed,
         // The SDK's file_change status has no "running": the event stage says whether the patch is still applying.
