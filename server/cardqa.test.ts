@@ -186,6 +186,25 @@ test('stack media and captions: kept, replaced and removed without voiding a dec
   assert.equal(gone.stack!.cards[0].media, undefined);
 });
 
+test('new options on a stack card: a question moves with its option, or to the whole card when the option is gone', async () => {
+  const t = task();
+  const { dreamshiftTools } = await import('./tools.ts');
+  const answer = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'card_answer')!;
+  const options = (...labels: string[]) => labels.map((label) => ({ label }));
+  changeStack(t.id, { title: 'PRs', add: [{ id: 'pr-1', question: 'Merge?', options: options('Merge now', 'Close it') }] });
+  const st = store.getEvents(t.id).find((e) => e.kind === 'stack')!;
+  const ids = [0, 1, undefined].map((index) => askOnCard(t.id, { stack: st.id, card: 'pr-1', index }, `About ${index}?`, 'Ann')!.question.id);
+  const update = async (...labels: string[]) => {
+    const r = await answer.handler({ question: ids[0], text: 'Yes.', update: { options: options(...labels), why: 'New options' } });
+    assert.ok(!r.isError, r.content[0].text);
+    const ev = store.getEvents(t.id).find((e) => e.id === st.id);
+    return ev?.kind === 'stack' && ev.cards[0].qa!.map((q) => q.option);
+  };
+  assert.deepEqual(await update('Merge behind a flag', 'Merge now', 'Close it'), [1, 2, undefined], 'the new recommendation goes first');
+  // As many options as before, but another one in the place of "Close it": its question does not land under that one.
+  assert.deepEqual(await update('Merge now', 'Merge behind a flag', 'Ask the author'), [0, undefined, undefined]);
+});
+
 test('turn end: an answer written in the chat goes into the card; text before the question or after the next message does not', () => {
   const t = task();
   const a = ask(t.id);

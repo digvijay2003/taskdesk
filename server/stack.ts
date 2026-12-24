@@ -122,6 +122,20 @@ function fromInput(c: CardInput, rev = 1): StackCard {
   };
 }
 
+/** The card's questions after its options changed. A question keeps its option by index, so it moves along with the
+ *  option's label; when that option is gone or renamed, it stays on the whole card, never under another option. */
+function moveQuestions(qa: CardQuestion[], before: Option[], after: Option[]): CardQuestion[] {
+  const places = (options: Option[], label?: string) => options.flatMap((o, i) => (o.label === label ? [i] : []));
+  return qa.map(({ option, ...q }) => {
+    if (option === undefined) return q;
+    // Options with the same label keep their order; when their number changed, nobody can tell which one it was.
+    const from = places(before, before[option]?.label);
+    const to = places(after, before[option]?.label);
+    const at = from.length === to.length ? to[from.indexOf(option)] : undefined;
+    return at === undefined ? q : { ...q, option: at };
+  });
+}
+
 export type Change = {
   add?: CardInput[];
   update?: (Partial<CardInput> & { id: string; why?: string })[];
@@ -170,6 +184,7 @@ export function applyChange(stack: Stack, ch: Change, now = Date.now()): ChangeR
     // stays as it is. A new explain, context or link changes nothing the person picked on.
     const asked = u.question !== undefined || u.options !== undefined || u.items !== undefined;
     const next = fromInput(merged, asked ? c.rev + 1 : c.rev);
+    if (u.options && c.qa) c.qa = moveQuestions(c.qa, c.options, next.options);
     let state = c.state;
     let decision = c.decision;
     if (asked && (state === 'decided' || waiting(c))) {

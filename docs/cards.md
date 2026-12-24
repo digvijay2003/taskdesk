@@ -148,7 +148,9 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
 
 - **The data:** `qa: CardQuestion[]` on the `ask` and `done` events and on each stack card: `{id, q, option?, by?, at, a?,
   aAt?, media?, fromChat?}`. `option` is the index of the option or next step; none means the whole card. No `a` yet:
-  the agent has not answered.
+  the agent has not answered. When the agent changes a stack card's options, each question moves with its option (same
+  label); when that option is gone or renamed, the question and its answer show on the whole card (`applyChange` in
+  `server/stack.ts`).
 - **Asking:** "?" next to an option or a next step opens a small field under it (⌥1–9 on the web); ↵ sends, an empty ↵
   sends the default "Explain … before I decide." On a decision stack card the "?" and "Question or instructions" use the
   chat's reply box instead (see "Typing for a card" under "Decision stack"). Calls:
