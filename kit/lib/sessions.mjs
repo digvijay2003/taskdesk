@@ -52,6 +52,29 @@ function codexContext(text) {
 /** A Claude Code user line that is not the person's own words (command output, reminders, interrupt notes). */
 const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-caveat>|<system-reminder>|\[Request interrupted)/
 
+/** What Claude Code's editor extension puts in front of the person's text, as a text block of its own: the file open in
+ *  the editor, or the lines selected in it. */
+const CLAUDE_EDITOR_NOTE = /^\s*<(ide_opened_file|ide_selection)>[\s\S]*<\/\1>\s*$/
+
+/** Where the person's text starts in a message of Codex's editor extension, after its list of open files (Codex's own
+ *  USER_MESSAGE_BEGIN: it shows only what follows). */
+const CODEX_REQUEST = '## My request for Codex:'
+
+/** What the person typed in a Claude Code user message; '' for one that is not their own words. */
+function claudeWords(content) {
+  const from = Array.isArray(content) ? content.findIndex((b) => b?.type !== 'text' || !CLAUDE_EDITOR_NOTE.test(b.text)) : 0
+  const text = from < 0 ? '' : textOf(from ? content.slice(from) : content).trim()
+  return CLAUDE_NOISE.test(text) ? '' : text
+}
+
+/** What the person typed in a Codex user message; '' for one that is only context. */
+function codexWords(content) {
+  const text = textOf(content).trim()
+  if (codexContext(text)) return ''
+  const at = text.indexOf(CODEX_REQUEST)
+  return at < 0 ? text : text.slice(at + CODEX_REQUEST.length).trim()
+}
+
 /** `s` cut to `n` UTF-16 units with …, never between the two halves of an emoji: the half shows as a broken character
  *  in the list and the imported chat (inboxsync.mjs `cutText` and web/imagerefs.ts `clip` are the same rule). */
 const clip = (s, n = MAX_TEXT) => {
@@ -66,9 +89,8 @@ const MAX_HEAD = 32 * 1024 * 1024
 
 /** Whether an entry holds words the person wrote. */
 const hasWords = (e) => {
-  const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
-  const text = textOf(m?.content).trim()
-  return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
+  if (e?.type === 'user') return !e.isSidechain && !e.isMeta && !e.isCompactSummary && !!claudeWords(e.message?.content)
+  return e?.payload?.role === 'user' && !!codexWords(e.payload.content)
 }
 
 /** The first and last `n` bytes of a file as lines (a transcript can be hundreds of MB; the list needs only its
@@ -151,9 +173,8 @@ export function readClaude(lines, id) {
     if (!cwd && typeof e.cwd === 'string') cwd = e.cwd
     const at = Date.parse(e.timestamp ?? '') || 0
     if (at > last) last = at
-    const text = textOf(e.message?.content).trim()
+    const text = e.type === 'user' ? claudeWords(e.message?.content) : textOf(e.message?.content).trim()
     if (!text) continue
-    if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
     const role = e.type === 'user' ? 'user' : 'assistant'
     // One assistant answer arrives as several lines (text, tools, text): join its texts.
     const prev = messages[messages.length - 1]
@@ -232,8 +253,8 @@ export function readCodex(lines) {
     const p = e.payload
     if (e.type !== 'response_item' || p?.type !== 'message') continue
     if (p.role !== 'user' && p.role !== 'assistant') continue
-    const text = textOf(p.content).trim()
-    if (!text || (p.role === 'user' && codexContext(text))) continue
+    const text = p.role === 'user' ? codexWords(p.content) : textOf(p.content).trim()
+    if (!text) continue
     const prev = messages[messages.length - 1]
     if (p.role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
     else messages.push({ role: p.role, text, at })

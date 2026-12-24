@@ -76,6 +76,30 @@ test('Codex: only standalone empty page events are context', () => {
   assert.deepEqual(result.messages.map(m => m.text), [request, populated])
 })
 
+test('the note an editor extension puts in front of a message is not the person\'s words', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sessions-'))
+  const [claude, codex] = [path.join(home, '.claude', 'projects', '-a'), path.join(home, '.codex', 'sessions', '2026', '12', '12')]
+  for (const d of [claude, codex]) fs.mkdirSync(d, { recursive: true })
+  const at = new Date().toISOString()
+  const text = (t) => ({ type: 'text', text: t })
+  const opened = text('<ide_opened_file>The user opened the file /a/login.ts in the IDE.</ide_opened_file>')
+  const selected = text('<ide_selection>The user selected the lines 1 to 2 from /a/login.ts:\nlogin()\n</ide_selection>')
+  const image = { type: 'image', source: { data: 'x'.repeat(300_000) } }
+  const pasted = 'What does <ide_selection>x</ide_selection> mean?'
+  const claudeUser = (...content) => j({ type: 'user', entrypoint: 'claude-vscode', timestamp: at, message: { role: 'user', content } })
+  // Notes alone, with a picture, are no message, and the list reads on past them to the first words.
+  fs.writeFileSync(path.join(claude, 'aaaaaaaa-1111.jsonl'), [claudeUser(opened, image), claudeUser(selected, image, text('Fix the login page')), claudeUser(text(pasted)), claudeUser(text('Why this?'), selected), j({ type: 'assistant', message: { content: 'x'.repeat(900_000) } })].join('\n'))
+  const codexUser = (t) => j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: t }] } })
+  const files = '# Context from my IDE setup:\n\n## Active file: src/api.ts\n\n## My request for Codex:\n'
+  const agents = '# AGENTS.md instructions for /a\n\n## My request for Codex: is a heading here'
+  fs.writeFileSync(path.join(codex, 'rollout-x-cccccccc-3333.jsonl'), [j({ type: 'session_meta', payload: { id: 'cccccccc-3333', originator: 'codex_vscode' } }), ...[agents, files, `${files}Add rate limits\n`].map(codexUser)].join('\n'))
+
+  assert.deepEqual((await listSessions({ home })).map((s) => s.title).sort(), ['Add rate limits', 'Fix the login page'])
+  const texts = async (engine, id) => (await showSession(engine, id, { home })).messages.filter((m) => m.role === 'user').map((m) => m.text)
+  assert.deepEqual(await texts('claude', 'aaaaaaaa-1111'), ['Fix the login page', pasted, `Why this?\n${selected.text}`], 'only a note in front goes')
+  assert.deepEqual(await texts('codex', 'cccccccc-3333'), ['Add rate limits'])
+})
+
 test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
   assert.deepEqual(splitSteps('aöb', j([[0, 0], [2, 3]])), [{ step: 0, text: 'aö' }, { step: 2, text: 'b' }])
   assert.equal(ownAgy('You are the Dreamshift orchestrator.'), true)

@@ -15,6 +15,8 @@ Bring in sessions (`server/sessionimport.ts`, `routes/sessionimport.ts`, `GET`/`
 
 Codex session titles and imported messages skip standalone Codex Apps page events when the page ID and all other fields are null. Only a single-part selected-page event can carry the snapshot header. Keep the whole message when a request accompanies the event, even in a separate text block.
 
+The note an editor extension puts in front of the person's text is not their words, in the title, the messages, the prompt and the list's search for the first words alike (`claudeWords`, `codexWords` in `kit/lib/sessions.mjs`). Claude Code's extension writes it as text blocks of their own (`<ide_opened_file>`, `<ide_selection>`): only such blocks at the start of a message go, the same tags typed or pasted in the text stay. Codex's extension writes one text whose request follows `## My request for Codex:`; only what follows counts, as in Codex itself. A message with nothing else (a picture aside) is left out.
+
 Batches: one POST brings in at most `MAX_PICKS` (100; picks past it come back in `failed`, never dropped unanswered), so the app sends the picks in batches of `PICKS_PER_REQUEST` (`batches` in `web/sessionpick.ts`) and adds up the answers; a batch that fails after others came in counts its picks and the rest as failed with that error.
 
 See also: `first-start-tour`, `computer-channel`, `providers-engines`.
