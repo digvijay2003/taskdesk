@@ -16,7 +16,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, webglArgs, hasGpu, mockKeychainArgs, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -60,6 +60,9 @@ test('address bar: http(s) only', () => {
   assert.equal(navUrl('localhost:5173'), 'http://localhost:5173/');
   assert.equal(navUrl('[::1]:5173'), 'http://[::1]:5173/');
   assert.equal(navUrl('[::1]/a'), 'http://[::1]/a');
+  assert.equal(navUrl('localhost:3000?tab=1'), 'http://localhost:3000/?tab=1');
+  assert.equal(navUrl('localhost:5173#/x'), 'http://localhost:5173/#/x');
+  assert.equal(navUrl('[::1]:3000?tab=1'), 'http://[::1]:3000/?tab=1');
   assert.equal(navUrl('javascript:alert(1)'), null);
   assert.equal(navUrl('file:///etc/passwd'), null);
   assert.equal(navUrl('chrome://settings'), null);
@@ -70,6 +73,25 @@ test('address bar: http(s) only', () => {
   assert.match(desktopUA(150), /Chrome\/150\.0\.0\.0 Safari/);
   assert.doesNotMatch(desktopUA(150), /Headless/);
   assert.deepEqual(profileNames({ TASKDESK_BROWSER_PROFILES: 'default, Work examplecorp ../x' }), ['default', 'work', 'examplecorp']);
+});
+
+test('server browser flags: SwiftShader only on Linux without a GPU (#5328), mock Keychain only on macOS (#6292)', () => {
+  const sw = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  assert.deepEqual(webglArgs('linux', false), sw);
+  assert.deepEqual(webglArgs('linux', true), []);
+  assert.deepEqual(webglArgs('darwin', false), []);
+  const dri = fs.mkdtempSync(path.join(TMP, 'dri-'));
+  assert.equal(hasGpu(path.join(TMP, 'no-such-dir')), false);
+  assert.equal(hasGpu(dri), false);
+  fs.writeFileSync(path.join(dri, 'card0'), '');
+  assert.equal(hasGpu(dri), false);
+  fs.writeFileSync(path.join(dri, 'renderD128'), '');
+  assert.equal(hasGpu(dri), true);
+  // ServerBrowser.args() carries them on this host, as webglArgs() says.
+  const args = new ServerBrowser({ name: 'default', bin: path.join(TMP, 'no-chrome'), dir: path.join(TMP, 'args-profile') }).args();
+  for (const a of sw) assert.equal(args.includes(a), webglArgs().includes(a), a);
+  assert.equal(args.includes('--use-mock-keychain'), process.platform === 'darwin');
+  assert.equal(args.at(-1), 'about:blank');
 });
 
 const person = (id: string, admin: boolean) => ({
@@ -191,7 +213,7 @@ test('the Mac tunnel: /mac/<token> reaches the shared Chrome behind a Unix socke
   // Stand-in for the Mac: a second throwaway Chromium with a DevTools port on 127.0.0.1, put behind a Unix socket the
   // way the SSH reverse tunnel does it.
   const dir = path.join(TMP, 'mac-profile');
-  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', ...mockKeychainArgs, 'about:blank'], { stdio: 'ignore' });
   let port = 0;
   assert.ok(await until(() => {
     try {
@@ -296,7 +318,7 @@ test("the server browser: an agent can attach to no extension's worker or page, 
   const { LIVE_VIDEO_DIR } = await import('./livevideo.ts');
   const own = await m.caller();
   const { id } = await own.cdp.call<{ id: string }>('Extensions.loadUnpacked', { path: LIVE_VIDEO_DIR });
-  // One of its pages open as a tab too (only Taskdesk may open it).
+  // One of its pages open as a tab too (only Dreamshift may open it).
   const { targetId: extTab } = await own.cdp.call<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${id}/offscreen.html`, background: true });
   const ep = await startEndpoint('default', () => browser!.mux, TMP, null);
   const agent = await cdpClient(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`);
@@ -344,7 +366,7 @@ test("browser_mac: an agent in the person's Chrome opens no file: page, uploads 
   await start();
   const { LIVE_VIDEO_DIR } = await import('./livevideo.ts');
   const dir = path.join(TMP, 'mac-profile-rules');
-  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--enable-unsafe-extension-debugging', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--enable-unsafe-extension-debugging', '--no-first-run', ...mockKeychainArgs, 'about:blank'], { stdio: 'ignore' });
   let port = 0;
   assert.ok(await until(() => {
     try {
@@ -661,6 +683,187 @@ test('live view: a file input asks the viewer; the file it sends goes into the p
   assert.ok(await until(() => view.viewerCount === 0));
 });
 
+// A form with a half-written text: once typed into, the page asks before it is left ("Leave site?"). Its handler is
+// there from the start: Chrome's main process hears of a new one a moment later, and a reload right after the typing
+// would not ask. A button asks for a name (prompt) and shows the answer as the title.
+const UNSAVED = `<!doctype html><title>Form</title><body style="margin:0"><textarea id="t" style="position:absolute;left:10px;top:10px;width:300px;height:60px"></textarea><script>onbeforeunload = (e) => { if (t.value) e.preventDefault(); }</script><button id="b" style="position:absolute;left:10px;top:120px;width:120px;height:40px" onclick="document.title = 'name:' + prompt('Your name?', 'Bob')">Ask</button></body>`;
+
+async function unsavedSite(t: { after: (fn: () => void) => void }) {
+  const srv = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/next' ? '<title>Next</title>next page' : UNSAVED));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    srv.closeAllConnections();
+    srv.close();
+  });
+  return `http://127.0.0.1:${(srv.address() as { port: number }).port}/`;
+}
+
+/** Types into the form's text area through the live view (a real click and keys: the page may ask before it is left). */
+async function typeInForm(v: Awaited<ReturnType<typeof viewer>>, url: string) {
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.url === url)));
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 30 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 30 });
+  v.send({ t: 'text', text: 'half-written' });
+}
+
+/** A second CDP client on the tab with this address, to read the page as it is. */
+async function probeTab(m: CdpMux, url: string) {
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  const read = async (expression: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId, 3_000)).result.value;
+  return { read, close: () => probe.client.close() };
+}
+
+const lastState = (v: Awaited<ReturnType<typeof viewer>>) => v.got.filter((x) => x.t === 'state').at(-1);
+
+test('live view: the first viewer stays on the tab it asked for while others are open', { skip }, async () => {
+  const m = await start();
+  const probe = await m.caller();
+  for (const p of ['asked', 'other']) await probe.cdp.call('Target.createTarget', { url: pageUrl + p });
+  probe.client.close();
+  const url = `${pageUrl}asked`;
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  assert.ok(await until(() => lastState(v)?.url === url));
+  v.send({ t: 'shot' }); // answered after every step that still waits
+  assert.ok(await until(() => v.got.some((x) => x.t === 'shot')));
+  assert.deepEqual([...new Set(v.got.filter((x) => x.t === 'state' && x.url).map((x) => x.url))], [url]);
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: "Leave site?" asks the viewer; Leave opens the new address', { skip }, async (t) => {
+  await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'nav', url: `${url}next` });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'), 'the viewer is asked');
+  const d = lastState(v).dialog;
+  assert.equal(d.message, '', 'Chrome\'s own text, never a page\'s');
+  assert.equal(d.origin, new URL(url).host);
+  assert.equal(d.session, undefined, 'no CDP session goes to the viewer');
+  v.send({ t: 'dialog', id: d.id, accept: true });
+  assert.ok(await until(() => lastState(v)?.url === `${url}next`), 'the new address opens');
+  assert.equal(lastState(v).dialog, null);
+  assert.ok(!v.got.some((x) => x.t === 'error'), 'no "timed out" error');
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: Stay keeps the page and its text; the tab is not frozen', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'reload' });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'), 'Reload asks');
+  // The question holds no queue: an answer from the app comes through while the reload waits.
+  // Messages arrive in order: if the stale id were accepted, Chrome would reload and wipe the text before Stay runs.
+  v.send({ t: 'dialog', id: 'an-older-question', accept: true });
+  v.send({ t: 'dialog', id: lastState(v).dialog.id, accept: false });
+  assert.ok(await until(() => lastState(v)?.dialog === null));
+  const tab = await probeTab(m, url);
+  assert.equal(await tab.read('t.value'), 'half-written', 'the text stays');
+  tab.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: the last viewer leaving while the page asks answers Stay', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'nav', url: `${url}next` });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'));
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+  const tab = await probeTab(m, url);
+  // A page still held by its question answers nothing (Runtime.evaluate times out).
+  assert.equal(await tab.read('t.value'), 'half-written', 'the page answers again, its text kept');
+  tab.close();
+});
+
+test('live view: opening the phone layout on a page with unsaved text keeps it, nobody is asked', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  await probe.cdp.call('Page.enable', {}, sessionId);
+  const closed: boolean[] = [];
+  probe.cdp.on('event', (method: string, params: any, sid?: string) => {
+    if (method === 'Page.javascriptDialogClosed' && sid === sessionId) closed.push(params.result === true);
+  });
+  const read = async (expression: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId, 3_000)).result.value;
+  assert.ok(await until(async () => (await read('t.value')) === 'half-written'));
+  const wide = await read('innerWidth');
+  v.send({ t: 'viewport', on: true, w: 390, h: 800, dpr: 2, mobile: true });
+  assert.ok(await until(() => closed.length > 0), 'the phone-layout reload fired beforeunload and closed it');
+  assert.deepEqual(closed, [false], 'the reload got Stay');
+  assert.ok(await until(async () => (await read('innerWidth').catch(() => wide)) < wide), 'the phone layout is on, the page answers');
+  assert.equal(await read('t.value'), 'half-written', 'the text stays');
+  assert.ok(!v.got.some((x) => x.t === 'state' && x.dialog), 'nobody was asked');
+  probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: an agent at work in the tab answers the page\'s question; the viewer is not asked', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  const tab = await probeTab(m, url);
+  assert.ok(await until(async () => (await tab.read('t.value')) === 'half-written'));
+  tab.close();
+  const a = await m.caller('agent');
+  const asked: string[] = [];
+  a.cdp.on('event', (method: string, params: any) => method === 'Page.javascriptDialogOpening' && asked.push(params.type));
+  const { targetInfos } = await a.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await a.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  await a.cdp.call('Page.enable', {}, sessionId);
+  void a.cdp.call('Page.navigate', { url: `${url}next` }, sessionId).catch(() => {});
+  assert.ok(await until(() => asked.includes('beforeunload')), 'the agent hears the question');
+  assert.ok(await until(() => lastState(v)?.agent === true), 'the viewer sees the agent is at work');
+  assert.ok(!v.got.some((x) => x.t === 'state' && x.dialog), 'the viewer is not asked while the agent works');
+  v.send({ t: 'dialog', accept: false });
+  await a.cdp.call('Page.handleJavaScriptDialog', { accept: true }, sessionId);
+  assert.ok(await until(() => lastState(v)?.url === `${url}next`), 'the agent\'s answer counts, the viewer\'s is ignored');
+  a.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: a prompt asks the viewer; its answer goes into the page', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 140 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 140 });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'prompt'), 'the viewer is asked');
+  assert.equal(lastState(v).dialog.message, 'Your name?');
+  assert.equal(lastState(v).dialog.defaultPrompt, 'Bob');
+  v.send({ t: 'dialog', id: lastState(v).dialog.id, accept: true, text: 'Ada' });
+  const tab = await probeTab(m, url);
+  assert.ok(await until(async () => (await tab.read('document.title')) === 'name:Ada'));
+  tab.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
 /** Width of a JPEG from its SOF marker. */
 function jpegWidth(b64: string) {
   const b = Buffer.from(b64, 'base64');
@@ -673,9 +876,15 @@ function jpegWidth(b64: string) {
 }
 
 test('live view: a still page gets one sharp picture; a change brings quick frames, then sharp again', { skip }, async (t) => {
-  await start();
+  const m = await start();
   const view = new LiveView('default', () => browser!.mux);
   const v = await viewer(view, pageUrl);
+  // The size below restarts the screencast; Chrome refuses that while the tab still loads ("Not attached to an active
+  // page"), so it goes to the tab once it has loaded.
+  assert.ok(await until(() => lastState(v)?.url === pageUrl));
+  const tab = await probeTab(m, pageUrl);
+  assert.ok(await until(async () => (await tab.read('document.readyState').catch(() => '')) === 'complete'), 'the tab did not load');
+  tab.close();
   v.send({ t: 'size', ack: true, w: 800, h: 600, dpr: 2 });
   const acked = new Set<unknown>();
   const ack = setInterval(() => { for (const x of v.got) if (x.t === 'frame' && !acked.has(x)) { acked.add(x); v.send({ t: 'ack' }); } }, 20);
@@ -795,9 +1004,11 @@ test('isolated context: the task\'s tab there shows by its address, as pictures 
   assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'rtc-end')), `no rtc-end for a tab that cannot be video: ${JSON.stringify(v.got.slice(before).filter((x) => x.t !== 'frame'))}`);
   assert.ok(!v.got.slice(before).some((x) => x.t === 'rtc' && x.sdp), 'a video offer for another tab');
   // The pictures are of the red tab (the old code captured the active default-context tab: blue).
+  // Decoded with createImageBitmap, not Image.decode(): blue is a background tab here, and Chrome answers decode() only
+  // with the page's next drawn frame, which a background tab may never draw (Runtime.evaluate then timed out).
   const pixel = async (jpeg: string) => {
     const r = await probe.cdp.call<{ result: { value: number[] } }>('Runtime.evaluate', {
-      expression: `(async () => { const i = new Image(); i.src = 'data:image/jpeg;base64,${jpeg}'; await i.decode(); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
+      expression: `(async () => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,${jpeg}')).blob()); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
       awaitPromise: true,
       returnByValue: true,
     }, sess);
@@ -832,6 +1043,34 @@ test('live video after a service restart: a new connection to the kept Chrome st
   } finally {
     await c0.cdp.call('Target.closeTarget', { targetId }).catch(() => {});
     c0.client.close();
+  }
+});
+
+test("live video: an agent's auto-attach does not keep the extension's service worker from starting", { skip }, async () => {
+  const m = await start();
+  const { LiveVideo } = await import('./livevideo.ts');
+  const c = await m.caller();
+  const { targetId } = await c.cdp.call<{ targetId: string }>('Target.createTarget', { url: pageUrl, background: true });
+  // An agent's client (chrome-devtools-mcp, Puppeteer) auto-attaches to every new target and waits for a debugger.
+  c.cdp.on('event', (method: string, params: any) => {
+    if (method !== 'Target.attachedToTarget' || !params?.waitingForDebugger) return;
+    if (String(params.targetInfo?.url ?? '').startsWith('chrome-extension://')) {
+      // What the mux does with an agent's auto-attach to an extension target: detach it at once (and let it run).
+      void c.cdp.call('Target.detachFromTarget', { sessionId: params.sessionId }).catch(() => {});
+    } else {
+      // The agent's own client resumes the targets it manages.
+      void c.cdp.call('Runtime.runIfWaitingForDebugger', {}, params.sessionId).catch(() => {});
+    }
+  });
+  await c.cdp.call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  try {
+    // Threw "The live video extension did not load.": the paused worker never ran sw.js.
+    const lv = new LiveVideo(() => c.cdp);
+    await lv.show(targetId, pageUrl, 800, 600);
+  } finally {
+    await c.cdp.call('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+    await c.cdp.call('Target.closeTarget', { targetId }).catch(() => {});
+    c.client.close();
   }
 });
 
@@ -946,7 +1185,7 @@ test('live view touch drag: a screenshot clearing inputK mid-drag does not re-pr
         }
         return {};
       }
-      if (method === 'Runtime.evaluate' && typeof params?.expression === 'string' && params.expression.includes('window.__taskdeskT;')) {
+      if (method === 'Runtime.evaluate' && typeof params?.expression === 'string' && params.expression.includes('window.__dreamshiftT;')) {
         return { result: { value: lastProbe } };
       }
       return {};
@@ -981,6 +1220,16 @@ test('live view touch drag: a screenshot clearing inputK mid-drag does not re-pr
   assert.equal(view.touchK, null);
 });
 
+test('address bar: an error message with a colon is searched', async () => {
+  const view = new LiveView('default', () => null) as any;
+  let opened = '';
+  view.client = { closed: false };
+  view.session = 's1';
+  view.cdp = { call: async (_method: string, params: any) => { opened = params.url; return {}; } };
+  await view.input({}, { t: 'nav', url: 'TypeError: x is not a function' });
+  assert.equal(opened, 'https://duckduckgo.com/?q=TypeError%3A%20x%20is%20not%20a%20function');
+});
+
 test('live view snapshot: a pending initial snapshot does not block pointer input', async () => {
   const view = new LiveView('default', () => null) as any;
   const clicks: string[] = [];
@@ -1009,4 +1258,43 @@ test('live view snapshot: a pending initial snapshot does not block pointer inpu
   assert.deepEqual(clicks, ['mousePressed'], 'click reached the page while snapshot() was still pending');
   releaseShot();
   await snap;
+});
+
+test('live view remove: closing the last active viewer while a parked viewer remains unpauses agents and stops screencast', async () => {
+  let paused = false;
+  const mux = { get paused() { return paused; }, setPaused(on: boolean) { paused = on; }, agentActive: () => false, listClients: () => [] };
+  const calls: string[] = [];
+  const view = new LiveView('default', () => mux as any) as any;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.casting = true;
+  view.cdp = { call: async (method: string) => (calls.push(method), {}) };
+  const parked = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null, parked: true };
+  const active = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: { w: 390, h: 700, dpr: 2, mobile: true } };
+  view.viewers.add(parked);
+  view.viewers.add(active);
+  await view.input(active, { t: 'pause', on: true, task: 't1' });
+  assert.equal(paused, true);
+  await view.remove(active);
+  assert.deepEqual([paused, view.manualPause, view.takenFrom, view.casting], [false, false, null, false]);
+  assert.ok(calls.includes('Page.stopScreencast'));
+  assert.ok(!calls.includes('Page.startScreencast'));
+});
+
+test("live view: closing the watched tab shows the chat's other tab, not the newest tab of another chat", async () => {
+  const view = new LiveView('default', () => null) as any;
+  const attached: string[] = [];
+  // Chrome has no tab a2 any more (alive), so the view picks another.
+  view.cdp = { call: async (method: string, params: any) => (method === 'Target.getTargets' ? { targetInfos: [] } : method === 'Target.attachToTarget' ? (attached.push(params.targetId), { sessionId: `s-${params.targetId}` }) : {}) };
+  // Chat A's tab, then a tab chat B's agent opened, then chat A's second tab, the one shown.
+  for (const [id, task] of [['a1', 'chat-a'], ['b1', 'chat-b'], ['a2', 'chat-a']]) {
+    view.tabs.set(id, { id, url: `https://example.com/${id}`, title: id });
+    claimTab('default', id, task);
+  }
+  view.target = 'a2';
+  view.session = 's-a2';
+  view.viewers.add({ ws: { readyState: WebSocket.OPEN, bufferedAmount: 0, send: () => {} }, fit: null });
+  view.onEvent('Target.targetDestroyed', { targetId: 'a2' });
+  await view.busy;
+  assert.deepEqual(attached, ['a1']);
 });

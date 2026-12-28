@@ -2,7 +2,7 @@
 // one sample a minute for 35 days in `<data>/load/YYYY-MM-DD.jsonl` (UTC days) and reads them back as a chart and an
 // upgrade verdict (Settings › Load, `GET /api/system/history`). The rules are pure (`summarize`, `advise`) and tested;
 // the sampler only adds the numbers of the moment. `TASKDESK_LOAD_HISTORY=off` turns the sampler off.
-// Server mode also keeps each person's paired computer (the numbers its Taskdesk sends every minute over the computer
+// Server mode also keeps each person's paired computer (the numbers its Dreamshift sends every minute over the computer
 // channel) in `<data>/load/computer/<person>/`, so Settings › Load shows how busy the computer is that tasks move to.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -94,11 +94,11 @@ export function advise(st: LoadStats, samples: LoadSample[]): LoadAdvice {
     // Demand in cores: the busy share of the cores, or the run queue when it is longer (the CPU was the limit).
     const demand = percentile(samples.map((s) => Math.max((s.cpu / 100) * s.cores, s.cpuOnly ? 0 : s.load)), 95);
     const want = Math.ceil(demand / 0.7);
-    suggest.cores = Math.max(st.cores + 2, Math.min(st.cores * 2, want + (want % 2)));
+    suggest.cores = Math.min(st.cores * 2, Math.max(st.cores + 2, want + (want % 2)));
   }
   if (memLevel === 'upgrade' && st.memGb) {
     const usedGb = percentile(samples.map((s) => (s.mem / 100) * s.memGb), 95);
-    suggest.memGb = Math.max(st.memGb + 4, Math.min(st.memGb * 2, Math.ceil(usedGb / 0.75 / 4) * 4));
+    suggest.memGb = Math.min(st.memGb * 2, Math.max(st.memGb + 4, Math.ceil(usedGb / 0.75 / 4) * 4));
   }
   if (diskLevel === 'upgrade') suggest.disk = true;
   return { verdict, reasons, suggest };
@@ -175,7 +175,7 @@ export const computerDir = (person: string | null, dir = DIR) => path.join(dir, 
 export type ComputerStats = { cpuPct?: number; load?: number; cpus?: number; memTotalMb?: number; memAvailableMb?: number; diskFree?: number; diskTotal?: number };
 
 /** A computer's minute from its stats; null before it sent any. CPU is the computer's own number (else its load per
- *  core), memory from what it has free; it has no PSI. `tasks`: Taskdesk tasks working there. */
+ *  core), memory from what it has free; it has no PSI. `tasks`: Dreamshift tasks working there. */
 export function computerSample(i: ComputerStats, tasks: number, at = Date.now()): LoadSample | null {
   if (!i.cpus || !i.memTotalMb) return null;
   const load = i.load ?? 0;

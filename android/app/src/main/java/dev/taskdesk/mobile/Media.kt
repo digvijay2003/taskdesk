@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ChatEvent
 
-/** Images and videos in the chat, like `Media` in ios/Taskdesk/TaskDetailView.swift. Pure, tested. */
+/** Images and videos in the chat, like `Media` in ios/Dreamshift/TaskDetailView.swift. Pure, tested. */
 object Media {
     private val EXTS = setOf("mp4", "webm", "mov", "png", "jpg", "jpeg", "gif", "webp")
     private val IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp")
@@ -45,6 +45,21 @@ object Attachments {
         return "$text$lead[image #$n] "
     }
 
+    /** The text without its "[image #n]" labels (images show as tiles, not in the text), spaces and empty lines
+     *  tidied (web/imagerefs.ts `stripRefs`). */
+    fun stripRefs(text: String): String =
+        text.split("\n")
+            .mapNotNull { line ->
+                if (!ANY_REF.containsMatchIn(line)) return@mapNotNull line
+                line.replace(Regex("""[ \t]*\[image[ \u00A0]#\d+][ \t]*"""), " ")
+                    .replace(Regex(""" +([.,;:!?])"""), "$1")
+                    .trim()
+                    .ifEmpty { null }
+            }
+            .joinToString("\n")
+            .trim()
+    private val ANY_REF = Regex("""\[image[ \u00A0]#\d+]""")
+
     /** Removes `[image #n]` and renumbers later `[image #k]` labels down by one. */
     fun dropRef(text: String, n: Int): String {
         val stripped = text.replace(Regex("""\[image[ \u00A0]#$n\] ?"""), "")
@@ -71,6 +86,19 @@ object Attachments {
         }.toMap()
     }
     private val NUMBERED = Regex("""^(.*\S)\s+\(image #(\d+)\)$""")
+
+    /**
+     * A message on its way back into the reply box, behind `taken` pictures already there: its text and its file paths.
+     * Its "[image #n]" labels get the number each picture now has in the box, as `compose` will number them.
+     */
+    fun restore(message: String, taken: Int = 0): Pair<String, List<String>> {
+        val (body, paths) = split(message)
+        val numbers = imageRefs(message).entries.associate { (n, path) -> path to n }
+        var n = taken
+        val renumbered = paths.filter(Media::isImage).mapNotNull { path -> (++n).let { now -> numbers[path]?.let { it to now } } }.toMap()
+        val text = REF.replace(body) { m -> renumbered[m.groupValues[1].toInt()]?.let { "[image #$it]" } ?: m.value }
+        return text to paths
+    }
 
     /** The text split around "[image #n]" labels: each part is its text and, for a label, its number (web refParts). */
     fun refParts(body: String): List<Pair<String, Int?>> {

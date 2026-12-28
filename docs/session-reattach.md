@@ -45,7 +45,7 @@ too, so their turns outlive a restart the same way; what differs is the protocol
   id) open until the client answers them. A turn can be let go once its `session/prompt` is out: the snapshot keeps the
   session id, the prompt's request id, the next id and the text not in the chat yet. `agyReattach` attaches from the
   offset, replays the agent's open requests and waits for the answer to the same prompt (`Acp.adopt`).
-- **Taskdesk's MCP endpoint.** Both reach the taskdesk tools and the chat's connectors over HTTP (`/mcp/<task>`), with
+- **Dreamshift's MCP endpoint.** Both reach the taskdesk tools and the chat's connectors over HTTP (`/mcp/<task>`), with
   the chat's token. The token lives only in memory, so the snapshot keeps it (`Task.relay.token`) and `recover()` puts it
   back (`restoreMcpToken`); the reattach registers the connectors again. agy's stdio bridge tries a call again for up to
   60 s when the connection is refused or the answer is 404/502/503, so a tool call during the restart waits for the new

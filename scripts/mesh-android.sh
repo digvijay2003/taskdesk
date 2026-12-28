@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Taskdesk network for the Android app (docs/mesh.md, "The client contract"): builds the gomobile package
+# The Dreamshift network for the Android app (docs/mesh.md, "The client contract"): builds the gomobile package
 # mesh/mobile into android/app/build/mesh/taskdesk-net.aar (not in git), which the app links (MeshNode.kt). Go and
 # gomobile come from scripts/mesh-go.sh: the exact Go of mesh/go.mod checked by SHA-256, gomobile and gobind at the
 # tool versions of mesh/go.mod, so nothing outside the lockfile is fetched.

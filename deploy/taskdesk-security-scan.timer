@@ -1,0 +1,13 @@
+# Starts deploy/taskdesk-security-scan.service every hour (a random minute per server). Installed by
+# scripts/install-server.sh.
+[Unit]
+Description=Taskdesk Server Security scan every hour
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

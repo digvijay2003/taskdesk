@@ -2,7 +2,7 @@
 // kinds, the ACP agents behind "Show more", a search over all), the steps each one has (Provider → Name → Settings →
 // Sign in; Claude skips to its sign-in, kinds without settings skip Settings), the settings schema per kind, the
 // body the add call sends, and which sign-in methods a client can use. The flow follows T3 Code's
-// AddProviderInstanceDialog (MIT, github.com/pingdotgg/t3code); the look is Taskdesk's.
+// AddProviderInstanceDialog (MIT, github.com/pingdotgg/t3code); the look is Dreamshift's.
 import { rankBy, terms } from './search.ts';
 import type { CatalogEntry, LoginMethod, ProviderKind, ProviderStatus } from './api.ts';
 

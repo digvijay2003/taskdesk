@@ -3,7 +3,7 @@
 # secret scanning with push protection, Dependabot alerts and fixes, and branch protection on master
 # (CI must pass, no force pushes). Run it once right after the repository becomes public. Needs `gh` with admin rights.
 set -euo pipefail
-REPO="${1:-taskdeskdev/taskdesk}"
+REPO="${1:-dreamshiftdev/dreamshift}"
 R="repos/$REPO"
 
 gh api -X PUT "$R/private-vulnerability-reporting" >/dev/null && echo "✓ private vulnerability reporting"

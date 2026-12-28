@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
-import { headline, noMarks } from "./headline.ts";
+import { noMarks, plainLines } from "./headline.ts";
 
-test("a name with underscores keeps them", () => {
-  assert.equal(headline("Fixed the `parse_date` helper in date_utils.ts. 3 tests fixed."), "Fixed the parse_date helper in date_utils.ts.");
-  assert.equal(noMarks("Set MAX_RETRIES and __init__ in my_config.py"), "Set MAX_RETRIES and init in my_config.py");
-  assert.equal(noMarks("snake_case_name and class_"), "snake_case_name and class_");
+const cases = JSON.parse(fs.readFileSync(new URL("./headline.cases.json", import.meta.url), "utf8")) as { noMarks: { name: string; text: string; want: string }[] };
+
+test("noMarks: every case of headline.cases.json (the iPhone and Android run them too)", () => {
+  for (const c of cases.noMarks) assert.equal(noMarks(c.text), c.want, c.name);
 });
 
-test("emphasis marks still go", () => {
-  assert.equal(noMarks("_Done_, **all** tests __pass__ with `pnpm test`"), "Done, all tests pass with pnpm test");
-  assert.equal(headline("## **Fixed** the [login page](https://example.com/x). More."), "Fixed the login page.");
-  assert.equal(headline("\n\n> _Shipped_ it!"), "Shipped it!");
+test("plainLines: each line with text, plain; empty lines and bare marks go", () => {
+  assert.deepEqual(plainLines("## Ship **it**\n\n> in #4512\n#\n"), ["Ship it", "in #4512"]);
+  assert.deepEqual(plainLines(""), []);
 });

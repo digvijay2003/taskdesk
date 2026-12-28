@@ -1,5 +1,6 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
+import { useCodexSignIn } from './CodexSignIn.tsx';
 import { ariaKeys, keyText, modKey } from './keys.ts';
 import { paletteKeys } from './keymap.ts';
 import { fold, rankBy } from './search.ts';
@@ -17,6 +18,7 @@ import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModel
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
+import { agoText, resetDay } from './ago.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -29,7 +31,7 @@ import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay } from './typing.ts';
+import { inOverlay, escUsed } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -63,10 +65,10 @@ export function resetText(ms: number | null): string {
     const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
     return t('resets in {time} · {at}', { time: minutesText(mins), at });
   }
-  return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
+  return t('resets {when}', { when: resetDay(ms, Date.now()) });
 }
 
-/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00". */
+/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00" or "resets 1 Jan". */
 export function resetShort(ms: number | null): string {
   if (!ms) return '';
   const mins = Math.round((ms - Date.now()) / 60_000);
@@ -178,11 +180,6 @@ function UsageTime({ at }: { at: number }) {
   return <span className="ubar-reset usage-checked">{tr('checked {when}', { when })}</span>;
 }
 
-const minutesAgo = (at: number) => {
-  const m = Math.round((Date.now() - at) / 60_000);
-  // Hours rounded before the comparison: "2 days ago", never "48 h ago".
-  return m < 1 ? t('just now') : m < 60 ? t('{n} min ago', { n: m }) : Math.round(m / 60) < 48 ? t('{n} h ago', { n: Math.round(m / 60) }) : t('{n} days ago', { n: Math.round(m / 1440) });
-};
 
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
   { kind: 'openrouter', label: 'OpenRouter', hint: 'Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.', key: 'OPENROUTER_API_KEY' }, // i18n-ignore: tr() at render
@@ -435,8 +432,16 @@ export function AccountSwitch({
     onSwitched(tr('{name} connected.', { name: provider.email ?? provider.name }));
     load();
   });
+  const codexLogin = useCodexSignIn(
+    (provider) => {
+      onSwitched(tr('{name} connected.', { name: provider.email ?? provider.name }));
+      load();
+    },
+    (p) => openTerminal(tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id, 'device')),
+  );
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
     if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
+    if (what === 'login' && p.kind === 'codex') return void codexLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
       setKeyFor(p);
       setKeyValue('');
@@ -545,7 +550,7 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (googleLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -582,6 +587,7 @@ export function AccountSwitch({
   });
 
   if (googleLogin.dialog) return googleLogin.dialog;
+  if (codexLogin.dialog) return codexLogin.dialog;
   if (adding)
     return (
       <ProviderWizard
@@ -658,7 +664,7 @@ export function AccountSwitch({
                 {busy === a.email && <Badge><Shimmer>{tr('Switching…')}</Shimmer></Badge>}
               </>
             }
-            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: minutesAgo(a.usage.at) }) : undefined}
+            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: agoText(a.usage.at, Date.now()) }) : undefined}
             sub={[a.org, a.plan, a.token ? tr('added in the app, for chats only') : ''].filter(Boolean).join(' · ')}
             note={
               a.usage
@@ -701,8 +707,7 @@ export function AccountSwitch({
             onChange={(e) => setNewEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
+                escUsed(e);
                 setNewEmail(null);
               }
             }}
@@ -715,7 +720,8 @@ export function AccountSwitch({
           </Button>
         </form>
       )}
-      {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
+      {/* Only once the other providers are known: while they load, `others` is empty and the hint would flash. */}
+      {!providersOnly && accounts && accounts.length === 1 && !providersLoading && others.length === 0 && (
         <p className="acct-note">
           {tr('Several Claude accounts')}
           <InfoTip>
@@ -925,7 +931,7 @@ export function AccountSwitch({
             onChange={(e) => setKeyValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), saveKey());
-              else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              else if (e.key === 'Escape') (escUsed(e), setKeyFor(null));
             }}
             placeholder={tr('Your {name} key ({key})', { name: keyFor.name, key: keyFor.key ?? '' })}
             autoComplete="off"
@@ -940,7 +946,7 @@ export function AccountSwitch({
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
+      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Dreamshift moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <span className="acct-opt">
@@ -1063,7 +1069,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(listRef.current) || e.isComposing || e.defaultPrevented) return;
+      if (keyAway(listRef.current) || e.defaultPrevented) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
@@ -1197,6 +1203,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
+        escUsed(e);
         if (custom) setCustom('');
         else onClose();
       } else if (e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j')) || (e.key === 'Tab' && !e.shiftKey))

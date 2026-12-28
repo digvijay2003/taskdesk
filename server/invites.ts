@@ -1,5 +1,5 @@
 // The people an admin added in Settings › Team who have not joined yet (addperson.ts, routes/peopleadmin.ts): the row
-// shows "Invited" and, on a Taskdesk network server, the invite link with its time left until they join. A person joins
+// shows "Invited" and, on a Dreamshift network server, the invite link with its time left until they join. A person joins
 // with their first sign-in (an app window of theirs connects, index.ts) or their first device on the network (the
 // Team page looks). People added before this list existed, or by hand with add-person.sh, are never on it: they count
 // as joined.
@@ -19,7 +19,7 @@ export type Invited = {
   at: number;
   /** The add request (addperson.ts writeRequest): its status names it. */
   rid?: string;
-  /** The newest invite link and when it ends, ms (Taskdesk network only). */
+  /** The newest invite link and when it ends, ms (Dreamshift network only). */
   code?: string;
   expires?: number;
 };

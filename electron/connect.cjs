@@ -1,4 +1,4 @@
-// The Mac app's connection to the Taskdesk service: retry timing, why it failed, and the page shown meanwhile.
+// The Mac app's connection to the Dreamshift service: retry timing, why it failed, and the page shown meanwhile.
 // Pure functions (no Electron), tested in connect.test.cjs. Texts in the person's language (i18n.cjs).
 const { t: L, esc, getLang } = require('./i18n.cjs');
 
@@ -14,7 +14,7 @@ const SETUP_URL = 'taskdesk-setup://open';
  *  main.cjs opens the demo (web/demo.html: the app with sample tasks, answered in the page) and goes back from it. */
 const DEMO_URL = 'taskdesk-demo://open';
 const DEMO_LEAVE_URL = 'taskdesk-demo://leave';
-/** The start page's "Taskdesk Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
+/** The start page's "Dreamshift Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
 const { OPEN_URL: CLOUD_URL } = require('./cloudpage.cjs');
 
 /**
@@ -65,34 +65,38 @@ function isLocal(url) {
  */
 function reasonOf({ url, online, status = null, mesh = false }) {
   if (status) return { kind: 'error', status };
-  // A server on the Taskdesk network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
+  // A server on the Dreamshift network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
   if (isLocal(url) && !mesh) return { kind: 'starting' };
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
 
 const TEXT = {
-  connecting: { title: 'Connecting to Taskdesk…', body: '' },
-  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
+  connecting: { title: 'Connecting to Dreamshift', body: '' },
+  starting: { title: 'Starting Dreamshift…', body: 'The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.' },
   // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
   // the invite link the server's setup ended with (docs/deploy.md): the app joins only with a taskdesk://join code.
   // A server address saved before (no `mesh` entry) that does not answer offers the same field (`change`).
   noservice: {
-    title: 'Connect to your Taskdesk server',
-    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
+    title: 'Connect to your Dreamshift server',
+    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Add › Add computer on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
-  // A server on the Taskdesk network (docs/mesh.md): the app's own helper connects.
+  // A server on the Dreamshift network (docs/mesh.md): the app's own helper connects.
   meshdown: {
-    title: 'Can’t reach the Taskdesk server',
-    body: 'Your network is on, but the server does not answer over the Taskdesk network. Your chats keep running on the server.',
+    title: 'Can’t reach the Dreamshift server',
+    body: 'Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.',
   },
-  joining: { title: 'Connecting to the Taskdesk network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
-  offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your chats keep running on the server.' },
+  removed: {
+    title: 'This computer was removed from the Dreamshift network',
+    body: 'Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.',
+  },
+  joining: { title: 'Connecting to the Dreamshift network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
+  offline: { title: 'You are offline', body: 'Dreamshift connects again by itself when your network is back. Your chats keep running on the server.' },
   unreachable: {
-    title: 'Can’t reach the Taskdesk server',
+    title: 'Can’t reach the Dreamshift server',
     body: 'Your network is on, but the server does not answer. Your chats keep running on the server.',
   },
-  error: { title: 'The Taskdesk server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
+  error: { title: 'The Dreamshift server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
 };
 
 function textOf(state) {
@@ -118,17 +122,17 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
   // error words, no Retry and no server offer yet; only when it takes longer the help and the second choice show.
   const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
   // It says what runs: on a new computer the first start of the service takes longer (#1284).
-  if (calm) body = L('The Taskdesk service on this computer is starting. The first start can take up to a minute.');
+  if (calm) body = L('The Dreamshift service on this computer is starting. The first start can take up to a minute.');
   // The check names the exact cause (no internet, DNS, refused, a firewall, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
-    body = `${net.hint} ${L('Taskdesk connects again by itself. Your chats keep running on the server.')}`;
+    body = `${net.hint} ${L('Dreamshift connects again by itself. Your chats keep running on the server.')}`;
   }
   let host = url;
   try {
     host = new URL(url).host;
   } catch {}
-  // On the Taskdesk network the page names the server, not the proxy's address on this computer.
+  // On the Dreamshift network the page names the server, not the proxy's address on this computer.
   if (mesh) host = String(mesh.target || '').replace(/:80$/, '');
   return {
     kind: reason.kind,
@@ -139,9 +143,9 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
     mac,
     // The field for the invite link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
-    // Server › Add Server… (or the welcome tour's "Taskdesk is already on it", both call changeServer), or opened an invite link.
+    // Server › Add Server… (or the welcome tour's "Dreamshift is already on it", both call changeServer), or opened an invite link.
     // Otherwise the app shows its own local service.
-    ask: ask ?? ((!mac && !selfService) || changing),
+    ask: ask ?? ((!mac && !selfService) || changing || reason.kind === 'removed'),
     // Add Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
@@ -167,7 +171,7 @@ function offlinePage(state) {
     works: L('works'), fails: L('fails'), skip: L('not checked'), starting: L('Starting…'), connecting: L('Connecting…'),
     again: L('Trying again in {n} s'), attempt: L('attempt {n}'),
   }).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Taskdesk</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Dreamshift</title><style>
   :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
   @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
@@ -184,21 +188,31 @@ function offlinePage(state) {
      left an empty window whenever the next frames came late (#1284). It only settles into place. */
   .card { width:min(420px,86vw); text-align:center; animation:in .35s ease-out }
   @keyframes in { from { transform:translateY(6px) } to { transform:none } }
-  .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
-  .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor; transition:background .3s }
-  .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }
-  .orb .ring:nth-child(2) { animation-delay:.8s } .orb .ring:nth-child(3) { animation-delay:1.6s }
-  @keyframes ring { 0% { inset:30px; opacity:.55 } 100% { inset:0; opacity:0 } }
-  .orb svg { position:absolute; inset:0; margin:auto; width:20px; height:20px; color:var(--bg) }
-  body[data-kind=offline] .orb, body[data-kind=unreachable] .orb { color:var(--muted) }
-  body[data-kind=error] .orb { color:var(--bad) }
-  body[data-kind=offline] .ring { animation-duration:3.6s }
+  /* Eclipse Rising (same parts as web/css/eclipse.css): the real Dreamshift icon wakes up (the planet rises, the light and
+     the rim open), then four squircle waves leave it. Offline, unreachable and error: the finished icon, no waves. */
+  .eclipse { position:relative; width:72px; height:72px; margin:0 auto 72px }
+  .eclipse > * { position:absolute }
+  .eclipse svg { inset:0; width:100%; height:100%; overflow:visible; z-index:2 }
+  .eclipse .pl { transform:translate(-30px,62px); animation:ec-rise 2.8s cubic-bezier(.16,1,.3,1) forwards }
+  .eclipse .lt { opacity:0; animation:ec-show 2.6s .5s ease-out forwards } .eclipse .rm { opacity:0; animation:ec-show 2.6s 1.1s ease-out forwards }
+  .eclipse .glow { inset:-25%; border-radius:40%; background:radial-gradient(circle, rgba(245,110,30,.34), rgba(245,110,30,0) 65%); filter:blur(14px); opacity:0; animation:ec-show 2.4s 1s ease-out forwards, ec-dim 4s 3.4s ease-in-out infinite alternate }
+  .eclipse .wave { inset:0; border-radius:22.5%; border:2px solid rgba(245,110,30,.8); background:rgba(245,110,30,.07); opacity:0; z-index:1; animation:ec-wave 3.2s cubic-bezier(.2,.6,.3,1) infinite backwards }
+  .eclipse .wave:nth-of-type(2) { animation-delay:2.6s } .eclipse .wave:nth-of-type(3) { animation-delay:3.4s } .eclipse .wave:nth-of-type(4) { animation-delay:4.2s } .eclipse .wave:nth-of-type(5) { animation-delay:5s }
+  body[data-kind=offline] .eclipse .wave, body[data-kind=unreachable] .eclipse .wave, body[data-kind=error] .eclipse .wave,
+  body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { display:none }
+  body[data-kind=offline] .eclipse .pl, body[data-kind=unreachable] .eclipse .pl, body[data-kind=error] .eclipse .pl { animation:none; transform:none }
+  body[data-kind=offline] .eclipse .lt, body[data-kind=unreachable] .eclipse .lt, body[data-kind=error] .eclipse .lt,
+  body[data-kind=offline] .eclipse .rm, body[data-kind=unreachable] .eclipse .rm, body[data-kind=error] .eclipse .rm { animation:none; opacity:1 }
+  @keyframes ec-rise { to { transform:translate(0,0) } }
+  @keyframes ec-show { to { opacity:1 } }
+  @keyframes ec-dim { from { opacity:1 } to { opacity:.55 } }
+  @keyframes ec-wave { 0% { opacity:.85; transform:scale(1) } 100% { opacity:0; transform:scale(2.7) } }
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
-  /* Waiting text shimmers, as everywhere in Taskdesk (docs/ui.md, "Loading and motion"): no spinner. */
-  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
-  @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
+  /* Waiting text shimmers in pace with the icon's 3.2 s wave pulse (docs/ui.md, "Loading and motion"): no spinner. */
+  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 28%, color-mix(in srgb, currentColor 48%, transparent) 50%, currentColor 72%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 3.2s ease-in-out infinite }
+  @keyframes shim { from { background-position:120% 0 } to { background-position:-60% 0 } }
   button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
   button:hover { opacity:.88 } button:active { transform:scale(.98) }
   button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
@@ -213,25 +227,25 @@ function offlinePage(state) {
   form button { margin-top:0 }
   .alt { margin-top:18px; font-size:12.5px }
   button.alt-btn { margin-top:8px; background:transparent; color:var(--ink); border:1px solid var(--line) }
-  body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
-  body[data-kind=connecting] form,
-  body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
-  @media (prefers-reduced-motion: reduce) { .ring, .shim { animation:none !important } .shim { -webkit-text-fill-color:currentColor; background:none } }
+  body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=removed] #r, body[data-kind=removed] .next, body[data-kind=joining] #r { display:none }
+  body[data-kind=connecting] .next, body[data-kind=connecting] form,
+  body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { display:none }
+  @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow, .shim { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } .shim { -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
-  <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
+  <div class="eclipse" aria-hidden="true"><div class="glow"></div><svg viewBox="0 0 100 100"><defs><clipPath id="sq"><rect width="100" height="100" rx="22.5"/></clipPath><radialGradient id="bg" cx="68%" cy="28%" r="92%"><stop offset="0" stop-color="#FFF5C4"/><stop offset=".18" stop-color="#FFC24D"/><stop offset=".44" stop-color="#F56E1E"/><stop offset=".74" stop-color="#BA3410"/><stop offset="1" stop-color="#4A1109"/></radialGradient><radialGradient id="sn" cx="70%" cy="27%" r="42%"><stop offset="0" stop-color="#fff"/><stop offset=".28" stop-color="#FFE68C" stop-opacity=".96"/><stop offset=".62" stop-color="#FF8424" stop-opacity=".52"/><stop offset="1" stop-color="#F56E1E" stop-opacity="0"/></radialGradient><radialGradient id="pn" cx="34%" cy="66%" r="76%"><stop offset="0" stop-color="#171A29"/><stop offset=".46" stop-color="#090B12"/><stop offset=".82" stop-color="#04050A"/><stop offset="1" stop-color="#020205"/></radialGradient><radialGradient id="bl" cx="76%" cy="24%" r="40%"><stop offset="0" stop-color="#FFAE42" stop-opacity=".26"/><stop offset=".45" stop-color="#D94C18" stop-opacity=".1"/><stop offset="1" stop-color="#020205" stop-opacity="0"/></radialGradient><linearGradient id="rm" x1="18" y1="82" x2="84" y2="16" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5C2012" stop-opacity=".55"/><stop offset=".4" stop-color="#D9541A" stop-opacity=".82"/><stop offset=".72" stop-color="#FFA436"/><stop offset=".92" stop-color="#FFE89E"/><stop offset="1" stop-color="#fff"/></linearGradient><clipPath id="pc"><circle cx="48" cy="52" r="35"/></clipPath><filter id="bf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.2"/></filter></defs><g clip-path="url(#sq)"><rect width="100" height="100" fill="url(#bg)"/><g transform="translate(-33 5) scale(1.38)"><circle class="lt" cx="68" cy="29" r="32" fill="url(#sn)" filter="url(#bf)"/><circle class="lt" cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" stroke-width="3.6" opacity=".68" filter="url(#bf)"/><g class="pl"><g clip-path="url(#pc)"><circle cx="48" cy="52" r="35" fill="url(#pn)"/><circle cx="48" cy="52" r="35" fill="url(#bl)"/></g><circle class="rm" cx="48" cy="52" r="34.6" fill="none" stroke="url(#rm)" stroke-width="1.8"/></g></g></g><rect x=".5" y=".5" width="99" height="99" rx="22" fill="none" stroke="rgba(255,255,255,.16)" stroke-width=".9"/></svg><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="wave"></div></div>
   <h1 id="t"></h1><p id="b"></p>
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Taskdesk server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Dreamshift server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
-  <div id="cl" hidden><p class="alt">${h('Or let Taskdesk run the server for you, with a Taskdesk Cloud plan.')}</p><button id="clb" type="button" class="alt-btn" title="${h('Sign in to Taskdesk Cloud, the hosted version, and connect to the server it runs for you (C)')}">${h('Taskdesk Cloud (hosted)')}<kbd>C</kbd></button></div>
-  <div id="dm" hidden><p class="alt">${h('Just looking? Try Taskdesk with sample chats first, no server needed.')}</p><button id="dmb" type="button" class="alt-btn" title="${h('Try Taskdesk with sample chats. Nothing leaves this computer (D)')}">${h('Try the demo')}<kbd>D</kbd></button></div>
+  <div id="cl" hidden><p class="alt">${h('Or let Dreamshift run the server for you, with a Dreamshift Cloud plan.')}</p><button id="clb" type="button" class="alt-btn" title="${h('Sign in to Dreamshift Cloud, the hosted version, and connect to the server it runs for you (C)')}">${h('Dreamshift Cloud (hosted)')}<kbd>C</kbd></button></div>
+  <div id="dm" hidden><p class="alt">${h('Just looking? Try Dreamshift with sample chats first, no server needed.')}</p><button id="dmb" type="button" class="alt-btn" title="${h('Try Dreamshift with sample chats. Nothing leaves this computer (D)')}">${h('Try the demo')}<kbd>D</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server with its invite link or address')}">${h('Change server')}<kbd>S</kbd></button></div>
-  <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
+  <div id="s2" hidden><p class="alt">${h('Dreamshift runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>${h('Still stuck?')}</summary>${h('Restart the service in Terminal:')}<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -242,7 +256,10 @@ function offlinePage(state) {
   function retry() { if (retrying) return; retrying = true; render(); location.href = ${JSON.stringify(RETRY_URL)}; }
   function render() {
     document.body.dataset.kind = s.kind;
-    $('t').textContent = s.title; $('b').textContent = s.body; $('b').hidden = !s.body;
+    if ($('t').textContent !== s.title) $('t').textContent = s.title;
+    $('t').classList.toggle('shim', s.kind === 'connecting');
+    if ($('b').textContent !== s.body) $('b').textContent = s.body;
+    $('b').hidden = !s.body;
     $('h').textContent = s.local ? '' : s.host;
     $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
     $('f').hidden = !s.ask;
@@ -258,11 +275,20 @@ function offlinePage(state) {
     for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? W.works : c.state === 'fail' ? W.fails : W.skip); $('k').append(e); }
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('r').hidden = !!s.calm;
-    $('n').innerHTML = '';
-    if (s.calm || retrying || s.kind === 'connecting' || !s.nextAt || left === 0) {
-      const sp = document.createElement('span'); sp.className = 'shim'; sp.textContent = s.calm ? W.starting : W.connecting;
-      $('n').append(sp);
-    } else $('n').textContent = W.again.replace('{n}', left) + (s.attempt > 1 ? ' · ' + W.attempt.replace('{n}', s.attempt) : '');
+    $('n').hidden = s.kind === 'connecting';
+    if (s.kind === 'connecting') {
+      if ($('n').firstChild) $('n').innerHTML = '';
+    } else if (s.calm || retrying || !s.nextAt || left === 0) {
+      const label = s.calm ? W.starting : W.connecting;
+      if (!$('n').firstElementChild || $('n').firstElementChild.textContent !== label) {
+        $('n').innerHTML = '';
+        const sp = document.createElement('span'); sp.className = 'shim'; sp.textContent = label;
+        $('n').append(sp);
+      }
+    } else {
+      const txt = W.again.replace('{n}', left) + (s.attempt > 1 ? ' · ' + W.attempt.replace('{n}', s.attempt) : '');
+      if ($('n').firstElementChild || $('n').textContent !== txt) $('n').textContent = txt;
+    }
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;
@@ -295,7 +321,7 @@ function mayRetry({ loading, waiting, changing }) {
 
 // A blank window at start (no internet yet, a network that is still coming up): three ways the window could stay an
 // empty page instead of saying what is wrong. Each one now ends on the start page above, which retries by itself.
-/** The Taskdesk network's helper waits up to a minute for its control server; the window waits this long for it. */
+/** The Dreamshift network's helper waits up to a minute for its control server; the window waits this long for it. */
 const MESH_WAIT_MS = 10_000;
 /** How long one load of the server's page may take before the start page shows again: 10 s at first (a hang must
  *  not leave an empty window), longer on later tries so a slow but working line still gets the whole page in. */
@@ -323,7 +349,7 @@ function afterLoad({ drawn = 0, live = false, elapsed = 0 } = {}) {
 }
 
 /** Whether a failed load runs the network check (netcheck.cjs) so the page can say which side is down. A gateway
- *  error of the Taskdesk network's own proxy (502–504) means the server did not answer through it, not that it broke. */
+ *  error of the Dreamshift network's own proxy (502–504) means the server did not answer through it, not that it broke. */
 function wantsNetCheck(reason, mesh = false) {
   if (reason.kind === 'unreachable' || reason.kind === 'offline') return true;
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));

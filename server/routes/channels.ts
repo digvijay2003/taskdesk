@@ -8,7 +8,7 @@
 // can do). Reading the state is fine for their agent too.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 
 /** One messenger's API (each adapter fills it). */
 export type ChannelApi = {
@@ -23,7 +23,15 @@ export type ChannelApi = {
 const apis = new Map<string, ChannelApi>();
 export const addChannelApi = (id: string, a: ChannelApi) => void apis.set(id, a);
 
-const agentAsks = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
+/** Every messenger's state besides WhatsApp, as `GET /api/channels/<id>` gives it (the setup checklist reads them). */
+export function channelStates(person: string | null): { id: string; available: boolean; linked: boolean; allowed: number; connected: boolean }[] {
+  return [...apis].map(([id, a]) => {
+    if (!a.available()) return { id, available: false, linked: false, allowed: 0, connected: false };
+    const s = (a.status(person) ?? {}) as { linked?: boolean; allow?: unknown[]; state?: string };
+    return { id, available: true, linked: !!s.linked, allowed: Array.isArray(s.allow) ? s.allow.length : 0, connected: s.state === 'connected' };
+  });
+}
+
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -38,7 +46,7 @@ export function register(router: Router) {
       if (parts.length === 3 && method === 'GET') return json(res, 200, a.status(person));
       if (parts.length === 4 && method === 'POST') {
         const body = await readBody(req);
-        if (['setup', 'link', 'allow', 'unlink'].includes(parts[3]) && agentAsks(ctx)) return json(res, 403, { error: 'Only the person can do this, in Settings › Messenger apps.' });
+        if (['setup', 'link', 'allow', 'unlink'].includes(parts[3]) && byAgent(ctx)) return json(res, 403, { error: 'Only the person can do this, in Settings › Messenger apps.' });
         if (parts[3] === 'setup') return json(res, 200, await a.setup(person, body));
         if (parts[3] === 'link') return json(res, 200, a.link(person));
         if (parts[3] === 'allow') return json(res, 200, a.allow(person, body.ids));

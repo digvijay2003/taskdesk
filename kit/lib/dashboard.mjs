@@ -14,10 +14,18 @@ const INDEX = path.join(KIT, 'coordinator', 'dashboard', 'index.html')
 const CACHE_MS = 60_000
 const gh = {} // repo → { at, data, busy }
 
+/** The last line of a failed command's answer, at most 200 characters, never half an emoji (a cut inside one goes
+ *  one character earlier). */
+export const errorLine = (errOut, message) => {
+  const line = String(errOut || message || '').trim().split('\n').at(-1) ?? ''
+  if (line.length <= 200) return line
+  const c = line.charCodeAt(199)
+  return line.slice(0, c >= 0xd800 && c <= 0xdbff ? 199 : 200)
+}
 const ghJson = args =>
   new Promise(resolve =>
     execFile('gh', args, { timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } }, (err, out, errOut) => {
-      if (err) return resolve({ error: (errOut || err.message).trim().split('\n').at(-1).slice(0, 200) })
+      if (err) return resolve({ error: errorLine(errOut, err.message) })
       try {
         resolve({ data: JSON.parse(out) })
       } catch {
@@ -26,17 +34,19 @@ const ghJson = args =>
     }),
   )
 
-function ci(rollup = []) {
+// gh answers null for a PR without checks.
+export function ci(rollup) {
+  const checks = Array.isArray(rollup) ? rollup.filter(Boolean) : []
   let failed = 0
   let pending = 0
-  for (const c of rollup) {
+  for (const c of checks) {
     const status = (c.status ?? '').toUpperCase()
     const done = (c.conclusion ?? c.state ?? '').toUpperCase()
     if (status && status !== 'COMPLETED') pending++
     else if (['PENDING', 'EXPECTED', 'QUEUED', 'IN_PROGRESS'].includes(done)) pending++
     else if (!['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(done)) failed++
   }
-  return !rollup.length ? 'none' : failed ? 'failed' : pending ? 'running' : 'green'
+  return !checks.length ? 'none' : failed ? 'failed' : pending ? 'running' : 'green'
 }
 
 async function fetchRepo(repo) {
@@ -98,6 +108,9 @@ function handoffPath(s) {
   return path.isAbsolute(f) && /^HANDOFF.*\.md$/i.test(path.basename(f)) && fs.existsSync(f) ? f : null
 }
 
+// Loopback host names only (DNS rebinding guard); a bare ".localhost" is not a host.
+export const allowedHost = host => ['localhost', '127.0.0.1', '[::1]'].includes(host) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost$/.test(host)
+
 function send(res, code, body, type) {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' })
   res.end(body)
@@ -106,9 +119,8 @@ function send(res, code, body, type) {
 export function serve() {
   const p = port()
   const server = http.createServer((req, res) => {
-    // Loopback host names only (DNS rebinding guard).
     const host = (req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase()
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(host) && !host.endsWith('.localhost')) return send(res, 403, 'forbidden host\n', 'text/plain')
+    if (!allowedHost(host)) return send(res, 403, 'forbidden host\n', 'text/plain')
     if (req.method !== 'GET') return send(res, 405, 'GET only\n', 'text/plain')
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/' || url.pathname === '/index.html') {

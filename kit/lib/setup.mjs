@@ -15,7 +15,8 @@ import { rotationOn } from './context.mjs'
 import { cronFor, doctorLine as partnerLine, partnerConfig, validMinutes } from './partner.mjs'
 import { applyCoordinator, coordinatorSkills, restoreSkill, takeOverSkills } from './coordinator.mjs'
 import { agentStatus as launchdStatus, installAgent } from './launchd.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, UPDATING, has, readJson, tryRun, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, OLD_BIN, UPDATING, has, readJson, tryRun, writeJson } from './util.mjs'
+import { CLI_COMPAT_UNTIL, today } from './cliname.mjs'
 import { availableProfiles, missingNote, profileDir, profileJson, profileRoots } from './profiles.mjs'
 
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -115,7 +116,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   }
 
   console.log('== Claude Code settings')
-  settings(config.strict, config.focus, config.awake, config.usage, active)
+  settings(config.strict, config.focus, config.awake, config.usage, active, strict !== undefined)
 
   // Rotation is opt-in per person (docs/token-budget.md): config `rotate`, else a profile's "rotate": true.
   console.log(
@@ -176,7 +177,7 @@ function linkSkills(profiles, extra = new Map()) {
 }
 
 // Shared global rules: <profile folder>/CLAUDE.md, imported into ~/.claude/CLAUDE.md with one @ line per
-// profile inside a marked block, so the rest of the file stays the user's own and Taskdesk's update
+// profile inside a marked block, so the rest of the file stays the user's own and Dreamshift's update
 // brings new rules without another setup. Without such a file nothing is touched.
 const BLOCK = /\n*<!-- taskdesk:start[^]*?<!-- taskdesk:end -->\n?/
 function sharedRules(profiles) {
@@ -194,7 +195,7 @@ function sharedRules(profiles) {
   console.log(files.length ? `  + shared rules (~/.claude/CLAUDE.md imports ${names})` : '  - shared rules block removed from ~/.claude/CLAUDE.md')
 }
 
-function settings(strict, focus, awake, usage, profiles) {
+function settings(strict, focus, awake, usage, profiles, strictChosen) {
   const s = readJson(SETTINGS, {})
   // Transcripts are the sessions; Claude Code deletes them after 30 days by default.
   if ((s.cleanupPeriodDays ?? 0) < 3650) s.cleanupPeriodDays = 3650
@@ -202,7 +203,7 @@ function settings(strict, focus, awake, usage, profiles) {
   console.log('  + transcripts kept 10 years')
   const mode = strictMode(strict)
   if (mode) console.log('  … strict: listing the claude.ai connectors (1–2 minutes)')
-  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode)}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
+  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode, { chosen: strictChosen })}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
   // Only touched once chosen (setup --focus / --no-focus), so hand-made hooks of others stay alone.
   if (focus !== undefined) console.log(`  ${focus ? '+' : '-'} ${applyFocus(focus)}`)
   else console.log('  - focus off (taskdesk setup --focus: the desktop app comes to the front when a session needs you)')
@@ -242,7 +243,7 @@ function launchAgent() {
   if (process.platform !== 'darwin') {
     console.log('  - not a Mac, sync job skipped')
   } else {
-    // During Taskdesk's update (TASKDESK_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
+    // During Dreamshift's update (TASKDESK_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
     // job that runs this setup has finished (process.env.TASKDESK_KIT_JOB_PID).
     const err = installAgent(AGENT, ['sync', '--apply', '--quiet'], '<key>StartInterval</key><integer>600</integer>', LOG, {
       ifChanged: UPDATING,
@@ -256,19 +257,34 @@ function launchAgent() {
   console.log(err ? `  ! limit watcher: ${err}` : `  + limit watcher (asks before switching), log: ~/Library/Logs/${path.basename(WATCH_LOG)}`)
 }
 
+/**
+ * The file that gets the PATH line: the one the person's login shell reads. bash reads only the first of its three, so
+ * a new ~/.bash_profile would switch off a ~/.profile that is there (Debian and Ubuntu load ~/.bashrc from it).
+ */
+export function shellFile({ home = HOME, shell = process.env.SHELL } = {}) {
+  if (!shell?.endsWith('bash')) return path.join(home, '.zshrc')
+  const files = ['.bash_profile', '.bash_login', '.profile'].map(f => path.join(home, f))
+  return files.find(f => fs.existsSync(f)) ?? files[0]
+}
+
 function pathLine() {
   // ~/.local/bin is where Claude Code's own installer puts `claude`, so it is on the PATH already.
   const local = path.join(HOME, '.local', 'bin')
-  const link = path.join(local, 'taskdesk')
   fs.mkdirSync(local, { recursive: true })
-  const st = fs.lstatSync(link, { throwIfNoEntry: false })
-  if (!st || st.isSymbolicLink()) {
+  // dreamshift, and its old name taskdesk until CLI_COMPAT_UNTIL (cliname.mjs). A file of the person's stays.
+  const links = [['dreamshift', BIN], ...(today() <= CLI_COMPAT_UNTIL ? [['taskdesk', OLD_BIN]] : [])]
+  for (const [name, target] of links) {
+    const link = path.join(local, name)
+    const st = fs.lstatSync(link, { throwIfNoEntry: false })
+    // Only our own link is replaced (it leads to a kit's taskdesk or dreamshift); a file or another link stays.
+    if (st && (!st.isSymbolicLink() || !['taskdesk', 'dreamshift'].includes(path.basename(fs.readlinkSync(link))))) continue
+    if (st && fs.readlinkSync(link) === target) continue
     if (st) fs.unlinkSync(link)
-    fs.symlinkSync(BIN, link)
-    console.log('  + ~/.local/bin/taskdesk')
+    fs.symlinkSync(target, link)
+    console.log(`  + ~/.local/bin/${name}`)
   }
   if ((process.env.PATH ?? '').split(':').includes(local)) return
-  const rc = path.join(HOME, process.env.SHELL?.endsWith('bash') ? '.bash_profile' : '.zshrc')
+  const rc = shellFile()
   const line = 'export PATH="$HOME/.local/bin:$PATH"'
   const text = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
   if (text.includes(line)) return

@@ -4,7 +4,7 @@
 // docs/design-system.md.
 import { ariaKeys } from "./keys.ts";
 import { useEffect, useState } from "react";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 import { filterBy } from "./search.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
@@ -347,8 +347,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || inOverlay(e)) return;
-      if (dialog) return setDialog(false);
+      if (dialog) return escUsed(e), setDialog(false);
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
+      escUsed(e);
       onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -378,7 +379,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           ))}
           {groups.type.filter((r) => r.name.startsWith("font-")).map((r) => (
             <div key={r.name} className="dg-row">
-              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>{/* i18n-ignore */}Taskdesk 0123456789</span>
+              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>{/* i18n-ignore */}Dreamshift 0123456789</span>
               <Name r={r} />
             </div>
           ))}
@@ -654,7 +655,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
             </Notice>
           ))}
           <Notice tone="warn" action={<Button size="sm">{tr("Update")}</Button>} onClose={() => {}}>
-            {tr("Taskdesk is 23 changes behind. Update now, chats resume by themselves.")}
+            {tr("Dreamshift is 23 changes behind. Update now, chats resume by themselves.")}
           </Notice>
           {NOTICE_TONES.map((t) => (
             <Notice key={t} tone={t} inline>
@@ -696,7 +697,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           {/* i18n-ignore */}
           <UpdatePanel feed={{ where: "server", phase: "failed", message: "pnpm install failed: ERR_PNPM_OUTDATED_LOCKFILE Cannot install with frozen-lockfile because pnpm-lock.yaml is not up to date" }} startedAt={Date.now()} onClose={() => {}} onRetry={() => {}} />
           <div className="dg-rail">
-            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} />
+            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} onHide={() => {}} />
           </div>
         </div>
       </Section>

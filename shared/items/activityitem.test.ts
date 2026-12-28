@@ -30,7 +30,7 @@ test('activityitem.cases.json: the item of each row, and the line and who in Eng
 
 test('every server text has German on iOS and Android, the same as the web', () => {
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix) && f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  for (const [where, dict] of [['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
+  for (const [where, dict] of [['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
     for (const [k, v] of Object.entries(DE_SERVER)) assert.equal(dict[k], v, `${where}: ${k}`);
 });
 
@@ -44,7 +44,11 @@ test('fuzz: never throws, a known icon, keys from the tables, vars are strings, 
   const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
   const keys = Object.keys(DE_SERVER);
   const words = ['Alice', 'a@example.com', 'usage limit', '', ' ', '🙂🙂', '{x}', 'by', ': ', '“q”', 'a, b', '\n', 'x'.repeat(5000)];
-  const fill = (k: string) => k.replace(/\{\w+\}/g, () => (rnd(3) ? words[rnd(words.length)] : keys[rnd(keys.length)]));
+  // A name used twice in a key ("{to} is connected now. … moved this task to {to}") gets one value, as the server fills it.
+  const fill = (k: string) => {
+    const got: Record<string, string> = {};
+    return k.replace(/\{(\w+)\}/g, (_, n: string) => (got[n] ??= rnd(3) ? words[rnd(words.length)] : keys[rnd(keys.length)]));
+  };
   const acts = [...Object.keys(ACT_ICONS), 'later', '', '__proto__', 'constructor'];
   for (let run = 0; run < 3000; run++) {
     const text = rnd(4) ? fill(keys[rnd(keys.length)]) : words[rnd(words.length)];

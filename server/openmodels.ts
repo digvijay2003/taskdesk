@@ -1,4 +1,4 @@
-// The best open coding models on OpenRouter, kept current by Taskdesk itself (modelroute.ts uses them).
+// The best open coding models on OpenRouter, kept current by Dreamshift itself (modelroute.ts uses them).
 //
 // Two tiers: `best` (hard work; the default when a task runs on OpenRouter) and `cheap` (simple work). A weekly refresh
 // reads OpenRouter's models API (tool support, open weights, price), its public programming ranking and the list of
@@ -186,8 +186,8 @@ export function refreshOpenModels(): Promise<OpenState> {
           next[t] = ok;
         }
       }
-      // Never an empty best tier: keep the last good one.
-      const state: OpenState = { ...(next.best.length ? { best: next.best, cheap: next.cheap } : { best: cur.best, cheap: cur.cheap }), at: Date.now(), dropped: next.dropped, ...(tested ? { tested } : {}) };
+      // Never an empty best tier: keep the last good one, without postponing the next scheduled retry.
+      const state: OpenState = { ...(next.best.length ? { best: next.best, cheap: next.cheap } : { best: cur.best, cheap: cur.cheap }), at: next.best.length ? Date.now() : cur.at, dropped: next.dropped, ...(tested ? { tested } : {}) };
       if (!tested) console.warn('[openmodels] no OpenRouter key to test the models with: the list is not tested');
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(state, null, 2));

@@ -1,7 +1,7 @@
 // The tour's optional GitHub step (first start on a server, after the model; the one GitHub sign-in of the tour): the same device-code sign-in as the setup
-// checklist's GitHub item (`POST /api/github/login`, a terminal in the card). Two levels, through Taskdesk's GitHub App
+// checklist's GitHub item (`POST /api/github/login`, a terminal in the card). Two levels, through Dreamshift's GitHub App
 // (`taskdesk github login`, kit/lib/github.mjs): the sign-in alone is enough for bug reports (the app is installed on
-// Taskdesk's own repository, so agents open issues there as the person); coding is the optional second level: the
+// Dreamshift's own repository, so agents open issues there as the person); coding is the optional second level: the
 // login only reaches the person's repositories they pick on GitHub (R, "Pick repositories", after the sign-in). Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
 // the item by itself (the checklist's own check, server/routes/setup.ts); the step checks again every 3 s.
 // On the person's own computer (`here`) the sign-in needs the GitHub CLI: the device flow itself is plain HTTP, but the
@@ -22,7 +22,7 @@ import { Button, Shimmer, StatusMark } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
 
-/** GitHub's page to install Taskdesk's GitHub App and pick the repositories (or change them later). A person's own app
+/** GitHub's page to install Dreamshift's GitHub App and pick the repositories (or change them later). A person's own app
  *  (Settings › Connectors › GitHub) has its own page: `GET /api/github/app` `installUrl`. */
 export const GITHUB_REPOS_URL = installUrl(DEFAULT_APP);
 
@@ -55,7 +55,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
   const onTools = useCallback((s: InstallStatus) => setGhReady(s.items.every((i) => i.id !== 'gh' || there(i))), []);
   const toolList = tools?.length ? (
     <div className="tg-tools">
-      {tools.includes('gh') && !ghReady && <p className="tm-note">{tr('The sign-in needs the GitHub CLI on this computer. Taskdesk installs it for you.')}</p>}
+      {tools.includes('gh') && !ghReady && <p className="tm-note">{tr('The sign-in needs the GitHub CLI on this computer. Dreamshift installs it for you.')}</p>}
       <InstallList only={tools} onStatus={onTools} autoStart quiet extraKey="t" />
     </div>
   ) : null;
@@ -102,10 +102,10 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
     return () => clearInterval(t);
   }, [look, login]);
 
-  // R picks the repositories, before the sign-in too (GitHub's own page: all or only some repositories).
-  // Not while the sign-in terminal is open: its keys are the terminal's.
+  // R picks the repositories once signed in (GitHub's own page: all or only some repositories); before the sign-in the
+  // step only says that agents reach the repositories picked then.
   useEffect(() => {
-    if (term && !login) return;
+    if (!login) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.key.toLowerCase() !== 'r' || e.metaKey || e.ctrlKey || e.altKey || el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return;
@@ -195,12 +195,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
         <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={() => look(true)} onRetry={reset} />
       )}
       {!term && (
-        <p className="tour-note gh-repos-note">
-          {tr('Agents reach only the repositories you pick, not your whole account.')}{' '}
-          <Button variant="ghost" size="sm" className="wz-inline" kbd="R" onClick={openRepos} tip={tr('Pick the repositories agents may code in (R)')}>
-            {tr('Pick repositories')}
-          </Button>
-        </p>
+        <p className="tour-note gh-repos-note">{tr('Agents reach only the repositories you pick after signing in.')}</p>
       )}
       {!term && <StarTick card on={star} onChange={setStar} />}
       <TourMore summary={tr('Other ways to sign in')}>

@@ -3,15 +3,17 @@
 // first view. Chat.tsx calls `follow()` where the person sends or picks something, so their own action brings them down.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo } from "./chatscroll.ts";
+import { atBottom, cardTop, firstBelow, leavesBottom, lastSeen, newSince, seenUpTo, showsJumpDown, followsAgainAfterResize, pillCount } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
+import { CHECKS, byPerson, input, newTrace, note, traceText, verdict } from "./scrolldiag.ts";
+import { reportError } from "./errors.ts";
 
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
 export const TO_NEWEST = "taskdesk:to-newest";
 import { useT } from "./i18n.ts";
-import { Button } from "./ui.tsx";
+import { Button, IconButton } from "./ui.tsx";
 import { I } from "./icons.tsx";
 
 type Ev = { id: string; kind: string; hidden?: unknown; local?: unknown };
@@ -41,9 +43,33 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   const anchor = useRef<Anchor | null>(null);
   // The newest event when the person left the bottom (null: at the bottom). Counts the pill. Not one still on its way
   // (`local`): the service's copy replaces it under another id.
-  const [seen, setSeen] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | null | undefined>(null);
   const evRef = useRef(events);
   evRef.current = events;
+  // What the chat did in its first seconds, for the error log when it opened away from its bottom (scrolldiag.ts).
+  const trace = useRef(newTrace(performance.now()));
+  const mine = useOwns();
+  // Sends the trace to the error log, once per chat open (scrolldiag.ts).
+  const sendTrace = useCallback((why: string) => {
+    const box = scrollRef.current;
+    if (!box || trace.current.sent) return;
+    trace.current.sent = true;
+    const err = new Error(why);
+    err.stack = traceText(trace.current, {
+      at: Math.round(performance.now() - trace.current.start),
+      gap: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight),
+      ...sizes(box),
+      sh: box.scrollHeight,
+      events: evRef.current?.length ?? -1,
+      win: `${window.innerWidth}x${window.innerHeight}`,
+      dpr: window.devicePixelRatio,
+      vis: document.visibilityState,
+      app: /Electron/.test(navigator.userAgent),
+    });
+    reportError("error", err);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef]);
+  const sizes = (el: HTMLElement) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight, ch: el.clientHeight });
 
   const body = () => scrollRef.current?.querySelector(".chat-body") ?? null;
 
@@ -79,7 +105,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
   const setStuck = useCallback((on: boolean) => {
     if (stick.current === on) return;
     stick.current = on;
-    setSeen(on ? null : ([...(evRef.current ?? [])].reverse().find((e) => !e.local)?.id ?? ""));
+    setSeen(on ? null : lastSeen(evRef.current));
   }, []);
 
   const onScroll = useCallback(() => {
@@ -95,9 +121,16 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
       lastTop.current = el.scrollTop;
       return;
     }
+    if (stick.current) {
+      const now = performance.now();
+      const person = byPerson(trace.current, now);
+      note(trace.current, now, "leave", { prev, ...sizes(el), up: leaves, person });
+      // Let go of the bottom without the person scrolling: the trace goes out a moment later, with what came next.
+      if (!person) window.setTimeout(() => sendTrace("Chat let go of its bottom by itself"), 600);
+    }
     setStuck(false);
     remember();
-  }, [scrollRef, setStuck, remember]);
+  }, [scrollRef, setStuck, remember, sendTrace]);
 
   /** The person's own action (a send, a pick): the chat follows the bottom again. */
   const follow = useCallback(() => {
@@ -122,12 +155,16 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const box = scrollRef.current;
     const inner = body();
     if (!box || !inner || typeof ResizeObserver === "undefined") return;
+    let seen = 0;
     const ro = new ResizeObserver(() => {
+      if (seen++ < 25) note(trace.current, performance.now(), "size", { ...sizes(box), stick: stick.current });
       if (stick.current) {
         if (box.scrollTop !== box.scrollHeight) box.scrollTop = box.scrollHeight;
         lastTop.current = box.scrollTop;
         return;
       }
+      // Physically at the bottom again (the reply box, step list or a card changed size, no scroll event came): following again.
+      if (followsAgainAfterResize(false, atBottom(box.scrollHeight, box.scrollTop, box.clientHeight))) return setStuck(true);
       const a = anchor.current;
       if (!a || !a.el.isConnected) return remember();
       const now = a.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
@@ -161,6 +198,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     const r = card.getBoundingClientRect();
     const to = cardTop(r.top - boxTop + box.scrollTop, r.height, box.clientHeight);
     if (to == null) return;
+    note(trace.current, performance.now(), "card", { to, cardH: r.height, ch: box.clientHeight });
     setStuck(false);
     box.scrollTop = to;
     lastTop.current = to;
@@ -168,9 +206,44 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId, loaded]);
 
+  // The diagnosis (scrolldiag.ts): the person's input just before a move makes it theirs; a few seconds after the chat
+  // loaded it checks that it is at its bottom, else the trace goes to the error log once.
+  const evCount = events?.length ?? -1;
+  useEffect(() => {
+    if (evCount >= 0 && trace.current.entries.filter((e) => e.ev === "events").length < 8) note(trace.current, performance.now(), "events", { n: evCount });
+  }, [evCount]);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const on = (e: Event) => input(trace.current, performance.now(), e.type);
+    const key = (e: KeyboardEvent) => ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && mine() && input(trace.current, performance.now(), e.key);
+    box.addEventListener("wheel", on, { passive: true });
+    box.addEventListener("touchstart", on, { passive: true });
+    box.addEventListener("pointerdown", on);
+    window.addEventListener("keydown", key);
+    return () => {
+      box.removeEventListener("wheel", on);
+      box.removeEventListener("touchstart", on);
+      box.removeEventListener("pointerdown", on);
+      window.removeEventListener("keydown", key);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef]);
+  useEffect(() => {
+    if (!loaded) return;
+    const check = () => {
+      const box = scrollRef.current;
+      if (!box || document.visibilityState !== "visible") return;
+      const why = verdict(trace.current, stick.current, box.scrollHeight - box.scrollTop - box.clientHeight, performance.now());
+      if (why) sendTrace(why);
+    };
+    const timers = CHECKS.map((ms) => window.setTimeout(check, ms));
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   // ⌘↓ (Ctrl+↓ outside the Mac; keymap.data.ts task.newest, also ⌘K): to the newest message. In a text field only
   // when the cursor is already at its end, so ⌘↓ still moves the cursor down a longer text first.
-  const mine = useOwns();
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key !== "ArrowDown" || !(isMacLike() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || !mine()) return;
@@ -188,7 +261,11 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     };
   }, [toBottom]);
 
-  return { stick, onScroll, follow, toBottom, newCount: newSince(events ?? [], seenUpTo(events ?? [], seen)) };
+  // `seen` is null while the chat follows the bottom, undefined while its events are still loading.
+  // Never the pill or the ↓ while the chat is physically at its bottom, whatever a stale "left the bottom" mark says.
+  const box = scrollRef.current;
+  const here = !!box && atBottom(box.scrollHeight, box.scrollTop, box.clientHeight);
+  return { stick, onScroll, follow, toBottom, atEnd: seen === null || here, newCount: pillCount(here, newSince(events ?? [], seenUpTo(events ?? [], seen))) };
 }
 
 /** "2 new messages" in the middle above the reply box while the chat is scrolled up; a click goes to the newest. */
@@ -200,6 +277,20 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
       <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
         {count === 1 ? tr("1 new message") : tr("{n} new messages", { n: count })}
       </Button>
+    </div>
+  );
+}
+
+/** The small round ↓ at the right above the reply box while the chat is scrolled up and no pill shows (showsJumpDown):
+ *  a click goes to the end, where the open card waits, like the button on long web pages. ⌘↓ does the same. */
+export function JumpDownButton({ atEnd, newCount, onClick }: { atEnd: boolean; newCount: number; onClick: () => void }) {
+  const tr = useT();
+  if (!showsJumpDown(atEnd, newCount)) return null;
+  return (
+    <div className="chat-jump-down-wrap">
+      <IconButton className="chat-jump-down" label={tr("Go to the newest message")} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
+        <I.arrowDown />
+      </IconButton>
     </div>
   );
 }

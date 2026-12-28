@@ -62,6 +62,34 @@ const step = () => {
     clearInterval(timer);
     out(msg('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }]));
     ev('tool-done');
+    // <unit>.refused: the provider refused its key (Claude Code's output for an HTTP 401); the background shell goes on.
+    if (fs.existsSync(L + '/' + unit + '.refused')) {
+      const t = 'Failed to authenticate. API Error: 401 {"error":{"message":"User not found.","code":401}}';
+      out({ ...msg('assistant', [{ type: 'text', text: t }]), error: 'authentication_failed', is_api_error_message: true, api_error_status: 401 });
+      busy = false;
+      return out({ type: 'result', subtype: 'success', is_error: true, api_error_status: 401, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: t, session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+    }
+    // <unit>.images: the model takes fewer images per request than the session holds (Claude Code's output for that HTTP 400); the background shell goes on.
+    if (fs.existsSync(L + '/' + unit + '.images')) {
+      const t = 'API Error: 400 This request has more images than the limit of 4.';
+      out({ ...msg('assistant', [{ type: 'text', text: t }]), error: 'invalid_request', is_api_error_message: true, api_error_status: 400 });
+      busy = false;
+      return out({ type: 'result', subtype: 'success', is_error: true, api_error_status: 400, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: t, session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+    }
+    // <unit>.credits: the provider's credits ran out (Claude Code's output for an HTTP 402); the background shell goes on.
+    if (fs.existsSync(L + '/' + unit + '.credits')) {
+      const t = 'API Error: 402 Insufficient credits. Add more using https://openrouter.ai/settings/credits';
+      out({ ...msg('assistant', [{ type: 'text', text: t }]), error: 'unknown', is_api_error_message: true, api_error_status: 402 });
+      busy = false;
+      return out({ type: 'result', subtype: 'success', is_error: true, api_error_status: 402, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: t, session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+    }
+    // <unit>.auth: the account's sign-in expired; the background shell goes on.
+    if (fs.existsSync(L + '/' + unit + '.auth')) {
+      const t = 'Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.';
+      out({ ...msg('assistant', [{ type: 'text', text: t }]), error: 'authentication_failed' });
+      busy = false;
+      return out({ type: 'result', subtype: 'success', is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: t, session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+    }
     // <unit>.limit: the account's usage limit ends the turn; the background shell goes on.
     if (fs.existsSync(L + '/' + unit + '.limit')) {
       out({ ...msg('assistant', [{ type: 'text', text: "You've hit your session limit · resets 3pm" }]), error: 'rate_limit' });
@@ -130,6 +158,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'taskdesk-as');
 const person = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: true, git: { name, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', 'Sam'), person('tess', 'Tess')] }));
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
+fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl: 'http://127.0.0.1:9', keyless: true, models: ['some-model'] }]));
 
 const store = await import('./store.ts');
 const { send, sendNow, stop } = await import('./runner.ts');
@@ -228,7 +257,7 @@ test('cancel a message held behind a send now', async () => {
   await until('B read', () => userEv(t.id, 'B').queued === false);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
-  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Taskdesk took back');
+  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Dreamshift took back');
   stop(t.id);
 });
 
@@ -319,6 +348,58 @@ test('send now on an orphaned queued row while a turn is running delivers it imm
     await until('orphaned message loses queued mark', () => userEv(t.id, 'orphaned follow-up').queued === false);
   } finally {
     stop(t.id);
+  }
+});
+
+test('another provider refuses its key with a background shell open: the chat leaves Working at once', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: work, model: 'some-model', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(t.id, { provider: 'custom' });
+  const unit = unitForTask(t.id);
+  for (const f of ['bg', 'refused', 'release']) fs.writeFileSync(path.join(log, `${unit}.0.${f}`), '');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the refused key is handled', () => store.getEvents(t.id).some((e) => (e.kind === 'activity' && /Moved from Custom endpoint/.test(e.text)) || (e.kind === 'error' && /refused the key/.test(e.text))), 5000);
+  } finally {
+    stop(t.id);
+  }
+});
+
+test('too many images for the model with a background shell open: the chat starts a new session at once', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: work, model: 'some-model', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(t.id, { provider: 'custom' });
+  const unit = unitForTask(t.id);
+  for (const f of ['bg', 'images', 'release']) fs.writeFileSync(path.join(log, `${unit}.0.${f}`), '');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('a new session starts', () => events(unit, 1).some((l) => l.startsWith('read:')), 5000);
+  } finally {
+    stop(t.id);
+  }
+});
+
+test('another provider out of credits with a background shell open: the chat moves on at once', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: work, model: 'some-model', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(t.id, { provider: 'custom' });
+  const unit = unitForTask(t.id);
+  for (const f of ['bg', 'credits', 'release']) fs.writeFileSync(path.join(log, `${unit}.0.${f}`), '');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the 402 is handled', () => store.getEvents(t.id).some((e) => e.kind === 'activity' && /out of quota/.test(e.text)), 5000);
+  } finally {
+    stop(t.id);
+  }
+});
+
+test('an expired sign-in with a background shell open: the chat leaves Working at once', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  for (const f of ['bg', 'auth', 'release']) fs.writeFileSync(path.join(log, `${unit}.0.${f}`), '');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the chat waits for a sign-in', () => store.getTask(t.id)!.pending === 'limit');
+  } finally {
+    stop(t.id);
+    (await import('./accounts.ts')).accountWorked('test'); // the next test needs the account again
   }
 });
 

@@ -1,5 +1,5 @@
 // Lines added and removed by an agent's edits, for every engine (the chat's "+12 −3" on a step; pure, tested in
-// editstats.test.ts). Claude Code and Taskdesk's loop send the edit's text (toolStats), ACP agents a diff per file
+// editstats.test.ts). Claude Code and Dreamshift's loop send the edit's text (toolStats), ACP agents a diff per file
 // (diffStats); Codex sends only the paths, so its counts come from git (gitsnap.ts changeStatsScript, codexChangeStats).
 import { lineCount } from './agentloop.ts';
 

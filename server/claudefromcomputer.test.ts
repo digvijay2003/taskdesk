@@ -129,6 +129,13 @@ test('the flow fails with a plain line: no Claude Code, refused, ended without a
   assert.equal(keyFlowOf('ann')?.state, 'failed');
   assert.equal(keyFlowOf('ann')?.line, 'refused');
 
+  // The reason is cut at 300: a whole emoji, never half of one.
+  f = fakeProc();
+  startKeyFlow('ann', c, null, { start: () => f.proc, save });
+  f.exit(`${'r'.repeat(299)}📅tail`);
+  assert.equal(keyFlowOf('ann')?.line, 'refused');
+  assert.ok(!/[\uD800-\uDBFF]/.test(keyFlowOf('ann')?.detail ?? ''), 'no half of a surrogate pair');
+
   f = fakeProc();
   const w = startKeyFlow('ann', c, null, { start: () => f.proc, save });
   assert.throws(() => keyCode('ann', w.id, 'code-123456789'), /no code to paste/, 'Windows: only the click in the browser');

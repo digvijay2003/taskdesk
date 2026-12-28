@@ -1,4 +1,4 @@
-// Hand a task or Bot over on a shared Taskdesk. Two clicks of two people: the owner offers it and only the recipient's
+// Hand a task or Bot over on a shared Dreamshift. Two clicks of two people: the owner offers it and only the recipient's
 // own click takes it. Then it runs as their Linux user with their accounts, connectors and logins; the old owner's
 // approvals end and scheduled jobs pause for review. Never an agent: a text an agent reads must not transfer ownership.
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
 import { isPlacing, isRunning } from './runner.ts';
 import { botTitle } from './bots.ts';
+import { metricFields, metrics } from './goaltypes.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
@@ -19,6 +20,9 @@ import { killTaskTerminals } from './terminal.ts';
 import { stopTaskDevServers } from './devservers.ts';
 import { stopRunAs, unitForTask } from './runas.ts';
 import { TAKEOVER_NO, TAKEOVER_YES } from '../web/takeover.ts';
+
+/** A turn runs or is being placed: a handover waits for it. */
+const busyNow = (t: Pick<Task, 'id' | 'busy'>) => !!t.busy || isRunning(t.id) || isPlacing(t.id);
 
 type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
@@ -35,7 +39,7 @@ function recipientsTurn(ctx: Ctx, to: string): boolean {
   if (a.kind !== 'agent' || a.person !== to) return false;
   const caller = getTask(a.taskId);
   if (!caller || caller.owner !== to || caller.channel) return false;
-  // The message that started the caller's current turn: its newest message that is not hidden. Taskdesk's own resume
+  // The message that started the caller's current turn: its newest message that is not hidden. Dreamshift's own resume
   // note after a limit, sign-in, provider switch, restart, computer move or close gives no new work: the message
   // before it started that turn.
   const last = getEvents(caller.id).findLast((e) => e.kind === 'user' && !e.hidden && !(e.by !== 'person' && e.resume));
@@ -44,7 +48,7 @@ function recipientsTurn(ctx: Ctx, to: string): boolean {
 
 /** The owner offers the task to `to` (any server person; for a Bot, someone on its team), or takes the offer back. */
 export function handoverOffer(ctx: Ctx, task: Task, to: string, routeQuestions?: 'owner' | 'keep'): { offered: string | null } | Fail {
-  if (!isMultiplayer() || !task.owner) return fail(400, 'Only a chat on a shared Taskdesk can be handed over.');
+  if (!isMultiplayer() || !task.owner) return fail(400, 'Only a chat on a shared Dreamshift can be handed over.');
   if (!byHand(ctx)) return fail(403, 'Only a person’s own click can hand a chat over, never an agent.');
   if (ctx.person !== task.owner && !(task.bot && isAdmin(ctx))) return fail(403, 'Only the chat\'s owner can hand it over.');
   if (task.incognito || task.channel) return fail(400, 'This chat cannot be handed over.');
@@ -60,7 +64,7 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string, routeQuestions?:
   }
   if (task.ownerOffer?.taken && !task.bot) return fail(409, 'The recipient accepted this handover; it will move when the current turn ends.');
   const p = getPerson(to);
-  if (!p) return fail(400, `No person "${to}" on this Taskdesk.`);
+  if (!p) return fail(400, `No person "${to}" on this Dreamshift.`);
   if (task.bot && !task.bot.team?.includes(to)) return fail(400, `Put ${p.name} on its team first: they take the Bot over from there.`);
   if (task.ownerOffer?.to === to && task.ownerOffer.routeQuestions === routeQuestions) return { offered: to };
   updateTask(task.id, { ownerOffer: { to, from: task.owner, at: Date.now(), ...(routeQuestions ? { routeQuestions } : {}) } });
@@ -115,7 +119,7 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
     return fail(409, 'The offer is out of date: you are no longer on the Bot’s team.');
   }
   // It works now: the click counts, and it moves when its turn ends (afterTurnHandover).
-  if (task.busy || isRunning(task.id) || isPlacing(task.id)) {
+  if (busyNow(task)) {
     updateTask(task.id, { ownerOffer: { ...o, taken: true, ...(task.bot ? { bot: true } : {}) } });
     syncOfferCard(task.id);
     activity(task.id, 'schedule', `${getPerson(o.to)?.name ?? o.to} takes it over: it moves when this turn ends`, { by: byOf(ctx, task.id) });
@@ -180,7 +184,7 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null, routeQue
       if (t.owner !== from) continue;
       queue.push(t.id);
       if (t.status === 'archived') continue;
-      if (t.busy || isRunning(t.id)) {
+      if (busyNow(t)) {
         updateTask(t.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
         later++;
       } else {
@@ -198,7 +202,7 @@ export function afterTurnHandover(taskId: string): void {
   const t = getTask(taskId);
   const o = t?.ownerOffer;
   // A turn that still waits for its place (a message sent as this one ended) runs first, as the old owner.
-  if (!t || !o?.taken || t.busy || isRunning(taskId) || isPlacing(taskId)) return;
+  if (!t || !o?.taken || busyNow(t)) return;
   if (t.owner !== o.from) return void updateTask(taskId, { ownerOffer: null });
   // A task that went along with its Bot moves as it is (also when it is a Bot itself); only the Bot taken itself goes on.
   if (!o.bot || !t.bot) return void moveWithSides(t, o.from, o.to, null);
@@ -219,7 +223,7 @@ function moveWithSides(task: Task, from: string, to: string, ctx: Ctx | null): s
 function moveSides(mainId: string, from: string, to: string, ctx: Ctx | null) {
   for (const s of listTasks()) {
     if (s.sideOf !== mainId || s.owner !== from) continue;
-    if (s.busy || isRunning(s.id) || isPlacing(s.id)) {
+    if (busyNow(s)) {
       updateTask(s.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
       syncOfferCard(s.id);
     } else moveTask(s, from, to, ctx);
@@ -245,6 +249,10 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const archived = task.status === 'archived' && !task.bot && !task.sideOf;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
+  // The old owner's approved goal optimization runs end: resuming a paused goal check measures only until the new
+  // owner approves optimization themselves.
+  const goals = metrics(task.bot);
+  const clearGoals = goals.some((g) => g.remaining > 0 || g.paused);
   updateTask(task.id, {
     owner: to,
     cwd,
@@ -252,6 +260,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     macWait: null,
     ownerOffer: null,
     ownerFrom: { person: from, cwd: oldCwd },
+    pastOwners: [...(task.pastOwners ?? []), { person: from, until: at }].slice(-20),
     // Sessions live in the old owner's home: the next turn and every scheduled run start new ones.
     sessionId: null,
     lastUuid: null,
@@ -265,7 +274,8 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
     // reminder itself stays (the task only comes back to Needs input).
     remindThen: null,
-    endedJobs: null,
+    undo: undefined,
+    ...(clearGoals ? { bot: { ...task.bot!, ...metricFields(goals.map((g) => ({ ...g, remaining: 0, paused: false }))) } } : {}),
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
     ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });

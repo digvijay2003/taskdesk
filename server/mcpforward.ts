@@ -1,7 +1,7 @@
 // The end of an SSH place's reverse forward on this machine (places.ts remoteAgent): a unix socket of one turn, in a
 // folder only the service can open, that serves exactly one task's MCP endpoints (`/mcp/<task>` and
 // `/mcp/<task>/<connector>`) and nothing else, each call with that turn's own token (a missing or old one is refused,
-// also on a single-user Taskdesk). Never the service's own port: a process on the SSH machine that reaches the socket
+// also on a single-user Dreamshift). Never the service's own port: a process on the SSH machine that reaches the socket
 // there must not reach the rest of the API. Also answers `GET /ping` (204) for the remote watcher's liveness check.
 // Closed when the turn's SSH ends.
 import fs from "node:fs";
@@ -52,7 +52,7 @@ export async function openMcpForward(
       return send(400, { error: "Bad connector name" });
     }
     const dispatch = mcpDispatch();
-    if (!dispatch) return send(503, { error: "Taskdesk is starting." });
+    if (!dispatch) return send(503, { error: "Dreamshift is starting." });
     let size = 0;
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => {

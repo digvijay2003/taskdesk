@@ -23,7 +23,7 @@ const { loadStored } = await import('./setupitems.ts');
 // The same first step on a computer and on a server: the name (the install step is gone).
 const firstStep = 'hello';
 
-type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; note?: string; then?: string };
+type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; cloudWelcome?: true; note?: string; then?: string };
 const agent: import('./ctx.ts').Ctx = { ...LOCAL_CTX, via: 'task-1' };
 const post = async (body: Record<string, unknown>, ctx = agent) => callApi(ctx, 'POST', '/api/onboarding', body);
 const get = async () => (await callApi(LOCAL_CTX, 'GET', '/api/onboarding')).body as View;
@@ -67,6 +67,45 @@ test('marks: the current step is the first open one; computer off skips the perm
   const v = ob.view(t, steps, false);
   assert.equal(v.steps.find((s) => s.id === 'hello')?.by, 'person');
   assert.ok(v.steps.every((s) => s.how.length > 20));
+});
+
+test('a hosted welcome is acknowledged once and leaves the shared setup steps open', async (t) => {
+  const keys = ['TASKDESK_MODE', 'TASKDESK_CLOUD_URL'] as const;
+  const old = keys.map((key) => process.env[key]);
+  const tour = ob.loadTour(null);
+  t.after(() => {
+    keys.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; });
+    ob.saveTour(null, tour);
+  });
+  process.env.TASKDESK_MODE = 'server';
+  process.env.TASKDESK_CLOUD_URL = 'https://cloud.example.com';
+  const first = await get();
+  assert.equal(first.cloudWelcome, true);
+  assert.equal(first.current, firstStep);
+  const r = await post({ action: 'welcome' }, LOCAL_CTX);
+  assert.equal(r.status, 200);
+  const resumed = await get();
+  assert.equal(resumed.cloudWelcome, undefined);
+  assert.equal(resumed.finished, false);
+  assert.deepEqual(resumed.steps, first.steps);
+  const acknowledgedAt = ob.loadTour(null).cloudWelcomeAt;
+  assert.ok(acknowledgedAt);
+  await post({ action: 'welcome' }, LOCAL_CTX);
+  assert.equal(ob.loadTour(null).cloudWelcomeAt, acknowledgedAt);
+  assert.equal(ob.view(tour, ob.ALL_STEPS, false).cloudWelcome, undefined);
+  assert.equal(ob.view(tour, ob.ALL_STEPS, true, true).cloudWelcome, undefined);
+  const profile = path.join(dir, 'data', 'cloud-owner.json');
+  fs.writeFileSync(profile, JSON.stringify({ person: 'owner', firstName: 'Élodie' }));
+  t.after(() => fs.unlinkSync(profile));
+  assert.equal(ob.cloudFirstName('owner'), 'Élodie');
+  assert.equal(ob.cloudFirstName('teammate'), undefined);
+  assert.equal(ob.cloudFirstName(null), undefined);
+  for (const dev of [false, true]) {
+    let path = ob.mark(tour, 'hello', 'skip', 'person');
+    path = ob.mark(path, 'use', 'done', 'person', { everyday: true, dev });
+    path = ob.mark(path, 'model', 'done', 'person');
+    assert.equal(ob.currentStep(path, ['hello', 'use', 'model', 'github', 'intro']), dev ? 'github' : 'intro');
+  }
 });
 
 test('an agent skips every step and finishes the tour through the API alone', async () => {

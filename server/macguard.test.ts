@@ -68,7 +68,7 @@ test('pairing: commit, then reveal; the one code covers both keys and both nonce
   assert.equal((fs.statSync(mac.guardFile()).mode & 0o777).toString(8), '600');
   assert.equal((await mac.pair(pub, async () => true, nonce)).ok, false, 'used once');
   assert.equal(mac.pairBegin('bad', null).ok, false);
-  // Fixed vectors shared with ios/Taskdesk/MacGuard.swift (pairCode, pairCommit).
+  // Fixed vectors shared with ios/Dreamshift/MacGuard.swift (pairCode, pairCommit).
   assert.equal(sig.pairCode('AAAA', 'BBBB', 'AwMDAwMDAwMDAwMDAwMDAw==', 'BQUFBQUFBQUFBQUFBQUFBQ=='), 'ECDB-A001-C2BE-6317');
   assert.equal(sig.pairCommit('AAAA', 'AwMDAwMDAwMDAwMDAwMDAw=='), 'hNaQpR+vlyRV+OAHIA0R9MYW6xy+puokaDZgMdcgRSk=');
 });
@@ -191,7 +191,7 @@ test('scopes of jobs', () => {
   assert.equal(sig.scopeOf({ t: 'spawn', argv: ['claude', '-p'] }), 'session');
   assert.equal(sig.scopeOf({ t: 'spawn', argv: ['taskdesk', 'run', 'cua-driver'] }), 'tools');
   assert.equal(sig.scopeOf({ t: 'passkey' }), null);
-  // The Taskdesk Chrome from the phone app: a login leaving the computer and sharing it need an approval.
+  // The Dreamshift Chrome from the phone app: a login leaving the computer and sharing it need an approval.
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'send' }), 'shell');
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'share', on: true }), 'shell');
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'share', on: false }), null, 'stopping never waits');

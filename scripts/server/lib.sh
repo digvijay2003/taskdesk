@@ -4,6 +4,8 @@
 # Every script that sources this takes --dry-run (or DRY_RUN=1): it then prints what it would write or run and changes
 # nothing. write_file only writes when the content differs, so every script is safe to run again.
 # shellcheck shell=bash
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/../envalias.sh" ]; then . "$(dirname "${BASH_SOURCE[0]}")/../envalias.sh"; dreamshift_env_mirror; fi
 
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_SUSPEND=1
@@ -107,10 +109,12 @@ _imds_public_v4() {
   return 2
 }
 
-# metadata_public_v4 [BASE_URL]: asks cloud instance metadata (AWS IMDSv2, Google Cloud, Azure) for a 1:1 NAT public
-# IPv4 using short timeouts. Stops immediately on TCP/timeout failures so non-cloud hosts do not wait across probes.
+# metadata_public_v4 [BASE_URL [ECHO_URL]]: asks cloud instance metadata (AWS IMDSv2, Google Cloud, Azure) for a
+# 1:1 NAT public IPv4 using short timeouts. Stops immediately on TCP/timeout failures so non-cloud hosts do not wait
+# across probes. On Oracle Cloud (OCI IMDSv2 /opc/v2/instance/), where metadata confirms a 1:1 NAT cloud VM but omits
+# the public IPv4, falls back to a short IPv4 echo lookup validated with is_public_v4.
 metadata_public_v4() {
-  local base="${1:-http://169.254.169.254}" token="" rc=0
+  local base="${1:-http://169.254.169.254}" echo_url="${2:-https://checkip.amazonaws.com}" token="" oci="" ip="" rc=0
   have curl || return 1
 
   # AWS EC2 (IMDSv2): request a short-lived session token first, then read public-ipv4.
@@ -134,24 +138,40 @@ metadata_public_v4() {
   [ "$rc" -eq 2 ] && return 1
 
   # Microsoft Azure
+  rc=0
   _imds_public_v4 "Metadata: true" \
-    "$base/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text" \
-    && return 0
+    "$base/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 2 ] && return 1
+
+  # Oracle Cloud Infrastructure (IMDSv2): /opc/v2/instance/ confirms a cloud VM behind 1:1 NAT,
+  # but OCI metadata omits the public IPv4. Only then fall back to an IPv4 echo lookup.
+  rc=0
+  oci="$(curl -fsS --connect-timeout 1 --max-time 2 \
+    -H "Authorization: Bearer Oracle" \
+    "$base/opc/v2/instance/" 2>/dev/null)" || rc=$?
+  if [ "$rc" -eq 0 ] && [[ $oci == *'"availabilityDomain"'* || $oci == *'"compartmentId"'* ]]; then
+    ip="$(curl -4fsS --connect-timeout 2 --max-time 3 "$echo_url" 2>/dev/null || true)"
+    if is_public_v4 "$ip"; then
+      printf '%s\n' "$(printf '%s' "$ip" | tr -d '\r\n')"
+      return 0
+    fi
+  fi
   return 1
 }
 
-# mesh_addresses [IMDS_BASE]: prints "<public_ip>|<bind_ip>". A public route source uses that address for both; a
-# private route source whose cloud metadata yields a public IPv4 (1:1 NAT) binds 0.0.0.0 because the public IP is not
-# on a local interface; otherwise prints "|0.0.0.0" and returns 1.
+# mesh_addresses [IMDS_BASE [ECHO_URL]]: prints "<public_ip>|<bind_ip>". A public route source uses that address for
+# both; a private route source whose cloud metadata yields a public IPv4 (1:1 NAT) binds 0.0.0.0 because the public IP
+# is not on a local interface; otherwise prints "|0.0.0.0" and returns 1.
 mesh_addresses() {
-  local base="${1:-http://169.254.169.254}" src="" ip=""
+  local base="${1:-http://169.254.169.254}" echo_url="${2:-}" src="" ip=""
   src="$(route_src_v4 || true)"
   if is_public_v4 "$src"; then
     printf '%s|%s\n' "$src" "$src"
     return 0
   fi
   if [ -n "$src" ] || [ "$base" != "http://169.254.169.254" ]; then
-    if ip="$(metadata_public_v4 "$base")"; then
+    if ip="$(metadata_public_v4 "$base" ${echo_url:+"$echo_url"})"; then
       printf '%s|%s\n' "$ip" "0.0.0.0"
       return 0
     fi
@@ -296,6 +316,39 @@ le_fallback() {
   [ "$chosen" = 0 ] && [ -n "$ip" ] && [ -n "$def" ] && [ "$host" = "$def" ] || return 0
   [ "$(le_kind "$log")" = ratelimit ] || return 0
   le_other_name "$host" "$ip"
+}
+
+# ufw_shadow_rules [TARGETS]: prints catch-all iptables INPUT rules targeting TARGETS (default: REJECT|DROP) that sit
+# ahead of ufw-before-input and therefore shadow ufw. Returns 0 if at least one is found, 1 otherwise.
+ufw_shadow_rules() {
+  local targets="${1:-REJECT|DROP}" re="" rules="" line="" found=1
+  re="^-A INPUT -j (${targets})( --reject-with [a-z0-9-]+)?$"
+  have iptables || return 1
+  rules="$(iptables -S INPUT 2>/dev/null)" || return 1
+  printf '%s\n' "$rules" | grep -qxF -- '-A INPUT -j ufw-before-input' || return 1
+  while IFS= read -r line; do
+    [ "$line" = '-A INPUT -j ufw-before-input' ] && break
+    if [[ $line =~ $re ]]; then
+      printf '%s\n' "$line"
+      found=0
+    fi
+  done <<<"$rules"
+  return "$found"
+}
+
+# ufw_clear_shadow_reject: removes catch-all iptables INPUT REJECT rules sitting ahead of ufw-before-input (e.g.
+# Oracle Cloud Ubuntu's stock /etc/iptables/rules.v4 rule) so ufw's allow rules actually take effect (#5123).
+ufw_clear_shadow_reject() {
+  local shadow="" line=""
+  local -a args=()
+  shadow="$(ufw_shadow_rules REJECT || true)"
+  [ -n "$shadow" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    read -r -a args <<<"${line#-A }"
+    run iptables -D "${args[@]}"
+    ok "iptables: removed catch-all INPUT rule ahead of ufw ($line)"
+  done <<<"$shadow"
 }
 
 # run CMD...: runs it, or prints it in a dry run.

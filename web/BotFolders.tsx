@@ -1,7 +1,7 @@
 // A Bots folder's heading actions, the same in the sidebar and on the Bots page: on hover + (new subfolder) and ⋯
 // (New subfolder, Rename, Delete folder), the ⋯ menu also on right-click; + and Rename open a small form beside the
-// heading. A folder is a project (bot.company) or a subfolder in it (bot.unit), its path "Taskdesk / Growth / SEO".
-import { useState, type ReactNode } from "react";
+// heading. A folder is a project (bot.company) or a subfolder in it (bot.unit), its path "Dreamshift / Growth / SEO".
+import { memo, useState, type ReactNode } from "react";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -37,26 +37,33 @@ export function FolderHead({
   children: ReactNode;
 }) {
   const tr = useT();
-  const [edit, setEdit] = useState<"add" | "rename" | null>(null);
+  // Open, and which form: the form stays what it was while the popover fades out (closing never turns a rename into
+  // "New subfolder in …"); the next open sets it again.
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<"add" | "rename">("add");
+  const begin = (mode: "add" | "rename") => {
+    setEdit(mode);
+    setOpen(true);
+  };
   const [menu, setMenu] = useState(false);
   const name = path.split(" / ").pop() ?? path;
   const startAdd = () => {
     onAddStart?.();
-    setEdit("add");
+    begin("add");
   };
   return (
-    <div className={`${className} has-acts${menu || edit ? " acting" : ""}`} onContextMenu={(e) => (e.preventDefault(), setMenu(true))}>
-      <Popover open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
+    <div className={`${className} has-acts${menu || open ? " acting" : ""}`} onContextMenu={(e) => (e.preventDefault(), setMenu(true))}>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>{children}</PopoverAnchor>
         <PopoverContent align="start" className="w-64 p-3">
           <form
-            key={edit ?? ""}
+            key={edit}
             className="grid gap-3"
             onSubmit={(e) => {
               e.preventDefault();
               const v = clean(String(new FormData(e.currentTarget).get("name") ?? ""));
               const mode = edit;
-              setEdit(null);
+              setOpen(false);
               if (!v) return;
               if (mode === "rename") {
                 if (v !== name) onRename(v);
@@ -68,7 +75,7 @@ export function FolderHead({
             </Label>
             <Input id="bot-folder-name" name="name" autoFocus defaultValue={edit === "rename" ? name : ""} placeholder={tr("Name")} onFocus={(e) => e.currentTarget.select()} />
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setEdit(null)}>
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
                 {tr("Cancel")}
               </Button>
               <Button size="sm" variant="primary" type="submit">
@@ -97,7 +104,7 @@ export function FolderHead({
                 <span>{tr("New subfolder")}</span>
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={() => setEdit("rename")}>
+            <DropdownMenuItem onSelect={() => begin("rename")}>
               <I.pencil />
               <span>{tr("Rename")}</span>
             </DropdownMenuItem>
@@ -114,7 +121,7 @@ export function FolderHead({
 }
 
 /** Creates a top-level folder from a right-click in the empty Bots sidebar area. */
-export function NewBotFolderPopover({
+export const NewBotFolderPopover = memo(function NewBotFolderPopover({
   at,
   onCreate,
   onClose,
@@ -156,7 +163,7 @@ export function NewBotFolderPopover({
       </PopoverContent>
     </Popover>
   );
-}
+});
 
 /** Sticky "New Folder" button below the last chat or Bot when folders are active; anchors its popover directly to the button. */
 export function NewFolderButton({

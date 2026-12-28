@@ -1,4 +1,4 @@
-// The person's connector gateway through Taskdesk's web port (gatewayroute.ts): the Taskdesk network's way in.
+// The person's connector gateway through Dreamshift's web port (gatewayroute.ts): the Dreamshift network's way in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -17,6 +17,11 @@ test('only the caller\'s own gateway, only its two paths', () => {
   assert.equal(gatewayTarget('/gateway/health', '', multi('alice')), null);
   assert.equal(gatewayTarget('/gateway/u/alice/../bob/connectors', '', multi('alice')), null);
   assert.equal(gatewayTarget('/gateway/u/alice/mcp/Linear/x', '', multi('alice')), null);
+  // An imported connector keeps its name: underscores, dots and capitals are part of it (#7165).
+  assert.deepEqual(gatewayTarget('/gateway/u/alice/mcp/brave_search', '', multi('alice')), { port: 7391, path: '/u/alice/mcp/brave_search' });
+  assert.deepEqual(gatewayTarget('/gateway/u/alice/mcp/postgres.local', '', multi('alice')), { port: 7391, path: '/u/alice/mcp/postgres.local' });
+  assert.deepEqual(gatewayTarget('/gateway/u/alice/mcp/BraveSearch', '', multi('alice')), { port: 7391, path: '/u/alice/mcp/BraveSearch' });
+  assert.equal(gatewayTarget('/gateway/u/alice/mcp/brave_search/x', '', multi('alice')), null, 'still only one path segment');
   const single = { person: null, multi: false, portOf: () => undefined, singlePort: 7400 };
   assert.deepEqual(gatewayTarget('/gateway/u/owner/mcp/exa', '', single), { port: 7400, path: '/u/owner/mcp/exa' });
   assert.equal(singleGatewayPort({ TASKDESK_KIT_GATEWAY_PORT: '7395' }), 7395);
@@ -48,7 +53,7 @@ test('proxyGateway passes the bearer key and the body on, streams the answer, ne
     assert.equal(seen.cookie, undefined);
     assert.equal(seen['x-taskdesk-net'], undefined);
     assert.equal(seen['tailscale-user-login'], undefined);
-    // An approval's headers come only from Taskdesk itself, never from a client through this route.
+    // An approval's headers come only from Dreamshift itself, never from a client through this route.
     assert.equal(seen['x-taskdesk-grant'], undefined);
     assert.equal(seen['x-taskdesk-grant-token'], undefined);
     assert.equal(seen.host, `127.0.0.1:${gport}`);

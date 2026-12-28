@@ -1,9 +1,11 @@
 // Pure helpers for the three-OS desktop smoke test (scripts/desktop-smoke.mjs, .github/workflows/desktop-smoke.yml).
 // Tested by scripts/desktop-smoke.test.mjs.
 
+import { DOWNLOAD_NAMES } from './desktop-files.mjs';
+
 const DESKTOP_TAG_RE = /^desktop-v(\d+\.\d+\.\d+)$/;
 const POINTER_RE = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/;
-const TITLE_RE = /^Taskdesk desktop (\d+\.\d+\.\d+)(?:\s*\(build\s+(\d+)\))?$/;
+const TITLE_RE = /^Dreamshift desktop (\d+\.\d+\.\d+)(?:\s*\(build\s+(\d+)\))?$/;
 const RELEASE_TAG_RE = /^v(\d+\.\d+\.\d+)(-beta\.\d+)?$/;
 const SHOWN_RE = /(\d+\.\d+\.\d+)(?:-beta\.\d+)?\s*\(build\s+\d+\)/;
 export const EDGE_TAG = 'desktop-edge';
@@ -62,7 +64,7 @@ export function parseReleaseInfo(release) {
     const nm = TITLE_RE.exec(String(release.name || '').trim());
     const version = nm ? nm[1] : technical;
     const build = nm && nm[2] !== undefined ? Number(nm[2]) : null;
-    // A bridge's title names no shown version ("Taskdesk desktop bridge (0.5.225)"): its app shows the beta's or
+    // A bridge's title names no shown version ("Dreamshift desktop bridge (0.5.225)"): its app shows the beta's or
     // stable's name, so there is no label to compare (verifySmokeResult skips it).
     const label = !nm ? null : build === null ? version : `${version} (build ${build})`;
     return { tag, technical, version, build, label, assets, kind: /<!--\s*bridge\s*-->/.test(String(release.body || '')) ? 'bridge' : 'legacy' };
@@ -72,7 +74,7 @@ export function parseReleaseInfo(release) {
   const named = parsePointerTag(release.body);
   if (!named) return null;
   const technical = named.slice('desktop-v'.length);
-  // "Taskdesk edge 0.5.0 (build 210)"; a v… release says its version in its tag.
+  // "Dreamshift edge 0.5.0 (build 210)"; a v… release says its version in its tag.
   const shown = SHOWN_RE.exec(String(release.name || ''));
   const version = shown ? shown[1] : rt ? rt[1] : null;
   const build = version ? parseVersionTuple(technical)[2] : null;
@@ -85,6 +87,18 @@ export function parseReleaseInfo(release) {
     assets,
     kind: tag === EDGE_TAG ? 'edge' : rt[2] ? 'beta' : 'stable',
   };
+}
+
+/**
+ * The file a person downloads for this platform and arch: `old` is the name the updaters and install checks use,
+ * `name` its Dreamshift-named copy (scripts/desktop-files.mjs DOWNLOAD_NAMES, the name the website and README link).
+ * The smoke checks that the target release carries `name` and that it is the same file as `old`.
+ */
+export function personDownload(platform, arch) {
+  const a = releaseArch(platform, arch);
+  const old = platform === 'darwin' ? `Taskdesk-${a}.dmg` : platform === 'win32' ? 'TaskdeskSetup.exe' : platform === 'linux' ? `Taskdesk-${a}.AppImage` : null;
+  if (!old || !DOWNLOAD_NAMES[old]) return null;
+  return { old, name: DOWNLOAD_NAMES[old] };
 }
 
 /** Returns true when the release carries the required downloadable/update assets for this platform and arch. */

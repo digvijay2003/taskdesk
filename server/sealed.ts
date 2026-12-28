@@ -1,5 +1,5 @@
 // Sealed tokens (website logins, sitelogins.ts): a 1Password service-account token of an on-request vault is
-// encrypted to a P-256 key in the person's iPhone Secure Enclave (ios/Taskdesk/SiteLogins.swift) and only the
+// encrypted to a P-256 key in the person's iPhone Secure Enclave (ios/Dreamshift/SiteLogins.swift) and only the
 // ciphertext is stored on the server. Only the phone can open it, after Face ID.
 //
 // ECIES, the same on both ends (CryptoKit on the phone, node:crypto here and in the Mac's setup script):
@@ -13,7 +13,7 @@
 // Purposes (docs/logins.md, "Sealed tokens"): the same vault token is sealed for two different uses, and the device
 // that opens one must never be talked into the other by the server that hands it the box:
 //   release  an on-request vault's token (`sealed` of a request vault on the phone, `sealedMac` on the Mac). Opened
-//            after Face ID / Touch ID for one approval and handed to Taskdesk for that request.
+//            after Face ID / Touch ID for one approval and handed to Dreamshift for that request.
 //   keep     a token the phone keeps for itself (item and free vaults: `sealed`, `listTokens`, `itemTokens`). Opened
 //            only to read, list or change 1Password on the phone; it never leaves the phone.
 // Without the purpose a broken-into server could set a vault's tier to "request" and hand the phone its own keep box

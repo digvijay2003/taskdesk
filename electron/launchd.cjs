@@ -1,5 +1,5 @@
-// Keeps this computer's Taskdesk jobs going (macOS launchd): the service (dev.taskdesk.service, it also carries the
-// link a Taskdesk server uses to reach this computer) and the 5-minute update (dev.taskdesk.update).
+// Keeps this computer's Dreamshift jobs going (macOS launchd): the service (dev.taskdesk.service, it also carries the
+// link a Dreamshift server uses to reach this computer) and the 5-minute update (dev.taskdesk.update).
 //
 // Why the app watches them: on some Macs launchd loads a job but does not start it by itself (seen on macOS 15: a
 // KeepAlive service that ended with exit 0 stayed "not running", and the update job's StartInterval never fired, runs

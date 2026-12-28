@@ -1,0 +1,74 @@
+/* Eclipse Rising: the real Dreamshift icon wakes up where the app connects to a server (docs/ui.md "Loading and
+   motion"): the planet rises into it from the bottom left, the sun light and the rim open, then four squircle waves
+   (the icon's own shape) leave it one after the other and fade. Same parts on every platform: EclipseMark
+   (web/EclipseMark.tsx), the phones' EclipseMark (the brand image + the same waves), `.eclipse` on the desktop app's
+   connect page (electron/connect.cjs). The text under it still shimmers. Size: --ec-size.
+   `prefers-reduced-motion`: the finished icon, nothing moves. */
+.eclipse {
+  --ec-size: 72px;
+  position: relative;
+  width: var(--ec-size);
+  height: var(--ec-size);
+  flex: none;
+}
+.eclipse > * { position: absolute; }
+
+.eclipse-icon { inset: 0; width: 100%; height: 100%; overflow: visible; z-index: 2; }
+.eclipse-icon .ds-pl { transform: translate(-30px, 62px); animation: ec-rise 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.eclipse-icon .ds-lt { opacity: 0; animation: ec-show 2.6s 0.5s ease-out forwards; }
+.eclipse-icon .ds-rm { opacity: 0; animation: ec-show 2.6s 1.1s ease-out forwards; }
+
+.eclipse-glow {
+  inset: -25%;
+  border-radius: 40%;
+  /* design-lint: allow official Dreamshift corona artwork (#F56E1E) */
+  background: radial-gradient(circle, rgba(245, 110, 30, 0.34), rgba(245, 110, 30, 0) 65%);
+  filter: blur(14px);
+  opacity: 0;
+  animation: ec-show 2.4s 1s ease-out forwards, ec-dim 4s 3.4s ease-in-out infinite alternate;
+}
+
+/* The waves start when the icon stands (2.6 s) and repeat for as long as the connection takes. */
+.eclipse-wave {
+  inset: 0;
+  border-radius: 22.5%;
+  /* design-lint: allow official Dreamshift Corona Orange (#F56E1E) */
+  border: 2px solid rgba(245, 110, 30, 0.8);
+  /* design-lint: allow official Dreamshift Corona Orange (#F56E1E) */
+  background: rgba(245, 110, 30, 0.07);
+  opacity: 0;
+  z-index: 1;
+  animation: ec-wave 3.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite backwards;
+}
+.eclipse-wave:nth-of-type(2) { animation-delay: 2.6s; }
+.eclipse-wave:nth-of-type(3) { animation-delay: 3.4s; }
+.eclipse-wave:nth-of-type(4) { animation-delay: 4.2s; }
+.eclipse-wave:nth-of-type(5) { animation-delay: 5s; }
+
+/* Cannot connect (offline, error): the finished icon, no waves, no glow. */
+.eclipse[data-state="idle"] .eclipse-wave,
+.eclipse[data-state="idle"] .eclipse-glow { display: none; }
+.eclipse[data-state="idle"] .ds-pl { animation: none; transform: none; }
+.eclipse[data-state="idle"] .ds-lt,
+.eclipse[data-state="idle"] .ds-rm { animation: none; opacity: 1; }
+
+@keyframes ec-rise { to { transform: translate(0, 0); } }
+@keyframes ec-show { to { opacity: 1; } }
+@keyframes ec-dim { from { opacity: 1; } to { opacity: 0.55; } }
+@keyframes ec-wave {
+  0% { opacity: 0.85; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2.7); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eclipse-icon .ds-pl { animation: none; transform: none; }
+  .eclipse-icon .ds-lt, .eclipse-icon .ds-rm { animation: none; opacity: 1; }
+  .eclipse-glow { animation: none; opacity: 1; }
+  .eclipse-wave { animation: none; display: none; }
+}
+
+/* The mark above the shimmering line ("Connecting to Dreamshift"), paced to the icon's 3.2 s wave pulse. */
+.tour-connecting { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); margin: var(--space-6) 0; }
+.tour-connecting .eclipse { margin-bottom: calc(var(--ec-size) * 0.85); }
+.tour-connecting .tour-note { margin: 0; }
+.tour-connecting .td-shimmer-text { animation-duration: 3.2s; animation-timing-function: ease-in-out; }

@@ -4,8 +4,13 @@ paths:
   - "server/relogin.test.ts"
 ---
 
-`server/relogin.ts` (multiplayer): automatic re-login. When Claude rejects an account's login (`onAccountRejected` in `accounts.ts`: "Not logged in", expired or revoked token), the tasks already go on with the next account, and a "Claude account re-login" task gets a run (the task of the person whose task hit it or who asked, else of the owner, else of the first admin; `reloginRunPrompt` in `prompts.ts`): the "Sign in again" flow, the claude.ai sign-in in a plain Chrome on the person's Mac (`~/.taskdesk/relogin-chrome`, via `run_on_mac` + cua_mac; claude.ai shows a captcha in the server browser), the sign-in mail from the Gmail connectors, the code back to Taskdesk. Without cua_mac (+30 min) or with the Mac offline (+1 h) the run tries again through its own reminder, numbered in its reply, at most three times in a row per account. At most one run per account per 6 h (`relogin.json`); `POST /api/accounts/:id/relogin` starts one now; `TASKDESK_RELOGIN=off` turns it off. Tests `server/relogin.test.ts`.
+Automatic agent-driven re-login tasks and prompts (Chrome accessibility for Claude, device-code for Codex) are retired.
+Logins are kept fresh by `server/auth/refresh.ts` (`claudelogin.ts`, `codexfresh.ts`, `agyfresh.ts`). When a refresh
+token approaches expiry (`EXPIRING_SOON_MS` = 7 days) or hits a terminal refusal (`refreshService.refusedNow`), the AI
+providers page, Account Switcher, and in-chat banner show a proactive warning and a one-click browser "Sign in again"
+button.
 
-Codex the same way (`requestCodexRelogin`, any server, not only shared ones): when a turn finds a person's own Codex ChatGPT sign-in gone (`codexSignedOut` → `signedOutError` in `runner.ts`, `codexRelogin`; never for an API key, a sign-in shared from another person or an incognito task), the task moves on like at a limit and the person's "Codex re-login" task gets a run (`codexReloginRunPrompt`; the task runs on Claude when the person has it, else on another ready provider, never on the signed-out Codex: `reloginRunner`): the email from the old `auth.json`'s id token, `codex login --device-auth` in the agent's own shell (it runs as the person; another account's `CODEX_HOME` is `~/.codex-accounts/<id>`), https://auth.openai.com/codex/device in the server browser (no captcha there), the email code from OpenAI (or a saved password with login_fill), the device page's nine one-character boxes. At most one run per person and provider per `RETRY_MS`, the same off switch. Tested by hand end to end with Codex 0.177.1.
-
-The recovery task saves the Codex login folders it is repairing before it receives a run. Initial routing, account selection and limit recovery exclude those folders. A different ChatGPT subscription can run the task. For recovery tasks created before the field existed, Taskdesk reads the target account from the system messages in their chat.
+`server/relogin.ts` retains only the read-only target exclusion helpers (`codexReloginTargets`, `blocksReloginProvider`,
+`reloginRunner`) for historical recovery tasks already in a user's store. Both phone apps now open the Claude sign-in
+form (`POST /api/accounts/add`) from the Account Switcher; `POST /api/accounts/:id/relogin` remains on the mobile
+allowlist only for older app builds and returns a clear message pointing to Settings › AI providers.

@@ -56,6 +56,13 @@ test('block pages by their title; normal pages are none', () => {
   for (const t of ['', 'LinkedIn Login, Sign in | LinkedIn', 'Access denied to your files? Here is how', 'Just a moment of your time']) assert.equal(sb.blockOfTitle(t), null, t);
 });
 
+test("a block page on Cloudflare's helper host gets no card", () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' });
+  assert.equal(sb.siteBlocked(t.id, 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/x', 'cloudflare'), null);
+  assert.equal(cards(t.id).length, 0);
+  assert.notEqual(sb.siteBlocked(t.id, 'https://dash.cloudflare.com/', 'cloudflare'), null);
+});
+
 test('no residential IP: one card per task and site, Set up a residential IP; the tick sends only domain, kind and exit', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' });
   const said = sb.siteBlocked(t.id, 'https://www.example-shop.com/login?next=/orders/123', 'akamai');
@@ -64,7 +71,7 @@ test('no residential IP: one card per task and site, Set up a residential IP; th
   const [card] = cards(t.id);
   assert.equal(card.proposal?.kind === 'site-blocked' && card.proposal.state, 'setup');
   assert.deepEqual(card.options.map((o) => o.reply), ['block-setup', 'block-no']);
-  assert.deepEqual(card.tick, { label: 'Report to Taskdesk', on: true, hint: sb.TICK_HINT });
+  assert.deepEqual(card.tick, { label: 'Report to Dreamshift', on: true, hint: sb.TICK_HINT });
 
   // The agent and other people neither answer nor untick it.
   const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id };
@@ -89,7 +96,7 @@ test("a 403 of the person's own app is no block: no card, and a card from before
   for (const host of ['localhost:3000', 'app.localhost', '172.17.0.2', '[::1]:8080', 'gpu-box', 'nas.lan', 'myapp.test', 'box.tailXXXX.ts.net']) assert.equal(sb.siteBlocked(t.id, `http://${host}/admin`, 'denied'), null, host);
   assert.equal(cards(t.id).length, 0);
   const before = got.length;
-  const old = store.addEvent(t.id, { kind: 'ask', question: 'localhost blocked the server browser. Set up a home IP?', options: [{ label: 'Set up a home IP', reply: 'block-setup' }], links: [], commands: [], proposal: { kind: 'site-blocked', site: 'localhost', host: 'localhost', how: 'denied', exit: 'server', state: 'setup' }, tick: { label: 'Report to Taskdesk', on: true, hint: '' } });
+  const old = store.addEvent(t.id, { kind: 'ask', question: 'localhost blocked the server browser. Set up a home IP?', options: [{ label: 'Set up a home IP', reply: 'block-setup' }], links: [], commands: [], proposal: { kind: 'site-blocked', site: 'localhost', host: 'localhost', how: 'denied', exit: 'server', state: 'setup' }, tick: { label: 'Report to Dreamshift', on: true, hint: '' } });
   assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'block-setup', askId: old.id })).status, 200);
   await settle();
   assert.equal(got.length, before);
@@ -123,6 +130,7 @@ test('with a residential IP: Try puts the site on it for 2 hours, Always for goo
   assert.deepEqual(sb.endTrials(process.env, Date.now()), [], 'not over yet');
   assert.deepEqual(sb.endTrials(process.env, until + 1), ['example.net']);
   assert.equal(loadSiteRoutes()['example.net'], undefined, 'back to its old exit');
+  assert.equal(loadSiteRoutes()['challenges.cloudflare.com'], undefined, 'the helper the trial added goes back too');
 
   // Blocked again, this time through the residential IP: a new card that only says so.
   sb.startTrial('example.net');
@@ -174,6 +182,48 @@ test('a trial ends back on the named exit the site had before, not on the server
   assert.deepEqual(sb.endTrials(process.env, Date.now() + 10 * sb.TRIAL_MS), []);
   assert.equal(loadSiteRoutes()['example.org'], 'careful');
   saveSiteRoute('example.org', null);
+  delete process.env.TASKDESK_BROWSER_EXITS;
+});
+
+test('trial helpers: a trial puts the Cloudflare helper on the residential IP, and its end restores the route it had', async () => {
+  const { saveSiteRoute } = await import('./browsernet.ts');
+  process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9,vpn=http://127.0.0.1:10';
+  const helper = 'challenges.cloudflare.com';
+  const t0 = 1_700_000_000_000;
+  saveSiteRoute(helper, null);
+
+  // A named exit the helper had before the trial comes back at its end.
+  saveSiteRoute(helper, 'vpn');
+  sb.startTrial('alpha.example', process.env, t0);
+  assert.equal(loadSiteRoutes()[helper], 'careful');
+  assert.deepEqual(sb.endTrials(process.env, t0 + sb.TRIAL_MS + 1), ['alpha.example']);
+  assert.equal(loadSiteRoutes()[helper], 'vpn', 'back to the helper route from before the trial');
+
+  // The helper stays while another trial runs, and goes back to the default with the last one.
+  saveSiteRoute(helper, null);
+  sb.startTrial('alpha.example', process.env, t0);
+  sb.startTrial('beta.example', process.env, t0 + 1000);
+  assert.deepEqual(sb.endTrials(process.env, t0 + sb.TRIAL_MS + 1), ['alpha.example']);
+  assert.equal(loadSiteRoutes()[helper], 'careful', 'beta.example is still on trial');
+  assert.deepEqual(sb.endTrials(process.env, t0 + 1000 + sb.TRIAL_MS + 1), ['beta.example']);
+  assert.equal(loadSiteRoutes()[helper], undefined, 'no trial left: the helper route goes back');
+
+  // A helper route an admin sets during the trial stays.
+  sb.startTrial('gamma.example', process.env, t0);
+  saveSiteRoute(helper, 'vpn');
+  assert.deepEqual(sb.endTrials(process.env, t0 + sb.TRIAL_MS + 1), ['gamma.example']);
+  assert.equal(loadSiteRoutes()[helper], 'vpn');
+
+  // Always during a trial keeps the helper on the residential IP for good.
+  saveSiteRoute(helper, null);
+  sb.startTrial('delta.example', process.env, t0);
+  sb.keepOnHomeIp('delta.example', process.env);
+  assert.deepEqual(sb.endTrials(process.env, t0 + sb.TRIAL_MS + 1), []);
+  assert.equal(loadSiteRoutes()[helper], 'careful');
+  assert.equal(loadSiteRoutes()['delta.example'], 'careful');
+
+  saveSiteRoute(helper, null);
+  saveSiteRoute('delta.example', null);
   delete process.env.TASKDESK_BROWSER_EXITS;
 });
 

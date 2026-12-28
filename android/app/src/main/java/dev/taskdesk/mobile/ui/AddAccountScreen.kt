@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,14 +64,16 @@ private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
 /**
  * Settings › AI providers › Add: the add-provider wizard (web/ProviderWizard.tsx) for Claude, Codex, Antigravity,
  * OpenRouter, Ollama, LM Studio, Anthropic-compatible endpoints, and ACP agents.
+ * `initialKey`: a catalog entry's id (`entryId`) the welcome tour already picked; the wizard opens on its next step.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChanged: () -> Unit, onBack: () -> Unit) {
+fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connectorsByDefault: Boolean = false, initialKey: String? = null, onChanged: () -> Unit, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val clip = LocalClipboardManager.current
+    val uri = LocalUriHandler.current
     var catalog by remember { mutableStateOf<ProviderCatalog?>(null) }
     var existing by remember { mutableStateOf<List<ProviderStub>>(emptyList()) }
     fun finish(message: String) {
@@ -126,6 +129,15 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
         }
     }
 
+    // The tour's pick: once the catalog is in, start on that entry (only once, so Back still reaches the list).
+    var picked by remember { mutableStateOf(false) }
+    LaunchedEffect(catalog) {
+        val c = catalog ?: return@LaunchedEffect
+        if (picked || initialKey == null || step != ProviderWizard.Step.PROVIDER || entry != null) return@LaunchedEffect
+        picked = true
+        c.entries.firstOrNull { it.entryId == initialKey }?.let { choose(it) }
+    }
+
     fun goForward() {
         val e = entry ?: return
         if (busy) return
@@ -168,7 +180,13 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
         if (step == ProviderWizard.Step.SIGNIN && c != null && prov?.ready != true && catalog?.canEdit == true) {
             busy = true
             scope.launch {
-                runCatching { api.removeProvider(c.id) }
+                val gone = runCatching { api.removeProvider(c.id) }
+                if (gone.isFailure) {
+                    // Still on the server: stay on this step with the error (as the web does).
+                    error = gone.exceptionOrNull()?.message
+                    busy = false
+                    return@launch
+                }
                 existing = existing.filter { it.id != c.id }
                 created = null
                 prov = null
@@ -200,7 +218,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
             if (!adds) {
                 Text(
-                    tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too."),
+                    tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Dreamshift there to add them from the phone too."),
                     style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
                 )
                 return@Column
@@ -281,7 +299,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
                     val e = entry ?: return@Column
                     val pr = prov
                     when {
-                        e.kind == "claude" -> AddClaude(api, shared = shared) { email, full ->
+                        e.kind == "claude" -> AddClaude(api, shared = shared, connectorsByDefault = connectorsByDefault) { email, full ->
                             note = if (full) tr("{email} added. Your chats now get your claude.ai connectors.", "email" to email)
                                 else if (shared) tr("{email} added. Everyone's chats can use it.", "email" to email) else tr("{email} added. New chats use it now.", "email" to email)
                             error = null; finish(note.orEmpty())
@@ -324,6 +342,11 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
                             }
                             Button(onClick = { onChanged(); onBack() }) { Text(tr("Done")) }
                         }
+                    }
+                    e.turnedOff?.let { Text(tr(it), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+                    e.training?.let { t ->
+                        Text(tr(t.note), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                        TextButton(onClick = { runCatching { uri.openUri(t.url) } }) { Text(tr("Privacy settings")) }
                     }
                 }
             }
@@ -459,6 +482,7 @@ internal fun AddClaude(
     again: AccountUsage? = null,
     upgrade: AccountUsage? = null,
     me: String? = null,
+    connectorsByDefault: Boolean = false,
     onCancel: (() -> Unit)? = null,
     onDone: (String, Boolean) -> Unit,
 ) {
@@ -467,7 +491,8 @@ internal fun AddClaude(
     val uri = LocalUriHandler.current
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var connectors by remember { mutableStateOf(upgrade != null) }
+    val initialConnectors = upgrade != null || (shared && connectorsByDefault)
+    var connectors by remember { mutableStateOf(initialConnectors) }
     var flow by remember { mutableStateOf<AddAccountFlow?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -488,7 +513,7 @@ internal fun AddClaude(
         if (f.state == "done") {
             val added = (upgrade?.email ?: again?.email ?: email).trim().lowercase()
             val full = connectors
-            flow = null; email = ""; code = ""; connectors = false
+            flow = null; email = ""; code = ""; connectors = initialConnectors
             onDone(added, full)
             return@LaunchedEffect
         }

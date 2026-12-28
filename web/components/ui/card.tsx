@@ -1,4 +1,4 @@
-// shadcn's Card on Taskdesk's tokens: a surface with a 1 px line and a soft shadow; header, title, description,
+// shadcn's Card on Dreamshift's tokens: a surface with a 1 px line and a soft shadow; header, title, description,
 // content and footer as in shadcn. The app's <Card> (web/ui/parts.tsx) adds the clickable and selected states.
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.ts";

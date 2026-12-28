@@ -1,6 +1,6 @@
 // An incognito task on an ACP agent (provider kind `acp`, here Kiro; incognito.ts): the turn starts in the task's box
 // through the wrapper's mode incognito with `--engine acp-kiro`, in /home/user, with no connectors, no taskdesk tools
-// and none of Taskdesk's instructions: the agent reads the person's words only. A wrapper without `--engine` says so.
+// and none of Dreamshift's instructions: the agent reads the person's words only. A wrapper without `--engine` says so.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,7 +72,7 @@ process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 const read = (f: string) => (fs.existsSync(path.join(log, f)) ? fs.readFileSync(path.join(log, f), 'utf8') : '');
 const newTask = () => store.createTask({ prompt: 'fix it', cwd: path.join(log, 'td-sam'), model: '', provider: 'kiro', owner: 'sam', incognito: true, createdBy: { kind: 'person', person: 'sam' } } as Parameters<typeof store.createTask>[0]);
 
-test("an incognito task on an ACP agent runs it in the task's box, with nothing of Taskdesk or the person", async () => {
+test("an incognito task on an ACP agent runs it in the task's box, with nothing of Dreamshift or the person", async () => {
   const t = newTask();
   await send(t.id, 'what is 2+2?', 'continue', 'person', undefined, { person: 'sam' });
   await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Answered from the box.')), 20_000, {

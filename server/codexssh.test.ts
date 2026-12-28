@@ -1,5 +1,5 @@
 // Codex on an SSH place (codexlaunch.ts + codexbroker.ts, codexAwayFor in runner.ts): the SDK starts the launcher,
-// the service runs the CLI there through places.ts remoteAgent in the task's folder there, and its Taskdesk tools come
+// the service runs the CLI there through places.ts remoteAgent in the task's folder there, and its Dreamshift tools come
 // back as stdio bridges through SSH's reverse forward to the turn's own socket here (mcpforward.ts), never the
 // service's port. A fake `ssh` on the PATH runs the script with bash and makes the forward; a fake `codex` there reads
 // its config (the SDK's --config arguments), starts the taskdesk bridge like Codex does and answers in exec's JSONL.
@@ -67,8 +67,9 @@ srv ? srv.on('listening', go) : go();
 process.env.PATH = `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`;
 
 // Codex there (`codex` in ~/.local/bin there). `exec`: starts mcp_servers.taskdesk from its --config arguments, lists
-// its tools, and answers in exec's JSONL. Anything else (the app server after the turn): answers every request with an
-// error and ends with its stdin.
+// its tools, and answers in exec's JSONL. `app-server`: a turn that says "signed out there" fails with Codex 0.177.1's
+// recorded 401 (fixtures/codex-appserver/signedout.jsonl). Anything else: answers every request with an error and
+// ends with its stdin.
 fs.writeFileSync(
   path.join(remoteBin, 'codex'),
   `#!${process.execPath}
@@ -80,7 +81,18 @@ const a = process.argv.slice(2);
 fs.appendFileSync(L + '/codex', JSON.stringify({ argv: a, cwd: process.cwd(), token: process.env.TASKDESK_MCP_TOKEN ? 'set' : null, key: process.env.CODEX_API_KEY ?? null }) + '\\n');
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 if (a[0] !== 'exec') {
-  readline.createInterface({ input: process.stdin }).on('line', (line) => { const m = JSON.parse(line); if (m.id !== undefined) out({ id: m.id, error: { code: -1, message: 'fake' } }); });
+  readline.createInterface({ input: process.stdin }).on('line', (line) => {
+    const m = JSON.parse(line);
+    if (a[0] === 'app-server' && m.method === 'initialize') return out({ id: m.id, result: { userAgent: 'codex_cli_rs/0.178.0 (Linux; x86_64)' } });
+    if (a[0] === 'app-server' && m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: 'thread-there' } } });
+    if (a[0] === 'app-server' && m.method === 'turn/start' && JSON.stringify(m.params).includes('signed out there')) {
+      const error = { message: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } };
+      out({ id: m.id, result: { turn: { id: 't1' } } });
+      out({ method: 'turn/started', params: { threadId: 'thread-there', turn: { id: 't1' } } });
+      return out({ method: 'turn/completed', params: { threadId: 'thread-there', turn: { id: 't1', status: 'failed', error } } });
+    }
+    if (m.id !== undefined) out({ id: m.id, error: { code: -1, message: 'fake' } });
+  });
 } else {
   const cfg = {};
   for (let i = 0; i < a.length; i++) if (a[i] === '--config') { const s = a[++i]; const k = s.slice(0, s.indexOf('=')); cfg[k] = JSON.parse(s.slice(s.indexOf('=') + 1)); }
@@ -121,7 +133,7 @@ setMcpDispatch(async (task, connector, body) => {
 });
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('Codex on an SSH place runs there, in the folder there, with its Taskdesk tools through the forwarded socket', async () => {
+test('Codex on an SSH place runs there, in the folder there, with its Dreamshift tools through the forwarded socket', async () => {
   const t = store.createTask({ prompt: 'fix it', cwd: work, model: '', provider: 'codex', place: 'box' });
   await send(t.id, 'hello', 'continue', 'person');
   await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Codex ran there')), 30_000, {
@@ -154,7 +166,8 @@ test('a Codex turn that fails on an SSH place is not looked up there: its usage 
   await until('the turn failed', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => /Invalid input there/.test((e as { text?: string }).text ?? '')), 30_000, {
     detail: () => JSON.stringify(store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text?.slice(0, 200)])),
   });
-  assert.deepEqual(runs().slice(before), ['exec']);
+  // Its own servers are listed there first (mcp list); after the failed exec nothing runs there.
+  assert.deepEqual(runs().slice(before), ['mcp', 'exec']);
 });
 
 test('a Bot below level 3 keeps Codex here: its level is checked by hooks that run only here', async () => {
@@ -169,3 +182,15 @@ test('a Bot below level 3 keeps Codex here: its level is checked by hooks that r
   assert.equal(fs.readFileSync(path.join(log, 'codex'), 'utf8').length, before, 'Codex never started there');
 });
 
+test('Codex signed out on an SSH place: the chat stays on Codex and says to sign in there', async () => {
+  // Claude is signed in here too: a second subscription the chat could move to.
+  fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'sam@example.com', organizationName: 'x', planDisplayName: 'Max' } }));
+  process.env.TASKDESK_CODEX_TRANSPORT = 'appserver';
+  const t = store.createTask({ prompt: 'fix it', cwd: work, model: '', provider: 'codex', place: 'box' });
+  await send(t.id, 'signed out there', 'continue', 'person');
+  await until('settled', () => store.getEvents(t.id).some((e) => e.kind === 'error' || (e.kind === 'activity' && /Moved from/.test(e.text))), 30_000, {
+    detail: () => JSON.stringify(store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text?.slice(0, 160)])),
+  });
+  assert.equal(store.getTask(t.id)?.provider, 'codex');
+  assert.ok(store.getEvents(t.id).some((e) => e.kind === 'error' && /Codex is not signed in on Box/.test(e.text)));
+});

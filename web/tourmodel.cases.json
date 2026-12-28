@@ -1,0 +1,327 @@
+{
+  "_doc": "The welcome tour's AI account picker (web/tourmodel.ts): the groups from the provider catalog and the footer's words. Run by web/tourmodel.test.ts, the iPhone's TourModelTests and Android's TourModelTest.",
+  "choices": [
+    {
+      "name": "the full catalog: plan, pay per use, the agents by maker with open source last, Muse left out while it cannot install",
+      "entries": [
+        {
+          "kind": "claude",
+          "label": "Claude"
+        },
+        {
+          "kind": "codex",
+          "label": "OpenAI Codex",
+          "installed": true
+        },
+        {
+          "kind": "antigravity",
+          "label": "Google Antigravity",
+          "installed": false
+        },
+        {
+          "kind": "openrouter",
+          "label": "OpenRouter"
+        },
+        {
+          "kind": "ollama",
+          "label": "Ollama"
+        },
+        {
+          "kind": "lmstudio",
+          "label": "LM Studio"
+        },
+        {
+          "kind": "anthropic",
+          "label": "Custom endpoint"
+        },
+        {
+          "kind": "acp",
+          "agent": "kiro",
+          "label": "Kiro",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "opencode",
+          "label": "OpenCode",
+          "installed": true,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "cursor",
+          "label": "Cursor",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "gemini",
+          "label": "Gemini CLI",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "github-copilot-cli",
+          "label": "GitHub Copilot",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "grok-build",
+          "label": "Grok Build",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "muse-code",
+          "label": "Muse Code",
+          "installed": false,
+          "installable": false
+        },
+        {
+          "kind": "acp",
+          "agent": "goose",
+          "label": "goose",
+          "installed": false,
+          "installable": true
+        },
+        {
+          "kind": "acp",
+          "agent": "qwen-code",
+          "label": "Qwen Code",
+          "installed": false,
+          "installable": true
+        }
+      ],
+      "plan": [
+        "claude",
+        "codex",
+        "antigravity"
+      ],
+      "pay": [
+        "openrouter",
+        "ollama",
+        "lmstudio",
+        "anthropic"
+      ],
+      "agents": [
+        {
+          "open": false,
+          "vendors": [
+            "Google",
+            "xAI",
+            "Alibaba",
+            "Amazon",
+            "Cursor",
+            "GitHub"
+          ],
+          "ids": [
+            "acp:gemini",
+            "acp:grok-build",
+            "acp:qwen-code",
+            "acp:kiro",
+            "acp:cursor",
+            "acp:github-copilot-cli"
+          ]
+        },
+        {
+          "open": true,
+          "vendors": [],
+          "ids": [
+            "acp:goose",
+            "acp:opencode"
+          ]
+        }
+      ],
+      "agentCount": 8
+    },
+    {
+      "name": "an installed agent shows even without a pin",
+      "entries": [
+        {
+          "kind": "claude",
+          "label": "Claude"
+        },
+        {
+          "kind": "acp",
+          "agent": "muse-code",
+          "label": "Muse Code",
+          "installed": true,
+          "installable": true
+        }
+      ],
+      "plan": [
+        "claude"
+      ],
+      "pay": [],
+      "agents": [
+        {
+          "open": false,
+          "vendors": [
+            "Meta"
+          ],
+          "ids": [
+            "acp:muse-code"
+          ]
+        }
+      ],
+      "agentCount": 1
+    },
+    {
+      "name": "an older server without installable: every agent shows",
+      "entries": [
+        {
+          "kind": "claude",
+          "label": "Claude"
+        },
+        {
+          "kind": "acp",
+          "agent": "goose",
+          "label": "goose"
+        }
+      ],
+      "plan": [
+        "claude"
+      ],
+      "pay": [],
+      "agents": [
+        {
+          "open": true,
+          "vendors": [],
+          "ids": [
+            "acp:goose"
+          ]
+        }
+      ],
+      "agentCount": 1
+    },
+    {
+      "name": "nothing to install and none on this machine: no agent list",
+      "entries": [
+        {
+          "kind": "claude",
+          "label": "Claude"
+        },
+        {
+          "kind": "openrouter",
+          "label": "OpenRouter"
+        },
+        {
+          "kind": "acp",
+          "agent": "muse-code",
+          "label": "Muse Code",
+          "installed": false,
+          "installable": false
+        }
+      ],
+      "plan": [
+        "claude"
+      ],
+      "pay": [
+        "openrouter"
+      ],
+      "agents": [],
+      "agentCount": 0
+    }
+  ],
+  "go": [
+    {
+      "entry": {
+        "kind": "claude",
+        "label": "Claude"
+      },
+      "kind": "signin",
+      "name": "Claude"
+    },
+    {
+      "entry": {
+        "kind": "codex",
+        "label": "OpenAI Codex"
+      },
+      "kind": "signin",
+      "name": "ChatGPT"
+    },
+    {
+      "entry": {
+        "kind": "antigravity",
+        "label": "Google Antigravity"
+      },
+      "kind": "signin",
+      "name": "Google"
+    },
+    {
+      "entry": {
+        "kind": "openrouter",
+        "label": "OpenRouter"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "ollama",
+        "label": "Ollama"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "lmstudio",
+        "label": "LM Studio"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "anthropic",
+        "label": "Custom endpoint"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "cursor",
+        "label": "Cursor"
+      },
+      "kind": "signin",
+      "name": "Cursor"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "opencode",
+        "label": "OpenCode"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "something-new",
+        "label": "New agent"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "gemini",
+        "label": "Gemini CLI"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "qwen-code",
+        "label": "Qwen Code"
+      },
+      "kind": "continue"
+    }
+  ]
+}

@@ -19,6 +19,8 @@ test('a step is checked: a known phase, numbers in range, short text, seconds be
   assert.equal(cleanFeed({ phase: 'starting', percent: 400, version: 'x y', at: now }, now)?.percent, undefined);
   assert.equal(cleanFeed({ phase: 'starting', version: 'x y', at: now }, now)?.version, undefined);
   assert.equal(cleanFeed({ phase: 'failed', message: 'x'.repeat(900), at: now }, now)?.message?.length, 300);
+  // Cut at 300: a whole emoji, never half of one.
+  assert.equal(cleanFeed({ phase: 'failed', message: `${'x'.repeat(299)}📅tail`, at: now }, now)?.message?.length, 299);
 });
 
 test('the apps show a running step; an ended one only for a moment (a failure a little longer)', () => {

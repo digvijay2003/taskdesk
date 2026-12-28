@@ -1,14 +1,14 @@
-# Taskdesk setup relay
+# Dreamshift setup relay
 
-A Cloudflare Worker run by the Taskdesk team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
+A Cloudflare Worker run by the Dreamshift team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
 domain; the old address `https://linedesk.ai/api/taskdesk-setup/v1` reaches the same Worker and its data until
-2026-12-10, for servers and apps from before the move). A new Taskdesk server
+2026-12-10, for servers and apps from before the move). A new Dreamshift server
 set up without SSH (docs/deploy.md, "Without SSH") reports its install's progress here and, at the end, an invite link
 for its first person. The person's desktop app or the website's `/setup/` page reads it and shows it. The relay cannot
 read any of it.
 
-The website's privacy policy says what it keeps (`privacy.html#setup-relay` in the repository taskdeskdev/website,
-https://taskdesk.dev/privacy.html#setup-relay). Change both together.
+The website's privacy policy says what it keeps (`privacy.html#setup-relay` in the repository dreamshiftdev/website,
+https://dreamshift.dev/privacy.html#setup-relay). Change both together.
 
 ## End to end encrypted
 
@@ -29,6 +29,13 @@ https://taskdesk.dev/privacy.html#setup-relay). Change both together.
 The relay sees the id, the sealed blob and the request's network address (hashed, for the limits). Without the key
 nobody, the relay included, can read the steps or the invite link, or put their own report in its place.
 
+A second use with the same API: **a computer joining from the phone** (docs/mesh.md, "A computer from the phone").
+The desktop app makes a token and an X25519 key pair and shows the token and the public key as a QR code; the
+person's existing server (asked by their phone app) puts one report `{v: 1, kind: "pair", id, seq, join: {code,
+until}, server: {control}}` under the token's id, sealed to that public key rather than with the token's key
+(`server/phonejoin.ts` `sealTo`: an ephemeral X25519 key ‖ nonce ‖ AES-256-GCM, base64url), since the token is visible
+in the QR code; the desktop reads it with its private key and DELETEs it. Same limits, same 48 hours.
+
 ## API (base `/api/taskdesk-setup/v1`)
 
 | Method and path | Body / header | Answer |
@@ -38,8 +45,9 @@ nobody, the relay included, can read the steps or the invite link, or put their 
 | `DELETE /s/<id>` | `Authorization: Bearer <write>` | `{ok}` |
 | `GET` (the base) | | `{service, paused}` |
 
-Only the newest report of an id is kept. CORS: `GET` only, for the pages in `ORIGINS` (`https://taskdesk.dev`); no
-page ever writes or deletes. The desktop app reads without CORS.
+Only the newest report of an id is kept. CORS: `GET` only, for the pages in `ORIGINS` (the website,
+`https://dreamshift.dev` and its old address `https://taskdesk.dev`, each with `www.`); no page ever writes or deletes.
+The desktop app reads without CORS.
 
 ## Limits and what it keeps
 

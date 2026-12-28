@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Update channel of a Taskdesk install, shared by update-mac.sh and update-server.sh (sourced, not run), and what counts
+# Update channel of a Dreamshift install, shared by update-mac.sh and update-server.sh (sourced, not run), and what counts
 # as a change of the service (td_service_same, td_service_files; install.sh and install-server.sh use them too).
 #
 #   stable  the newest release tag vX.Y.Z (the default for a new install from the public repository)
@@ -192,4 +192,12 @@ td_service_same() {
   shift 4
   td_service_files "$checkout" || return 1
   "$git" diff --quiet "$from" "$to" -- "$@" "${TD_SERVICE_FILES[@]}"
+}
+
+# td_update_retry_due <marker file> <by hand: 1 or 0>: whether an install that stopped halfway is tried again now. The
+# updater touches the marker before each try and removes it once the install is done: a run by hand (and Update now)
+# tries again at once, the timer at most once an hour after the last try, so a broken release does not install every
+# few minutes. A missing marker (the try's time is unknown) counts as due. update-mac.sh and update-server.sh both use it.
+td_update_retry_due() {
+  [ "$2" = 1 ] || [ ! -e "$1" ] || [ -n "$(find "$1" -mmin +60 2>/dev/null)" ]
 }

@@ -1,5 +1,5 @@
 // A local HTTP proxy that forwards to one upstream HTTP proxy and adds its login, so the server browser needs no proxy
-// password (Taskdesk's exits are URLs without credentials, TASKDESK_BROWSER_EXITS). Typical use: a residential or ISP
+// password (Dreamshift's exits are URLs without credentials, TASKDESK_BROWSER_EXITS). Typical use: a residential or ISP
 // proxy as the "careful" exit for sites with hard bot checks. Plain Node, no dependencies.
 //
 // Installed by scripts/server/browser-exit.sh to /usr/local/lib/taskdesk/proxy-forward.mjs and run by
@@ -31,10 +31,12 @@ function upstreamText() {
 export function parseUpstream(text) {
   if (/^https?:\/\//i.test(text)) {
     const u = new URL(text);
-    if (!u.hostname || !u.port) return null;
+    if (!u.hostname) return null;
     const user = decodeURIComponent(u.username);
     const pass = decodeURIComponent(u.password);
-    return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port), auth: user ? `${user}:${pass}` : '' };
+    // URL drops a default port (http://host:80 gives u.port ''), as proxyPort in server/browserproxy.ts knows.
+    const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+    return { host: u.hostname.replace(/^\[|\]$/g, ''), port, auth: user ? `${user}:${pass}` : '' };
   }
   const [host, port, user, ...rest] = text.split(':');
   if (!host || !port) return null;

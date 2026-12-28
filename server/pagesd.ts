@@ -1,7 +1,7 @@
 // The public side of published pages (server/publish.ts): a small web server that serves only
 // <published>/<key>/v<n>.html and nothing else. It runs as its own unit, taskdesk-pages.service, on the server's
 // public address (default port 8443), and sees only the published folder (the unit hides the rest of /srv/taskdesk).
-// It imports nothing from Taskdesk: no tasks, no people, no keys.
+// It imports nothing from Dreamshift: no tasks, no people, no keys.
 //
 //   GET /p/<key>/      the newest version          GET /p/<key>/v<n>   that version
 //   anything else      404
@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 
 export const PAGE_CSP =
@@ -47,10 +48,22 @@ export function pagePath(dir: string, urlPath: string): { file: string; key: str
   return { file: path.join(dir, key, `v${n}.html`), key, n };
 }
 
-/** A fragment becomes a plain page; a whole page stays as it is. */
+/** The app's colors, the CSS variables the widget tool tells the agent to paint with (web/widget.ts gives them to the
+ *  chat's frame), in the light theme as the local browser's copy has them (localbrowser.ts WIDGET_THEME). Written out
+ *  here: this server imports nothing. */
+const COLORS = '<style>:root{--ink:#1c1917;--muted:#5c554f;--line:#e7e4de;--surface:#fff;--soft:#f4f3ef;--accent:#4a5f7a;--add:#15803d;--del:#b42318;color-scheme:light}</style>';
+/** The opening of a whole page, as web/widget.ts reads it: comments, <!doctype html>, <html …>, <head …>, each optional
+ *  (an attribute may hold a quoted ">"); group 1 is the <head>. A <head> in a comment or a script never counts. */
+const PROLOGUE = /^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\s+html[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*)?(?:<html(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>\s*(?:<!--[\s\S]*?-->\s*)*)?(<head(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)?/i;
+
+/** A fragment becomes a plain page; a whole page keeps its own. Both get the app's colors first, so a page painted with
+ *  var(--accent) looks as it did in the chat. */
 export function pageDoc(html: string): string {
-  if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/i.test(html)) return html;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}</style></head><body>${html}</body></html>`;
+  if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/i.test(html)) {
+    const m = PROLOGUE.exec(html)!;
+    return html.slice(0, m[0].length) + (m[1] ? COLORS : `<head>${COLORS}</head>`) + html.slice(m[0].length);
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${COLORS}<style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}</style></head><body>${html}</body></html>`;
 }
 
 const HEADERS = {
@@ -118,7 +131,7 @@ export function start(env: NodeJS.ProcessEnv = process.env): Promise<http.Server
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   void start().then((server) => {
     // Once a day: exit, so systemd starts it again with the renewed certificate.
     setTimeout(() => server.close(() => process.exit(0)), 24 * 3600_000).unref();

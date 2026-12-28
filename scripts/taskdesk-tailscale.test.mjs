@@ -94,7 +94,7 @@ function runShim(args, extraEnv = {}) {
   return { ...res, calls };
 }
 
-test('whois asks only the Taskdesk network node', () => {
+test('whois asks only the Dreamshift network node', () => {
   const r = runShim(['whois', '--json', '100.64.0.10'], {
     FAKE_MESH_WHOIS: '{"Node":{"ID":1}}',
     FAKE_SYS_WHOIS: '{"Node":{"ID":2}}',
@@ -105,7 +105,7 @@ test('whois asks only the Taskdesk network node', () => {
   assert.match(r.calls[0], /^--socket=\/run\/taskdesk-mesh\/tailscaled\.sock whois/);
 });
 
-test('other commands go to the Taskdesk network node too', () => {
+test('other commands go to the Dreamshift network node too', () => {
   const r = runShim(['ip', '-4'], { FAKE_SYS_UP: '1' });
   assert.equal(r.status, 0);
   assert.equal(r.stdout.trim(), 'mesh-ip');

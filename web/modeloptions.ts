@@ -23,7 +23,7 @@ export const REASONING_IDS = ['effort', 'reasoningEffort', 'reasoning', 'thought
 export const BAR_IDS = ['serviceTier', 'fastMode', 'ultracode'];
 
 const levels = (ids: string[], def: string): OptionChoice[] => ids.map((id) => ({ id, label: levelLabel(id), ...(id === def ? { isDefault: true } : {}) }));
-/** Taskdesk's recommended Claude level: Medium wherever the model has it (Tim, 2026-12-10). `native` is the model's own
+/** Dreamshift's recommended Claude level: Medium wherever the model has it (Tim, 2026-12-10). `native` is the model's own
  *  default (T3's manifest): a task without a pick gets the recommended level sent when the two differ. */
 export const CLAUDE_RECOMMENDED = 'medium';
 const reasoning = (ids: string[], native: string, injected = true): OptionDescriptor => ({
@@ -40,6 +40,10 @@ const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Claude's options per model (T3 Code's manifest profiles). Keys are Claude Code's model ids and aliases. */
 const CLAUDE: Record<string, OptionDescriptor[]> = {
+  // 5.6 (also saved picks of the explicit ids): effort starts at medium; no fast mode yet (Claude Code keeps fast
+  // sessions on 5.5).
+  'opus-5-6': [reasoning(ALL, 'medium'), ULTRACODE],
+  'sonnet-5-6': [reasoning(ALL, 'medium'), ULTRACODE],
   'opus-5-5': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
   'fable-5-2': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
   'fable-5': [reasoning(ALL, 'medium'), ULTRACODE],
@@ -54,9 +58,12 @@ const CLAUDE: Record<string, OptionDescriptor[]> = {
   'haiku-5-5': [reasoning(ALL, 'medium'), ULTRACODE],
   'haiku-4-5': [{ id: 'thinking', label: 'Thinking', type: 'boolean' }], // i18n-ignore: translated where shown
 };
+// The aliases run 5.6 on most plans since Claude Code 2.1.354, but stay on 5.5 where an Enterprise admin has not turned
+// 5.6 on, and a session with fast mode on stays on Opus 5.5. So they keep 5.5's options: the same Reasoning levels with
+// Medium recommended (sent explicitly where 5.5's own default differs, right on both), and Fast mode for Opus.
 const ALIAS: Record<string, string> = { opus: 'opus-5-5', sonnet: 'sonnet-5-5', haiku: 'haiku-5-5', fable: 'fable-5-2', '': 'opus-5-5' };
 
-/** Claude's options for a model id as Taskdesk stores it ('opus', 'claude-fable-5-2', 'claude-opus-4-7[1m]', …). */
+/** Claude's options for a model id as Dreamshift stores it ('opus', 'claude-fable-5-2', 'claude-opus-4-7[1m]', …). */
 export function claudeOptions(model: string | undefined): OptionDescriptor[] {
   const id = (model ?? '').replace(/\[.*\]$/, '').replace(/^claude-/, '').replace(/\./g, '-');
   return CLAUDE[ALIAS[id] ?? id] ?? CLAUDE[id.replace(/-\d{8}$/, '')] ?? [];

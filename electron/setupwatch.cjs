@@ -1,5 +1,5 @@
 // The desktop app watches a new server set itself up (docs/deploy.md, "Without SSH"): every 3 s it reads the server's
-// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Taskdesk
+// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Dreamshift
 // network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the invite
 // link over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
 // host and IP are pinned from the first report except for the installer's host fallback; a 404 after a report ends it).
@@ -144,4 +144,21 @@ function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || clai
   };
 }
 
-module.exports = { healthCheck, stunCheck, createWatcher };
+/**
+ * A server Dreamshift itself created at a hosting company (Create my server: the person picked it, paid for it and knows
+ * its address) joins as soon as its invite link is there, without asking again: a Cancel there would leave a new server
+ * nobody reaches. Only when the report names the provider's own IPv4 of that server (the watcher pins it too). A setup
+ * whose token came in a link, or a server set up by hand, keeps the question.
+ */
+function joinsAtOnce(made, view) {
+  const ip = made && made.ip;
+  return Boolean(ip && view && view.server && view.server.ip === ip && view.join && view.join.code);
+}
+
+/** A join is the setup's own only when its invite link is for the network host the watcher pinned for that server. */
+function joinIsSetups(view, code) {
+  const host = view && view.server && view.server.meshHost;
+  return Boolean(host && claim.joinHost(code) === String(host).toLowerCase());
+}
+
+module.exports = { healthCheck, stunCheck, createWatcher, joinsAtOnce, joinIsSetups };

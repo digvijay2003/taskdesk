@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A one-time invite link for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
+# A one-time invite link for the Dreamshift network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
 # /usr/local/sbin/taskdesk-join. Run as root:
 #
 #   sudo taskdesk-join            # a code for the server's first admin (the person bootstrap.sh made)
@@ -7,7 +7,7 @@
 #   taskdesk-join --motd          # (the SSH login message) a fresh code only while that admin has no device yet
 #
 # The code is for a computer: paste it into the desktop app's start page. Once a computer is in, its Settings ›
-# Taskdesk network makes the next codes (Add a phone: a QR code for the phone app).
+# Dreamshift network makes the next codes (Add a phone: a QR code for the phone app).
 set -euo pipefail
 MOTD=0
 PERSON=""
@@ -28,7 +28,7 @@ PEOPLE=/srv/taskdesk/data/people.json
 MESH="${TASKDESK_MESH_SCRIPT:-/srv/taskdesk/app/scripts/server/mesh.sh}"
 if ! grep -q '^TASKDESK_MESH_CONTROL=' "$ENV_FILE" 2>/dev/null; then
   [ "$MOTD" = 1 ] && exit 0
-  echo "The Taskdesk network is not set up here: sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" >&2
+  echo "The Dreamshift network is not set up here: sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" >&2
   exit 1
 fi
 if [ -z "$PERSON" ]; then

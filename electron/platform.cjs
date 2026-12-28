@@ -72,12 +72,12 @@ function serverArg(argv) {
 
 /**
  * The arguments the app starts itself again with on a restart (main.cjs `restart`): the ones it was started with,
- * but never `--server=…` or a `taskdesk://…` link. On Windows and Linux a link arrives as an argument and an invite
+ * but never `--server=…` or a `taskdesk://…` (or `dreamshift://…`) link. On Windows and Linux a link arrives as an argument and an invite
  * link is used up by the join it ran once, so kept it would open again after every restart (a saved server, the mesh
  * port retry, Update Now on Linux).
  */
 function restartArgs(args) {
-  return (args || []).filter((a) => !String(a).startsWith('--server=') && !/^taskdesk:\/\//i.test(String(a)));
+  return (args || []).filter((a) => !String(a).startsWith('--server=') && !/^(?:taskdesk|dreamshift):\/\//i.test(String(a)));
 }
 
 /** Windows: the PowerShell script that presses Ctrl+V in the app in front (dictated text into another app). */

@@ -1,5 +1,5 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
-// the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
+// the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Dreamshift
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
 import { Embedded, Surface, keyAway } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
@@ -7,8 +7,8 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
-import { getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
-import { isTyping, inOverlay } from './typing.ts';
+import { firstChar, getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
+import { isTyping, inOverlay, escUsed } from './typing.ts';
 import { StepNumber, Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -18,7 +18,7 @@ import { buttonClass } from "./ui/classes.ts";
 import { useT } from './i18n.ts';
 
 /** A small round badge: the person's profile picture, else their initial in their colour. */
-export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
+export function Avatar({ person, size = 18, title, name }: { person: string | null | undefined; size?: number; title?: string; name?: string }) {
   const tr = useT();
   const company = person === 'company';
   const pic = company ? undefined : personAvatar(person);
@@ -29,10 +29,10 @@ export function Avatar({ person, size = 18, title }: { person: string | null | u
     <span
       className={`avatar ${company ? 'company' : ''} ${showPic ? 'pic' : ''}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person) }) }}
-      title={title ?? (company ? tr('Company') : personName(person))}
+      title={title ?? (company ? tr('Company') : name ?? personName(person))}
       aria-hidden={!title}
     >
-      {company ? <I.server /> : showPic ? <img src={pic} alt="" width={size} height={size} draggable={false} onError={() => setBroken(pic!)} /> : initial(person)}
+      {company ? <I.server /> : showPic ? <img src={pic} alt="" width={size} height={size} draggable={false} onError={() => setBroken(pic!)} /> : name ? (firstChar(name) || '?').toUpperCase() : initial(person)}
     </span>
   );
 }
@@ -135,15 +135,26 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: {
 }
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
-/** `dialog`: its own window over the page (the AI providers page); Esc or a click outside cancels. `own`: a person who is
+/** `openBrowser` (on by default, on every page that adds one): Claude's sign-in page opens by itself once the link is there.
+ *  `dialog`: its own window over the page (the AI providers page); Esc or a click outside cancels. `own`: a person who is
  *  not an admin adds their own account, always with their claude.ai connectors (they cannot add shared accounts). */
 /** `upgrade`: an account already here gets a full sign-in, so it brings the person's claude.ai connectors (their own
  *  account alone becomes the full login; a shared one stays as it is and the person gets an account of their own next to it). */
-export function AddAccount({ again, upgrade, openBrowser = false, dialog = false, own = false, onDone, onCancel }: { again?: TeamAccount; upgrade?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
+type LoopbackOAuthApi = {
+  loopbackOAuthStart?: (provider: string) => Promise<{ redirect: string } | null>;
+  loopbackOAuthExpect?: (authorizeUrl: string) => Promise<boolean>;
+  loopbackOAuthReply?: (reqId: string, result: { ok: boolean; error?: string }) => Promise<boolean>;
+  loopbackOAuthCancel?: () => Promise<void>;
+  onLoopbackOAuthCallback?: (cb: (ev: { reqId: string; provider: string; url: string }) => void) => () => void;
+};
+const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { dreamshiftApp?: LoopbackOAuthApi }).dreamshiftApp;
+
+export function AddAccount({ again, upgrade, openBrowser = true, dialog = false, own = false, connectorsByDefault = false, onDone, onCancel }: { again?: TeamAccount; upgrade?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; connectorsByDefault?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const tr = useT();
   const [email, setEmail] = useState('');
   // A full login of the person's own account: their tasks then get their claude.ai connectors (server/claudelogin.ts).
-  const [connectors, setConnectors] = useState(own || !!upgrade);
+  const [connectors, setConnectors] = useState(own || !!upgrade || connectorsByDefault);
+  const [showPaste, setShowPaste] = useState(false);
   const connectorsId = useId();
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
@@ -155,22 +166,61 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
   const emailNow = () => emailRef.current?.value ?? email;
   const codeNow = () => codeRef.current?.value ?? code;
   const [flow, setFlow] = useState<AddFlow | null>(null);
+  const flowRef = useRef<AddFlow | null>(null);
+  flowRef.current = flow;
+  const startSeqRef = useRef(0);
+  const closedRef = useRef(false);
+  const electronLoopbackRef = useRef(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const cancelLoopback = useCallback(() => {
+    if (!electronLoopbackRef.current) return;
+    electronLoopbackRef.current = false;
+    void desktopLoopback()?.loopbackOAuthCancel?.().catch(() => {});
+  }, []);
   const start = useCallback(
     (body: { email?: string; account?: string; connectors?: boolean }) => {
+      const seq = ++startSeqRef.current;
+      closedRef.current = false;
       setBusy(true);
       setError('');
-      api
-        .addAccount(body)
-        .then(setFlow)
-        .catch((e) => setError((e as Error).message))
-        .finally(() => setBusy(false));
+      setShowPaste(false);
+      const wantsFull = body.connectors === true || !!again?.connectors || !!upgrade;
+      const app = wantsFull ? desktopLoopback() : undefined;
+      void (async () => {
+        let local: { redirect: string } | null = null;
+        if (app?.loopbackOAuthStart) {
+          local = await app.loopbackOAuthStart('claude').catch(() => null);
+          if (local) electronLoopbackRef.current = true;
+        }
+        if (closedRef.current || startSeqRef.current !== seq) {
+          if (local) cancelLoopback();
+          return;
+        }
+        const redirect = local?.redirect ?? (wantsFull && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'local' : undefined);
+        try {
+          const f = await api.addAccount(redirect ? { ...body, redirect } : body);
+          if (closedRef.current || startSeqRef.current !== seq) {
+            if (local) cancelLoopback();
+            void api.addAccountCancel(f.id).catch(() => {});
+            return;
+          }
+          if (local && f.loopback && f.url) await app?.loopbackOAuthExpect?.(f.url).catch(() => {});
+          else if (local) cancelLoopback();
+          setFlow(f);
+        } catch (e) {
+          if (local) cancelLoopback();
+          if (!closedRef.current && startSeqRef.current === seq) setError((e as Error).message);
+        } finally {
+          if (!closedRef.current && startSeqRef.current === seq) setBusy(false);
+        }
+      })();
     },
-    [],
+    [again?.connectors, upgrade, cancelLoopback],
   );
   const startWithEmail = () => {
+    if (busy) return;
     const value = emailNow().trim();
     if (!isEmail(value)) return setError(tr('Enter the email address of the Claude account.'));
     setEmail(value);
@@ -200,20 +250,71 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
   useEffect(() => {
     if (error && !opened.current) loginTab.current?.close();
   }, [error]);
+  // Desktop app one-click callback (electron/main.cjs loopback-oauth): exchange the received URL via the server API.
   useEffect(() => {
-    if (!flow || state === 'done' || state === 'failed' || state === 'cancelled' || (state === 'url' && !busy)) return;
-    const t = setTimeout(() => api.addAccountStatus(flow.id).then(setFlow).catch((e) => setError((e as Error).message)), 800);
+    const app = desktopLoopback();
+    if (!app?.onLoopbackOAuthCallback) return;
+    return app.onLoopbackOAuthCallback((ev) => {
+      if (ev.provider !== 'claude') return;
+      const cur = flowRef.current;
+      if (!cur || cur.state !== 'url') {
+        void app.loopbackOAuthReply?.(ev.reqId, { ok: false, error: 'This sign-in has ended.' }).catch(() => {});
+        return;
+      }
+      setBusy(true);
+      void (async () => {
+        try {
+          const f = await api.addAccountCode(cur.id, ev.url);
+          // Reply to the browser tab BEFORE setFlow triggers onDone/unmount cleanup (which would cancel the reply).
+          await app.loopbackOAuthReply?.(ev.reqId, { ok: f.state === 'done', error: f.state === 'done' ? '' : f.message }).catch(() => {});
+          electronLoopbackRef.current = false;
+          if (!closedRef.current) {
+            setFlow(f);
+            setCode('');
+          }
+        } catch (e) {
+          const msg = (e as Error).message;
+          await app.loopbackOAuthReply?.(ev.reqId, { ok: false, error: msg }).catch(() => {});
+          electronLoopbackRef.current = false;
+          if (!closedRef.current) {
+            setError(msg);
+            setShowPaste(true);
+          }
+        } finally {
+          if (!closedRef.current) setBusy(false);
+        }
+      })();
+    });
+  }, []);
+  useEffect(
+    () => () => {
+      closedRef.current = true;
+      cancelLoopback();
+    },
+    [cancelLoopback],
+  );
+  // Poll status while starting/code-sent, or during server-side local loopback (Electron loopback replies over IPC).
+  useEffect(() => {
+    const waitServerLoopback = state === 'url' && !!flow?.loopback && !electronLoopbackRef.current;
+    if (!flow || state === 'done' || state === 'failed' || state === 'cancelled' || (state === 'url' && !busy && !waitServerLoopback)) return;
+    if (electronLoopbackRef.current && state === 'url') return;
+    const t = setTimeout(() => api.addAccountStatus(flow.id).then(setFlow).catch((e) => setError((e as Error).message)), state === 'url' ? 1000 : 800);
     return () => clearTimeout(t);
   }, [flow, state, busy]);
   useEffect(() => {
+    if (state === 'done' || state === 'failed' || state === 'cancelled') cancelLoopback();
     if (state === 'done') onDone(again ? tr('{name} is signed in again.', { name: again.name }) : connectors ? tr('{email} added. Your chats now get your claude.ai connectors.', { email: (upgrade?.email ?? emailNow()).trim().toLowerCase() }) : tr("{email} added. Everyone's chats can use it.", { email: emailNow().trim().toLowerCase() }));
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => {
+    closedRef.current = true;
+    startSeqRef.current++;
     loginTab.current?.close();
+    cancelLoopback();
     if (flow && (state === 'url' || state === 'starting' || state === 'code-sent')) void api.addAccountCancel(flow.id).catch(() => {});
     onCancel();
   };
   const sendCode = () => {
+    if (busy) return;
     const value = codeNow().trim();
     if (!flow || !value) return setError(flow ? tr('Paste the code from the sign-in page first.') : '');
     setBusy(true);
@@ -231,7 +332,7 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
   cancelRef.current = cancel;
   useEffect(() => {
     if (!dialog) return;
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), e.stopImmediatePropagation(), cancelRef.current());
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (escUsed(e), cancelRef.current());
     window.addEventListener('keydown', esc, true);
     return () => window.removeEventListener('keydown', esc, true);
   }, [dialog]);
@@ -255,7 +356,7 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
             onChange={(e) => setEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), startWithEmail());
-              if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), cancel());
+              if (e.key === 'Escape') (escUsed(e), cancel());
             }}
             className="plain"
             placeholder={tr("Email of the Claude account")}
@@ -285,8 +386,12 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
       {flow && state === 'url' && flow.url && (
         <>
           <div className="team-add-step">
-            <StepNumber n={1} />
-            <span className="team-step-text">{tr("Open Claude’s sign-in page and allow access with the account you want to add.")}</span>
+            {!flow.loopback && <StepNumber n={1} />}
+            <span className="team-step-text">
+              {flow.loopback
+                ? tr("Open Claude’s sign-in page and allow access. Dreamshift finishes by itself when you are done.")
+                : tr("Open Claude’s sign-in page and allow access with the account you want to add.")}
+            </span>
             {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
             <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
               <a href={flow.url} target="_blank" rel="noreferrer" data-here="">
@@ -295,26 +400,39 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
             </UiButton>
             <CopySignInLink key={flow.url} url={flow.url} />
           </div>
-          <div className="team-add-step">
-            <StepNumber n={2} />
-            <span className="team-step-text">{tr("Paste the code it shows:")}</span>
-          </div>
-          <div className="team-keyform">
-            <Input
-              ref={codeRef}
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), sendCode())}
-              placeholder={tr("Code from the sign-in page")}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label={tr("Code")}
-            />
-            <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")} kbd="↵">
-              {busy ? tr('Checking…') : tr('Finish')}
-            </Button>
-          </div>
+          {flow.loopback && !showPaste ? (
+            <div className="team-add-step">
+              <span className="muted small">
+                <Shimmer>{tr("Waiting for Claude sign-in…")}</Shimmer>
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => setShowPaste(true)}>
+                {tr("Paste code or link instead")}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="team-add-step">
+                {!flow.loopback && <StepNumber n={2} />}
+                <span className="team-step-text">{flow.loopback ? tr("Paste the code or callback link:") : tr("Paste the code it shows:")}</span>
+              </div>
+              <div className="team-keyform">
+                <Input
+                  ref={codeRef}
+                  autoFocus
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), sendCode())}
+                  placeholder={flow.loopback ? tr("Code or callback link") : tr("Code from the sign-in page")}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-label={tr("Code")}
+                />
+                <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")} kbd="↵">
+                  {busy ? tr('Checking…') : tr('Finish')}
+                </Button>
+              </div>
+            </>
+          )}
         </>
       )}
       {flow && state === 'code-sent' && (

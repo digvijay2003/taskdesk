@@ -12,7 +12,7 @@ function toWindows(c: Clip) {
 }
 
 function push(c: Clip) {
-  const title = getTask(c.taskId)?.title ?? 'Taskdesk';
+  const title = getTask(c.taskId)?.title ?? 'Dreamshift';
   void notifyClipboard(c.person, `Copy: ${title}`.slice(0, 120), c.note?.trim() ? c.note.trim().slice(0, 160) : `Tap Copy to put the text into your clipboard. ${maskClip(c.text)}`, c.id).catch(() => 0);
 }
 

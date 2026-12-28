@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/netlify",
+  "title": "Netlify",
+  "description": "Sites, deploys and forms",
+  "version": "1.0.0",
+  "websiteUrl": "https://www.netlify.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/netlify.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://netlify-mcp.netlify.app/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "more-power",
+      "reason": "Netlify's own server, which neither registry lists",
+      "beats": null,
+      "category": "cloud",
+      "serviceDomain": "netlify.com"
+    }
+  }
+}

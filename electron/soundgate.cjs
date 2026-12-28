@@ -1,5 +1,5 @@
 // The Needs you sound on macOS (web/sound.ts asks before it plays, #1374). When the default output device is also an
-// input (a VM's virtual audio device, some USB interfaces and headsets), any sound Taskdesk or a program it starts plays
+// input (a VM's virtual audio device, some USB interfaces and headsets), any sound Dreamshift or a program it starts plays
 // makes macOS ask for the microphone: Web Audio, an <audio> element and afplay alike (tested on a macOS 26 VM). So
 // while microphone access is not granted, no sound plays on such a device. Other computers: always allowed.
 const { execFile } = require('node:child_process');

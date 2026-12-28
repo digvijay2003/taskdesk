@@ -16,6 +16,11 @@ name: Desktop channel
 #     read desktop-v<version> releases and the pointer releases desktop-beta / desktop-stable. They get a bridge: each
 #     build promoted this way also gets a release of its own (desktop-v<version>, marked <!-- bridge -->, made once per
 #     build), and the channel's pointer names it. Such an app updates to the bridge once and from then on reads the v… releases.
+#   - The Intel Mac app: edge builds carry the Apple silicon app only (desktop-release.yml), so the job "Intel app"
+#     first adds Taskdesk-x64.dmg and Taskdesk-darwin-x64.zip: from a release that has them for this build already (the
+#     beta a stable is promoted from, the build's bridge; desktop-files.mjs holder), else built, signed and notarized
+#     at the build's commit with the build's version (desktop-mac.yml, GitHub's Intel runner). Their lines join
+#     SHA256SUMS (signed again), so every channel release carries both Mac apps and both update feeds.
 # Builds that are not promoted stay on edge (the rolling pre-release desktop-edge).
 on:
   workflow_call:
@@ -55,8 +60,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Does the build lack its Intel app, and does a release have it already? (desktop-files.mjs info, holder)
+  intel:
+    if: contains(fromJSON('["taskdeskdev/taskdesk","dreamshiftdev/dreamshift"]'), github.repository)
+    name: Intel app of ${{ inputs.tag }}?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.need.outputs.build }}
+      from: ${{ steps.need.outputs.from }}
+      commit: ${{ steps.need.outputs.commit }}
+      version: ${{ steps.need.outputs.version }}
+      number: ${{ steps.need.outputs.number }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - id: need
+        run: |
+          [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must be desktop-v<version>, not $TAG"; exit 1; }
+          D=scripts/desktop-files.mjs
+          info="$(node $D info --tag "$TAG")"
+          [ -n "$info" ] && [ "$info" != null ] || { echo "$TAG is no desktop build tag"; exit 1; }
+          echo "$info"
+          lacks="$(node -e 'const i=JSON.parse(process.argv[1]); console.log(i.mac && !(i.macArchs||[]).includes("x64") ? "true" : "false")' "$info")"
+          if [ "$lacks" != true ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG has its Intel app (or no macOS files)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          from="$(node $D holder --tag "$TAG" --arch x64)"
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          if [ -n "$from" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "The Intel app of $TAG comes from $from." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          v="${TAG#desktop-v}"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "commit=$(node -e 'console.log(JSON.parse(process.argv[1]).commit)' "$info")" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "number=${v##*.}" >> "$GITHUB_OUTPUT"
+          echo "$TAG has no Intel app yet: building it at its commit." >> "$GITHUB_STEP_SUMMARY"
+
+  intel-build:
+    needs: intel
+    if: needs.intel.outputs.build == 'true'
+    name: Intel app
+    uses: ./.github/workflows/desktop-mac.yml
+    with:
+      arch: x64
+      version: ${{ needs.intel.outputs.version }}
+      build: ${{ needs.intel.outputs.number }}
+      ref: ${{ needs.intel.outputs.commit }}
+    secrets: inherit
+
   point:
-    if: github.repository == 'taskdeskdev/taskdesk'
+    needs: [intel, intel-build]
+    # Never without the Intel app: a failed build stops the move (run it again; nothing was put on the channel yet).
+    if: ${{ !cancelled() && needs.intel.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.intel-build.result) }}
     name: Put ${{ inputs.tag }} on ${{ inputs.channel }}
     runs-on: ubuntu-24.04
     environment: desktop-release # the signing key of the package repositories (stable)
@@ -81,8 +147,46 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: src/.nvmrc
+      - name: Release app token
+        # GITHUB_TOKEN may not make a release on a commit whose workflow files differ from master's (a beta behind master
+        # after a workflow change, #524): the bridge, a pointer or the fixed links made for such a build got HTTP 403.
+        # The release app's token (Contents + Workflows write, this repository only) can; GITHUB_TOKEN stays the fallback
+        # for a fork without the app.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Signing key
+        # SHA256SUMS is signed again when the Intel app joins it (both channels); stable also signs the repositories.
+        env:
+          LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          if [ "$CHANNEL" = stable ]; then sudo apt-get update -qq && sudo apt-get install -y -qq rpm createrepo-c=0.17.3-2ubuntu3 >/dev/null; fi
+          [ -n "$LINUX_SIGNING_KEY" ] || { echo "The secret LINUX_SIGNING_KEY of the environment desktop-release is missing."; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$LINUX_SIGNING_KEY" | gpg --batch --quiet --import
+          key="$(node --input-type=module -e "console.log((await import('./src/scripts/desktop-linux.mjs')).REPO_KEY)")"
+          have="$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
+          [ "$have" = "$key" ] || { echo "The secret key is $have, the packages trust $key (deploy/linux/taskdesk.asc)."; exit 1; }
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "LINUX_KEY=$key" >> "$GITHUB_ENV"
+      - name: The Intel app built for it
+        if: needs.intel-build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-mac-x64
+          path: intel
       - name: The build's files on the release
         id: files
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          FROM: ${{ needs.intel.outputs.from }}
         run: |
           case "$CHANNEL" in beta|stable) ;; *) echo "channel must be beta or stable"; exit 1 ;; esac
           [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must be desktop-v<version>, not $TAG"; exit 1; }
@@ -91,6 +195,27 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           node $D fetch --tag "$TAG" --out out > info.json
           cat info.json
+          # The Intel app (job "Intel app"): built by this run (./intel), or from the release that has it for this build.
+          if [ -n "$FROM" ] && [ ! -d intel ]; then
+            mkdir intel
+            gh release download "$FROM" -R "$R" -D intel --pattern Taskdesk-x64.dmg --pattern Taskdesk-darwin-x64.zip --pattern 'TaskdeskLogins-*-darwin-x64.zip' --pattern SHA256SUMS
+            for f in Taskdesk-x64.dmg Taskdesk-darwin-x64.zip; do grep -q "  $f\$" intel/SHA256SUMS || { echo "::error::SHA256SUMS of $FROM does not list $f."; exit 1; }; done
+            (cd intel && sha256sum -c SHA256SUMS --ignore-missing --strict) || { echo "::error::The Intel files on $FROM do not match its SHA256SUMS."; exit 1; }
+            rm intel/SHA256SUMS
+          fi
+          if [ -d intel ]; then
+            rm -f intel/RELEASES*.json
+            for f in Taskdesk-x64.dmg Taskdesk-darwin-x64.zip; do [ -f "intel/$f" ] || { echo "::error::The Intel app lacks $f."; exit 1; }; done
+            add=()
+            for f in intel/*; do b="$(basename "$f")"; [ -f "out/$b" ] && continue; cp "$f" "out/$b"; add+=("$b"); done
+            if [ "${#add[@]}" -gt 0 ]; then
+              # SHA256SUMS of every file of the build, signed again (the AppImage's updater and people check downloads by it).
+              (cd out && sha256sum "${add[@]}" >> SHA256SUMS && rm -f SHA256SUMS.asc && node ../src/scripts/linux-repo.mjs sign --key "$LINUX_KEY" SHA256SUMS)
+              echo "Added the Intel app: ${add[*]}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          missing="$(node --input-type=module -e "import { missing } from './src/scripts/desktop-files.mjs'; import fs from 'node:fs'; const i = JSON.parse(fs.readFileSync('info.json', 'utf8')); console.log(missing(fs.readdirSync('out'), { mac: i.mac }).join(' '))")"
+          [ -z "$missing" ] || { echo "::error::$TAG lacks $missing: no channel gets a build without both Mac apps."; exit 1; }
           own_release=false
           gh release view "$TAG" -R "$R" >/dev/null 2>&1 && own_release=true
           # Where the files are for the download links and the package repositories: the service release, else (a
@@ -126,6 +251,7 @@ jobs:
         # them: once updated to it, an app reads the v… releases like every new one.
         env:
           AT: ${{ steps.files.outputs.at }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           D=src/scripts/desktop-files.mjs
           until="$(node --input-type=module -e "import { LEGACY_UNTIL } from './src/scripts/desktop-files.mjs'; console.log(LEGACY_UNTIL)")"
@@ -135,72 +261,69 @@ jobs:
           target="$TAG"
           if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
             notes="$(printf 'Only for desktop apps installed before the betas and releases (v…) carried the desktop files: they update to this build once, and from then on follow their channel on the v… releases. Not a download: the files are on %s.\n\n<!-- bridge -->\n' "$AT")"
-            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop bridge for $AT (desktop ${TAG#desktop-v})" --notes "$notes" --latest=false
+            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Dreamshift desktop bridge for $AT (desktop ${TAG#desktop-v})" --notes "$notes" --latest=false
             echo "Made the bridge $TAG for apps from before." >> "$GITHUB_STEP_SUMMARY"
           fi
           # A bridge gets its files every time (put replaces them, --clobber): a run that made the release but failed
           # during the upload is completed by the next one before the pointer names it. A build from before keeps its
           # own release as it is.
-          if gh release view "$TAG" -R "$R" --json name --jq .name | grep -q '^Taskdesk desktop bridge'; then
+          if gh release view "$TAG" -R "$R" --json name --jq .name | grep -qE '^(Dreamshift|Taskdesk) desktop bridge'; then
             node $D put --release "$TAG" --tag "$TAG" --dir out
           fi
           pointer="desktop-$CHANNEL"
           files="Not a download: the files are on [$AT](https://github.com/$R/releases/tag/$AT)."
-          [ "$CHANNEL" = beta ] && files="The beta downloads (Taskdesk-arm64.dmg, Taskdesk-x64.dmg, TaskdeskSetup.exe, Taskdesk-x86_64.AppImage, …) are attached here; an app installed from them starts on the beta channel. The beta itself: [$AT](https://github.com/$R/releases/tag/$AT)."
+          [ "$CHANNEL" = beta ] && files="The beta downloads (Dreamshift-arm64.dmg, Dreamshift-x64.dmg, DreamshiftSetup.exe, Dreamshift-x86_64.AppImage, …, and the same files under their earlier Taskdesk names) are attached here; an app installed from them starts on the beta channel. The beta itself: [$AT](https://github.com/$R/releases/tag/$AT)."
           notes="$(printf 'The desktop app on the %s channel: %s. Kept for links and for apps from before; installed apps update from the v… releases (Settings › Maintenance › Channel). %s\n\n<!-- desktop: %s -->\n' "$CHANNEL" "$AT" "$files" "$target")"
           if gh release view "$pointer" -R "$R" >/dev/null 2>&1; then
-            gh release edit "$pointer" -R "$R" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+            gh release edit "$pointer" -R "$R" --title "Dreamshift desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           else
-            gh release create "$pointer" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+            gh release create "$pointer" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Dreamshift desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           fi
           echo "$pointer → $target (apps from before)" >> "$GITHUB_STEP_SUMMARY"
       - name: Beta download links (desktop-beta)
         if: inputs.channel == 'beta'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           cd out
           files=(TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS)
           for f in Taskdesk-arm64.dmg Taskdesk-x64.dmg SHA256SUMS.asc; do [ -f "$f" ] && files+=("$f"); done
+          # The same downloads under the name Dreamshift (#5182, DOWNLOAD_NAMES in scripts/desktop-files.mjs).
+          mapfile -t named < <(node ../src/scripts/desktop-files.mjs names --dir .)
+          files+=("${named[@]}")
           gh release upload desktop-beta -R "$R" "${files[@]}" --clobber
           # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
           # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
           if [ -f Taskdesk-arm64.dmg ]; then cp Taskdesk-arm64.dmg Taskdesk.dmg && gh release upload desktop-beta -R "$R" Taskdesk.dmg --clobber; fi
-          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage Taskdesk-arm64.dmg; do
+          for f in TaskdeskSetup.exe DreamshiftSetup.exe Taskdesk-x86_64.AppImage Dreamshift-x86_64.AppImage Taskdesk-arm64.dmg Dreamshift-arm64.dmg; do
             echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop-beta/$f" | grep -i '^content-length' | tail -1)"
           done
-      - name: Signing key
-        if: inputs.channel == 'stable'
-        env:
-          LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq rpm createrepo-c=0.17.3-2ubuntu3 >/dev/null
-          [ -n "$LINUX_SIGNING_KEY" ] || { echo "The secret LINUX_SIGNING_KEY of the environment desktop-release is missing."; exit 1; }
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -m 700 "$GNUPGHOME"
-          printf '%s\n' "$LINUX_SIGNING_KEY" | gpg --batch --quiet --import
-          key="$(node --input-type=module -e "console.log((await import('./src/scripts/desktop-linux.mjs')).REPO_KEY)")"
-          have="$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
-          [ "$have" = "$key" ] || { echo "The secret key is $have, the packages trust $key (deploy/linux/taskdesk.asc)."; exit 1; }
-          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
-          echo "LINUX_KEY=$key" >> "$GITHUB_ENV"
       - name: Fixed download links and repositories (desktop)
         if: inputs.channel == 'stable'
         env:
           AT: ${{ steps.files.outputs.at }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           cd out
           L=../src/scripts/linux-repo.mjs
           # The .rpm files are signed already (desktop-release.yml); the indexes point into the release with the files.
-          node $L apt --key "$LINUX_KEY" --tag "$AT" --out apt taskdesk_amd64.deb taskdesk_arm64.deb
+          # With the transitional taskdesk .deb while the release has it (until 2027-03-31): apt upgrade of an old taskdesk brings dreamshift.
+          debs=(taskdesk_amd64.deb taskdesk_arm64.deb)
+          for f in taskdesk-transitional_amd64.deb taskdesk-transitional_arm64.deb; do [ -f "$f" ] && debs+=("$f"); done
+          node $L apt --key "$LINUX_KEY" --tag "$AT" --out apt "${debs[@]}"
           node $L rpm --key "$LINUX_KEY" --baseurl "https://github.com/$R/releases/download/$AT/" --out rpm taskdesk-x86_64.rpm taskdesk-aarch64.rpm
           tar -czf rpm-repodata.tar.gz -C rpm repodata
           cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
-          title="Taskdesk desktop (stable)"
-          dnotes="$(printf 'The Taskdesk desktop app on the stable channel: %s (build %s). macOS: Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel). Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The same files are on the newest release, https://github.com/%s/releases/latest. The apps update themselves on the channel set in Settings › Maintenance. This release also holds the apt index of the package repositories.\n\n<!-- files: %s -->\n<!-- desktop: %s -->\n' "$AT" "${TAG#desktop-v}" "$R" "$AT" "$TAG")"
+          title="Dreamshift desktop (stable)"
+          dnotes="$(printf 'The Dreamshift desktop app on the stable channel: %s (build %s). macOS: Dreamshift-arm64.dmg (Apple silicon) or Dreamshift-x64.dmg (Intel). Windows: DreamshiftSetup.exe. Linux: Dreamshift-x86_64.AppImage (or -aarch64), dreamshift_amd64.deb, dreamshift-x86_64.rpm (also arm64). The same files under their earlier names (Taskdesk-arm64.dmg, TaskdeskSetup.exe, …) stay for app updates and older links. The same files are on the newest release, https://github.com/%s/releases/latest. The apps update themselves on the channel set in Settings › Maintenance. This release also holds the apt index of the package repositories.\n\n<!-- files: %s -->\n<!-- desktop: %s -->\n' "$AT" "${TAG#desktop-v}" "$R" "$AT" "$TAG")"
           if ! gh release view desktop -R "$R" >/dev/null 2>&1; then
             gh release create desktop -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --latest=false --title "$title" --notes "$dnotes"
           fi
           files=(TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc)
           for f in Taskdesk-arm64.dmg Taskdesk-x64.dmg; do [ -f "$f" ] && files+=("$f"); done
+          # The same downloads under the name Dreamshift (#5182, DOWNLOAD_NAMES in scripts/desktop-files.mjs).
+          mapfile -t named < <(node ../src/scripts/desktop-files.mjs names --dir .)
+          files+=("${named[@]}")
           gh release upload desktop -R "$R" "${files[@]}" taskdesk.asc rpm-repodata.tar.gz --clobber
           # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
           # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
@@ -210,7 +333,7 @@ jobs:
           gh release upload desktop -R "$R" apt/InRelease --clobber
           gh release edit desktop -R "$R" --title "$title" --notes "$dnotes"
           echo "Downloads and the apt index on desktop: $TAG (files on $AT)" >> "$GITHUB_STEP_SUMMARY"
-          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk.dmg; do
+          for f in TaskdeskSetup.exe DreamshiftSetup.exe Taskdesk-x86_64.AppImage Dreamshift-x86_64.AppImage taskdesk_amd64.deb dreamshift_amd64.deb taskdesk-x86_64.rpm dreamshift-x86_64.rpm Taskdesk-arm64.dmg Dreamshift-arm64.dmg Taskdesk-x64.dmg Dreamshift-x64.dmg Taskdesk.dmg; do
             echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
           done
 
@@ -218,30 +341,45 @@ jobs:
   # stable build's package) from the real apt and dnf repositories.
   repositories:
     needs: point
-    if: inputs.channel == 'stable'
+    # !cancelled(): point runs after a skipped Intel build, and GitHub skips every job after a skipped one without it.
+    if: ${{ !cancelled() && needs.point.result == 'success' && inputs.channel == 'stable' }}
     name: Package repositories (apt, dnf)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Website token
+        # The release app (installed on every repository of the organization) may ask the website for a deploy, so no
+        # personal token is needed; WEBSITE_DISPATCH_TOKEN stays the fallback for a fork without the app.
+        id: site-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: website
       - name: Wait for the dnf repodata on the website
         env:
-          SITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          SITE_DISPATCH_TOKEN: ${{ steps.site-token.outputs.token || secrets.WEBSITE_DISPATCH_TOKEN }}
         run: |
           v='${{ needs.point.outputs.version }}'
-          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own and SITE_REPO to
-          # its repository) checks every 10 minutes for new repodata on the release desktop, but GitHub runs such
-          # schedules late or not at all for hours. With the secret WEBSITE_DISPATCH_TOKEN (a fine-grained token with
-          # Contents: read and write on the website repository only) the job asks for its deploy right away, and again
-          # every 10 minutes while it waits; without it, it only waits.
-          site_repo='${{ vars.SITE_REPO || 'taskdeskdev/website' }}'
+          # The website (repository taskdeskdev/website, dreamshiftdev/website once both repositories moved to the
+          # organization dreamshiftdev: picked by this repository's owner, so it works before and after the move; a fork
+          # sets the variable SITE_URL to its own and SITE_REPO to its repository) checks every 10 minutes for new
+          # repodata on the release desktop, but GitHub runs such schedules late or not at all for hours. With the
+          # release app's token (step "Website token"), or else the secret WEBSITE_DISPATCH_TOKEN (a fine-grained token
+          # with Contents: read and write on the website repository only), the job asks for its deploy right away, and
+          # again every 10 minutes while it waits; without either, it only waits.
+          site_repo='${{ vars.SITE_REPO || (github.repository_owner == 'dreamshiftdev' && 'dreamshiftdev/website' || 'taskdeskdev/website') }}'
           dispatch() {
             [ -n "$SITE_DISPATCH_TOKEN" ] || return 0
             curl -fsS -X POST -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" -H 'Accept: application/vnd.github+json' \
               "https://api.github.com/repos/$site_repo/dispatches" -d '{"event_type":"release"}' \
               && echo "Asked $site_repo for a deploy" || echo "::warning::Could not ask $site_repo for a deploy"
           }
-          [ -n "$SITE_DISPATCH_TOKEN" ] || echo "No WEBSITE_DISPATCH_TOKEN: waiting for the website's own schedule"
+          [ -n "$SITE_DISPATCH_TOKEN" ] || echo "No website token: waiting for the website's own schedule"
           pages="${{ vars.SITE_URL || 'https://taskdesk.dev' }}/rpm"
           for i in $(seq 1 90); do
             if [ $(( (i - 1) % 20 )) -eq 0 ]; then dispatch; fi

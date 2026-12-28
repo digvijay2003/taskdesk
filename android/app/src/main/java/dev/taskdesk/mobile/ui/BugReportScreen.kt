@@ -136,8 +136,8 @@ fun BugReportScreen(
                     modifier = Modifier.width(120.dp).heightIn(max = 240.dp).border(1.dp, p.line, RoundedCornerShape(8.dp)),
                 )
             }
-            Part(tr("Versions and system"), tr("This app, your phone and your Taskdesk's versions."), system) { system = it }
-            Part(tr("Errors and logs"), tr("The last errors of this app and of your Taskdesk."), errors) { errors = it }
+            Part(tr("Versions and system"), tr("This app, your phone and your Dreamshift's versions."), system) { system = it }
+            Part(tr("Errors and logs"), tr("The last errors of this app and of your Dreamshift."), errors) { errors = it }
             if (sheet.task != null) Part(tr("This chat's steps"), tr("Tool names, failed steps and statuses, never what you or the agent wrote."), steps) { steps = it }
             Text(tr("Keys, emails, phone numbers, addresses and names are masked before anything leaves."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
@@ -151,7 +151,7 @@ fun BugReportScreen(
                 OutlinedButton(onClick = { onPreview(form) { preview = it } }, enabled = !offline && !sending) { Text(tr("See what is sent")) }
                 OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text(tr("Report it (via Email)")) }
             }
-            Text(tr("Report it (via Email) goes to support@taskdesk.dev, not public, with the screenshot when it is on."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(tr("Report it (via Email) goes to support@dreamshift.dev, not public, with the screenshot when it is on."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             // The fallback when neither way goes (sending off, offline, no GitHub sign-in): the report as an issue text
             // to copy, or GitHub's new-issue page filled in, in the phone's browser.
             val canIssue = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer)

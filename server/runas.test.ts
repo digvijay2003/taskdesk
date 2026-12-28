@@ -8,7 +8,7 @@ import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasHeavyEnv, wrapperHasTaskTmp, wrapperHasTz, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasCodexNoCopy, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasHeavyEnv, wrapperHasTaskTmp, wrapperHasTz, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -191,7 +191,7 @@ test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move t
   assert.ok(!read('td-task-echo.args').includes('--secrets'));
 });
 
-test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Taskdesk env in it', async () => {
+test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Dreamshift env in it', async () => {
   const cmd = runAsCommand(person, 'incognito', ['--version'], { cwd: '/home/user', unit: 'td-task-box1', box: 'task-box1' });
   assert.deepEqual(cmd.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box1', '--cwd', '/home/user', '--box', 'task-box1', '--', '--version']);
   assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user' }), /needs a box/);
@@ -231,7 +231,7 @@ test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error nam
   assert.equal(wrapperRefusal(err), '--cwd does not exist: /home/td-alice/gone');
   const error = withRefusal('Claude Code process exited with code 2', wrapperRefusal(err));
   assert.equal(error, "Claude Code process exited with code 2: the server's run-as wrapper refused to start it (--cwd does not exist: /home/td-alice/gone).");
-  // Not a bare crash any more: Taskdesk does not try the same refusal again.
+  // Not a bare crash any more: Dreamshift does not try the same refusal again.
   const { crashRetryDelay } = await import('./runner.ts');
   assert.equal(crashRetryDelay('Claude Code process exited with code 2', 1, 2), 30);
   assert.equal(crashRetryDelay(error, 1, 2), null);
@@ -304,14 +304,46 @@ test('the wrapper\'s secret shim: the same rule as runas.ts, in bash (deploy/tas
   const src = fs.readFileSync(new URL('../deploy/taskdesk-as', import.meta.url), 'utf8');
   const shim = /^SECRET_SHIM='([\s\S]*?)'$/m.exec(src)?.[1];
   assert.ok(shim, 'SECRET_SHIM not found');
-  const shimRun = (agent: 0 | 1, line: string) =>
-    spawnSync('/bin/bash', ['-c', shim, 'shim', '1', String(agent), '/bin/sh', '-c', 'echo "$KIRO_API_KEY$GH_TOKEN$OPENROUTER_API_KEY"'], { input: `${line}\n`, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  const shimRun = (agent: string | 0 | 1, line: string) =>
+    spawnSync('/bin/bash', ['-c', shim, 'shim', '1', String(agent), '/bin/sh', '-c', 'echo "$KIRO_API_KEY$GH_TOKEN$OPENROUTER_API_KEY$GEMINI_CLI_AUTH_OVERRIDE"'], { input: `${line}\n`, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
   assert.equal(shimRun(1, 'KIRO_API_KEY=k1').stdout, 'k1\n');
   assert.equal(shimRun(0, 'GH_TOKEN=g').stdout, 'g\n');
   assert.equal(shimRun(0, 'KIRO_API_KEY=k1').status, 2);
   assert.equal(shimRun(1, 'OPENROUTER_API_KEY=o').status, 2);
   assert.equal(shimRun(1, 'LD_PRELOAD=/x').status, 2);
   assert.equal(shimRun(1, 'KIRO_API_KEY=').status, 2);
+  assert.equal(shimRun('acp-gemini', 'GEMINI_API_KEY=k').stdout, 'gemini-api-key\n');
+  assert.equal(shimRun('agy', 'GEMINI_API_KEY=k').stdout, '\n');
+});
+
+test('codex-nocopy: a brokered start (--no-copy) in a shared Codex folder removes an old copy as the person; the copy path keeps it', () => {
+  const file = fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url));
+  assert.equal(wrapperHasCodexNoCopy(file), true);
+  const old = path.join(os.tmpdir(), `td-old-wrapper-nocopy-${process.pid}`);
+  fs.writeFileSync(old, "child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- \"$CODEX_HOME\" && exec \"$@\"' codex-home)\n");
+  assert.equal(wrapperHasCodexNoCopy(old), false, 'an older wrapper: the broker stays off');
+  fs.rmSync(old);
+  const cmd = runAsCommand({ linuxUser: 'td-bob' }, 'codex', ['app-server'], { cwd: '/home/td-bob', account: 'shared-td-alice', noCopy: true });
+  assert.ok(cmd.args.includes('--no-copy'));
+  assert.throws(() => runAsCommand({ linuxUser: 'td-bob' }, 'codex', ['app-server'], { cwd: '/home/td-bob', account: 'shared-td-alice', sharedFrom: 'td-alice', noCopy: true }), /noCopy/);
+  assert.throws(() => runAsCommand({ linuxUser: 'td-bob' }, 'codex', ['app-server'], { cwd: '/home/td-bob', account: 'codex-2', noCopy: true }), /noCopy/);
+  const text = fs.readFileSync(file, 'utf8');
+  const branch = text.match(/\[ "\$no_copy" = 1 \] && \[ -n "\$account" \] && \[ "\$mode" = codex \] && \[\[ \$account == shared-\* \]\] && \[ -z "\$shared_from" \]; then\n\s*child=\(\/bin\/sh -c '([^']+)' codex-home/);
+  assert.ok(branch, 'only a --no-copy start in a shared folder without --shared-from');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nocopy-'));
+  const codexHome = path.join(home, 'shared-td-alice');
+  fs.mkdirSync(codexHome);
+  fs.writeFileSync(path.join(codexHome, 'auth.json'), '{}');
+  fs.writeFileSync(path.join(codexHome, 'config.toml'), '');
+  const r = spawnSync('/bin/sh', ['-c', branch[1], 'codex-home', '/bin/sh', '-c', 'echo ran'], { env: { CODEX_HOME: codexHome }, encoding: 'utf8' });
+  assert.equal(r.stdout, 'ran\n');
+  assert.equal(fs.existsSync(path.join(codexHome, 'auth.json')), false, 'the copy is gone before Codex starts');
+  assert.equal(fs.existsSync(path.join(codexHome, 'config.toml')), true, 'nothing else goes');
+  const fresh = path.join(home, 'shared-td-bob');
+  // `/bin/sh -c :`, not /bin/true: macOS has only /usr/bin/true.
+  assert.equal(spawnSync('/bin/sh', ['-c', branch[1], 'codex-home', '/bin/sh', '-c', ':'], { env: { CODEX_HOME: fresh } }).status, 0, 'a new folder is made, no copy to remove');
+  assert.ok(fs.statSync(fresh).isDirectory());
+  fs.rmSync(home, { recursive: true });
 });
 
 test('wrapperHasAgentKeys: the deployed wrapper has the agent-key shim; an older one does not', () => {
@@ -448,4 +480,21 @@ test('BASH_ENV (heavy-job slots): only the kit\'s heavy-env, only to a wrapper t
   }
   const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
   assert.match(src, /BASH_ENV\) \[ "\$v" = \/opt\/taskdesk\/kit\/bin\/heavy-env \] \|\| die/);
+});
+
+test("the wrapper's agy home shim: links the person's settings and points pnpm at the real home's store", () => {
+  const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
+  const shim = /child=\(\/bin\/sh -c '(for f in [\s\S]*?exec "\$@")' agy-home/.exec(src)?.[1];
+  assert.ok(shim, 'agy home shim not found');
+  const base = fs.mkdtempSync(path.join(dir, 'agyhome-'));
+  const real = path.join(base, 'real');
+  const home = path.join(base, 'account');
+  fs.mkdirSync(real);
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(real, '.gitconfig'), '[user]\n');
+  const r = spawnSync('/bin/sh', ['-c', shim, 'agy-home', '/usr/bin/env'], { env: { PATH: '/usr/bin:/bin', HOME: home, TASKDESK_REAL_HOME: real }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  // Without it pnpm's store path follows the account's HOME and `pnpm install` stops at its "Proceed?" prompt.
+  assert.match(r.stdout, new RegExp(`^PNPM_HOME=${real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.local/share/pnpm$`, 'm'));
+  assert.equal(fs.readlinkSync(path.join(home, '.gitconfig')), path.join(real, '.gitconfig'));
 });

@@ -1,4 +1,4 @@
-/* WhatsApp (WhatsApp.tsx): step 2, the second WhatsApp for Taskdesk, and its tickbox. */
+/* WhatsApp (WhatsApp.tsx): step 2, the second WhatsApp for Dreamshift, and its tickbox. */
 .wa-second { display: grid; gap: 10px; padding: 10px 14px; }
 .wa-warn { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
 .wa-second .wa-steps { max-width: none; }

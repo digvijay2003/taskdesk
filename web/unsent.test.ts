@@ -14,7 +14,7 @@ const local = (text: string, state: PendingMsg['state'], at: number, seen: strin
 test('the service copy of a message ends the local one, also with spaces around it or files attached', () => {
   const m = local('hello ', 'sending', 0, ['a']);
   assert.ok(isEcho(user('b', 'hello'), m));
-  assert.ok(isEcho(user('b', 'hello\n\nAttached files:\n/tmp/x.png'), m));
+  assert.ok(isEcho(user('b', 'hello\n\nAttached files (open them with the Read tool):\n- /tmp/x.png'), m));
   assert.ok(!isEcho(user('a', 'hello'), m), 'an event that was there before the send is not its copy');
   assert.ok(!isEcho(user('b', 'hello', { by: 'system' }), m));
   assert.ok(!isEcho(user('b', 'hello there'), m));
@@ -65,6 +65,10 @@ test('only a lost connection makes a message "Not sent" with Retry; a refusal of
   assert.ok(isLost(timeout));
   assert.ok(isLost(new Error('HTTP 502')));
   assert.ok(isLost(new Error('HTTP 503')));
+  // The request rule's own verdict after its budget (connection.ts), also for a proxy's 502 with a text of its own.
+  const lost = new Error('The server is restarting or not answering (HTTP 502). Try again in a moment.');
+  lost.name = 'LostError';
+  assert.ok(isLost(lost));
   assert.ok(!isLost(new Error('Empty reply')));
   assert.ok(!isLost(new Error('HTTP 403')));
   assert.ok(!isLost('nope'));
@@ -105,4 +109,14 @@ test('an older page of the chat (scrolling up, ⌘F, a quote) does not settle a 
   // The service's copies, added after the send, still settle them, also when the service's clock is behind this device's.
   const copies = [user('new', 'continue', { at: 250 }), user('new-voice', 'please check', { at: 260, voice: { id: 'v-new', seconds: 12, state: 'done' } })];
   assert.deepEqual(settle([text, voice], [...older, ...loaded, ...copies], 400, null, true), []);
+});
+
+test('a message the outbox kept across a reload settles by the shared rule: only a newer copy of mine (outbox.ts)', () => {
+  const kept: PendingMsg = { ...local('ok', 'failed', 0), after: 100 };
+  const at = (id: string, t: number, extra: Record<string, unknown> = {}) => ({ ...user(id, 'ok', extra), at: t }) as ChatEvent;
+  // The event ids of before the reload are gone: an older "ok" (or the newest one of then) is not its copy.
+  assert.equal(settle([kept], [at('old', 90), at('then', 100)], 1000, null, true).length, 1);
+  assert.equal(settle([kept], [at('old', 90), at('new', 150)], 1000, null, true).length, 0);
+  // Two kept "ok", one copy: one stays.
+  assert.equal(settle([kept, { ...kept, ev: { ...kept.ev, id: 'local-ok-2' } }], [at('new', 150)], 1000, null, true).length, 1);
 });

@@ -1,8 +1,8 @@
-# Taskdesk's own password manager
+# Dreamshift's own password manager
 
-Taskdesk keeps website logins, payment cards and notes in vaults of its own, on the person's Taskdesk server. This is
+Dreamshift keeps website logins, payment cards and notes in vaults of its own, on the person's Dreamshift server. This is
 the default way. 1Password, Bitwarden and KeePassXC stay as connected password managers (docs/logins.md): their
-logins stay in that app and Taskdesk reads them from there. A connected vault can be copied in once or kept in sync,
+logins stay in that app and Dreamshift reads them from there. A connected vault can be copied in once or kept in sync,
 and every common password manager's export file can be imported, so nobody depends on outside software.
 
 Code: `server/pwstore.ts` (vaults, sealing, levels, the manager for the website logins, agent changes),
@@ -72,7 +72,7 @@ R; `POST /api/passwords/rename {slug, name}`, the person only) changes only the 
 (their AAD names the slug), the tokens, `login_fill`/`login_change` (`vault` is the slug) and the phone apps go on
 unchanged, and the phones show the new name at their next read of `GET /api/vault/passwords`. A new vault that takes a
 renamed vault's old name gets the next free slug (`work-2`). The Mac's Touch ID dialog and the iPhone's approval show a
-name that does not fit its slug together with the slug ("Taskdesk (acme)"), so a server cannot pass one vault off
+name that does not fit its slug together with the slug ("Dreamshift (acme)"), so a server cannot pass one vault off
 as another.
 
 Connected vaults keep their name current the same way: renamed in 1Password, the next list read takes the new name
@@ -91,8 +91,8 @@ versions; the oldest always stays, so many changes in a row never push out the o
 
 ## Agents
 
-- `login_list` names the person's Taskdesk vaults to save new logins in.
-- `login_change` on a Taskdesk vault runs at once, without an approval: create (with `generate: true` a strong
+- `login_list` names the person's Dreamshift vaults to save new logins in.
+- `login_change` on a Dreamshift vault runs at once, without an approval: create (with `generate: true` a strong
   password is made on the server), edit (history kept; never the website or the title of a saved login, so an agent
   cannot send a password to another site, and never an empty field), delete (to the archive), move (only out of a free vault and
   never into a less protected one). The chat shows an activity row for each change.
@@ -113,32 +113,53 @@ detected from the file name and content. Settings › Passwords and keys shows w
 where each app exports its passwords. Importing the same file again updates items instead of adding copies (the
 source's item id, else kind + title + websites + username, and the last 4 digits for cards; entries in one file that
 share that key are numbered in file order, so each lands as its own item). It updates only the fields the source gives
-and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Taskdesk); the same holds for
+and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Dreamshift); the same holds for
 a connected-vault sync and for moving an item into a vault that already holds the same import.
+
+A CSV that Excel saved again on Windows (Windows-1252, or UTF-16 with a byte order mark) keeps its ü, é and €, in the
+same way as the to-do import (`web/csvtext.ts`).
+
+A login Google Password Manager saved in an Android app (the Chrome, Edge and Brave export:
+`android://<certificate hash>@<package>/`) comes in as `androidapp://<package>`, as Bitwarden reads it, so the Android
+app fills it in that app; the hash is not kept.
+
+Every other field of an item that has no place of its own, hidden or plain, such as a bank's telephone PIN, a security
+answer, a card PIN or a custom text field, goes into the item's notes as a `name: value` line after the item's own
+notes (once, never a copy of the username or password). This holds for every format that has such fields: Bitwarden,
+KeePass (XML), Proton Pass (JSON, zip), NordPass, Enpass, 1Password (1PUX), Keeper and a CSV of another app. A website
+Dreamshift does not open (`ftp://`, `cmd://`) goes there too. What an import cannot bring along (a passkey, attached
+files, 1Password documents, the other files of a Dashlane zip, notes over 10,000 characters, a row with nothing to
+keep) is a warning in the preview.
+
+The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
 `{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in
-`web/api.ts`, so an agent's `api` tool has them). Taskdesk reads the file over the computer channel (`execOnMac`,
+`web/api.ts`, so an agent's `api` tool has them). Dreamshift reads the file over the computer channel (`execOnMac`,
 at most 30 MB, Mac guard rules apply; a Mac, Windows or Linux computer: on Windows PowerShell writes it in parts that
-`file.read` takes, `server/winfile.ts`; never Taskdesk's own `.taskdesk` files) and parses it on
+`file.read` takes, `server/winfile.ts`; never Dreamshift's own `.taskdesk` files) and parses it on
 the server; its content never passes through the agent's chat. An agent may do it only where the person lets the
 computer run commands without asking (as `run_on_mac` without a card). An export file holds the passwords in plain
 text, so it should not stay on that disk: with `deleteAfter: true` the import moves the file to the computer's Trash
-once it is complete (nothing failed, something added or updated; macOS `~/.Trash`, Linux `gio trash`, Windows the
+once it is complete (nothing failed, something added or updated, nothing left out: no warning, so also not a
+passkey, an identity or the items over the limit; macOS `~/.Trash`, Linux `gio trash`, Windows the
 Recycle Bin) and answers
-`trashed` and `trashNote`; the setup agent always sets it and says so in one line, and asks the person to delete the
-file when it stayed. The setup agent also asks for an export of only the logins agents need, not the whole manager.
+`trashed`, `trashNote` and `warnings`; the setup agent always sets it and says so in one line, and asks the person to
+delete the file when it stayed only because something failed; when something was left out, it passes on the warnings
+and the file stays until the person has those items elsewhere. The setup agent also asks for an export of only the logins agents need, not the whole manager.
 
 ## Copying in a connected vault
 
-A connected vault that fills at once (its token is on the server) can be copied into a Taskdesk vault (Settings ›
+A connected vault that fills at once (its token is on the server) can be copied into a Dreamshift vault (Settings ›
 Passwords › Copy a connected vault in). With "Keep in sync" it is copied again every 6 hours (a 30-minute timer,
-`TASKDESK_PASSWORD_SYNC=off` turns it off). Connected vaults that ask each time have no token on the server: export
-them from the app and import the file.
+`TASKDESK_PASSWORD_SYNC=off` turns it off). A sync takes over a secret field only when it changed in the connected
+vault since the last copy, so a password changed in Dreamshift stays until the connected vault changes it too (title,
+websites and folder always follow the connected vault). Connected vaults that ask each time have no token on the
+server: export them from the app and import the file.
 
 ## On the phone
 
-Settings › Passwords and keys in the phone app (`ios/Taskdesk/PasswordVaults.swift`). The phone listener gives it
+Settings › Passwords and keys in the phone app (`ios/Dreamshift/PasswordVaults.swift`). The phone listener gives it
 `GET /api/vault/passwords` (every vault with its public key, its `keep` box and the items with their sealed fields;
 `phoneVaultsOf` in `pwstore.ts`) and `POST /api/vault/passwords/item|delete|restore|level`, only there, never in the app's
 API. One Face ID opens the phone's keep copy of every vault's key with its Secure Enclave key; the fields open on the
@@ -147,6 +168,8 @@ that key and keeps the old ones in the history), so no secret passes the server 
 A new item's id comes from the phone (it is part of every field's AAD). Up a level works from anywhere; down needs the
 vault's key, so the phone hands the token it opened over for that one change. A new phone key reseals the free vaults'
 keep copies (`resealForPhone`); the other vaults stay readable only on the phone that had them.
+A vault that none of the person's devices opens any more takes nothing new (add, move, import, a changed value: refused
+with the reason, `vaultOpens`), so a move never deletes the only readable copy.
 
 A vault's page on the phone (iPhone and Android alike) has what the web's has: Rename and Delete vault (the web's own
 `POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
@@ -164,20 +187,20 @@ vault it asks for Face ID (Android: fingerprint, face or the screen lock) first.
 guided split: `GET /api/passwords/<slug>/suggestions` (only the suggestions; the phone listener does not allow the
 item list) and `POST /api/passwords/move-many`, offered on a free vault's page and right after an import into one.
 
-AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
+AutoFill (`ios/DreamshiftAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
 (`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar. The same usernames
 go into that group too (`PwShared.users`), so the extension's list shows each login's account before Face ID (several
 accounts of one site look alike otherwise); a login of a vault the app has not opened yet shows without one.
 The extension works without the network: Face ID, the keep box, the vault key, then that one username and password.
-The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. It answers every way iOS asks:
+The person turns it on in iOS Settings › General › AutoFill & Passwords › Dreamshift. It answers every way iOS asks:
 a suggestion above the keyboard (the request-based calls of iOS 17+), the list (also the passkey-capable list call,
 which gets the passwords), verification codes (iOS 18+, below) and long-press a field › AutoFill › Passwords (iOS 18+,
 `ProvidesTextToInsert`: pick a login, then its username, password or code to insert). Face ID starts only once the
 sheet is on screen (`viewDidAppear`), and a failure never closes the sheet: the list stays with the reason on top, so
 a cancelled Face ID can be tried again. The sheet's view is pinned with constraints (a frame copied before iOS sized
 the sheet left it blank). Passkeys are not in the vaults yet. The crypto is tested on both
-ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/TaskdeskTests/PasswordVaultTests.swift`).
+ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/DreamshiftTests/PasswordVaultTests.swift`).
 
 Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
 same `GET /api/vault/passwords` and changes the level with the same `POST /api/vault/passwords/level`:
@@ -206,14 +229,14 @@ same `GET /api/vault/passwords` and changes the level with the same `POST /api/v
 
 ## Saving from other apps
 
-Both phone apps save a login typed into another app or a web page into a Taskdesk vault, and every vault level takes
+Both phone apps save a login typed into another app or a web page into a Dreamshift vault, and every vault level takes
 it (agents can save into "never" vaults too; saving needs no key, only the vault's public key):
 
 - Android: the autofill service asks to save what was typed into a password field (`SaveInfo`; the system's sheet,
   then `autofill/SaveActivity.kt`), and Credential Manager offers "Save to <vault>" when an app saves a password
   (`onBeginCreateCredentialRequest`, Android 14+).
 - iPhone: the AutoFill extension takes iOS's save requests (`ASSavePasswordRequest`, iOS 26.2+, the
-  `SupportsSavePasswordCredentials` capability; `SaveView` in `ios/TaskdeskAutoFill`). Older iOS versions never ask a
+  `SupportsSavePasswordCredentials` capability; `SaveView` in `ios/DreamshiftAutoFill`). Older iOS versions never ask a
   third-party password manager to save, so there the login is added in the app.
 
 The screen shows the login, its site or app and the vault (the one that already has a login for the site first).
@@ -229,7 +252,7 @@ Where a login belongs: a page's address only from a known browser (Android) or t
 
 While the server cannot be reached the sealed save waits on the phone (Android: the no-backup folder; iPhone: the
 Keychain group shared with the extension) and goes with the next refresh; a save the server refuses is dropped. The
-Taskdesk network is reached only through the app's node, so the app sends it when it opens (the extension does not send it itself). The new login fills at once on the iPhone (it joins the
+Dreamshift network is reached only through the app's node, so the app sends it when it opens (the extension does not send it itself). The new login fills at once on the iPhone (it joins the
 vaults as last seen and iOS's QuickType list). Tests: `server/pwstore.test.ts`, Android `PasswordsTest`, iOS
 `PasswordVaultTests`.
 
@@ -244,9 +267,9 @@ the same way (RFC 6238, SHA-1/256/512, 6 to 10 digits, a period of 10 to 300 s):
   an unlock the app tells iOS a code entry per login with a code (`ASOneTimeCodeCredentialIdentity`, label = title and
   username), and the code field's suggestion or list opens the login with Face ID and fills the current code
   (`completeOneTimeCodeRequest`). Android's autofill fills one-time-code fields of the same login.
-- Adding: Taskdesk is the phone's app for setting up codes. The iPhone app opens otpauth:// links (a site's QR code
+- Adding: Dreamshift is the phone's app for setting up codes. The iPhone app opens otpauth:// links (a site's QR code
   scanned with the camera, a tapped link, and iOS Settings › General › AutoFill & Passwords › Set Up Verification
-  Codes Using › Taskdesk, which the provider capability puts it into): `AddCodeSheet` in `PasswordCodes.swift`.
+  Codes Using › Dreamshift, which the provider capability puts it into): `AddCodeSheet` in `PasswordCodes.swift`.
   Android: `autofill/AddCodeActivity.kt` takes `otpauth://totp` links. Both show the site, the account and the code
   now, open the vaults with the approval, offer the login the code belongs to first (the issuer in the title or a
   host, the account as the username; `PwOtpLink.ranks` / `PwCode.ranks`) or a new login, and save the link as the
@@ -255,8 +278,8 @@ the same way (RFC 6238, SHA-1/256/512, 6 to 10 digits, a period of 10 to 300 s):
 
 ## Passkeys
 
-Taskdesk's vaults hold passkeys, and both phone apps are the phone's passkey provider: a site that asks for a new
-passkey can save it in Taskdesk, and signs in with it again from Taskdesk (Safari and apps on the iPhone, browsers and
+Dreamshift's vaults hold passkeys, and both phone apps are the phone's passkey provider: a site that asks for a new
+passkey can save it in Dreamshift, and signs in with it again from Dreamshift (Safari and apps on the iPhone, browsers and
 apps on Android 14+).
 
 - Item: kind `passkey`, its website the relying party (`https://<rpId>`, the host is the rpId), its `username` field
@@ -267,7 +290,7 @@ apps on Android 14+).
   cannot list, fill, change or move them (`agentChange` refuses every item that is not a login, except the delete into
   the archive). They are not website logins of `login_fill`; the server browser's passkeys stay on the person's
   computer (`passkeyrelay.ts`).
-- WebAuthn: ES256 only, attestation `none`, AAGUID `e7dd4194-41b1-43a8-bf5d-a22712a8583e` (Taskdesk), flags user
+- WebAuthn: ES256 only, attestation `none`, AAGUID `e7dd4194-41b1-43a8-bf5d-a22712a8583e` (Dreamshift), flags user
   present + verified + backup eligible + backed up, sign count always 0 (a synced passkey has no counter a site could
   check, like iCloud Keychain and Google Password Manager). The reference is `server/webauthn.ts` (CBOR, authenticator
   data, attestation object, signature, and the site's checks); `server/webauthn.test.ts` makes
@@ -275,7 +298,7 @@ apps on Android 14+).
   and whose signature they verify.
 - iPhone (`ProvidesPasskeys`, iOS 17+; `Passkeys.swift` shared by the app and the AutoFill extension): after an
   unlock the app tells iOS one `ASPasskeyCredentialIdentity` per passkey (rpId, user name, credential id, user handle);
-  a sign-in from the suggestion or from Taskdesk's list asks Face ID, opens the vault's key, signs and answers
+  a sign-in from the suggestion or from Dreamshift's list asks Face ID, opens the vault's key, signs and answers
   `completeAssertionRequest`. A new passkey (`prepareInterface(forPasskeyRegistration:)`) shows the site, the account
   and the vault; Save asks Face ID, makes the key on the phone, seals it to the vault and answers
   `completeRegistrationRequest`; the sealed item waits on the phone (`PwShared.pending`) until it reaches the server,
@@ -287,13 +310,13 @@ apps on Android 14+).
   gstatic.com/gpm-passkeys-privileged-apps/apps.json) names the page, and its client data hash is used as given; any
   other app gets `android:apk-key-hash:<…>` and must be allowed by the site's Digital Asset Links
   (`https://<rpId>/.well-known/assetlinks.json`, `get_login_creds` for that package and signing certificate), else
-  Taskdesk refuses.
+  Dreamshift refuses.
 - The phones never write a passkey back on use (no counter), so a sign-in works offline from the phone's copy.
 
 ## Password-manager role on the devices (assessment, 07.12.2026)
 
 Whether the phone and desktop apps can register with the system as a password manager, so other apps and browsers
-can fill from Taskdesk:
+can fill from Dreamshift:
 
 | Platform | System API | Verdict |
 | --- | --- | --- |

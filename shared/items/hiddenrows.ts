@@ -2,16 +2,18 @@
 // Markdown export still have them; only what the server sends to the apps (withItems, the live messages) leaves them
 // out, so the web, the desktop app, the iPhone and Android drop them alike, in old chats too.
 //
-// 1. Codex's warning about the hook-trust flag Taskdesk itself sets (server/codexhooks.ts): `codex exec` prints it
+// 1. Codex's warning about the hook-trust flag Dreamshift itself sets (server/codexhooks.ts): `codex exec` prints it
 //    twice at the start of every turn. It says nothing to the person.
-// 2. The message Taskdesk sends the agent after a usage-limit move ("{from} ran out of quota (…). Taskdesk moved this
+// 2. The message Dreamshift sends the agent after a usage-limit move ("{from} ran out of quota (…). Dreamshift moved this
 //    chat to {to}. Continue where you stopped.", or the automatic fallback's "{to} has room while {from} is at its
-//    usage limit. Taskdesk moved this chat to {to}…"), when the activity row of that move ("Moved from {from} to {to}:
+//    usage limit. Dreamshift moved this chat to {to}…"), when the activity row of that move ("Moved from {from} to {to}:
 //    …") comes right before it: both say the same, so the activity row alone shows.
 // 3. Redundant login-expired rows when the chat's login-expired banner already shows (`limitLogin`), and raw
 //    "Failed to authenticate…" assistant error echoes right before a login-expired notice or banner.
-// 4. Consecutive duplicate Taskdesk system/status notices (e.g. an automation or status row recorded twice in a row).
-import { noteItem } from './noteitem.ts';
+// 4. Consecutive duplicate Dreamshift system/status notices (e.g. an automation or status row recorded twice in a row).
+// Dreamshift's own lines are recognised by their line in noteitem.ts (`noteLine`), which already takes the wordings of
+// older chats ("task", "Taskdesk"), not by a second copy of the sentence here.
+import { noteLine } from './noteitem.ts';
 
 type Ev = { kind?: unknown; text?: unknown; by?: unknown; act?: unknown; at?: unknown; labelKey?: unknown; labelVars?: unknown } & Record<string, unknown>;
 export type HiddenRowOpts = {
@@ -21,54 +23,48 @@ export type HiddenRowOpts = {
   limitBanner?: boolean;
 };
 
-/** Codex's own words about the flag Taskdesk sets (`--dangerously-bypass-hook-trust`), with or without backticks. */
+/** Codex's own words about the flag Dreamshift sets (`--dangerously-bypass-hook-trust`), with or without backticks. */
 const HOOK_TRUST = /^`?--dangerously-bypass-hook-trust`? is enabled\b/;
 
-/** A line of the engine that only echoes Taskdesk's own setup. */
+/** A line of the engine that only echoes Dreamshift's own setup. */
 export const isOwnFlagNotice = (text: unknown): boolean => typeof text === 'string' && HOOK_TRUST.test(text.trim());
 
 /** A login-expired status row (already shown by the login-expired limit banner when `limitLogin` is active). */
 const LOGIN_EXPIRED_STATUS = /\blogin expired\b|rejected the token of this Claude account/i;
-/** A status/error row already covered by the active limit banner (`limitNoModel`, `limitSignedOut`, `limitFailed`, `limitRemoved`, usage limit). */
-const LIMIT_BANNER_STATUS = /No AI model is connected yet\.|Switch the account or provider \(⇧A\) to go on\.|could not finish the turn:[\s\S]+Taskdesk goes on when another subscription has room\./;
-const LIMIT_BANNER_ERROR = /^The provider "[^"]+" of this task was removed\./;
+/** Dreamshift's status lines the active limit banner already covers (`limitNoModel`, `limitSignedOut`, `limitFailed`, usage limit). */
+const LIMIT_BANNER_STATUS = new Set([
+  '{text} Switch the account or provider (⇧A) to go on.',
+  'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.',
+  '{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.',
+]);
+/** The error the `limitRemoved` banner covers (runner.ts providerOf). */
+const LIMIT_BANNER_ERROR = 'The provider "{provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).';
 /** A raw authentication error echoed by the engine as an assistant row. */
 const AUTH_ERROR_ECHO = /^Failed to authenticate\b/i;
 
 export const isLoginExpiredStatus = (ev: Ev): boolean => ev.kind === 'status' && typeof ev.text === 'string' && LOGIN_EXPIRED_STATUS.test(ev.text);
+const lineOf = (ev: Ev) => (typeof ev.text === 'string' && typeof ev.kind === 'string' ? noteLine({ kind: ev.kind, text: ev.text }) : null);
 export const isLimitBannerNotice = (ev: Ev): boolean =>
-  (ev.kind === 'status' && typeof ev.text === 'string' && (LOGIN_EXPIRED_STATUS.test(ev.text) || LIMIT_BANNER_STATUS.test(ev.text))) ||
-  (ev.kind === 'error' && typeof ev.text === 'string' && LIMIT_BANNER_ERROR.test(ev.text));
+  (ev.kind === 'status' && (isLoginExpiredStatus(ev) || LIMIT_BANNER_STATUS.has(lineOf(ev)?.key ?? ''))) ||
+  (ev.kind === 'error' && lineOf(ev)?.key === LIMIT_BANNER_ERROR);
 export const isAuthErrorEcho = (ev: Ev): boolean => ev.kind === 'assistant' && typeof ev.text === 'string' && AUTH_ERROR_ECHO.test(ev.text.trim());
 
-/** The labels of Taskdesk's message to the agent after a move at a usage limit (shared/items/noteitem.ts SYSTEM). */
+/** Dreamshift's message to the agent after a move at a usage limit (shared/items/noteitem.ts SYSTEM). */
 const MOVE_KEYS = new Set([
-  '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
-  '{from} is signed out ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
-  '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.',
+  '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
+  '{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
+  '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.',
 ]);
-const MOVE_TEXT = /^(.+?) (?:ran out of quota|is signed out) \([\s\S]+?\)\. Taskdesk moved this (?:task|chat) to /;
-const FALLBACK_TEXT = /^.+? has room while (.+?) is at its usage limit\. Taskdesk moved this (?:task|chat) to /;
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
 
 const vars = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
 
-/** The `from` of Taskdesk's move message, or null when `ev` is not one. */
+/** The `from` of Dreamshift's move message, or null when `ev` is not one. */
 function moveFrom(ev: Ev): string | null {
-  if (ev.kind !== 'user' || ev.by !== 'system') return null;
-  if (typeof ev.text === 'string') {
-    const m = MOVE_TEXT.exec(ev.text.trim()) ?? FALLBACK_TEXT.exec(ev.text.trim());
-    if (m) return m[1];
-  }
-  let key = typeof ev.labelKey === 'string' ? ev.labelKey : undefined;
-  let v = vars(ev.labelVars);
-  if (!key && typeof ev.text === 'string') {
-    const n = noteItem({ kind: 'user', text: ev.text, by: 'system' });
-    key = n.labelKey;
-    v = vars(n.labelVars);
-  }
-  return key && MOVE_KEYS.has(key) && typeof v.from === 'string' ? v.from : null;
+  if (ev.kind !== 'user' || ev.by !== 'system' || typeof ev.text !== 'string') return null;
+  const line = noteLine({ kind: 'user', text: ev.text, by: 'system' });
+  return line && MOVE_KEYS.has(line.key) && line.vars.from ? line.vars.from : null;
 }
 
 /** The `from` of a "Moved from {from} to {to}…" activity row, or null. */
@@ -80,7 +76,7 @@ function movedFrom(ev: Ev): string | null {
   return m ? m[1] : null;
 }
 
-/** Canonical comparison key for consecutive duplicate Taskdesk notes (status or system user rows). */
+/** Canonical comparison key for consecutive duplicate Dreamshift notes (status or system user rows). */
 function noteDupKey(ev: Ev): string | null {
   const isSys = ev.kind === 'user' && ev.by === 'system';
   if (ev.kind !== 'status' && !isSys) return null;

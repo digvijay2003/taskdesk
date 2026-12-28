@@ -1,4 +1,4 @@
-// A suggestion card of Taskdesk (a bug report offer, "Merge with …?") must not pull a task whose agent still works out
+// A suggestion card of Dreamshift (a bug report offer, "Merge with …?") must not pull a task whose agent still works out
 // of Working: it counts for Needs input only once the agent stops. A question card counts at once (Tim, 11.12.2026: many
 // working tasks showed under Needs input).
 import { test } from 'node:test';

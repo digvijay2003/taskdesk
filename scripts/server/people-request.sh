@@ -18,7 +18,7 @@
 #
 # For tests only (TASKDESK_PEOPLE_TEST=1: not root, other places): TASKDESK_PEOPLE_STATE, TASKDESK_PEOPLE_JSON,
 # TASKDESK_PEOPLE_ADD, TASKDESK_PEOPLE_GATEWAY, TASKDESK_PEOPLE_MESH, TASKDESK_PEOPLE_ENV, TASKDESK_PEOPLE_REMOVE,
-# TASKDESK_PEOPLE_ALLOW, TASKDESK_PEOPLE_HOME.
+# TASKDESK_PEOPLE_ALLOW, TASKDESK_PEOPLE_HOME, TASKDESK_PEOPLE_ACCOUNTS.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -37,10 +37,11 @@ ENV_FILE="${TASKDESK_PEOPLE_ENV:-/etc/taskdesk/env}"
 REMOVE="${TASKDESK_PEOPLE_REMOVE:-$ROOT/scripts/remove-person.sh}"
 ALLOW="${TASKDESK_PEOPLE_ALLOW:-/etc/taskdesk/people.allow}"
 HOMES="${TASKDESK_PEOPLE_HOME:-/home}"
+ACCOUNTS="${TASKDESK_PEOPLE_ACCOUNTS:-/var/lib/taskdesk-accounts}"
 REQ="$DATA/people/request.json"
 STATUS="$STATE/status.json"
 LOG="$STATE/last.log"
-RESERVED=" company agent all me owner nobody system taskdesk admin "
+RESERVED_IDS="$ROOT/shared/people/reserved-ids.json"
 
 # The service owns $DATA/people: never through a link (a link in its place could point root anywhere).
 { [ ! -L "$DATA" ] && [ -d "$DATA/people" ] && [ ! -L "$DATA/people" ]; } || die "$DATA/people is missing or a link: refused"
@@ -96,11 +97,10 @@ RID="$(field '.rid | select(type == "string" and test("^[0-9a-f]{8,32}$"))')" ||
 KIND="$(field '(.kind // "add") | select(. == "add" or . == "remove")')" || { KIND=add; fail "the request has no valid kind"; }
 ID="$(field '.id | select(type == "string" and test("^[a-z][a-z0-9-]{0,29}$"))')" || fail "the request has no valid person id"
 NAME="$(field '.name | select(type == "string" and length >= 1 and length <= 40 and (test("[[:cntrl:]]") | not) and (test("^[\\s-]") | not))')" || fail "the request has no valid name"
-case "$RESERVED" in *" $ID "*) fail "the id $ID is reserved" ;; esac
 
 if [ "$KIND" = remove ]; then
   # Removing: the service took the person out of people.json first (server/removeperson.ts), so root never ends the
-  # access of someone still on the server; and the user must be one of Taskdesk's people (on the wrapper's list), so
+  # access of someone still on the server; and the user must be one of Dreamshift's people (on the wrapper's list), so
   # a request can never touch another account of this machine.
   status running "$ID" "$NAME" "Removing $NAME"
   if [ -f "$PEOPLE" ]; then
@@ -114,6 +114,9 @@ if [ "$KIND" = remove ]; then
   ok "$NAME removed ($ID)"
   exit 0
 fi
+# Ids the app never gives a new person (shared/people/reserved-ids.json, also server/addperson.ts); not for a removal,
+# since the first person has one and the allow-list check limits a removal to this server's people.
+jq -e --arg id "$ID" '.never + .app | index($id) == null' "$RESERVED_IDS" >/dev/null || fail "the id $ID is reserved"
 LOGIN="$(field '.login | select(type == "string" and length <= 200 and test("^[^\\s,[:cntrl:]-][^\\s,[:cntrl:]]*@[^\\s,[:cntrl:]]+$"))')" || fail "the request has no valid login"
 ADMIN="$(field '.admin | select(type == "boolean") | tostring')" || fail "the request has no valid admin flag"
 REQ_MESH="$(field '.mesh | select(type == "boolean") | tostring')" || fail "the request has no valid network flag"
@@ -124,9 +127,9 @@ status running "$ID" "$NAME" "Adding $NAME"
 SERVER_MESH=false
 grep -q '^TASKDESK_MESH_CONTROL=' "$ENV_FILE" 2>/dev/null && SERVER_MESH=true
 [ "$REQ_MESH" = "$SERVER_MESH" ] || fail "the server's network changed since the request was made: ask again"
-# People reach the server only over the Taskdesk network (TAS-298): without it nobody can be added.
-[ "$SERVER_MESH" = true ] || fail "set up the Taskdesk network on this server first: people join it with a code"
-[ "$LOGIN" = "$ID@taskdesk.invalid" ] || fail "on the Taskdesk network the login is $ID@taskdesk.invalid"
+# People reach the server only over the Dreamshift network (TAS-298): without it nobody can be added.
+[ "$SERVER_MESH" = true ] || fail "set up the Dreamshift network on this server first: people join it with a code"
+[ "$LOGIN" = "$ID@taskdesk.invalid" ] || fail "on the Dreamshift network the login is $ID@taskdesk.invalid"
 
 if [ -f "$PEOPLE" ]; then
   jq -e '.people | type == "array"' "$PEOPLE" >/dev/null 2>&1 || fail "$PEOPLE is not {\"people\": [...]}"
@@ -134,8 +137,9 @@ if [ -f "$PEOPLE" ]; then
     fail "$ID is in people.json already"
   fi
 fi
-# A person removed earlier keeps their home as an archive (remove-person.sh): a new person never gets it.
-if { [ -z "$TEST" ] && id "td-$ID" >/dev/null 2>&1; } || [ -e "$HOMES/td-$ID" ]; then fail "td-$ID is left from a person removed earlier: the new person needs another id"; fi
+# A person removed earlier keeps their home as an archive (remove-person.sh): a new person never gets it, nor what
+# stays of theirs when the home is gone (userdel -r): their data folder and their accounts (server/addperson.ts removedIds).
+if { [ -z "$TEST" ] && id "td-$ID" >/dev/null 2>&1; } || [ -e "$HOMES/td-$ID" ] || [ -e "$DATA/people/$ID" ] || [ -e "$ACCOUNTS/td-$ID" ]; then fail "td-$ID is left from a person removed earlier: the new person needs another id"; fi
 
 ARGS=("$ID" --name "$NAME" --no-gateway)
 [ "$ADMIN" = true ] && ARGS+=(--admin)

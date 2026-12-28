@@ -50,6 +50,16 @@ test('OpenRouter: the PKCE sign-in and a key; custom endpoints a key unless keyl
   assert.deepEqual(loginMethodsOf({ kind: 'lmstudio' }, computer), []);
 });
 
+test('Gemini CLI points personal accounts to a key in AI Studio', () => {
+  const p = { kind: 'acp', agent: 'gemini' };
+  for (const place of [computer, shared]) {
+    const m = loginMethodsOf(p, place, { acp: 'gemini' });
+    assert.match(m[0].hint ?? '', /personal Google account.*Gemini API key/);
+    assert.equal(m[1].keyName, 'AGENT_GEMINI_GEMINI_API_KEY');
+    assert.equal(m[1].link, 'https://aistudio.google.com/apikey');
+  }
+});
+
 test('ACP agents: their sign-in in a terminal, the agent\'s own methods, their key env (also on a shared server)', () => {
   const kiro = loginMethodsOf({ kind: 'acp', agent: 'kiro' }, computer, { acp: "'kiro-cli' 'login'", acpStart: "'kiro-cli' 'acp'" });
   assert.deepEqual(ids(kiro), ['login', 'key']);
@@ -100,7 +110,7 @@ test('every agent has docs for the wizard', () => {
 });
 
 test('agent keys: never a reserved name, kept in the agent\'s own namespace, mapped back only to its own env vars', () => {
-  // An agent asking for another provider's or Taskdesk's key gets nothing.
+  // An agent asking for another provider's or Dreamshift's key gets nothing.
   const greedy = acpAuthMethods({ authMethods: [{ id: 'e', name: 'Env', type: 'env_var', vars: ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'LINEAR_API_KEY', 'APNS_KEY', 'AWS_SESSION_TOKEN', 'TASKDESK_SECRET_KEY', 'OPENAI_API_KEY', 'AGENT_KIRO_KIRO_API_KEY', 'OK_API_KEY'].map((name) => ({ name })) }] });
   assert.deepEqual(greedy[0]?.vars, ['OK_API_KEY']);
   for (const n of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'VAPID_PRIVATE_KEY', 'FCM_KEY', 'GITHUB_TOKEN']) assert.equal(agentEnvOk(n), false, n);

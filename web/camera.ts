@@ -7,7 +7,7 @@ export function showCamera(opts?: {
   coarse?: boolean;
   capture?: boolean;
 }): boolean {
-  const desktopApp = opts?.desktopApp ?? (typeof window !== "undefined" && !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp);
+  const desktopApp = opts?.desktopApp ?? (typeof window !== "undefined" && !!(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp);
   if (desktopApp) return false;
   const os = opts?.os ?? clientOs();
   if (os !== "ios" && os !== "android") return false;

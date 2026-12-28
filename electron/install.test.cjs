@@ -58,12 +58,21 @@ test('the volume to eject: the image the app ran from, never anything else', () 
   assert.equal(i.volumeToEject({ bundle: translocated, images: two, hasApp: () => true }), null, 'two candidates: eject none');
 });
 
+test('the volume to eject: an image downloaded under the name Dreamshift is ours too (#5182)', () => {
+  const images = [{ image: '/Users/alice/Downloads/Dreamshift-arm64.dmg', mounts: ['/Volumes/Dreamshift'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift/Taskdesk.app', images }), '/Volumes/Dreamshift');
+  const again = [{ image: '/Users/alice/Downloads/Dreamshift-x64 (1).dmg', mounts: ['/Volumes/Dreamshift 1'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift 1/Taskdesk.app', images: again }), '/Volumes/Dreamshift 1');
+  const other = [{ image: '/Users/alice/Downloads/DreamshiftNotes.dmg', mounts: ['/Volumes/Dreamshift'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift/Taskdesk.app', images: other }), null, 'another app\'s image: never ejected');
+});
+
 test('safe volume paths only', () => {
   assert.equal(i.safeVolume('/Volumes/Taskdesk'), '/Volumes/Taskdesk');
   for (const bad of ['/', '/Volumes', '/Volumes/', '/Volumes/a/b', '/Volumes/..', '/Users/x', 7, null]) assert.equal(i.safeVolume(bad), null, String(bad));
 });
 
-test('conflict: a running Taskdesk is asked about, an old copy is replaced', () => {
+test('conflict: a running Dreamshift is asked about, an old copy is replaced', () => {
   assert.equal(i.conflictQuestion('exists'), true);
   const q = i.conflictQuestion('existsAndRunning');
   assert.equal(q.detail, 'Quit it and install the new one?');
@@ -72,11 +81,11 @@ test('conflict: a running Taskdesk is asked about, an old copy is replaced', () 
 
 test('window words per phase', () => {
   const ask = i.installState();
-  assert.equal(ask.title, 'Install Taskdesk');
-  assert.equal(ask.body, 'Taskdesk goes into your Applications folder, starts at login and updates itself.');
+  assert.equal(ask.title, 'Install Dreamshift');
+  assert.equal(ask.body, 'Dreamshift goes into your Applications folder, starts at login and updates itself.');
   assert.equal(ask.button, 'Install and open');
   assert.equal(i.installState({ phase: 'installing' }).button, null);
-  assert.match(i.installState({ phase: 'failed', error: 'No room.' }).body, /^No room\. Drag Taskdesk into your Applications folder/);
+  assert.match(i.installState({ phase: 'failed', error: 'No room.' }).body, /^No room\. Drag Dreamshift into your Applications folder/);
 });
 
 test('install page: a data URL that goes to the install and later addresses', () => {

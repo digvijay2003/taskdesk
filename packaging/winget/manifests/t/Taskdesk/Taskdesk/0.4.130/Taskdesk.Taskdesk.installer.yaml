@@ -23,7 +23,7 @@ InstallationMetadata:
   DefaultInstallLocation: '%LocalAppData%\taskdesk'
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v0.4.130/TaskdeskSetup.exe
+  InstallerUrl: https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-v0.4.130/TaskdeskSetup.exe
   InstallerSha256: 286145AA9440A87D720D4E4E91FE7EF0630D2BD778CA150E86FE661A8BD5645D
 ManifestType: installer
 ManifestVersion: 1.28.0

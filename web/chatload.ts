@@ -36,12 +36,27 @@ export function newerVersion(a: string | undefined, b: string | undefined): bool
   return pa !== pb || Number(ra) > Number(rb);
 }
 
-type Ev = { id: string; at?: number; kind?: string };
+/** A live event came: its version (`rev`) is kept for a loaded chat, and for one that still loads (`loading`). That
+ *  load's answer can be older than the event, which a chat not loaded yet does not take (eventstore.ts liveEvent). */
+export function noteLive(versions: Map<string, string>, id: string, rev: string | undefined, loaded: boolean, loading: boolean): void {
+  if (rev && (loaded || loading) && newerVersion(rev, versions.get(id))) versions.set(id, rev);
+}
+
+/** A load's answer came: the chat has its `version` now. True when a live event was newer: the answer can miss it, so
+ *  the chat asks for what changed since. */
+export function noteLoaded(versions: Map<string, string>, id: string, version: string | undefined): boolean {
+  const live = versions.get(id);
+  if (version) versions.set(id, version);
+  else versions.delete(id);
+  return !!version && newerVersion(live, version);
+}
+
+type Ev = { id: string; at?: number; kind?: string; from?: string };
 
 /**
  * A chat with a delta (eventsSince) applied: changed events in place, new ones at the end, hidden ones out. Events that
  * did not change stay the same objects, and an empty delta gives back the same list, so the chat's row cache keeps
- * every row it can (web/chatrows.ts).
+ * every row it can (web/chatrows.ts). A folded turn goes with its first step.
  */
 export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; removed: string[] }, start?: number): E[] {
   if (!delta.events.length && !delta.removed.length) return list;
@@ -49,7 +64,7 @@ export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; remove
   const byId = new Map(delta.events.map((e) => [e.id, e]));
   const out: E[] = [];
   for (const e of list) {
-    if (gone.has(e.id)) continue;
+    if (gone.has(e.id) || (e.kind === "fold" && gone.has(e.from ?? ""))) continue;
     const next = byId.get(e.id);
     if (next) byId.delete(e.id);
     out.push(next ?? e);

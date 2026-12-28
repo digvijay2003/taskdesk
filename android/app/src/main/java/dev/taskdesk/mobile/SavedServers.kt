@@ -17,7 +17,7 @@ import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.security.MessageDigest
 
-/** One saved server: where the phone listener is on the Taskdesk network and its name (may be empty). An entry of an
+/** One saved server: where the phone listener is on the Dreamshift network and its name (may be empty). An entry of an
  *  older build without `meshControl` went straight to host:port (Tailscale) and no longer loads (`Pairing.isOld`). */
 @Serializable data class ServerEntry(
     val id: String,
@@ -28,7 +28,10 @@ import java.security.MessageDigest
     val meshTarget: String? = null,
 ) {
     val mesh: MeshLink? get() = if (meshControl != null && meshTarget != null) MeshLink(meshControl, meshTarget) else null
-    val saved: SavedServer get() = SavedServer(id, name, host)
+    /** The address a person reads: on the Dreamshift network the server's own (its control host, like the iPhone's
+     *  `controlHost`), because the phone listener's name there is the same on every server. */
+    val shownHost: String get() = meshControl?.let { c -> runCatching { java.net.URI(c).host }.getOrNull()?.takeIf { it.isNotEmpty() } ?: c } ?: host
+    val saved: SavedServer get() = SavedServer(id, name, shownHost)
     fun pairing(token: String) = Pairing(host, port, token, mesh)
 
     companion object {
@@ -97,6 +100,17 @@ object SavedServers {
         return e.id
     }
 
+    /** Names a saved server with the name the server gives itself (GET /api/me `hub`), so the switcher shows
+     *  "Janik's server" instead of its host. Returns whether the list changed. */
+    @Synchronized fun rename(ctx: Context, id: String, name: String): Boolean {
+        val n = name.trim()
+        val list = list(ctx)
+        val i = list.indexOfFirst { it.id == id }
+        if (n.isEmpty() || i < 0 || list[i].name == n) return false
+        save(ctx, list.toMutableList().also { it[i] = it[i].copy(name = n) }, current(ctx))
+        return true
+    }
+
     @Synchronized fun setCurrent(ctx: Context, id: String?) {
         save(ctx, list(ctx), id)
     }
@@ -154,7 +168,7 @@ object SavedServers {
 object ServerFiles {
     private class Spot(val noBackup: Boolean, val name: String)
     private val spots = listOf(
-        Spot(false, "cache"), Spot(false, "voice-outbox"),
+        Spot(false, "cache"), Spot(false, "voice-outbox"), Spot(false, "text-outbox"),
         Spot(true, "passwords"), Spot(true, "vault"), Spot(true, "item-vaults.json"), Spot(true, "logins-known.json"),
     )
     private val prefsNames = listOf("drafts", "todos", "bots", "previewSeen", "protected")

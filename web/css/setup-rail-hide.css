@@ -1,0 +1,38 @@
+/* setup-rail-hide: loaded after styles.css (main.tsx imports every file in web/css).
+   The setup checklist can be hidden (its X, ⇧S): the setup chat's top bar then shows a "Setup 3/13" button with a
+   progress ring that brings it back (Chat.tsx `onShowSetup`, App.tsx `setupButton`). On a phone-width window the same
+   button opens the checklist as a sheet (SetupRail `sheet`). */
+.setup-rail h3 .sr-hide { margin-left: auto; color: var(--ink-muted); }
+
+.setup-ring { flex: none; display: block; }
+.setup-ring-track { fill: none; stroke: var(--line); stroke-width: 2.5; }
+.setup-ring-done { fill: none; stroke: var(--live); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray 300ms var(--ease); }
+
+/* Same height and middle as the header's 30 px icon buttons next to it. */
+.chat-actions > .setup-head-btn { align-self: center; height: 28px; margin-right: 6px; padding: 0 10px 0 7px; gap: 6px; border-radius: var(--radius-full); font-weight: 550; }
+.setup-head-count { color: var(--ink-muted); font-weight: 450; font-variant-numeric: tabular-nums; }
+
+/* The phone layout: only the ring and the count, at the 44 px touch height of the other header buttons. */
+@media (max-width: 700px) {
+  .phone .chat-actions > .setup-head-btn { display: inline-flex; align-items: center; height: 32px; margin: 6px 4px 6px 0; padding: 0 10px 0 8px; }
+  .phone .chat-actions > .setup-head-btn .setup-head-label { display: none; }
+  .phone .chat-actions > .setup-head-btn svg { width: 16px; height: 16px; }
+  .phone .chat-actions > .setup-head-btn .setup-head-count { font-size: var(--fs-sm); color: var(--ink); }
+}
+
+/* The checklist as a sheet over the chat (phone width), like the chat details sheet (chat-details.css). */
+.dialog.setup-sheet {
+  width: 100%;
+  max-width: 100vw;
+  height: min(820px, calc(100dvh - 40px));
+  border-radius: var(--radius-bubble) var(--radius-bubble) 0 0;
+  overflow: hidden;
+  padding: 0;
+  animation: chat-details-sheet-in 270ms var(--bento-spring, var(--ease)) both;
+}
+.dialog.setup-sheet .setup-rail-sheet { display: flex; flex-direction: column; height: 100%; overflow-y: auto; border: 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 16px); width: 100%; }
+/* Touch: Later, No and Undo show without a hover. */
+.setup-rail-sheet .sr-quick { display: inline-flex; }
+.setup-rail-sheet .sr-quick button { height: 28px; padding: 0 10px; }
+.setup-rail-sheet .sr-head { min-height: 44px; }
+.setup-rail-sheet h3 .sr-hide { width: 36px; height: 36px; }

@@ -1,4 +1,4 @@
 # Installed by scripts/install-server.sh (TASKDESK_MULTIPLAYER=1) to /etc/sudoers.d/taskdesk-as (root 0440).
-# Taskdesk runs code for each person as that person's td-* user, only through the wrapper. No SETENV, no arguments to
+# Dreamshift runs code for each person as that person's td-* user, only through the wrapper. No SETENV, no arguments to
 # sudo itself; the wrapper validates everything it gets.
 taskdesk ALL=(root) NOPASSWD: /usr/local/libexec/taskdesk-as

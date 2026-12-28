@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Taskdesk does not work as it should
+description: Something in Dreamshift does not work as it should
 labels: [bug]
 body:
   - type: textarea
@@ -20,12 +20,12 @@ body:
     id: log
     attributes:
       label: Log
-      description: The lines around the problem from `~/.taskdesk/service.log`. Remove anything private first.
+      description: The lines around the problem from `~/.dreamshift/service.log`. Remove anything private first.
       render: text
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: macOS, Node (`node -v`), Claude Code (`claude --version`), Taskdesk commit (`git rev-parse --short HEAD`)
+      description: macOS, Node (`node -v`), Claude Code (`claude --version`), Dreamshift commit (`git rev-parse --short HEAD`)
     validations:
       required: true

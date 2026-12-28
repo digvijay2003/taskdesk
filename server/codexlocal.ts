@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node --no-warnings
-// The Codex CLI on this computer (single user), with Taskdesk's hook flag (codexhooks.ts): @openai/codex-sdk starts its
-// CLI itself, so runner.ts gives it this file as `codexPathOverride` when the turn has Taskdesk's hooks. It runs the
+// The Codex CLI on this computer (single user), with Dreamshift's hook flag (codexhooks.ts): @openai/codex-sdk starts its
+// CLI itself, so runner.ts gives it this file as `codexPathOverride` when the turn has Dreamshift's hooks. It runs the
 // real CLI (TASKDESK_CODEX_REAL) with the same argv plus the flag, stdin, stdout, stderr and exit code; a stop of this
 // process stops the CLI.
 import { spawn } from 'node:child_process';

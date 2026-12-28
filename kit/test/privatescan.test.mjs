@@ -51,7 +51,7 @@ test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
     'git@github.com:owner/repo.git and 12345+bot@users.noreply.github.com',
-    'Report it to security@taskdesk.dev',
+    'Report it to security@dreamshift.dev',
     'tailscale ip 100.64.0.5, DNS 100.100.100.100',
     'docs at 192.0.2.10, 198.51.100.7 and 203.0.113.9; dns 1.1.1.1; local 127.0.0.1 and 10.0.0.2',
     'https://host.tailXXXX.ts.net and box.tailnet.ts.net',
@@ -137,6 +137,7 @@ test('the Claude hook checks commit messages, PR texts and branch names in opted
   const dir = repo()
   const env = { TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }
   assert.ok(check(bash(`git commit -m "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
+  assert.ok(check(bash(`git commit -am "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
   assert.ok(check(bash(`git commit -m "$(cat <<'EOF'\nFix\n\nseen on ${FAKE_TS_IP}\nEOF\n)"`, dir), env).length)
   assert.ok(check(bash(`gh pr create --title "Fix" --body "Call ${PHONE}"`, dir), env).length)
   const dl = path.join(dir, 'deny.txt')
@@ -191,6 +192,18 @@ test('a Co-authored-by trailer is not scanned either: a squash merge adds one pe
   assert.equal(cleanMessage(msg).includes('alice@'), false)
 })
 
+test('CLI ci: a commit message line that starts with "#" is scanned, it is part of the commit', () => {
+  const dir = repo()
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: dir, encoding: 'utf8' }).trim()
+  g('commit', '-q', '--allow-empty', '-m', 'base')
+  const base = g('rev-parse', 'HEAD')
+  g('commit', '-q', '--allow-empty', '-m', 'Fix', '-m', `# Seen at ${FAKE_TS_IP}`)
+  const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt'), BASE_SHA: base, HEAD_SHA: g('rev-parse', 'HEAD') }
+  const r = spawnSync(process.execPath, [CLI, 'ci'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /commit messages: 1 finding/)
+})
+
 test('CLI staged: a merge reports only lines new against both parents', () => {
   const dir = repo()
   const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }
@@ -232,4 +245,13 @@ test('mask: short values hide fully, longer ones keep two characters', () => {
   assert.equal(mask('abcde'), 'ab***')
   assert.equal(mask('abcdefghij'), 'ab********')
   assert.equal(mask('abcdefghijklmno'), 'ab********')
+})
+
+test('a diff of a file whose name has a space is read without the tab git puts after it', () => {
+  // git ends the +++ line with a tab when the name has a space; the name may also be quoted.
+  const plain = ['diff --git a/docs/my notes.md b/docs/my notes.md', '--- /dev/null', '+++ b/docs/my notes.md\t', '@@ -0,0 +1 @@', '+hi'].join('\n')
+  assert.deepEqual([...parseDiff(plain).keys()], ['docs/my notes.md'])
+  const quoted = ['diff --git "a/docs/caf\\303\\251 notes.md" "b/docs/caf\\303\\251 notes.md"', '--- /dev/null', '+++ "b/docs/caf\\303\\251 notes.md"\t', '@@ -0,0 +1 @@', `+mail ${STAFF_EMAIL}`].join('\n')
+  assert.deepEqual([...parseDiff(quoted).keys()], ['docs/café notes.md'])
+  assert.deepEqual(scanDiff(quoted, { config: { ...config, ignore: ['docs/**'] }, deny: null }), [])
 })

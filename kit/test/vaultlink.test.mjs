@@ -1,6 +1,6 @@
 // The kit's keys through the vaults (lib/secrets.mjs vault layer, lib/vaultlink.mjs; docs/secrets.md): the vaults
 // first, the old local copy only while a key is not moved, never one deleted after the move; refusals carry the reason;
-// storing needs Taskdesk to answer; the link itself never leaves the local store. Temp HOME, file store, fake calls.
+// storing needs Dreamshift to answer; the link itself never leaves the local store. Temp HOME, file store, fake calls.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,7 +20,7 @@ const vl = await import('../lib/vaultlink.mjs')
 
 const LINK = JSON.stringify({ v: 1, url: 'http://127.0.0.1:5270', key: 'tdk_example' })
 
-/** A fake Taskdesk: answers from `vault`, records every call. `vault[name]`: { value, level?, replaced?, conflict? }. */
+/** A fake Dreamshift: answers from `vault`, records every call. `vault[name]`: { value, level?, replaced?, conflict? }. */
 function fake(vault = {}, opts = {}) {
   const calls = []
   const ans = (status, body) => ({ status, body: { ...body, kitapi: 1 } })
@@ -111,7 +111,7 @@ test('a refusal carries its reason; whether a key exists never reads it', () => 
   assert.ok(!c2.some((c) => c.p === '/kitapi/secret/get'), 'exists() only lists')
 })
 
-test('Taskdesk not answering: reads fall back to the old copy, storing is an error (never a silent local copy)', () => {
+test('Dreamshift not answering: reads fall back to the old copy, storing is an error (never a silent local copy)', () => {
   fake({}, { down: true })
   sec.keychainWrite('taskdesk', 'OFFLINE', 'old')
   assert.equal(sec.getItem('taskdesk', 'OFFLINE'), 'old')
@@ -139,14 +139,14 @@ test('storing goes to the vaults and drops the old copy; deleting a vault key is
   assert.equal(sec.keychainRead('taskdesk', 'TASKDESK_KIT_GATEWAY_TOKEN'), 'gw')
 })
 
-test('another level, a new value or deleted: the old copy goes and is never read, also while Taskdesk is down', () => {
+test('another level, a new value or deleted: the old copy goes and is never read, also while Dreamshift is down', () => {
   for (const n of ['RAISED', 'NEVERED', 'ROTATED', 'DELETED', 'CLASH', 'PLAIN']) sec.keychainWrite('taskdesk', n, `old-${n}`)
   fake({ RAISED: { value: 'r', level: 'approval' }, NEVERED: { value: 'n', level: 'never' }, ROTATED: { value: 'new', replaced: true }, CLASH: { value: 'vault', conflict: true }, PLAIN: { value: 'old-PLAIN' } }, { archived: ['taskdesk/DELETED'] })
   sec.listItems()
   for (const n of ['RAISED', 'NEVERED', 'ROTATED', 'DELETED']) assert.equal(sec.keychainRead('taskdesk', n), null, `${n}: old copy deleted`)
   assert.equal(sec.keychainRead('taskdesk', 'CLASH'), 'old-CLASH', 'a conflict keeps both until the person picks')
   assert.equal(sec.keychainRead('taskdesk', 'PLAIN'), 'old-PLAIN', 'an unchanged free key keeps its copy (rollback)')
-  // Taskdesk goes down, and an old copy shows up again (another program, an older kit): still never read.
+  // Dreamshift goes down, and an old copy shows up again (another program, an older kit): still never read.
   fake({}, { down: true })
   for (const n of ['RAISED', 'NEVERED', 'ROTATED', 'DELETED']) sec.keychainWrite('taskdesk', n, `old-${n}`)
   assert.throws(() => sec.readValueOrThrow('taskdesk', 'RAISED'), /Asks you.*does not answer/)
@@ -157,7 +157,7 @@ test('another level, a new value or deleted: the old copy goes and is never read
   assert.equal(sec.getItem('taskdesk', 'PLAIN'), 'old-PLAIN')
   assert.equal(sec.hasSecret('DELETED'), false)
   assert.equal(sec.hasSecret('RAISED'), true)
-  // An older Taskdesk after a rollback (no kit API marker): not linked, the same guards hold.
+  // An older Dreamshift after a rollback (no kit API marker): not linked, the same guards hold.
   fake({}, { old: true })
   assert.throws(() => sec.readValueOrThrow('taskdesk', 'NEVERED'), /Never for agents/)
   assert.equal(sec.getItem('taskdesk', 'PLAIN'), 'old-PLAIN')

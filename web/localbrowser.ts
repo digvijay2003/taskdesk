@@ -1,5 +1,7 @@
 // Pure parts of the Local browser rows (web/artifacts.ts, the Artifacts tab), tested in server/localbrowser-list.test.ts.
-import { clip } from './imagerefs.ts';
+import { siteOf } from './cardparts.ts';
+import { clipDots } from '../shared/text/clip.ts';
+import { canonicalLink } from './deeplink.ts';
 import { previewUrlHere } from './netlinks.ts';
 
 const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
@@ -9,7 +11,7 @@ const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
 export function localBrowserName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
   // A share link the agent opened without a label: say what it is, not "netshare/<id>/".
-  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(p.url);
+  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(canonicalLink(p.url));
   if (share) {
     const rest = `${share[1] && share[1] !== '/' ? share[1] : ''}${share[2] ?? ''}`;
     return rest ? `Shared page ${rest}` : 'Shared page';
@@ -41,10 +43,8 @@ export function localBrowserTabName(p: { url: string; label: string }): string {
       } else {
         const local = /^(localhost|127\.|\[|\d{1,3}(\.\d{1,3}){3}$)/.test(u.hostname);
         if (/^https?:$/.test(u.protocol) && !local) {
-          const parts = u.hostname.replace(/^www\./, '').split('.');
-          // example.co.uk: the name is before the two-part ending.
-          const two = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|ac|edu)$/.test(parts[parts.length - 2]);
-          const site = parts[Math.max(0, parts.length - (two ? 3 : 2))];
+          // example.co.uk, example.gob.es: the name is before the two-part ending.
+          const site = siteOf(p.url);
           name = site.charAt(0).toUpperCase() + site.slice(1);
         } else name = local ? u.host : localBrowserName(p);
       }
@@ -53,7 +53,7 @@ export function localBrowserTabName(p: { url: string; label: string }): string {
     }
   }
   // Never through an emoji: half a surrogate pair shows as a replacement character in the tab.
-  return name.length > TAB_NAME_MAX ? `${clip(name, TAB_NAME_MAX - 1).trimEnd()}…` : name;
+  return clipDots(name, TAB_NAME_MAX);
 }
 
 /** Returns `where` only when the webview navigated away from `shownUrl` (comparing against its resolved client URL too,
@@ -62,8 +62,13 @@ export function localBrowserMoved(shownUrl: string, where: string | undefined, o
   if (!where) return '';
   const cur = where.split('#')[0];
   if (cur === shownUrl.split('#')[0]) return '';
-  const resolved = previewUrlHere(shownUrl, origin).split('#')[0];
-  return cur === resolved ? '' : where;
+  let resolved = previewUrlHere(shownUrl, origin);
+  try {
+    resolved = new URL(resolved, origin).href;
+  } catch {
+    // keep as it is
+  }
+  return cur === resolved.split('#')[0] ? '' : where;
 }
 
 /** How long ago, short: now, 5 min, 2 h, 3 d. */
@@ -77,10 +82,14 @@ export function localBrowserAgo(at: number, now: number): string {
 
 /** Why a page in the local browser did not load, from the webview's error: `local` a page on the person's computer,
  *  `stopped` nothing listens at its address any more (its dev server ended, or its task closed the port when it was
- *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `other` the rest (or when
- *  the dev server is known to be running and the failure is an HTTP/upstream error). */
-export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'other' {
-  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url)) return 'local';
+ *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `gone` a share link that
+ *  no longer exists (HTTP 404 from the share proxy), `other` the rest (or when the dev server is known to be running
+ *  and the failure is an HTTP/upstream error). */
+export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'gone' | 'other' {
+  if (isTaskFilePath(url) || /^https?:\/\/[^/]+\/(?:local-browser|preview)\//i.test(url)) return 'other';
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url);
+  if (local) return serverRunning ? 'other' : 'local';
+  if (error === 'HTTP_404_SHARE') return 'gone';
   if (serverRunning) return 'other';
   return /ERR_CONNECTION_REFUSED|ERR_ADDRESS_UNREACHABLE|HTTP_50[234]/.test(error) ? 'stopped' : 'other';
 }
@@ -94,11 +103,12 @@ export function restartAsk(p: { url: string; label: string; detail?: string }): 
   return `The page "${localBrowserName(p)}" (${p.url}) does not load any more: nothing answers at its address. Please start its server again and open it in the local browser.`;
 }
 
-/** The address a page shows under "not running": host and port of a page, nothing for a task's own files. */
+/** The address a page shows under "not running": host and port of a page, nothing for a task's own files or internal share origins. */
 export function localBrowserAddress(url: string): string {
   try {
     const u = new URL(url);
-    if (!/^https?:$/.test(u.protocol) || (u.pathname.startsWith('/local-browser/') || u.pathname.startsWith('/preview/')) && !u.port) return '';
+    if (!/^https?:$/.test(u.protocol) || u.pathname.startsWith('/local-browser/') || u.pathname.startsWith('/preview/')) return '';
+    if (/^[a-f0-9]{12,32}\.share\./i.test(u.hostname) || /^\/s\/[a-f0-9]{12,32}(\/|$)/i.test(u.pathname)) return '';
     return u.port ? `${u.hostname}:${u.port}` : u.hostname;
   } catch {
     return '';
@@ -113,7 +123,7 @@ const isTaskFilePath = (url: string) => url.startsWith('/local-browser/') || url
 /** What kind of page a row is: a task's own file (server/localbrowser.ts), a share link of the server, or a web page. */
 export function localBrowserKind(url: string): 'file' | 'share' | 'web' {
   if (isTaskFilePath(url) || url.startsWith('/') || url.startsWith('file://')) return 'file';
-  return url.startsWith('taskdesk://netshare/') ? 'share' : 'web';
+  return canonicalLink(url).startsWith('taskdesk://netshare/') ? 'share' : 'web';
 }
 
 /** A small picture for a row, only where there is one: a task's image file shows itself, a widget page (the agent's
@@ -131,8 +141,9 @@ export function localBrowserDetail(url: string): string {
   if (localBrowserThumb(url) === 'page') return 'Page';
   if (kind === 'share') return 'Shared page';
   if (kind === 'file') {
-    const m = /^\/(?:local-browser|preview)\/[\w-]+\/(.*)$/.exec(url);
-    const rest = m ? m[1] : url.replace(/^file:\/\//, '');
+    const clean = url.split(/[?#]/)[0];
+    const m = /^\/(?:local-browser|preview)\/[\w-]+\/(.*)$/.exec(clean);
+    const rest = m ? m[1] : clean.replace(/^file:\/\//, '');
     const name = rest.split('/').filter(Boolean).pop() ?? '';
     try {
       return decodeURIComponent(name) || 'Files of this chat';
@@ -153,10 +164,12 @@ export function localBrowserDetail(url: string): string {
  *  time of the newest one it showed for this task; `since`: when this device started the rule, so pages from before it
  *  stay where they are). An entry's `at` grows when the agent opens it again or writes its file
  *  (server/previewwatch.ts), so a changed page comes back once more. The same rule as the phone apps' "unseen" page
- *  (ios/Taskdesk/LocalBrowser.swift `unseen`), so a page shows wherever the person comes to its task: also after another
+ *  (ios/Dreamshift/LocalBrowser.swift `unseen`), so a page shows wherever the person comes to its task: also after another
  *  task, a reload or another device. */
-export function pageToOpen<P extends { url: string; at: number }>(pages: P[] | undefined, seen: number | undefined, since: number): P | null {
-  const p = pages?.[0];
+/** A page the person opened themselves (`byPerson`: a path clicked in the chat, server/openpath.ts) never opens by
+ *  itself on another device: the newest page the agent opened counts. */
+export function pageToOpen<P extends { url: string; at: number; byPerson?: boolean }>(pages: P[] | undefined, seen: number | undefined, since: number): P | null {
+  const p = pages?.find((x) => !x.byPerson);
   if (!p) return null;
   return p.at > Math.max(seen ?? 0, since) ? p : null;
 }

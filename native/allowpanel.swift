@@ -1,6 +1,6 @@
-// Taskdesk drag helper next to System Settings (macOS). Started by the desktop app (electron/main.cjs) when the person
+// Dreamshift drag helper next to System Settings (macOS). Started by the desktop app (electron/main.cjs) when the person
 // allows a permission (web/AllowMac.tsx): it opens the exact Privacy pane by deep link and shows a small floating panel
-// beside the System Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag into the list, the step and
+// beside the System Settings window: "Turn on Dreamshift" (drag it in when it is missing), a Dreamshift icon to drag into the list, the step and
 // Cancel. The panel follows the Settings window, hides while Settings is not in front or a password sheet is up, and
 // closes by itself once the switch is on. A permission that needs a restart (Screen Recording) ends with "Restart …".
 //
@@ -16,6 +16,7 @@
 // `cua-driver permissions status --json`. The pure rules (Logic) mirror electron/allowpanel.cjs one to one.
 import AppKit
 import ApplicationServices
+import AVFoundation
 import CoreGraphics
 import Foundation
 import IOKit.hid
@@ -27,10 +28,11 @@ setvbuf(stdout, nil, _IOLBF, 0)
 struct Frame { var x: Double; var y: Double; var w: Double; var h: Double }
 
 enum Logic {
-  static let kinds: [String: (pane: String, label: String, restart: Bool)] = [
-    "accessibility": ("Privacy_Accessibility", "Accessibility", false),
-    "screenRecording": ("Privacy_ScreenCapture", "Screen & System Audio Recording", true),
-    "inputMonitoring": ("Privacy_ListenEvent", "Input Monitoring", false),
+  static let kinds: [String: (pane: String, label: String, restart: Bool, drag: Bool)] = [
+    "accessibility": ("Privacy_Accessibility", "Accessibility", false, true),
+    "screenRecording": ("Privacy_ScreenCapture", "Screen & System Audio Recording", true, true),
+    "inputMonitoring": ("Privacy_ListenEvent", "Input Monitoring", false, true),
+    "microphone": ("Privacy_Microphone", "Microphone", false, false),
   ]
   static let panelW = 300.0
   static let panelH = 150.0
@@ -79,12 +81,13 @@ enum Logic {
   }
 
   static func view(phase: String, kind: String, index: Int, total: Int, listed: Bool, name: String) -> View {
-    let label = kinds[kind]?.label ?? kind
+    let info = kinds[kind]
+    let label = info?.label ?? kind
     let step = total > 1 ? "Step \(index + 1) of \(total) · \(label)" : label
     if phase == "restart" {
       return View(title: "\(label) is on", body: "\(name) needs a restart to use it.", step: step, icon: false, primary: "Restart \(name)", secondary: "Later")
     }
-    if listed {
+    if listed || info?.drag == false {
       return View(title: "Turn on \(name)", body: "Find \(name) in the list and turn its switch on. This panel closes by itself.", step: step, icon: true, primary: nil, secondary: "Cancel")
     }
     // Not known to be listed: macOS may have put it there itself, so the text fits both (see allowpanel.cjs).
@@ -226,7 +229,7 @@ func selftest(_ file: String) -> Never {
 
 var steps: [String] = []
 var appPath = ""
-var appName = "Taskdesk"
+var appName = "Dreamshift"
 var listed = Set<String>()
 var cuaBin: String?
 var cli = CommandLine.arguments.dropFirst().makeIterator()
@@ -245,6 +248,7 @@ while let a = cli.next() {
     case "screenRecording": on = CGPreflightScreenCaptureAccess()
     case "accessibility": on = AXIsProcessTrusted()
     case "inputMonitoring": on = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+    case "microphone": on = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     default: on = false
     }
     print(on ? "1" : "0")
@@ -304,11 +308,16 @@ func readSlowSwitches() {
         if j["accessibility"] as? Bool == true { on.insert("accessibility") }
         if j["screen_recording"] as? Bool == true { on.insert("screenRecording") }
       }
-    } else if steps.contains("screenRecording"), runQuiet(selfPath, ["--probe", "screenRecording"]).hasPrefix("1") {
-      on.insert("screenRecording")
+    } else {
+      if steps.contains("screenRecording"), runQuiet(selfPath, ["--probe", "screenRecording"]).hasPrefix("1") {
+        on.insert("screenRecording")
+      }
+      if steps.contains("microphone"), runQuiet(selfPath, ["--probe", "microphone"]).hasPrefix("1") {
+        on.insert("microphone")
+      }
     }
     DispatchQueue.main.async {
-      if cuaBin != nil { granted = on } else if on.contains("screenRecording") { granted.insert("screenRecording") }
+      if cuaBin != nil { granted = on } else { granted.formUnion(on) }
       reading = false
     }
   }
@@ -319,6 +328,7 @@ func liveSwitches() -> Set<String> {
   if cuaBin == nil {
     if AXIsProcessTrusted() { on.insert("accessibility") }
     if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted { on.insert("inputMonitoring") }
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { on.insert("microphone") }
   }
   return on
 }
@@ -364,7 +374,7 @@ func screenFor(_ f: Frame) -> Frame {
 // MARK: - The panel
 
 /// What the panel drags: a link to the app in the temp folder, with the app's own name. Putting another developer's bundle
-/// itself on a pasteboard makes macOS ask for write access to it for this app (App Management), so the person saw "Taskdesk
+/// itself on a pasteboard makes macOS ask for write access to it for this app (App Management), so the person saw "Dreamshift
 /// was prevented from modifying apps on your Mac" (#1538). The link is not a bundle, and System Settings follows it.
 func dragURL(_ app: String) -> URL {
   let target = URL(fileURLWithPath: app)
@@ -378,10 +388,12 @@ func dragURL(_ app: String) -> URL {
 
 final class DragIcon: NSImageView, NSDraggingSource {
   var url: URL!
+  var draggable = true
   var onDropped: (() -> Void)?
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { draggable }
+  override func resetCursorRects() { if draggable { addCursorRect(bounds, cursor: .openHand) } }
   override func mouseDown(with event: NSEvent) {
+    guard draggable else { return }
     // A file URL, as Finder drags it: the Privacy list takes it and adds the app.
     let item = NSDraggingItem(pasteboardWriter: url as NSURL)
     item.setDraggingFrame(bounds, contents: image)
@@ -459,11 +471,14 @@ final class Panel: NSObject {
   @objc func pressPrimary() { onPress?("restart") }
   @objc func pressSecondary() { onPress?(secondaryAction) }
 
-  func show(_ v: Logic.View) {
+  func show(_ v: Logic.View, draggable: Bool = true) {
     title.stringValue = v.title
     body.stringValue = v.body
     step.stringValue = v.step
     icon.isHidden = !v.icon
+    icon.draggable = draggable
+    icon.toolTip = draggable ? "Drag into the list in System Settings" : nil
+    icon.window?.invalidateCursorRects(for: icon)
     // The title takes one or two lines; the body starts right below it.
     let textX: CGFloat = v.icon ? 96 : 18
     let textW: CGFloat = Logic.panelW - textX - 16
@@ -517,7 +532,8 @@ func finish(_ events: [Logic.Event]) {
 
 func render() {
   let kind = state.steps[min(state.index, state.steps.count - 1)]
-  panel.show(Logic.view(phase: state.phase, kind: kind, index: state.index, total: state.steps.count, listed: listed.contains(kind), name: appName))
+  let draggable = Logic.kinds[kind]?.drag ?? true
+  panel.show(Logic.view(phase: state.phase, kind: kind, index: state.index, total: state.steps.count, listed: listed.contains(kind), name: appName), draggable: draggable)
 }
 
 panel.icon.onDropped = {
@@ -536,7 +552,7 @@ func tick() {
     state.phase = "cancelled"
     finish([["event": "cancelled"]])
   }
-  if Date().timeIntervalSince(lastSlow) >= 1 && (cuaBin != nil || steps.contains("screenRecording")) {
+  if Date().timeIntervalSince(lastSlow) >= 1 && (cuaBin != nil || steps.contains("screenRecording") || steps.contains("microphone")) {
     lastSlow = Date()
     readSlowSwitches()
   }

@@ -2,7 +2,7 @@ name: Desktop smoke (Mac, Windows, Linux)
 
 # Automated Layer 3 release smoke test (#1058): runs on Mac, Windows, and Linux runners for every beta tag,
 # manually via workflow_dispatch, and on PRs that touch the smoke script or workflow.
-#   1. Starts a real local Taskdesk server from the checked-out commit.
+#   1. Starts a real local Dreamshift server from the checked-out commit.
 #   2. Downloads and starts the published packaged desktop app for the channel (default: beta; edge = desktop-edge,
 #      beta = the newest vX.Y.Z-beta.N or vX.Y.Z, stable = the newest vX.Y.Z, each naming its build) against that server,
 #      verifying it reaches the server (service page, not the start page) and reports the expected version.

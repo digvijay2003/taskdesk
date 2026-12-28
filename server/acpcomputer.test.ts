@@ -1,6 +1,6 @@
 // An ACP agent (provider kind `acp`, here Kiro) on the person's own computer (the "my computer" place, macplace.ts):
 // the agent starts there through the channel (macagent.ts ↔ macchannel.ts, as in placementflow.test.ts), in the
-// folder there, and its Taskdesk tools go through that computer's service and the channel back to the server
+// folder there, and its Dreamshift tools go through that computer's service and the channel back to the server
 // (/servermcp/, macagent.ts serverMcp, macchannel.ts `mcp`), which checks the task's owner and token.
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -183,7 +183,7 @@ test("pair the computer", async () => {
   );
 });
 
-test("an ACP agent on the computer runs there, with its Taskdesk tools through the channel (owner and token checked)", async () => {
+test("an ACP agent on the computer runs there, with its Dreamshift tools through the channel (owner and token checked)", async () => {
   const t = store.createTask({
     prompt: "fix it",
     cwd,
@@ -340,6 +340,6 @@ test('after the turn, neither the leaked turn token nor the task token reaches t
 });
 
 test("an agent's own key and settings reach it on the computer, never what decides which programs run", () => {
-  for (const k of ['GEMINI_API_KEY', 'KIRO_API_KEY', 'GOOSE_MODE', 'PI_SKIP_VERSION_CHECK', 'MUSE_EXPERIMENTAL_ACP']) assert.equal(agent.agentEnvOk(k), true, k);
+  for (const k of ['GEMINI_API_KEY', 'KIRO_API_KEY', 'GOOSE_MODE', 'QWEN_CODE_SKIP_UPDATE_CHECK_ONCE', 'MUSE_EXPERIMENTAL_ACP']) assert.equal(agent.agentEnvOk(k), true, k);
   for (const k of ['PATH', 'HOME', 'SHELL', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_ENV', 'CLAUDE_CONFIG_DIR', 'TASKDESK_DATA', 'lower_case']) assert.equal(agent.agentEnvOk(k), false, k);
 });

@@ -1,4 +1,4 @@
-// The app's dropdown on Taskdesk's tokens: a 32 px trigger with the value and a chevron, a card below it with a check on
+// The app's dropdown on Dreamshift's tokens: a 32 px trigger with the value and a chevron, a card below it with a check on
 // the picked row. Built on Radix's menu (radio items: arrow keys, typeahead, focus, collision handling, a portal), not
 // on Radix's Select: that one is always modal. A modal part puts `pointer-events: none` and a scroll lock (an
 // inherited CSS variable) on <body>, and the browser then works out the style of every node of the page again, on open
@@ -74,7 +74,7 @@ export function SelectContent({ className, children, collisionPadding = 8, onKey
         }}
         // Opens on the picked row, like a listbox (after the menu's own first focus).
         ref={focusPicked}
-        className={cn("relative z-menu max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))] min-w-[max(var(--radix-dropdown-menu-trigger-width),180px)] max-w-[min(360px,calc(100vw-16px))] overflow-y-auto rounded-sm border border-line-soft bg-popover p-1 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
+        className={cn("relative z-float max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))] min-w-[max(var(--radix-dropdown-menu-trigger-width),180px)] max-w-[min(360px,calc(100vw-16px))] overflow-y-auto rounded-sm border border-line-soft bg-popover p-1 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)}
         {...props}
       >
         <MenuPrimitive.RadioGroup value={value ?? ""} onValueChange={(v) => onValueChange?.(v)}>

@@ -290,7 +290,7 @@ test('a change in a free vault asks the phone for no vault token: it signs the c
   assert.equal(view.vaultNames.server, 'Server');
   assert.ok(view.signText);
   // Such an old build sends no signature: the answer says what to do, not "not set up".
-  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Taskdesk on the phone/);
+  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Dreamshift on the phone/);
   const after = await onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, text: view.signText, signature: shownSign(view.signText!) });
   assert.equal(after.state, 'approving', 'the Mac is offline here: the change waits for it');
   calls.length = 0;
@@ -390,6 +390,13 @@ test('vault ids drop accents instead of splitting the word', async () => {
   const { slugOf } = await import('./onepass.ts');
   assert.equal(slugOf('Privat · geschützt'), 'privat-geschutzt');
   assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
+});
+
+test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
+  const { slugOf, sameVaultName } = await import('./onepass.ts');
+  assert.equal(slugOf('Личное'), slugOf('Работа'));
+  assert.equal(sameVaultName('Личное', 'Работа'), false);
+  assert.equal(sameVaultName('Privat', ' privat '), true);
 });
 
 // ---------- what is shown is what is signed (review of #367, 28.11.) ----------
@@ -663,12 +670,12 @@ test('vaultops: logins, cards, and changes in the SDK shapes', async () => {
   const lc = { items: { list: async () => [{ id: 'cccccccccc00000001', title: 'C', category: 'CreditCard', updatedAt: 5 }, { id: 'llllllllll00000001', title: 'L', category: 'Login', updatedAt: 5 }], getAll: async (_v: string, ids: string[]) => (listed.push(ids), { individualResponses: [] }) } };
   await ops.listing(lc, 'v', { cccccccccc00000001: { version: 5, kind: 'card', meta: {} }, llllllllll00000001: { version: 5, kind: 'login', meta: {}, reader: ops.LOGIN_READER } });
   assert.deepEqual(listed, [['cccccccccc00000001']]);
-  // A move: copy with the target vault's own client, then the old one goes.
+  // A move: copy with the target vault's own client, then the old one goes to the Archive (its files stay there).
   const log: string[] = [];
-  const client = (name: string) => ({ items: { get: async () => ({ id: 'i', title: 'T', category: 'Login', fields: [], sections: [], notes: '', tags: [], websites: [] }), create: async (p: { vaultId: string }) => (log.push(`${name} create ${p.vaultId}`), { id: 'new' }), delete: async (v: string, id: string) => void log.push(`${name} delete ${v}/${id}`) } });
+  const client = (name: string) => ({ items: { get: async () => ({ id: 'i', title: 'T', category: 'Login', fields: [], sections: [], notes: '', tags: [], websites: [] }), create: async (p: { vaultId: string }) => (log.push(`${name} create ${p.vaultId}`), { id: 'new' }), archive: async (v: string, id: string) => void log.push(`${name} archive ${v}/${id}`) } });
   const r = await ops.change({}, { a: { client: client('A'), vaultId: 'va' }, b: { client: client('B'), vaultId: 'vb' } }, { op: 'move', vault: 'a', item: 'i', to: 'b' }, {});
   assert.deepEqual(r, { ok: true, item: 'new' });
-  assert.deepEqual(log, ['B create vb', 'A delete va/i']);
+  assert.deepEqual(log, ['B create vb', 'A archive va/i']);
   assert.deepEqual(await ops.change({}, {}, { op: 'delete', vault: 'x', item: 'i', archive: true }, {}), { ok: false, error: 'No 1Password vault for x here.' });
 });
 

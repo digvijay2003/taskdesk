@@ -28,16 +28,16 @@ fs.writeFileSync(
   `import fs from 'node:fs';
 import readline from 'node:readline';
 const L = process.env.FAKE_LOG;
-let pending;
+const pending = [];
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+  if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, ...(fs.existsSync(L + '/steers') ? { agentInfo: { version: '1.5.0' } } : {}) } });
   else if (m.method === 'session/new') out({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'judge-1' } });
   else if (m.method === 'session/resume') out({ jsonrpc: '2.0', id: m.id, result: { sessionId: m.params.sessionId } });
-  else if (m.method === 'session/cancel' && pending) {
+  else if (m.method === 'session/cancel' && pending.length) {
     fs.writeFileSync(L + '/cancelled', m.params.sessionId);
-    out({ jsonrpc: '2.0', id: pending, result: { stopReason: 'cancelled' } });
+    for (const id of pending.splice(0)) out({ jsonrpc: '2.0', id, result: { stopReason: 'cancelled' } });
   }
   else if (m.method === 'session/prompt') {
     const text = (m.params.prompt || []).map((p) => p.text || '').join('');
@@ -46,9 +46,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       out({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
       return;
     }
+    // Killed before it reads a second message; one more long step waits like the first.
+    if (pending.length && !text.includes('long-running step')) process.exit(137);
     fs.appendFileSync(L + '/prompts', JSON.stringify({ sessionId: m.params.sessionId, text }) + '\\n');
     if (m.params.sessionId === 'agy-busy' && text.includes('long-running step')) {
-      pending = m.id;
+      pending.push(m.id);
       return;
     }
     out({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Continued cleanly after restart.' } } } });
@@ -148,7 +150,7 @@ test('recover: Antigravity reattach with exit 75 (session gone) falls back to re
   const got = prompts();
   assert.equal(got.length, 1);
   assert.equal(got[0].sessionId, 'agy-sess-1');
-  assert.match(got[0].text, /Taskdesk service restarted while you were working/);
+  assert.match(got[0].text, /Dreamshift service restarted while you were working/);
   const restart = evs.find((e) => e.kind === 'user' && e.by === 'system' && /service restarted while you were working/.test(e.text));
   assert.ok(restart && restart.kind === 'user' && restart.resume === true, 'the restart continuation is marked as a resume');
 });
@@ -196,4 +198,37 @@ test('Antigravity Send now cancels the running step and delivers through the sel
   } finally {
     stop(id);
   }
+});
+
+test('a message Antigravity took but had not read when its process died stays Queued for the next turn', async () => {
+  // Given: an Antigravity that takes messages while it works, in a long step.
+  const { send } = await import('./runner.ts');
+  fs.writeFileSync(path.join(log, 'steers'), '');
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'antigravity', owner: 'sam' });
+  store.updateTask(id, { sessionId: 'agy-busy', sessionProvider: 'antigravity' });
+  const turn = send(id, 'long-running step', 'continue');
+  await until('Antigravity is working', () => store.getTask(id)?.liveMessages);
+  // When: it gets one more message and is killed before it reads it.
+  await send(id, 'also mail Bob', 'continue', 'person', undefined, { person: 'sam' });
+  await turn;
+  // Then
+  assert.deepEqual(store.getTask(id)?.unread?.map((m) => m.text), ['long-running step', 'also mail Bob']);
+});
+
+test('Antigravity: a message it already got mid-turn stays Queued after Stop, and Cancel works (#3916)', { timeout: 30_000 }, async () => {
+  const { send, stop, cancelQueued, isRunning } = await import('./runner.ts');
+  fs.writeFileSync(path.join(log, 'steers'), ''); // a version that takes messages mid-turn
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'antigravity', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(id, { sessionId: 'agy-busy', sessionProvider: 'antigravity' });
+  const got = (text: string) => until(`Antigravity got "${text}"`, () => fs.readFileSync(path.join(log, 'prompts'), 'utf8').includes(text));
+  void send(id, 'first long-running step', 'continue');
+  await got('first long-running step');
+  await send(id, 'queued long-running step', 'continue', 'person', undefined, { person: 'sam' });
+  await got('queued long-running step');
+  stop(id);
+  await until('the turn ended', () => !isRunning(id));
+  const ev = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued long-running step');
+  assert.ok(ev?.kind === 'user' && ev.queued);
+  await cancelQueued(id, ev.id);
+  assert.deepEqual(store.getTask(id)?.unread, []);
 });

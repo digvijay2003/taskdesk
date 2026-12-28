@@ -123,7 +123,7 @@ test('CLI: taskdesk partner and partner seen, state in the coordinator folder', 
   fs.writeFileSync(path.join(priv, 'alice', 'profile.json'), JSON.stringify({ partner: { name: 'Bob', slackUser: 'U22222222', slackDm: 'D33333333', everyMinutes: 30 } }))
   fs.writeFileSync(path.join(kitHome, 'config.json'), JSON.stringify({ profiles: ['alice'], coordinator: true, coordinatorDir: coord }))
   const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: priv }
-  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { env, encoding: 'utf8' })
+  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'dreamshift'), ...a], { env, encoding: 'utf8' })
   // Times near now: the window reaches back at most a week, so fixed dates broke the test a week later.
   const iso = (h) => new Date(Math.floor((Date.now() - h * 3_600_000) / 60_000) * 60_000).toISOString()
   const seen = iso(2)

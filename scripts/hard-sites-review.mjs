@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The weekly review of site reports (docs/hard-sites.md): reads the counts of the site-reports Worker and Taskdesk's
+// The weekly review of site reports (docs/hard-sites.md): reads the counts of the site-reports Worker and Dreamshift's
 // list (server/hardsites.json) and says which sites to propose, which to watch and which the residential IP does not help.
 // A maintainer (or the maintainer Bot) turns the proposals into one PR that edits hardsites.json; a person approves
 // each site by merging it. Nothing here changes the list.

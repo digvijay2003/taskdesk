@@ -1,4 +1,4 @@
-// Taskdesk speech helper: Apple's built-in speech to text on this Mac (SpeechTranscriber + SpeechAnalyzer, macOS 26),
+// Dreamshift speech helper: Apple's built-in speech to text on this Mac (SpeechTranscriber + SpeechAnalyzer, macOS 26),
 // as one of the transcription engines of dictation (server/speech/apple.ts runs it). Everything stays on the computer.
 // Built by scripts/install.sh into ~/.taskdesk/bin/taskdesk-applespeech and by scripts/desktop-mac.mjs into the Mac
 // app; needs the macOS 26 SDK (Xcode 26) to build, and on an older macOS it only answers "unavailable" (exit 3).

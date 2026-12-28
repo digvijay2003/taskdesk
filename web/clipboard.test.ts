@@ -35,3 +35,10 @@ test('clipLine: the note, else the first line, cut', () => {
   assert.equal(clipLine({ text: 'git push\nsecond' }), 'git push');
   assert.equal(clipLine({ text: 'x'.repeat(60) }), `${'x'.repeat(39)}…`);
 });
+
+test('clipboard toast text clips without splitting a character', () => {
+  const first = 'x'.repeat(38);
+  const note = 'n'.repeat(79);
+  assert.equal(clipLine({ text: first + '🚀 tail' }), first + '…');
+  assert.equal(clipLine({ text: 'copied', note: note + '🚀' }), note);
+});

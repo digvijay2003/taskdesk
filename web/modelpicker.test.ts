@@ -8,7 +8,7 @@ const providers = [
   { id: 'or', name: 'OpenRouter', kind: 'openrouter' as const, ready: false },
 ];
 const m = (provider: string, id: string, label = id) => ({ provider, id, label });
-const models = [m('claude', 'opus', 'Opus 5.5'), m('claude', 'sonnet', 'Sonnet 5.5'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
+const models = [m('claude', 'opus', 'Opus 5.6'), m('claude', 'sonnet', 'Sonnet 5.6'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
 const base = { models, providers, favs: [], q: '', open: new Set<string>(), auto: false, current: { provider: 'claude', model: 'opus' } };
 const ids = (rows: ReturnType<typeof rowsFor>) => rows.map((r) => (r.kind === 'model' ? `${r.provider}/${r.id}` : `more:${r.open}`));
 
@@ -44,13 +44,13 @@ test('search: across every provider, best match first, a typed id on a provider 
 
 test('model search uses folded terms across fields and favourites break ties between equally good matches', () => {
   const models = [
-    m('claude', 'first', 'Opus 5.5'),
-    m('claude', 'fav', 'Opus 5.5'),
+    m('claude', 'first', 'Opus 5.6'),
+    m('claude', 'fav', 'Opus 5.6'),
     m('claude', 'exact', 'Opus'),
   ];
   const favs = [{ provider: 'claude', model: 'fav' }];
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: 'ÓPUS' })), ['claude/exact', 'claude/fav', 'claude/first']);
-  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: '5.5 CLAUDE opus' })), ['claude/fav', 'claude/first']);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: '5.6 CLAUDE opus' })), ['claude/fav', 'claude/first']);
 });
 
 test('kindTags: only providers that share a kind get a number', () => {
@@ -87,7 +87,7 @@ test('Antigravity only offers model ids reported by the active account', () => {
 });
 
 test('Favorites: then per ready provider its last used model and its recommended one, never twice', () => {
-  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.5'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.5'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
+  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.6'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.6'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
   const recents = [{ provider: 'codex', model: 'gpt-5.5-mini' }, { provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt-5.5' }];
   const rows = rowsFor({ ...base, models: withDefaults, tab: FAV, favs: [{ provider: 'claude', model: 'sonnet' }], recents, auto: true });
   // OpenRouter is not ready: nothing from it.

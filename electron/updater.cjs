@@ -3,7 +3,7 @@
 // install only hears of a new version (its package manager installs it).
 //
 // Windows (Squirrel.Windows):
-// Setup.exe installs Taskdesk per person into %LOCALAPPDATA%\taskdesk (no admin): Update.exe there and the app in
+// Setup.exe installs Dreamshift per person into %LOCALAPPDATA%\taskdesk (no admin): Update.exe there and the app in
 // app-<version>\. New versions come from GitHub Releases: every release with a desktop build (the rolling desktop-edge,
 // the betas and releases vX.Y.Z; below) carries RELEASES and the full .nupkg. The app asks GitHub's API for the newest
 // such release of its channel, points Electron's autoUpdater (Squirrel) at that release's download folder
@@ -14,8 +14,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { homeDataDir } = require('./dreamshift-paths.cjs');
 
-const REPO = 'taskdeskdev/taskdesk';
+const REPO = 'dreamshiftdev/dreamshift';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
 const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update job (scripts/install.sh StartInterval 300)
 // net.fetch waits forever for a connection that is open but never answers (a dropped VPN, a dead proxy), and the
@@ -43,9 +44,10 @@ function channelOf(text) {
   return CHANNELS.includes(c) ? c : null;
 }
 
-/** The channel file of this person: <TASKDESK_DATA or ~/.taskdesk>/update-channel (server/serverupdate.ts). */
+/** The channel file of this person: <TASKDESK_DATA or ~/.dreamshift (~/.taskdesk before the move)>/update-channel
+ *  (server/serverupdate.ts). */
 function channelFile(env = process.env, home = require('node:os').homedir()) {
-  return env.TASKDESK_UPDATE_CHANNEL_FILE || path.join(env.TASKDESK_DATA || path.join(home, '.taskdesk'), 'update-channel');
+  return env.TASKDESK_UPDATE_CHANNEL_FILE || path.join(env.TASKDESK_DATA || homeDataDir(home), 'update-channel');
 }
 
 /**
@@ -205,7 +207,7 @@ function releaseSource({ fetch, repo = REPO, list = null, timeout = API_TIMEOUT 
   const cache = new Map();
   const get = async (url) => {
     const c = cache.get(url);
-    const res = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk', ...(c?.etag ? { 'if-none-match': c.etag } : {}) }, signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift', ...(c?.etag ? { 'if-none-match': c.etag } : {}) }, signal: AbortSignal.timeout(timeout) });
     if (res.status === 304 && c) return c.data;
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
@@ -258,21 +260,95 @@ function squirrelEvent(argv) {
   return a ? String(a).slice('--squirrel-'.length) : null;
 }
 
-/** Whether `dir` (or one folder in it) holds a Taskdesk shortcut; symlinks are not followed. */
-function hasTaskdeskShortcut(dir, fsx = fs, depth = 1) {
+/**
+ * Whether `dir` (or one folder in it) holds a Dreamshift shortcut; symlinks are not followed. A "Taskdesk.lnk" from
+ * before the rename does not count: an install that only has those gets the Dreamshift ones (repairMissingShortcuts).
+ */
+function hasDreamshiftShortcut(dir, fsx = fs, depth = 1) {
   let entries;
   try {
     entries = fsx.readdirSync(dir, { withFileTypes: true });
   } catch {
     return false;
   }
-  return entries.some((e) => /^Taskdesk.*\.lnk$/i.test(e.name) || (depth > 0 && e.isDirectory() && !e.isSymbolicLink() && hasTaskdeskShortcut(path.join(dir, e.name), fsx, depth - 1)));
+  return entries.some((e) => /^Dreamshift.*\.lnk$/i.test(e.name) || (depth > 0 && e.isDirectory() && !e.isSymbolicLink() && hasDreamshiftShortcut(path.join(dir, e.name), fsx, depth - 1)));
+}
+
+/**
+ * The shortcuts Squirrel made before the rename to Dreamshift: their name came from the exe's ProductName and
+ * CompanyName, "Taskdesk" (Desktop\Taskdesk.lnk, Start Menu\Programs\Taskdesk\Taskdesk.lnk). The first update to a
+ * Dreamshift build makes "Dreamshift.lnk" next to them (--createShortcut), then these go, so nobody has the app twice.
+ * Squirrel ends that hook after 15 seconds, sometimes before they went: a normal start finishes it
+ * (repairMissingShortcuts, replaceLegacyShortcuts). Only those exact files; the Start menu folder only when it is empty then. A taskbar pin stays (it still starts the
+ * app). Remove this after 2027-06-30, once every install has updated past the rename.
+ */
+function legacyShortcuts(env = process.env, desktop = null) {
+  const files = [];
+  if (desktop) files.push(path.join(desktop, 'Taskdesk.lnk'));
+  const folder = env.APPDATA ? path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Taskdesk') : null;
+  if (folder) files.push(path.join(folder, 'Taskdesk.lnk'));
+  return { files, folder };
+}
+
+/** Removes legacyShortcuts; never throws. */
+function removeLegacyShortcuts(app, env = process.env, fsx = fs) {
+  let desktop = null;
+  try {
+    desktop = app.getPath('desktop');
+  } catch {}
+  const { files, folder } = legacyShortcuts(env, desktop);
+  for (const f of files) {
+    try {
+      fsx.rmSync(f, { force: true });
+    } catch {}
+  }
+  try {
+    if (folder && fsx.readdirSync(folder).length === 0) fsx.rmdirSync(folder);
+  } catch {}
+}
+
+/**
+ * An install from before the rename whose update hook ended before it was done still has Taskdesk.lnk: in the Start
+ * menu and on the desktop, each one without a Dreamshift shortcut next to it gets one, and once Update.exe made them
+ * the Taskdesk ones go (removeLegacyShortcuts). Nothing happens when no Taskdesk.lnk is left, so it runs at every start
+ * (two file checks). Returns true when it started Update.exe. Never touches a taskbar pin. Remove with legacyShortcuts.
+ */
+function replaceLegacyShortcuts(app, { update, exe, env, fsx, spawnFn }) {
+  let desktop = null;
+  try {
+    desktop = app.getPath('desktop');
+  } catch {}
+  const programs = path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const has = (f) => {
+    try {
+      return fsx.existsSync(f);
+    } catch {
+      return false;
+    }
+  };
+  const oldStart = has(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'));
+  const oldDesktop = !!desktop && has(path.join(desktop, 'Taskdesk.lnk'));
+  if (!oldStart && !oldDesktop) return false;
+  const locations = [];
+  if (oldStart && !hasDreamshiftShortcut(programs, fsx)) locations.push('StartMenu');
+  if (oldDesktop && !hasDreamshiftShortcut(desktop, fsx, 0)) locations.push('Desktop');
+  if (!locations.length) {
+    removeLegacyShortcuts(app, env, fsx);
+    return false;
+  }
+  const child = spawnFn(update, [`--createShortcut=${exe}`, `--shortcut-locations=${locations.join(',')}`], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.on('close', (code) => {
+    if (code === 0) removeLegacyShortcuts(app, env, fsx);
+  });
+  return true;
 }
 
 /**
  * Squirrel cancels `--squirrel-install` after 15 seconds, sometimes before `--createShortcut` finished (#1474).
  * The first start after an install creates missing shortcuts; a later start a missing Start menu shortcut once
- * per version (one the person deleted stays deleted). Never throws.
+ * per version (one the person deleted stays deleted). Shortcuts from before the rename are replaced first
+ * (replaceLegacyShortcuts). Never throws.
  */
 function repairMissingShortcuts(app, { argv = process.argv, execPath = process.execPath, env = process.env, fsx = fs, exists = fs.existsSync, spawnFn = spawn } = {}) {
   try {
@@ -286,15 +362,16 @@ function repairMissingShortcuts(app, { argv = process.argv, execPath = process.e
     try {
       seen = fsx.readFileSync(marker, 'utf8').trim();
     } catch {}
-    const startMenu = hasTaskdeskShortcut(path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), fsx);
+    const replaced = replaceLegacyShortcuts(app, { update, exe, env, fsx, spawnFn });
+    const startMenu = hasDreamshiftShortcut(path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), fsx);
     const first = argv.includes('--squirrel-firstrun');
-    const repair = first ? !startMenu || !hasTaskdeskShortcut(app.getPath('desktop'), fsx) : seen !== version && !startMenu;
+    const repair = !replaced && (first ? !startMenu || !hasDreamshiftShortcut(app.getPath('desktop'), fsx) : seen !== version && !startMenu);
     if (seen !== version) {
       fsx.mkdirSync(path.dirname(marker), { recursive: true });
       fsx.writeFileSync(marker, `${version}\n`);
     }
     if (repair) spawnFn(update, [`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {});
-    return repair;
+    return replaced || repair;
   } catch {
     return false;
   }
@@ -323,7 +400,7 @@ function shownOf(release, version) {
   // A beta or a release: its own version and the build (the technical version's last number).
   const tag = String(release?.tag_name || '');
   if ((STABLE_TAG.test(tag) || BETA_TAG.test(tag)) && parse(version)) return `${tag.slice(1)} (build ${parse(version)[2]})`;
-  const m = /^Taskdesk (?:desktop|edge) (\d+\.\d+\.\d+(?: \(build \d+\))?)$/.exec(String(release?.name || '').trim());
+  const m = /^(?:Dreamshift|Taskdesk) (?:desktop|edge) (\d+\.\d+\.\d+(?: \(build \d+\))?)$/.exec(String(release?.name || '').trim());
   return m ? m[1] : version;
 }
 
@@ -381,6 +458,15 @@ function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
 }
 
 /**
+ * The channel an Intel Mac app reads when its own has no newer Intel app, else null. Edge builds carry only the Apple
+ * silicon app (desktop-release.yml); the Intel app is built when a promotion puts a build on beta or stable
+ * (desktop-channel.yml). So an Intel app on edge takes the newest beta (or release) instead of standing still.
+ */
+function macFallbackChannel(channel, arch = process.arch) {
+  return channel === 'edge' && arch !== 'arm64' ? 'beta' : null;
+}
+
+/**
  * How much of version `version`'s package Squirrel has downloaded so far: the biggest .nupkg of that version in the
  * install's packages\ folder (it writes the file there while it downloads). `entries`: [{name, size}].
  */
@@ -394,7 +480,7 @@ function downloadedBytes(entries, version) {
   return most;
 }
 
-/** Started with --update-now (TaskdeskSetup.exe run over an installed Taskdesk): Update Now at once. */
+/** Started with --update-now (TaskdeskSetup.exe run over an installed Dreamshift): Update Now at once. */
 function wantsUpdateNow(argv) {
   return (argv || []).some((a) => String(a) === '--update-now');
 }
@@ -405,10 +491,59 @@ function updateExe(execPath = process.execPath) {
 }
 
 /**
+ * Windows › Installed apps shows the Uninstall key's DisplayIcon, %LOCALAPPDATA%\taskdesk\app.ico. Squirrel writes that
+ * file only at install, so an install from before the rename kept the Taskdesk ring there after every update (#5202),
+ * while its shortcuts and taskbar pin already showed Dreamshift. Like every icon Windows itself shows, it does not wait
+ * for the in-app reveal: every start (main.cjs, after repairMissingShortcuts) puts `iconFile` (assets/Dreamshift.ico)
+ * there when the file there differs. Only in a Squirrel install; returns true when it wrote the file; never throws.
+ * Remove after 2027-06-30 with legacyShortcuts.
+ */
+function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, fsx = fs, reg = regDisplayIcon } = {}) {
+  try {
+    if (!windowsIdentity(execPath, exists).installed) return false;
+    const target = path.join(path.dirname(updateExe(execPath)), 'app.ico');
+    // Squirrel names the icon in the Uninstall key only when it downloads app.ico itself, and it skips that when the
+    // file is already there. A fresh install's first start (--squirrel-firstrun, before Squirrel writes the key) put
+    // the file there first, so Installed apps showed a blank icon: the key gets its DisplayIcon from here too.
+    try {
+      reg(target);
+    } catch {}
+    const want = fsx.readFileSync(iconFile);
+    let have = null;
+    try {
+      have = fsx.readFileSync(target);
+    } catch {}
+    if (have && Buffer.compare(have, want) === 0) return false;
+    // Through a temp file and a rename, so a crash mid-write never leaves Installed apps a broken icon.
+    const tmp = `${target}.tmp-${process.pid}`;
+    fsx.writeFileSync(tmp, want);
+    fsx.renameSync(tmp, target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Squirrel's Uninstall key (its id `taskdesk`, never renamed: build-desktop.mjs). */
+const UNINSTALL_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\taskdesk';
+
+/**
+ * Names `icon` as the Uninstall key's DisplayIcon when the key has none (refreshInstalledIcon). In the background,
+ * through reg.exe: a start never waits for it, and a failure only leaves the icon as it was.
+ */
+function regDisplayIcon(icon, run = require('node:child_process').execFile) {
+  const opts = { windowsHide: true, timeout: 10_000 };
+  run('reg', ['query', UNINSTALL_KEY, '/v', 'DisplayIcon'], opts, (err) => {
+    if (!err) return;
+    run('reg', ['add', UNINSTALL_KEY, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', icon, '/f'], opts, () => {});
+  });
+}
+
+/**
  * The sign-in entry of a Squirrel install (app.setLoginItemSettings): Update.exe --processStart Taskdesk.exe, which
  * starts the newest app-<version>\ folder. The args go in bare: Electron quotes each one itself when it writes the
  * Run key (AddQuoteForArg), so a name quoted here reached Update.exe as "Taskdesk.exe", quotes included, and Squirrel
- * failed with "Illegal characters in path": Taskdesk never started at sign-in.
+ * failed with "Illegal characters in path": Dreamshift never started at sign-in.
  */
 function loginItem(openAtLogin, execPath = process.execPath) {
   return { openAtLogin, path: updateExe(execPath), args: ['--processStart', path.basename(execPath)] };
@@ -453,7 +588,7 @@ const SQUIRREL_ID = 'com.squirrel.taskdesk.Taskdesk';
 function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
   const exe = path.basename(execPath);
   const update = updateExe(execPath);
-  const name = 'Taskdesk';
+  const name = 'Dreamshift';
   if (/^app-\d/i.test(path.basename(path.dirname(execPath))) && exists(update)) {
     const root = path.dirname(update);
     return {
@@ -477,7 +612,7 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
  *
  * - The install folder `%LOCALAPPDATA%\taskdesk` goes completely. Squirrel's Update.exe cannot delete itself (it runs
  *   the uninstall) and left it, sometimes with an app folder and a .dead mark, behind; a later TaskdeskSetup.exe then
- *   found "Taskdesk" there. Only that folder with its Update.exe, never anything else.
+ *   found "Dreamshift" there. Only that folder with its Update.exe, never anything else.
  * - One question: delete the settings too (the server connection and sign-ins in `settings`, Electron's userData
  *   `%APPDATA%\Taskdesk`, and the app's own files in `%USERPROFILE%\.taskdesk`, `homeFiles`)? No is the default:
  *   a new install is set up again at once. A silent uninstall (`-s`/`--silent`, winget) asks nothing and keeps them.
@@ -485,13 +620,13 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
  * Squirrel ends an uninstall hook after a few seconds, so a hidden PowerShell of its own asks and cleans up: it waits
  * for that Update.exe (`parentPid`, at most 2 min) before it deletes anything. Null when the folder is not Squirrel's.
  */
-function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, parentPid = process.ppid, tmp = require('node:os').tmpdir() } = {}) {
+function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, homeLink = null, parentPid = process.ppid, tmp = require('node:os').tmpdir() } = {}) {
   const update = updateExe(execPath);
   const root = path.dirname(update);
   if (path.basename(root).toLowerCase() !== 'taskdesk' || !exists(update)) return null;
   const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
-  const de = 'Taskdesk wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Taskdesk nach einer neuen Installation gleich wieder eingerichtet.';
-  const en = 'Taskdesk is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Taskdesk is set up again right after a new install.';
+  const de = 'Dreamshift wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Dreamshift nach einer neuen Installation gleich wieder eingerichtet.';
+  const en = 'Dreamshift is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Dreamshift is set up again right after a new install.';
   const lines = [
     // Out of the install folder first: Windows never deletes a folder a process works in, and the app (so this
     // script) started in app-<version>\. A log of the run in %TEMP% for when something stays behind.
@@ -510,7 +645,7 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
       // The person's language; a hidden topmost window as the owner, so the question is not behind other windows.
       `  $t = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { ${q(de)} } else { ${q(en)} }`,
       '  $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }',
-      "  $a = [System.Windows.Forms.MessageBox]::Show($o, $t, 'Taskdesk', 'YesNo', 'Question', 'Button2')",
+      "  $a = [System.Windows.Forms.MessageBox]::Show($o, $t, 'Dreamshift', 'YesNo', 'Question', 'Button2')",
       "  $wipe = ($a -eq 'Yes')",
       '}',
     );
@@ -526,6 +661,8 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
       `  Remove-Item -LiteralPath ${q(settings)} -Recurse -Force -ErrorAction SilentlyContinue`,
       ...homeFiles.map((f) => `  Remove-Item -LiteralPath ${q(f)} -Recurse -Force -ErrorAction SilentlyContinue`),
       ...(homeDir ? [`  if ((Test-Path -LiteralPath ${q(homeDir)}) -and -not (Get-ChildItem -LiteralPath ${q(homeDir)} -Force)) { Remove-Item -LiteralPath ${q(homeDir)} -Force -ErrorAction SilentlyContinue }`] : []),
+      // The old name's junction once its folder is gone: only the junction itself, never what it leads to.
+      ...(homeLink ? [`  $l = Get-Item -LiteralPath ${q(homeLink)} -Force -ErrorAction SilentlyContinue; if ($l -and $l.LinkType -eq 'Junction' -and -not (Test-Path -LiteralPath ${q(homeDir || homeLink)})) { [IO.Directory]::Delete(${q(homeLink)}) }`] : []),
       '}',
     );
   }
@@ -552,10 +689,12 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', launcher], root, script, scriptPath, launcher };
 }
 
-/** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
-function windowsHomeFiles(home = require('node:os').homedir()) {
-  const dir = path.join(home, '.taskdesk');
-  return { dir, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
+/** The app's own files in `%USERPROFILE%\.dreamshift` (`.taskdesk` before the move) on Windows (no service runs there),
+ *  for "delete my settings". `link`: the old name, a junction to `dir` once moved (electron/dreamshift-paths.cjs). */
+function windowsHomeFiles(home = require('node:os').homedir(), fsx = fs) {
+  const dir = homeDataDir(home, fsx);
+  const old = path.join(home, '.taskdesk');
+  return { dir, link: dir === old ? null : old, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
 }
 
 /**
@@ -573,9 +712,20 @@ function handleSquirrelEvent(app, argv = process.argv) {
       app.quit();
     }
   };
-  if (event === 'install' || event === 'updated') run([`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+  if (event === 'install') run([`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+  else if (event === 'updated') {
+    // The Dreamshift shortcuts first, then the ones named Taskdesk from before the rename go (legacyShortcuts).
+    try {
+      spawn(updateExe(), [`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop'], { detached: true }).on('close', () => {
+        removeLegacyShortcuts(app);
+        app.quit();
+      });
+    } catch {
+      app.quit();
+    }
+  }
   else if (event === 'uninstall') {
-    // Taskdesk no longer starts at sign-in, then the shortcuts go (and below, the taskdesk:// handler).
+    // Dreamshift no longer starts at sign-in, then the shortcuts go (and below, the taskdesk:// handler).
     try {
       app.setLoginItemSettings(loginItem(false));
     } catch {}
@@ -584,6 +734,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
     const done = () => {
       if (--open === 0) app.quit();
     };
+    removeLegacyShortcuts(app);
     try {
       spawn(updateExe(), [`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop'], { detached: true }).on('close', done);
     } catch {
@@ -601,14 +752,17 @@ function handleSquirrelEvent(app, argv = process.argv) {
     // taskdesk:// links: every start names its own exe in HKCU\Software\Classes\taskdesk (main.cjs). Left behind, the
     // entry names a deleted exe, and Windows answers an invite link with "Application not found" instead of offering
     // the browser or the next install. Electron removes the entry only while it names this exe.
-    try {
-      note(`taskdesk:// handler removed: ${app.removeAsDefaultProtocolClient('taskdesk')}`);
-    } catch (err) {
-      note(`taskdesk:// handler not removed: ${err && err.message}`);
+    // The same for dreamshift://, the scheme's new name (deeplink.cjs SCHEMES).
+    for (const scheme of ['taskdesk', 'dreamshift']) {
+      try {
+        note(`${scheme}:// handler removed: ${app.removeAsDefaultProtocolClient(scheme)}`);
+      } catch (err) {
+        note(`${scheme}:// handler not removed: ${err && err.message}`);
+      }
     }
     try {
       const h = windowsHomeFiles();
-      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
+      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir, homeLink: h.link });
       if (!c) {
         note(`no cleanup: ${updateExe()} is not Squirrel's taskdesk folder or missing`);
         done();
@@ -644,7 +798,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null, beforeInstall = () => {}, installFailed = () => {}, isInstalled = null, every = EVERY, firstAfter = 60_000 }) {
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, arch = process.arch, channel = null, beforeInstall = () => {}, installFailed = () => {}, isInstalled = null, every = EVERY, firstAfter = 60_000 }) {
   // beforeInstall: called right before the app quits to install (Electron closes the windows before before-quit, and
   // nothing may start the app again from then on: main.cjs quitGuard, mesh.portPlan). installFailed: the updater
   // reported an error after that, so no quit follows and the app goes on (quitguard.cjs cancel).
@@ -727,7 +881,12 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = true;
     set('checking');
     try {
-      const pick = (mac ? pickMacRelease : pickRelease)(await releases(await channel()), app.getVersion(), repo);
+      const pickOn = async (c) => (mac ? pickMacRelease(await releases(c), app.getVersion(), repo, arch) : pickRelease(await releases(c), app.getVersion(), repo));
+      const ch = await channel();
+      let pick = await pickOn(ch);
+      // An Intel Mac app on edge, which has only the Apple silicon app: the newest beta (macFallbackChannel).
+      const fallback = mac ? macFallbackChannel(ch, arch) : null;
+      if (!pick && fallback) pick = await pickOn(fallback);
       if (!pick) {
         busy = false;
         installWhenReady = false; // an Update Now pressed while this check ran ends here too
@@ -838,7 +997,7 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
   } catch {
     throw new Error(`cannot write to ${path.dirname(appImage)}`);
   }
-  const res = await fetch(url, { headers: { 'user-agent': 'Taskdesk' } });
+  const res = await fetch(url, { headers: { 'user-agent': 'Dreamshift' } });
   if (!res.ok || !res.body) throw new Error(`download answered ${res.status}`);
   const hash = crypto.createHash('sha256');
   const total = Number(res.headers?.get?.('content-length')) || 0;
@@ -930,7 +1089,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
         }
         log('new version', version, 'from', pick.url);
         set('downloading');
-        const sums = await fetch(pick.sums, { headers: { 'user-agent': 'Taskdesk' }, signal: AbortSignal.timeout(API_TIMEOUT) });
+        const sums = await fetch(pick.sums, { headers: { 'user-agent': 'Dreamshift' }, signal: AbortSignal.timeout(API_TIMEOUT) });
         if (!sums.ok) throw new Error(`SHA256SUMS answered ${sums.status}`);
         await swapAppImage({ fetch, url: pick.url, want: parseSums(await sums.text(), asset), digest: pick.digest, appImage, onProgress });
         log('ready', version);
@@ -980,4 +1139,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, pickMacRelease, macAssets, macFallbackChannel, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Builds the Taskdesk desktop app from the Electron of node_modules: Electron's own files, its executable renamed to
+// Builds the Dreamshift desktop app from the Electron of node_modules: Electron's own files, its executable renamed to
 // Taskdesk (on Windows with our icon and version info, rcedit), our electron/ files as its app. The macOS and Linux
-// apps also carry the Taskdesk service (scripts/desktop-service.mjs: server, web UI, kit, node_modules and a Node of
+// apps also carry the Dreamshift service (scripts/desktop-service.mjs: server, web UI, kit, node_modules and a Node of
 // their own in resources/service) and start it themselves when no server is set (electron/localservice.cjs), so the
-// app is all a person needs. The Windows app stays a window on a Taskdesk server (start page, `--server=https://…`).
+// app is all a person needs. The Windows app stays a window on a Dreamshift server (start page, `--server=https://…`).
 // The installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs); on Linux the AppImage
 // does the same, next to a .deb and an .rpm (scripts/desktop-linux.mjs); on macOS Squirrel.Mac (the signed release).
 //
@@ -22,9 +22,10 @@
 // Code signing (Windows, scripts/windows-sign.mjs): with Azure Artifact Signing (AZURE_SIGNING_*) or a .pfx
 // (WINDOWS_CERT_FILE, WINDOWS_CERT_PASSWORD) every .exe and .dll of the app, Squirrel's own and TaskdeskSetup.exe are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
-// The Taskdesk network's helper (electron/mesh.cjs, mesh/cmd/taskdesk-net) is built with Go next to the app's files;
+// The Dreamshift network's helper (electron/mesh.cjs, mesh/cmd/taskdesk-net) is built with Go next to the app's files;
 // --require-net fails without Go (the release and CI do), else a build without Go only has no invite links.
-// --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
+// --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb (the package dreamshift), taskdesk-transitional_<arch>.deb
+// (until 2027-03-31), taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
 // --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-<arch>/Taskdesk.app, ad hoc signed, for one
 // architecture: --mac-arch arm64 | x64 (default: this Mac's own) or universal (both in one app, twice the size: only
@@ -73,6 +74,9 @@ if (args.includes('--fingerprint')) {
     'assets/Taskdesk.ico',
     'assets/Taskdesk.png',
     'assets/Taskdesk.icns',
+    'assets/Dreamshift.ico',
+    'assets/Dreamshift.png',
+    'assets/Dreamshift.icns',
     'scripts/build-desktop.mjs',
     'scripts/desktop-linux.mjs',
     'scripts/desktop-mac.mjs',
@@ -82,6 +86,7 @@ if (args.includes('--fingerprint')) {
     'assets/dmg/background.png',
     'assets/dmg/background@2x.png',
     'scripts/mac-sign.mjs',
+    'scripts/dmg-volume-icon.swift',
     'scripts/dmg-requirements.txt',
     ...fs.readdirSync(path.join(root, 'native')).filter((f) => f.endsWith('.swift')).sort().map((f) => `native/${f}`),
     // What the .deb/.rpm carry of our package repository.
@@ -91,7 +96,7 @@ if (args.includes('--fingerprint')) {
     'scripts/windows-setup.mjs',
     'scripts/windows-setup/TaskdeskSetup.cs',
     'assets/windows-install.gif',
-    // The Taskdesk network's helper (Go), built into the app.
+    // The Dreamshift network's helper (Go), built into the app.
     ...meshSources(),
     // The service the macOS and Linux apps carry.
     ...(await import('./desktop-service.mjs')).fingerprintFiles(root),
@@ -124,7 +129,7 @@ function buildNet(dir, arch = process.arch) {
     stdio: 'inherit',
     env: { ...process.env, CGO_ENABLED: '0', GOOS: platform === 'win32' ? 'windows' : platform, GOARCH: arch === 'x64' ? 'amd64' : arch },
   });
-  if (r.status !== 0 || !fs.existsSync(bin)) throw new Error('Building the Taskdesk network helper failed.');
+  if (r.status !== 0 || !fs.existsSync(bin)) throw new Error('Building the Dreamshift network helper failed.');
   return true;
 }
 
@@ -151,12 +156,12 @@ function copyApp(app) {
     fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
   }
   fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
-  for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
+  for (const f of ['Taskdesk.ico', 'Taskdesk.png', 'Dreamshift.ico', 'Dreamshift.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
   fs.writeFileSync(
     path.join(app, 'package.json'),
     // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
     // taskdesk: the version and build a person sees (electron/appversion.cjs); `version` stays the updaters' number.
-    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop', taskdesk: shown }, null, 2)}\n`,
+    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Dreamshift', author: 'Dreamshift', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop', taskdesk: shown }, null, 2)}\n`,
   );
 }
 
@@ -197,7 +202,7 @@ async function smokeEnv(withService) {
 async function smoke(exe, extra, withService, label) {
   const { env, done } = await smokeEnv(withService);
   // The service the app started as its child ends with the app (electron/localservice.cjs). 150 s: its first start.
-  // Its own profile folder: on a computer where Taskdesk already runs, the single-instance lock would otherwise hand
+  // Its own profile folder: on a computer where Dreamshift already runs, the single-instance lock would otherwise hand
   // the smoke run over to that app, which then quits at once with no output.
   const profile = withService ? [`--user-data-dir=${path.join(env.HOME, 'profile')}`] : [];
   const r = spawnSync(exe, [...extra, ...profile], { env, encoding: 'utf8', timeout: withService ? 150_000 : 90_000 });
@@ -261,11 +266,11 @@ fs.rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
 // 2. Our app.
 const app = path.join(out, 'resources', 'app');
 copyApp(app);
-// 2a. The Taskdesk network's helper, next to main.cjs (mesh.cjs finds it there).
+// 2a. The Dreamshift network's helper, next to main.cjs (mesh.cjs finds it there).
 try {
-  if (buildNet(path.join(app, 'electron'))) console.log('Built the Taskdesk network helper (taskdesk-net).');
-  else if (args.includes('--require-net')) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net). Install Go (mesh/go.mod names the version).');
-  else console.log('No Go here: this build has no Taskdesk network helper (invite links do not work).');
+  if (buildNet(path.join(app, 'electron'))) console.log('Built the Dreamshift network helper (taskdesk-net).');
+  else if (args.includes('--require-net')) throw new Error('No Go here: the Dreamshift network helper needs it (--require-net). Install Go (mesh/go.mod names the version).');
+  else console.log('No Go here: this build has no Dreamshift network helper (invite links do not work).');
 } catch (err) {
   console.error(err.message);
   process.exit(1);
@@ -297,18 +302,26 @@ if (platform === 'win32') {
   }
 }
 
+// Every icon Windows itself shows (the exe, so the shortcuts, the taskbar pin and notifications; the setup; Apps &
+// features) is Dreamshift's. Only the window's own icon follows the in-app reveal (electron/brand.cjs, win.setIcon).
+const WIN_ICON = path.join(root, 'assets', 'Dreamshift.ico');
+
 // 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
+let squirrelVendor = null;
 if (platform === 'win32') {
   const { rcedit } = await import('rcedit');
   await rcedit(path.join(out, exeName), {
-    icon: path.join(root, 'assets', 'Taskdesk.ico'),
+    icon: WIN_ICON,
     'file-version': version,
     'product-version': version,
     'version-string': {
-      ProductName: 'Taskdesk',
-      FileDescription: 'Taskdesk',
-      CompanyName: 'Taskdesk',
-      LegalCopyright: `MIT License, Taskdesk contributors`,
+      // The name a person reads (Explorer, the taskbar, Task Manager, and Squirrel's shortcut and Start menu folder:
+      // "Dreamshift.lnk" under Programs\Dreamshift). The exe, Squirrel's id and its folder keep the name taskdesk
+      // (electron/updater.cjs legacyShortcuts and replaceLegacyShortcuts replace an older install's Taskdesk.lnk).
+      ProductName: 'Dreamshift',
+      FileDescription: 'Dreamshift',
+      CompanyName: 'Dreamshift',
+      LegalCopyright: `MIT License, Dreamshift contributors`,
       OriginalFilename: exeName,
       InternalFilename: 'Taskdesk',
     },
@@ -321,10 +334,10 @@ if (platform === 'win32') {
       'file-version': version,
       'product-version': version,
       'version-string': {
-        ProductName: 'Taskdesk',
-        FileDescription: 'Taskdesk network',
-        CompanyName: 'Taskdesk',
-        LegalCopyright: `MIT License, Taskdesk contributors`,
+        ProductName: 'Dreamshift',
+        FileDescription: 'Dreamshift network',
+        CompanyName: 'Dreamshift',
+        LegalCopyright: `MIT License, Dreamshift contributors`,
         OriginalFilename: 'taskdesk-net.exe',
         InternalFilename: 'taskdesk-net',
       },
@@ -335,6 +348,35 @@ if (platform === 'win32') {
       console.error(`The network helper does not run after its version info was set (exit ${r.status}): ${r.stderr || r.error}`);
       process.exit(1);
     }
+  }
+  // Squirrel's Update.exe too (vendor/Squirrel.exe, installed and self-updated as Update.exe): the sign-in entry starts
+  // it, and without version info Windows' Startup apps call Dreamshift "Update" with no publisher (#5737). Stamped in a
+  // copy of electron-winstaller's vendor/ (node_modules stays as it is) that the installer (5) builds with.
+  if (args.includes('--installer')) {
+    // electron-winstaller picks its 7-Zip for this machine in its install script, which `--ignore-scripts` skips.
+    const winstaller = path.dirname(require.resolve('electron-winstaller/package.json'));
+    if (!fs.existsSync(path.join(winstaller, 'vendor', '7z.exe'))) {
+      const r = spawnSync(process.execPath, [path.join(winstaller, 'script', 'select-7z-arch.js')], { cwd: winstaller, stdio: 'inherit' });
+      if (r.status !== 0) {
+        console.error('Could not set up 7-Zip for the installer.');
+        process.exit(1);
+      }
+    }
+    squirrelVendor = path.join(outRoot, 'squirrel-vendor');
+    fs.rmSync(squirrelVendor, { recursive: true, force: true });
+    fs.cpSync(path.join(winstaller, 'vendor'), squirrelVendor, { recursive: true });
+    await rcedit(path.join(squirrelVendor, 'Squirrel.exe'), {
+      'file-version': version,
+      'product-version': version,
+      'version-string': {
+        ProductName: 'Dreamshift',
+        FileDescription: 'Dreamshift',
+        CompanyName: 'Dreamshift',
+        LegalCopyright: `MIT License, Dreamshift contributors`,
+        OriginalFilename: 'Update.exe',
+        InternalFilename: 'Update',
+      },
+    });
   }
 }
 console.log(`Built ${path.relative(root, out)} ${version}, shown as ${shown.version}${build !== null ? ` (build ${build})` : ''} (Electron ${electronVersion})`);
@@ -377,44 +419,36 @@ if (args.includes('--installer')) {
     console.error('The installer is built on Windows.');
     process.exit(1);
   }
-  // electron-winstaller picks its 7-Zip for this machine in its install script, which `--ignore-scripts` skips.
-  const winstaller = path.dirname(require.resolve('electron-winstaller/package.json'));
-  if (!fs.existsSync(path.join(winstaller, 'vendor', '7z.exe'))) {
-    const r = spawnSync(process.execPath, [path.join(winstaller, 'script', 'select-7z-arch.js')], { cwd: winstaller, stdio: 'inherit' });
-    if (r.status !== 0) {
-      console.error('Could not set up 7-Zip for the installer.');
-      process.exit(1);
-    }
-  }
   const { createWindowsInstaller } = await import('electron-winstaller');
   const installer = path.join(outRoot, 'installer');
   fs.rmSync(installer, { recursive: true, force: true });
   await createWindowsInstaller({
     // Signing: Squirrel signs what it adds (Update.exe, the stubs, Setup.exe) through its signtool.exe, here the SDK's.
-    ...(signer ? { vendorDirectory: signer.squirrelVendor(path.join(winstaller, 'vendor')), signWithParams: signer.squirrelParams } : {}),
+    ...(signer ? { vendorDirectory: signer.squirrelVendor(squirrelVendor), signWithParams: signer.squirrelParams } : { vendorDirectory: squirrelVendor }),
     appDirectory: out,
     outputDirectory: installer,
     name: 'taskdesk',
-    title: 'Taskdesk',
+    // name: Squirrel's id (%LOCALAPPDATA%\taskdesk, the uninstall key, com.squirrel.taskdesk.Taskdesk): never renamed.
+    title: 'Dreamshift',
     exe: exeName,
     version,
-    authors: 'Taskdesk',
-    description: 'Taskdesk: background Claude Code agents',
+    authors: 'Dreamshift',
+    description: 'Dreamshift: background Claude Code agents',
     setupExe: 'TaskdeskSetup.exe',
-    setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
+    setupIcon: WIN_ICON,
     // The window while Squirrel installs: our pulsing dot instead of Squirrel's own animation (scripts/windows-setup/install-gif.py).
     loadingGif: path.join(root, 'assets', 'windows-install.gif'),
     // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
-    iconUrl: 'https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/assets/Taskdesk.ico',
+    iconUrl: 'https://raw.githubusercontent.com/dreamshiftdev/dreamshift/master/assets/Dreamshift.ico',
     noMsi: true,
     noDelta: true, // every update is the full package: simpler, and no older package needed at build time
   });
   // The download is our starter around Squirrel's setup (scripts/windows-setup.mjs): a second run while one installs
-  // says so, and a run over an installed Taskdesk starts it with --update-now instead of installing it again.
+  // says so, and a run over an installed Dreamshift starts it with --update-now instead of installing it again.
   const squirrelSetup = path.join(outRoot, 'SquirrelSetup.exe');
   fs.renameSync(path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup);
   try {
-    buildSetup({ out: path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup, version, icon: path.join(root, 'assets', 'Taskdesk.ico') });
+    buildSetup({ out: path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup, version, icon: WIN_ICON });
     if (signer) signer.sign([path.join(installer, 'TaskdeskSetup.exe')]);
   } catch (err) {
     console.error(`The setup starter failed: ${err.message}`);
@@ -433,11 +467,16 @@ if (args.includes('--linux')) {
     process.exit(1);
   }
   const L = await import('./desktop-linux.mjs');
-  const icon = path.join(root, 'assets', 'Taskdesk.png');
+  // Dreamshift's icon, as on Windows (WIN_ICON): the AppImage's own icon and the packages' menu icon are what the system
+  // shows; only the window's own icon follows the in-app reveal (#5174).
+  const icon = path.join(root, 'assets', 'Dreamshift.png');
   const built = [];
   try {
     built.push(await L.appImage({ app: out, outRoot, icon }));
     built.push(L.deb({ app: out, outRoot, icon, version }));
+    // The transitional taskdesk .deb (apt upgrade from the old package name), until linux.OLD_NAMES_UNTIL.
+    const t = L.debTransitional({ outRoot, version });
+    if (t) built.push(t);
     const r = L.rpm({ app: out, outRoot, icon, version });
     if (r) built.push(r);
     else console.log('No rpmbuild here: no .rpm (apt install rpm).');

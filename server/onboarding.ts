@@ -6,13 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { writeJson } from './jsonfile.ts';
 
 export type StepId = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'intro';
 /** Every step the tour knows, in the setup wizard's order (web/setupflow.ts, docs/setup-flow.md): the person's name and
- *  how they use Taskdesk (one screen in the app: hello + use; the setup session picks its items by that), then the AI
+ *  how they use Dreamshift (one screen in the app: hello + use; the setup session picks its items by that), then the AI
  *  setup. (The app's keyboard practice comes before them and is no step here: an agent cannot do it for the person. An old tour file that still names a `practice` step reads without it, `loadTour`.) */
 export const ALL_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
-/** Steps the tour had once and no longer has. 'install' ("Install what Taskdesk needs") is gone: Claude Code installs on
+/** Steps the tour had once and no longer has. 'install' ("Install what Dreamshift needs") is gone: Claude Code installs on
  *  the AI account step when the person picks Claude, the GitHub CLI on the GitHub step. An agent that still posts one
  *  gets the tour back unchanged with a note (`retiredNote`), never an error; a tour file or an app's list that names
  *  one reads without it. */
@@ -27,7 +28,8 @@ export const TOUR_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'compute
 /** The first start on a server (after the desktop app joined it): name and use, the model (required), GitHub (skippable), computer
  *  use on the person's Mac, then the short tour of three cards (tasks; cards and Needs you; the phone). */
 export const SERVER_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
-/** Computer use: only where the Mac app can show its permissions (the desktop app on macOS). */
+/** Computer use: only where the Mac app can show its permissions (the desktop app on macOS; on a server only an app
+ *  that reads Cua Driver on the Mac itself, web/AllowMac.tsx `canAllowMac`). */
 export const MAC_APP_STEPS: StepId[] = ['computer', 'access'];
 export type StepState = 'open' | 'done' | 'skipped';
 export type Who = 'person' | 'agent';
@@ -36,6 +38,8 @@ export type Tour = {
   /** The steps the app showing the tour registered (its list rule); none yet: `defaultSteps`. */
   steps?: StepId[];
   marks: Partial<Record<StepId, Mark>>;
+  /** The person continued from the hosted server's welcome screen. */
+  cloudWelcomeAt?: number;
   finishedAt?: number;
   finishedBy?: Who;
   then?: 'agent' | 'none';
@@ -62,8 +66,8 @@ export function cleanSteps(v: unknown, mac: boolean, server = false): StepId[] |
 
 export const TITLES: Record<StepId, string> = {
   hello: 'Your name',
-  use: 'How you use Taskdesk',
-  model: 'Connect your AI account (Claude, ChatGPT, Google Gemini, OpenRouter or a local model)',
+  use: 'How you use Dreamshift',
+  model: 'Connect your AI account (Claude, OpenAI Codex, Google Antigravity, OpenRouter, a local model, a custom endpoint or another AI agent)',
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
   access: 'Computer use permissions (macOS)',
@@ -72,18 +76,19 @@ export const TITLES: Record<StepId, string> = {
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
 export const HOW: Record<StepId, string> = {
-  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
+  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Dreamshift has.',
   use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › App › Developer tools (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
   model:
     'Connect a model first: Claude (on a computer it needs Claude Code: GET /api/install says whether it is there, POST /api/install {only: ["claude"]} installs it, no admin rights; then `claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
   github: 'The sign-in hands its token to the GitHub CLI: on a computer without it, POST /api/install {only: ["gh"]} first (a pinned, checksum-checked release, no admin rights; on a Mac {only: ["clt"]} optionally adds Apple\'s Command Line Tools, git for agents, through Apple\'s own dialog). The person signs in (POST /api/github/login is the person\'s own; an agent puts `taskdesk github login` on a card). {step: "github", action: "done"} is refused until `gh` is signed in. Skip marks the setup item "github" as Later.',
-  computer: 'Recommended: "on". value "on" or "off": Settings › Your computer › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access". Where "access" follows (a Mac), "on" only answers the question: computer use is turned on (and Cua Driver installed) by "access" done.',
-  access: 'The two macOS permissions for Cua Driver: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. Done turns computer use on (the desktop app installs Cua Driver if it is missing). Skip means not now: nothing is installed or asked, computer use stays off and the setup item "cua" is Later; only the person\'s explicit yes turns it on later.',
+  computer: 'Recommended: "on". value "on" or "off": Settings › Your computer › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access". Where "access" follows (the Mac app, also on a server), "on" only answers the question: computer use is turned on (and Cua Driver installed) by "access" done. Without it (the Windows or Linux app on a server) "on" turns it on at once.',
+  access: 'The two macOS permissions for Cua Driver on the person\'s Mac. On a Mac\'s own service: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. On a server the Mac app\'s screen reads and installs Cua Driver on the Mac itself; an agent checks it with run_on_mac (`cua-driver permissions status --json`). Done turns computer use on (the desktop app installs Cua Driver if it is missing). Skip means not now: nothing is installed or asked, computer use stays off and the setup item "cua" is Later; only the person\'s explicit yes turns it on later.',
   intro: 'The launch screen: the setup chat starts from it; an agent marks it done or skips it.',
 };
 
 export function stepState(t: Tour, id: StepId): StepState {
-  return t.marks[id]?.state ?? 'open';
+  // The shared tour only offers GitHub on the developer path. Keep the same next step after a reload or device switch.
+  return t.marks[id]?.state ?? (id === 'github' && tourDeveloper(t) === false ? 'skipped' : 'open');
 }
 
 /** The first open step of the list; null when every step is done or skipped. */
@@ -113,12 +118,14 @@ export function mark(t: Tour, id: StepId, action: Action, by: Who, value?: unkno
 
 /**
  * What the computer-use steps do to Settings › Your computer › Computer use and the setup item "cua" (#1373). Where the
- * permissions screen follows (`permissions`: a Mac's own service whose tour has the 'access' step), the yes on
+ * permissions screen follows (`permissions`: a tour that has the 'access' step), the yes on
  * 'computer' is only the question answered: Cua Driver is installed (the desktop app installs it once
  * `computerUse` is true, electron/cuadriver.cjs) only after the person acts on the permissions screen. Its Skip means
  * "not now": computer use off (no install, no daemon, no macOS prompt) unless it was already on, and the item Later,
- * so Settings › Your computer › Computer use or the setup chat turns it on later. Without a permissions screen (a server: the desktop app
- * on it has no screen for them) the yes turns it on at once, as before. `current`: computerUse as saved now.
+ * so Settings › Your computer › Computer use or the setup chat turns it on later. The Mac app on a server shows the same
+ * screen (it reads and installs Cua Driver on the Mac itself) and registers 'access' like a Mac's own service. Without a
+ * permissions screen (the Windows or Linux app on a server, an older Mac app) the yes turns it on at once.
+ * `current`: computerUse as saved now.
  */
 export function computerEffect(step: 'computer' | 'access', action: 'done' | 'skip', o: { value?: unknown; permissions: boolean; current?: boolean }): { computerUse?: boolean; item?: 'unskip' | 'decline' | 'skip' } | null {
   if (step === 'computer') {
@@ -149,7 +156,7 @@ export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
   return u && (u.everyday || u.dev) ? u : null;
 }
 
-/** The tour's answer to "How will you use Taskdesk?" as Settings › App › Developer tools: true or false when the 'use'
+/** The tour's answer to "How will you use Dreamshift?" as Settings › App › Developer tools: true or false when the 'use'
  *  step was answered (done with a readable value), undefined when it was skipped or is still open. settings.ts reads it
  *  when the person's settings have no Developer switch yet, so the setup task never asks the same question again. */
 export function tourDeveloper(t: Tour): boolean | undefined {
@@ -158,8 +165,21 @@ export function tourDeveloper(t: Tour): boolean | undefined {
   return usesOf(m.value)?.dev;
 }
 
+/** The Cloud agent saves this once for the assigned owner before issuing the first join link. */
+export function cloudFirstName(person: string | null): string | undefined {
+  if (!person) return;
+  try {
+    const profile = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cloud-owner.json'), 'utf8'));
+    if (profile?.person === person && typeof profile.firstName === 'string' &&
+        profile.firstName.length <= 40 && /^[\p{L}\p{M}][\p{L}\p{M}'’.-]*$/u.test(profile.firstName)) return profile.firstName;
+  } catch {
+    // Older Cloud servers have no name suggestion.
+  }
+}
+
 /** What GET /api/onboarding answers. */
-export function view(t: Tour, steps: StepId[], finished: boolean) {
+export function view(t: Tour, steps: StepId[], finished: boolean, cloud = false, firstName?: string) {
+  const developer = tourDeveloper(t);
   return {
     steps: steps.map((id) => {
       const m = t.marks[id];
@@ -167,6 +187,9 @@ export function view(t: Tour, steps: StepId[], finished: boolean) {
     }),
     current: finished ? null : currentStep(t, steps),
     finished,
+    ...(developer !== undefined ? { developer } : {}),
+    ...(cloud && !finished && !t.cloudWelcomeAt && !t.marks.hello ? { cloudWelcome: true as const } : {}),
+    ...(firstName ? { firstName } : {}),
     ...(t.finishedAt ? { finishedAt: t.finishedAt, finishedBy: t.finishedBy } : {}),
     ...(t.then ? { then: t.then } : {}),
     ...(t.task ? { task: t.task } : {}),
@@ -184,6 +207,7 @@ export function loadTour(person: string | null): Tour {
     for (const [k, m] of Object.entries(raw.marks ?? {})) if (isStepId(k) && m && (m.state === 'done' || m.state === 'skipped')) marks[k] = m;
     return {
       marks,
+      ...(typeof raw.cloudWelcomeAt === 'number' ? { cloudWelcomeAt: raw.cloudWelcomeAt } : {}),
       ...(Array.isArray(raw.steps) ? { steps: raw.steps.filter(isStepId) } : {}),
       ...(typeof raw.finishedAt === 'number' ? { finishedAt: raw.finishedAt, finishedBy: raw.finishedBy === 'agent' ? 'agent' : 'person' } : {}),
       ...(raw.then === 'agent' || raw.then === 'none' ? { then: raw.then } : {}),
@@ -195,10 +219,5 @@ export function loadTour(person: string | null): Tour {
 }
 
 export function saveTour(person: string | null, t: Tour) {
-  const f = fileOf(person);
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  // A file of its own, then renamed over: a crash mid-write must not leave a cut-off file (loadTour reads it as a fresh tour).
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(t, null, 2));
-  fs.renameSync(tmp, f);
+  writeJson(fileOf(person), t);
 }

@@ -1,5 +1,5 @@
 // Mac mode: the Mac's end of the Mac channel (server side: macchannel.ts). The service opens a WebSocket to the
-// Taskdesk server it knows (the app's saved server, else the "Send login to server" address) and keeps it open while
+// Dreamshift server it knows (the app's saved server, else the "Send login to server" address) and keeps it open while
 // it runs: reconnects by itself, with a growing pause. Nothing listens on the Mac for it.
 //
 // The server sends one command or named action at a time: an agent's run_on_mac (no click needed) or a card command
@@ -12,7 +12,10 @@
 // A command that restarts this service (scripts/install.sh, pnpm restart) would cut the channel it runs on and lose
 // its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
+import { endProcess, signalGroup } from './capout.ts';
 import { claudeHere } from './claudethere.ts';
+import { cuaPermissions } from './macperms.ts';
+import { appleSpeechHelper } from './speech/apple.ts';
 import { displayNameHere } from './computername.ts';
 import { agentsCheck } from './agentready.ts';
 import fs from 'node:fs';
@@ -27,13 +30,17 @@ import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startI
 import { channelServer, meshChromePort, meshHeaders, refuseLocalData } from './linkedserver.ts';
 import { ACTIONS, OUTPUT_MAX, actionArgv, checkAction, outputMaxOf } from './macactions.ts';
 import { availableMb } from './places.ts';
-import { setChannelBusy } from './awake.ts';
+import { awakeReady, awakeSettingChanged, setChannelBusy } from './awake.ts';
+import { getSettings, saveSettings } from './settings.ts';
 import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
 import { pkgVersion, running, versionInfo } from './serverversion.ts';
 import { cleanFeed, type ComputerFeed } from './computerupdate.ts';
 import { channelOf, computerChannel, setComputerChannel } from './serverupdate.ts';
+import { thisComputerChannel } from './devices.ts';
 import { addGrant, allowed, askHere, dismissHere, endGrantHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, setWindowHere, unpair } from './macguardmac.ts';
+import { homeData } from './datahome.ts';
+import { clipEnd } from '../web/imagerefs.ts';
 
 /** The same file: real paths (links resolved, also of a file not there yet), case-insensitive like APFS on the Mac. */
 export function samePath(a: string, b: string): boolean {
@@ -67,19 +74,19 @@ export function channelHere(input: unknown): { ok: true; channel: string } | { o
 }
 
 /**
- * How this Mac updates its own Taskdesk (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
+ * How this Mac updates its own Dreamshift (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
  * `app` = the Mac app carries the service (TASKDESK_DESKTOP, electron/localservice.cjs) and its updater updates both;
  * null = a checkout run by hand (TASKDESK_INSTALL_HERE), which never updates itself.
  */
 export function updateKind(env: NodeJS.ProcessEnv = process.env, repo = REPO, home = os.homedir()): 'script' | 'app' | null {
   if (env.TASKDESK_DESKTOP) return 'app';
-  const appDir = env.TASKDESK_APP_DIR || path.join(home, '.taskdesk', 'app');
+  const appDir = env.TASKDESK_APP_DIR || path.join(homeData(home), 'app');
   return samePath(repo, appDir) && fs.existsSync(path.join(repo, 'scripts', 'update-mac.sh')) ? 'script' : null;
 }
 /** update-mac.sh's steps (and the Mac app's, electron/main.cjs), read by the open app and passed on to the server here. */
-export const progressFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-progress.json');
+export const progressFile = (home = os.homedir()) => path.join(homeData(home), 'update-progress.json');
 /** Update now for the Mac app that carries this service: the app takes the request (electron/main.cjs). */
-export const requestFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-request.json');
+export const requestFile = (home = os.homedir()) => path.join(homeData(home), 'update-request.json');
 
 /** The step of an update that runs (or just ended) on this Mac, from the progress file; null when none is fresh. */
 export function progressHere(home = os.homedir(), now = Date.now()): ComputerFeed | null {
@@ -107,7 +114,7 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
   const started = Date.now();
   const home = o.home ?? os.homedir();
   const kind = updateKind(o.env ?? process.env, o.repo ?? REPO, home);
-  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Taskdesk on this computer runs a checkout by hand, which does not update itself: pull it there.' };
+  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Dreamshift on this computer runs a checkout by hand, which does not update itself: pull it there.' };
   if (kind === 'app') {
     // The app polls for the request every 2 s and removes it when it starts the update.
     const file = requestFile(home);
@@ -119,7 +126,7 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
       if (!fs.existsSync(file)) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
     }
     fs.rmSync(file, { force: true });
-    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Taskdesk app on this computer is not open: open it there, it updates itself.' };
+    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Dreamshift app on this computer is not open: open it there, it updates itself.' };
   }
   const script = path.join(o.repo ?? REPO, 'scripts', 'update-mac.sh');
   const run =
@@ -136,13 +143,13 @@ export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; ho
         p.on('close', (code) => (clearTimeout(t), resolve({ code, out })));
       }));
   const r = await run(script);
-  if (r.code !== 0) return { exitCode: r.code, output: r.out.slice(-2000), ms: Date.now() - started, error: 'The update did not start on this computer.' };
+  if (r.code !== 0) return { exitCode: r.code, output: clipEnd(r.out, 2000), ms: Date.now() - started, error: 'The update did not start on this computer.' };
   return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
 }
 
 /** What this computer can do, in its hello and its stats ("spawn": it runs whole task sessions for the server; "logins-bind":
  *  the logins helper here is the signed bundle; "logins-mint": it opens a sealed connector's sign-in for its own use). */
-const capsHere = (): string[] => ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : []), ...(canMintHere() ? ['logins-mint'] : [])];
+const capsHere = (): string[] => ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(process.platform === 'darwin' || process.platform === 'linux' ? ['awake'] : []), ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : []), ...(canMintHere() ? ['logins-mint'] : [])];
 /** The update fields of the hello and the stats: the step of an update that runs, and whether a newer version is out. */
 const availableNow = () => {
   const a = availableHere();
@@ -192,7 +199,7 @@ export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000
  *  checks the task's owner and token. Null without a connection or an answer (2 min: a tool call can take a while). */
 export async function serverMcp(task: string, connector: string, token: string, body: unknown): Promise<Record<string, unknown> | null> {
   // A local process must not pile up waiting calls: the agents of a few tasks make far fewer at once.
-  if (openMcp >= MAX_OPEN_MCP) return { error: 'Too many Taskdesk tool calls at once on this computer.', busy: true };
+  if (openMcp >= MAX_OPEN_MCP) return { error: 'Too many Dreamshift tool calls at once on this computer.', busy: true };
   openMcp++;
   try {
     // A tool can run for a long time (a card the person answers later, a login approval): the answer waits until the
@@ -251,9 +258,9 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
 }
 
 /** What the server hears with the result of a command that asked for a restart. */
-export const RESTART_NOTE = '[Taskdesk] The command restarts the Taskdesk service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
+export const RESTART_NOTE = '[Dreamshift] The command restarts the Dreamshift service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
 /** Where install.sh / restart.sh leave the restart for later (in the commands' environment as TASKDESK_RESTART_MARK). */
-export const restartMark = () => path.join(os.homedir(), '.taskdesk', 'restart-after-run');
+export const restartMark = () => path.join(homeData(), 'restart-after-run');
 const RESTART_WAIT_MS = 5 * 60_000;
 let restart: { script: string } | null = null;
 let restartTimer: NodeJS.Timeout | null = null;
@@ -327,6 +334,83 @@ export function startMacAgent() {
 
 /** Tests: the channel drops like on a network change (no close frame); the agent reconnects by itself. */
 /** The stats of the live channel (every 60 s); tests send them at once. */
+/** Cua Driver on this Mac for the server's setup checklist (setupitems.ts `serverCuaState`): its two macOS switches.
+ *  Runs only after the server tells this channel that computer use is on (`cuaAllowed` in `ready` / `ping`), never
+ *  before the person's yes (#1046: even read-only status attributes app access to Dreamshift). Not a cap: `cua` there
+ *  means the computer channel may start `cua-driver mcp` (Windows and Linux, computercua.ts), which a Mac does through
+ *  its own service. */
+let cuaAllowed = false;
+let cuaLast: { at: number; value: { cua: { accessibility: boolean; screenRecording: boolean } } } | null = null;
+const CUA_EVERY_MS = 5 * 60_000;
+const CUA_TIMEOUT_MS = 5_000;
+async function cuaHere(): Promise<{ cua?: { accessibility: boolean; screenRecording: boolean } | null }> {
+  if (!cuaAllowed) return { cua: null };
+  // Once both switches are on, ask at most every 5 minutes (stats go every minute); while missing or off, check each
+  // minute so an install or granted permission ticks the checklist quickly.
+  if (cuaLast && Date.now() - cuaLast.at < CUA_EVERY_MS) return cuaLast.value;
+  let timedOut = false;
+  try {
+    const p = await Promise.race([
+      cuaPermissions(),
+      new Promise<null>((r) => setTimeout(() => { timedOut = true; r(null); }, CUA_TIMEOUT_MS)),
+    ]);
+    if (timedOut || !p) return {};
+    if (p.installed) {
+      const value = { cua: { accessibility: p.accessibility, screenRecording: p.screenRecording } };
+      cuaLast = p.accessibility && p.screenRecording ? { at: Date.now(), value } : null;
+      return value;
+    }
+  } catch {
+    // reported as not there
+  }
+  cuaLast = null;
+  return { cua: null };
+}
+
+/** Keep awake on this computer for the server's setup checklist (setupitems.ts `serverAwakeState`): `on` while this
+ *  computer's own switches hold it awake for the server's sessions (Settings › Your computer here: keep awake, and
+ *  "Also while the server runs chats here"), `ready` once it may (the pmset sudoers rule on macOS, polkit on Linux).
+ *  A ready one is asked again at most every 5 minutes (`sudo -n -l` runs each time otherwise). */
+let awakeLast: { at: number; ready: boolean } | null = null;
+function awakeHere(): { awake: { on: boolean; ready: boolean } } | Record<string, never> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return {};
+  try {
+    const s = getSettings();
+    if (!awakeLast || Date.now() - awakeLast.at >= CUA_EVERY_MS) awakeLast = { at: Date.now(), ready: awakeReady() };
+    return { awake: { on: s.keepAwake && s.awakeServer, ready: awakeLast.ready } };
+  } catch {
+    return {};
+  }
+}
+
+/** Settings › Your computer › Keep awake on the server (POST /api/mac/awake): turns keep awake for server work on or off
+ *  here and updates the sleep lock at once. Turning on ensures keepAwake, awakeServer and awakeComputerUse are all on so
+ *  the computer actually stays awake; turning off stops server-triggered wake holds without affecting local-only chats. */
+function awakeSetHere(wanted: unknown): { ok: true; awake: { on: boolean; ready: boolean } } | { ok: false; error: string } {
+  if (typeof wanted !== 'boolean') return { ok: false, error: 'on must be true or false' };
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return { ok: false, error: 'Keep awake is not supported on this computer.' };
+  try {
+    // Only the server part: the Mac's own "while an agent uses apps" switch stays as the person set it there.
+    saveSettings(wanted ? { keepAwake: true, awakeServer: true } : { awakeServer: false });
+    awakeSettingChanged();
+    awakeLast = null;
+    const cur = awakeHere();
+    return { ok: true, awake: 'awake' in cur ? cur.awake : { on: wanted, ready: false } };
+  } catch {
+    return { ok: false, error: 'Keep awake could not be saved on this computer.' };
+  }
+}
+
+/** Apple's on-device speech to text on this Mac (macOS 26, speech/apple.ts): the Mac app dictates with it by itself
+ *  while it shows a server, so the server's checklist item `dictation` counts it (routes/setup.ts). A stat only. */
+function speechHere(): { appleSpeech?: true } {
+  try {
+    return appleSpeechHelper() ? { appleSpeech: true } : {};
+  } catch {
+    return {};
+  }
+}
+
 let sendStats: () => Promise<void> = async () => {};
 export const _sendStats = () => sendStats();
 export function _dropChannel() {
@@ -348,7 +432,7 @@ const agentsNow = () => {
   return a ? { agents: a } : {};
 };
 
-/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (linkedserver.ts meshChromePort). */
+/** The Mac app's Chrome relay port on the Dreamshift network, for the hello and stats (linkedserver.ts meshChromePort). */
 const chromePortHere = (server: string) => {
   const port = meshChromePort(server);
   return port ? { chromePort: port } : {};
@@ -358,7 +442,7 @@ const chromePortHere = (server: string) => {
 let connectedServer = '';
 
 /**
- * The Taskdesk Chrome for the phone app (Settings › Agent browser, through the server: routes/browser.ts and
+ * The Dreamshift Chrome for the phone app (Settings › Agent browser, through the server: routes/browser.ts and
  * macchannel.ts macBrowserOnMac): the same calls as this computer's own Settings (routes/browser.ts `macbrowser`), run
  * here. A login goes to the server the channel is connected to, never to an address the server names. Changing the
  * server or SSH address stays on this computer. Exported for the tests.
@@ -376,7 +460,7 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
       await openChrome();
       return state();
     case 'send': {
-      if (!server) throw new Error('This computer is not connected to a Taskdesk server.');
+      if (!server) throw new Error('This computer is not connected to a Dreamshift server.');
       return sendToServer(typeof m.site === 'string' ? m.site : '', 'default', fetch, sendTarget({ ...macBrowserConf(), server: '' }, server, meshHeaders));
     }
     case 'share':
@@ -384,14 +468,16 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
       else stopShare();
       return state();
     default:
-      throw new Error('Unknown Taskdesk Chrome call. Update Taskdesk on this computer.');
+      throw new Error('Unknown Dreamshift Chrome call. Update Dreamshift on this computer.');
   }
 }
 
 function connect(server: string) {
   connectedServer = server;
+  cuaAllowed = false;
+  cuaLast = null;
   status.state = 'connecting';
-  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
+  // A server on the Dreamshift network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
@@ -416,10 +502,10 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', ...awakeHere(), ...speechHere(), host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: thisComputerChannel(), agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
     // The stats carry the caps too: a helper replaced while the channel stays (install.sh swaps the signed logins helper
     // without a service restart) changes them, and the server must know (logins-mint: Touch ID for sealed sign-ins).
-    sendStats = () => refreshBindIfChanged().then(() => void send({ t: 'stats', ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    sendStats = () => refreshBindIfChanged().then(() => cuaHere()).then((cua) => void send({ t: 'stats', ...cua, ...awakeHere(), ...speechHere(), ...machine(), caps: capsHere(), channel: thisComputerChannel(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
     stats = setInterval(() => void sendStats(), 60_000);
     // An update's steps (started here, from the phone, or by the Mac's own Update Now) go to the server as they come.
     lastFeed = JSON.stringify(progressHere());
@@ -442,18 +528,29 @@ function connect(server: string) {
       return;
     }
     // The server's ping: answered, so the server hears from this Mac every 25 s, not only with the stats each minute.
-    if (m.t === 'ping') return send({ t: 'pong' });
+    if (m.t === 'ping') {
+      const nextAllowed = (m as { cuaAllowed?: unknown }).cuaAllowed;
+      if (typeof nextAllowed === 'boolean' && nextAllowed !== cuaAllowed) {
+        cuaAllowed = nextAllowed;
+        cuaLast = null;
+        void sendStats();
+      }
+      return send({ t: 'pong' });
+    }
     if (m.t === 'pending') status.state = 'waiting-for-ok';
     else if (m.t === 'ready') {
       status.state = 'connected';
       status.since = Date.now();
+      cuaAllowed = (m as { cuaAllowed?: unknown }).cuaAllowed === true;
+      cuaLast = null;
       console.log(`[mac channel] connected to ${server}`);
       // Results that finished while the channel was down (the server acknowledges each).
       pruneJobs();
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
       // The agent commands the server may start here (agentready.ts): checked now, the answer goes out at once.
       const named = (m as { agents?: unknown }).agents;
-      if (Array.isArray(named)) void agents.setBins(named).then(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), () => {});
+      if (Array.isArray(named)) void agents.setBins(named).then(() => sendStats(), () => {});
+      else if (cuaAllowed) void sendStats();
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
     } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'chrome-store' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
@@ -488,6 +585,8 @@ function connect(server: string) {
     // the file update-mac.sh follows, like POST /api/update-channel here. Not a job: no command runs, it only picks
     // which of the releases of this install's own origin comes next.
     else if (m.t === 'update-channel' && typeof m.id === 'string') send({ t: 'guard-result', id: m.id, ...channelHere((m as { channel?: unknown }).channel) });
+    // Settings › Your computer › Keep awake on the server (POST /api/mac/awake): switches keep awake for server work here.
+    else if (m.t === 'awake' && typeof m.id === 'string') send({ t: 'guard-result', id: m.id, ...awakeSetHere((m as { on?: unknown }).on) });
     // Asked here too (Touch ID): the open request, and its end when the iPhone answered first.
     else if (m.t === 'guard-ask') {
       askHere(m as Parameters<typeof askHere>[0], (a) => sendNow({ t: 'guard-local', ...a }));
@@ -563,7 +662,7 @@ function connect(server: string) {
 }
 
 /**
- * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Taskdesk
+ * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Dreamshift
  * network the address is the desktop app's proxy, http://127.0.0.1:<port> from server.json, and an app that restarts
  * (an update) may take another port when the last run's helper still holds the old one: a reconnect to the old port
  * would never reach the server again (#919).
@@ -607,15 +706,15 @@ export function chromeConfigFrom(cfg: unknown): { server: string; token: string 
   return { server, token };
 }
 
-/** Installs the Taskdesk Chrome Bridge unpacked extension into `~/.taskdesk/chrome-extension` (0700 dir, 0600 config.js).
- *  The extension's code (manifest.json, background.js) comes from this computer's own Taskdesk copy, never from the
+/** Installs the Dreamshift Chrome Bridge unpacked extension into `~/.taskdesk/chrome-extension` (0700 dir, 0600 config.js).
+ *  The extension's code (manifest.json, background.js) comes from this computer's own Dreamshift copy, never from the
  *  server: the extension can drive every tab, so a server must not be able to change its code without the Mac guard.
  *  From the server only the bridge URL and the token are taken (config.js is rebuilt here). When `openChrome` is true,
  *  opens `chrome://extensions` in Chrome and reveals the folder in Finder so the person can load it in one step. */
 export function installChromeExtension(
   files: unknown,
   openChrome = false,
-  baseDir = path.join(os.homedir(), '.taskdesk', 'chrome-extension'),
+  baseDir = path.join(homeData(), 'chrome-extension'),
   srcDir = CHROME_EXT_SRC,
 ): { dir: string; openedChrome: boolean; hasChrome: boolean } {
   if (!files || typeof files !== 'object') throw new Error('missing extension files');
@@ -645,7 +744,7 @@ export function installChromeExtension(
     fs.writeFileSync(target, content, { mode });
     fs.chmodSync(target, mode);
   }
-  // Chrome by name on purpose: this installs the Taskdesk Chrome extension (Your Chrome, server/chromebridge.ts), which
+  // Chrome by name on purpose: this installs the Dreamshift Chrome extension (Your Chrome, server/chromebridge.ts), which
   // only Chrome loads (chrome://extensions). Without Chrome it only writes the files and says so (hasChrome false).
   const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
   let openedChrome = false;
@@ -675,7 +774,7 @@ export function setStoreOpener(f: typeof openInChrome) {
   storeOpener = f;
 }
 
-/** The phone app's "Open on my computer" (macchannel.ts openChromeStoreOnMac): the Taskdesk extension's page in the
+/** The phone app's "Open on my computer" (macchannel.ts openChromeStoreOnMac): the Dreamshift extension's page in the
  *  Chrome Web Store, in Chrome here. The server sends only the extension's id; the address is built here, so nothing
  *  but that one store page can open. Adding the extension is Chrome's own button on that page. */
 export function openChromeStore(ext: unknown): { url: string; openedChrome: boolean; hasChrome: boolean } {
@@ -689,9 +788,9 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
   try {
-    // A passkey request of the server browser: confirmed in the Taskdesk Chrome here (macbrowser.ts, passkey.ts).
+    // A passkey request of the server browser: confirmed in the Dreamshift Chrome here (macbrowser.ts, passkey.ts).
     if (m.t === 'passkey') return { exitCode: 0, output: await relayPasskey(m, timeoutMs), ms: Date.now() - started };
-    // The Taskdesk Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
+    // The Dreamshift Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
     if (m.t === 'macbrowser') return { exitCode: 0, output: JSON.stringify(await macBrowserOp(m as { op?: unknown; site?: unknown; on?: unknown })), ms: Date.now() - started };
     // One-click Chrome bridge extension install/update (triggered by the person in Settings › Your computer).
     if (m.t === 'chrome-store') return { exitCode: 0, output: JSON.stringify(openChromeStore(m.ext)), ms: Date.now() - started };
@@ -701,12 +800,14 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     }
     if (m.t === 'run') {
       if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
-      return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+      const r = await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+      awakeLast = null; // a command may just have added the keep awake rule (the setup card's): look again at the next stats
+      return r;
     }
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
     const a = checked.action;
-    // This computer's own Taskdesk data (tasks, chats, memory; linkedserver.ts) stays on this computer.
+    // This computer's own Dreamshift data (tasks, chats, memory; linkedserver.ts) stays on this computer.
     const at = (f: string) => samePath(expand(a.args!.path), f);
     const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refuseLocalData(expand(a.args!.path))) : null;
     if (refused) return { exitCode: 1, output: '', ms: Date.now() - started, error: refused };
@@ -730,7 +831,7 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     if (a.name === 'taskdesk.update') return await updateHere();
     const argv = actionArgv(a);
     if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
-    return await run(path.join(KIT_BIN, 'taskdesk'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));
+    return await run(path.join(KIT_BIN, 'dreamshift'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));
   } catch (e) {
     return { exitCode: 1, output: '', ms: Date.now() - started, error: (e as Error).message };
   }
@@ -766,7 +867,7 @@ function run(bin: string, args: string[], cwd: string, timeoutMs: number, starte
     };
     p.stdout.setEncoding('utf8').on('data', add);
     p.stderr.setEncoding('utf8').on('data', add);
-    const t = setTimeout(() => killGroup(p, 'SIGTERM'), timeoutMs);
+    const t = setTimeout(() => signalGroup(p, 'SIGTERM'), timeoutMs);
     p.on('error', (e) => {
       clearTimeout(t);
       resolve({ exitCode: null, output: out.slice(-max), ms: Date.now() - started, error: e.message });
@@ -780,7 +881,7 @@ function run(bin: string, args: string[], cwd: string, timeoutMs: number, starte
 
 // ---------------------------------------------------------------------------------------------------------------
 // Processes for the server: the Claude Code session of a task that runs on this Mac (server: macplace.ts), and
-// Taskdesk's own short steps for it (is the folder there, clone it, copy a file for a card). The server starts them
+// Dreamshift's own short steps for it (is the folder there, clone it, copy a file for a card). The server starts them
 // only for its owner's task on this paired Mac. Each runs in its own process group, so a stop ends all it started;
 // while one runs, keep awake holds the Mac awake.
 
@@ -831,23 +932,8 @@ const used = (id: string) => {
   if (leases.touch(id, Date.now())) busyChanged();
 };
 
-function killGroup(p: ChildProcess, signal: NodeJS.Signals) {
-  try {
-    if (p.pid) process.kill(-p.pid, signal);
-  } catch {
-    try {
-      p.kill(signal);
-    } catch {
-      // gone
-    }
-  }
-}
-
 function endProcs() {
-  for (const p of procs.values()) {
-    killGroup(p, 'SIGTERM');
-    setTimeout(() => killGroup(p, 'SIGKILL'), 5_000).unref();
-  }
+  for (const p of procs.values()) void endProcess(p, { group: true, graceMs: 5_000 });
 }
 
 /** spawn / stdin / stdin-end / kill from the server. Exported for the tests. */
@@ -902,7 +988,7 @@ export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unkno
     p.stdin?.write(Buffer.from(m.d, 'base64'));
   }
   else if (m.t === 'stdin-end') p.stdin?.end();
-  else if (m.t === 'kill') killGroup(p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
+  else if (m.t === 'kill') signalGroup(p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
 }
 
 export const _procs = procs;

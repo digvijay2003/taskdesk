@@ -1,4 +1,4 @@
-// Settings › Maintenance › Versions: which Taskdesk version runs where, per device of the person, and on which channel
+// Settings › Maintenance › Versions: which Dreamshift version runs where, per device of the person, and on which channel
 // (stable, beta, edge). The server knows its own; the others tell it when they talk to it:
 // - phones: GET /api/track (routes/update.ts), which every phone app calls at start with its platform and build (newer
 //   builds also send `version`, `device` and `name`); the channel comes from the build (track.ts `phoneChannels`);
@@ -9,7 +9,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { CHANNELS, type Channel } from './serverupdate.ts';
+import { CHANNELS, computerChannel, type Channel } from './serverupdate.ts';
+import { desktopService } from './mode.ts';
+import { clip } from '../web/imagerefs.ts';
 
 import type { DeviceKind, SeenDevice } from '../web/devices.ts';
 
@@ -24,7 +26,7 @@ const MAX_PER_PERSON = 30;
 type Book = Record<string, SeenDevice[]>;
 const keyOf = (person: string | null) => person ?? '';
 
-const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 const chan = (v: unknown): Channel | undefined => {
   const s = v === 'trunk' ? 'edge' : v;
   return CHANNELS.includes(s as Channel) ? (s as Channel) : undefined;
@@ -106,4 +108,19 @@ export function seenDevices(person: string | null, now = Date.now()): SeenDevice
 /** Tests: start from an empty list. */
 export function resetSeenForTests() {
   book = {};
+}
+
+/**
+ * This computer's update channel: its channel file. The desktop app's own service has none until the app's first update
+ * check writes it (a new install, or GitHub not answering then): it follows the channel its desktop app reports (POST
+ * /api/devices/seen), not edge, which the person never picked (#5762). A checkout run by hand follows the trunk: edge.
+ */
+export function thisComputerChannel(person: string | null = null, file?: string): Channel {
+  const own = file ? computerChannel(file) : computerChannel();
+  if (own) return own;
+  if (desktopService()) {
+    const app = seenDevices(person).find((d) => d.kind === 'desktop' && d.channel)?.channel;
+    if (app) return app;
+  }
+  return 'edge';
 }

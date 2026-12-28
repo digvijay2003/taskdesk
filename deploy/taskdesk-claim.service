@@ -3,7 +3,7 @@
 # /etc/taskdesk/claim.env (written by bootstrap.sh, root-only) holds TASKDESK_SETUP_RELAY when the user data set it
 # (another relay, or off).
 [Unit]
-Description=Taskdesk setup without SSH: invite link for the first device
+Description=Dreamshift setup without SSH: invite link for the first device
 After=network-online.target taskdesk-headscale.service
 Wants=network-online.target
 

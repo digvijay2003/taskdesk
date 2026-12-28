@@ -1,5 +1,5 @@
 // The GitHub star prompt, like T3 Code's: after more than five messages sent from this device, once per session, when the
-// person is idle, and only when the GitHub login (`gh`, server/githubstar.ts) has not starred Taskdesk yet and the
+// person is idle, and only when the GitHub login (`gh`, server/githubstar.ts) has not starred Dreamshift yet and the
 // person never closed the prompt. StarPrompt.tsx shows it; App calls noteSent() for every message the person sends.
 
 export const SENT_KEY = 'taskdesk:star-prompt:sent';

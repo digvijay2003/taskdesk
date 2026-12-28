@@ -8,7 +8,7 @@
 // The key (`tdk_` + 32 random bytes) is the person's: the service keeps only its SHA-256 (<data>/kit-links.json), the
 // kit keeps the key and the address in its own local store as TASKDESK_KIT_VAULT (the Keychain on a Mac, the 0600
 // secrets.json elsewhere), where only that person's processes read it, exactly like their keys before. Nothing goes
-// through any central Taskdesk service; the request never leaves the machine (loopback only, never the serve socket).
+// through any central Dreamshift service; the request never leaves the machine (loopback only, never the serve socket).
 //
 // What a read gets is the secret's level (secrets.ts readSecretFor): Fills at once at once, Asks you after the
 // person's approval for that task (TASKDESK_TASK with the session's TASKDESK_TASK_KEY), Never for agents never.
@@ -95,12 +95,12 @@ export const ASK_WAIT_MS = 40_000;
 
 /** /kitapi/…: only on loopback, never through the serve socket, only with a person's kit key. */
 export async function handleKitApi(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<true> {
-  // Every answer carries `kitapi: 1`: the kit treats anything else (an older Taskdesk after a rollback, another
+  // Every answer carries `kitapi: 1`: the kit treats anything else (an older Dreamshift after a rollback, another
   // program on the port) as "not linked" (kit/lib/secrets.mjs fromKitApi).
   const json = (r: http.ServerResponse, status: number, body: Record<string, unknown>) => sendJson(r, status, { ...body, kitapi: 1 });
   if (viaUnixSocket(req) || !isLoopback(req)) return json(res, 403, { error: 'The kit API answers on this machine only.' });
   const who = personOfKitKey(bearer(req));
-  if (who === null) return json(res, 401, { error: 'Not a kit key of this Taskdesk (run `taskdesk secret link` again, or restart Taskdesk).' });
+  if (who === null) return json(res, 401, { error: 'Not a kit key of this Dreamshift (run `taskdesk secret link` again, or restart Dreamshift).' });
   const person = pw(who);
   const what = url.pathname.replace(/^\/kitapi\//, '');
   try {

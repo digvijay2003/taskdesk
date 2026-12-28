@@ -11,7 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgw-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
@@ -63,7 +63,7 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
 `,
 )
 
-test('without hosts the gateway listens on loopback only (a computer comes in over the Taskdesk network)', async () => {
+test('without hosts the gateway listens on loopback only (a computer comes in over the Dreamshift network)', async () => {
   const g = gw.serve({ port: 0, single: { name: 'alice', dir: own({}) }, log: () => {} })
   try {
     await listening(g.servers[0])
@@ -135,7 +135,10 @@ test('a local connector: one shared process; every client gets its own initializ
     const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
     assert.equal(batch.length, 1)
     assert.equal(batch[0].result.tools[0].name, 'echo')
-    assert.equal((await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405, 'no server stream for local connectors')
+    const ac = new AbortController()
+    const stream = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}`, accept: 'text/event-stream' }, signal: ac.signal })
+    assert.equal(stream.status, 200, 'a server stream for its notifications (gateway-listchanged.test.mjs)')
+    ac.abort()
     assert.equal(fs.readFileSync(STARTS, 'utf8').trim().split('\n').length, 1, 'one process for all clients')
   } finally {
     await g.close()
@@ -376,8 +379,11 @@ test('the port: --port, then TASKDESK_KIT_GATEWAY_PORT, then gateway.json, then 
   assert.throws(() => gw.gatewayPort({ env: 'x' }), /TASKDESK_KIT_GATEWAY_PORT: not a port/)
   const envFile = path.join(root, 'gateway.env')
   fs.writeFileSync(envFile, '# port\nTASKDESK_KIT_GATEWAY_PORT=7395\n')
-  assert.equal(gw.envFilePort(envFile), '7395', 'what the template unit reads, the CLI reads too')
+  assert.equal(gw.envFilePort(envFile), '7395', 'the gateway and the CLI read the port from gateway.env themselves')
   assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
+  // systemd reads an EnvironmentFile as root: one in the person's home would hand them any root-only file they link there.
+  const unit = fs.readFileSync(new URL('../../deploy/taskdesk-gateway@.service', import.meta.url), 'utf8')
+  assert.doesNotMatch(unit, /^\s*EnvironmentFile\s*=.*(%i|%h|\/home\/)/m)
 })
 
 test('validRedirect: https anywhere, http only on this machine', () => {
@@ -419,6 +425,18 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   // connector's address, so that service's sign-in server never issues one for its own API to this connector.
   assert.equal((await gw.authServer('https://helper.example.com/mcp', meta('https://api.other.example.net/mcp'))).resource, 'https://helper.example.com/mcp')
   assert.equal((await gw.authServer('https://paths.example.com/mcp', meta('https://paths.example.com/admin'))).resource, 'https://paths.example.com/mcp')
+})
+
+test('authServer: a malformed sign-in server entry is skipped, the next one is used (#2763)', async () => {
+  const meta = servers => async u => {
+    const x = new URL(u)
+    if (x.pathname.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ authorization_servers: servers })
+    if (x.host === 'auth.example.com' && x.pathname === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  assert.equal((await gw.authServer('https://s2.example.com/mcp', meta(['/auth', 'not an address', 42, 'https://auth.example.com']))).token_endpoint, 'https://auth.example.com/token')
+  // Nothing usable listed: the server's own origin, then the default paths (no throw).
+  assert.equal((await gw.authServer('https://s.example.com/mcp', meta(['not an address']))).token_endpoint, 'https://s.example.com/token')
 })
 
 test('ownResource: the connector\'s address or a parent of it on the same origin', () => {
@@ -723,11 +741,12 @@ test('gateway login: an OAuth app of your own (no registration; its secret from 
   await assert.rejects(gw.startLogin('own', { redirect: 'https://x.example.com/cb', f }), /secret is not stored: taskdesk secret set OWN_OAUTH_CLIENT_SECRET/)
   const store = path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json')
   const before = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : {}
-  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'shh' } }))
+  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'own.client.secret' } }))
   const st = await gw.startLogin('own', { redirect: 'https://x.example.com/cb', f })
   assert.equal(new URL(st.url).searchParams.get('client_id'), 'my-app')
   assert.ok(!calls.includes('/register'), 'no client registration')
-  assert.doesNotMatch(JSON.stringify(st), /shh/)
+  // Dots: no random PKCE value or state (base64url) can hold them, so a match always means the secret leaked.
+  assert.ok(!JSON.stringify(st).includes('own.client.secret'), 'the secret stays out of the login URL')
 })
 
 test('gateway login: a service that takes a client metadata document (CIMD) names it; the document address is the client id', async () => {
@@ -853,13 +872,13 @@ test('a connector at "Never for agents": not listed, every call refused; setLeve
   assert.equal(setLevel('slack', 'free', io), 'free')
   assert.equal(all.slack.level, undefined)
   assert.deepEqual(calls, ['unreg slack', 'reg slack'])
-  // "Asks you": out of Claude Code too (Taskdesk hands it to a task after an approval); back to free registers it.
+  // "Asks you": out of Claude Code too (Dreamshift hands it to a task after an approval); back to free registers it.
   assert.equal(setLevel('slack', 'approval', io), 'approval')
   assert.equal(all.slack.level, 'approval')
   setLevel('slack', 'free', io)
   assert.deepEqual(calls, ['unreg slack', 'reg slack', 'unreg slack', 'reg slack'])
   assert.throws(() => setLevel('slack', 'sometimes', io), /level: free, approval, never/)
-  // A protected connector's level is Taskdesk's (server/vault.ts).
+  // A protected connector's level is Dreamshift's (server/vault.ts).
   assert.throws(() => setLevel('google-private', 'never', io), /phone/)
   assert.throws(() => setLevel('nope', 'never', io), /No connector/)
 })
@@ -868,7 +887,7 @@ test('a connector at "Asks you": not listed; without an approval only its tool l
   const { g, u: base } = await start({ asks: { type: 'stdio', command: process.execPath, args: [fakeServer], level: 'approval' }, on: { type: 'stdio', command: process.execPath, args: [fakeServer] } })
   try {
     const list = await (await fetch(`${base}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()
-    assert.deepEqual(list.connectors, ['on'], 'Taskdesk hands it to a task, never the session list')
+    assert.deepEqual(list.connectors, ['on'], 'Dreamshift hands it to a task, never the session list')
     const init = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } })).json()
     assert.ok(init.result, 'initialize answers without an approval')
     const tools = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()
@@ -884,7 +903,7 @@ test('a connector at "Asks you": not listed; without an approval only its tool l
     const raw = await (await fetch(`${base}/mcp/asks`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: 'not json' })).json()
     assert.match(raw.error.message, /asks you first/)
     assert.deepEqual(gw.asksRefusal('x', Buffer.from('{"jsonrpc":"2.0","method":"notifications/initialized"}')), null)
-    // With an approval's headers (Taskdesk sends them after the person approved): the call runs with the kit's own key.
+    // With an approval's headers (Dreamshift sends them after the person approved): the call runs with the kit's own key.
     const ok = await (await post(`${base}/mcp/asks`, call, TOKEN, { 'x-taskdesk-grant': 'grant_0123456789ab', 'x-taskdesk-grant-token': 'k'.repeat(40), 'x-taskdesk-grant-mode': 'write' })).json()
     assert.equal(ok.error, undefined)
     assert.ok(ok.result)
@@ -1197,4 +1216,11 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   } finally {
     await g.close()
   }
+})
+
+test('a login error saved for the status line is cut at 300 without half an emoji', () => {
+  const store = gw.storeAt(own({}), 'alice')
+  store.saveLogin('em', { serverUrl: 'https://example.com', clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 3600e3 })
+  gw.noteError(store, 'em', `${'e'.repeat(299)}📅tail`)
+  assert.equal(store.logins().em.error.length, 299)
 })

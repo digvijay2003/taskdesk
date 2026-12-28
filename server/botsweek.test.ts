@@ -38,8 +38,40 @@ test('a Bot’s week cost covers the owner’s whole week when the server is alr
     fs.appendFileSync(path.join(usage, `${new Date(at).toISOString().slice(0, 10)}.jsonl`), JSON.stringify(row) + '\n');
   }
   assert.ok(one > 0);
-  const r = await callApi(LOCAL_CTX, 'GET', '/api/bots');
+  const requests = [1, 2].map(() => callApi(LOCAL_CTX, 'GET', '/api/bots'));
+  const [r, concurrent] = await Promise.all(requests);
+  assert.equal(r.status, 200);
+  assert.deepEqual(concurrent.body, r.body);
   const bot = (r.body as { id: string; aiCost: number }[]).find((x) => x.id === t.id)!;
   // Before, only the server's Saturday and Sunday were read: 2 of the 7 days.
   assert.equal(bot.aiCost.toFixed(2), (7 * one).toFixed(2));
+});
+
+test('cold Bot shipped counts scan events asynchronously without loading the full event list into memory', async () => {
+  const t = store.createTask({ prompt: 'ship', cwd: dir, model: 'opus' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Shipper', face: '🤖', job: 'Ship.', level: 1, budget: 10 })).status, 200);
+  const evFile = path.join(process.env.TASKDESK_DATA!, 'events', `${t.id}.jsonl`);
+  const recent = NOW - 3600_000;
+  const old = NOW - 10 * 86_400_000;
+  // Write directly to disk and evict from memory so GET /api/bots exercises the cold async scan path.
+  const rows = [
+    { id: 'u1', kind: 'user', by: 'person', text: 'go', at: recent },
+    { id: 't1', kind: 'tool', name: 'Bash', summary: 'https://github.com/org/repo/pull/999', at: recent },
+    { id: 'a-old', kind: 'assistant', text: 'Shipped https://github.com/org/repo/pull/1', at: old },
+    { id: 'a1', kind: 'assistant', text: 'Starting...', at: recent },
+    { patch: 'a1', fields: { text: 'Shipped https://github.com/org/repo/pull/10' } },
+    { id: 'a-hidden', kind: 'assistant', text: 'Shipped https://github.com/org/repo/pull/11', at: recent },
+    { patch: 'a-hidden', fields: { hidden: true } },
+    { id: 'd1', kind: 'done', summary: 'Done', links: [{ label: 'PR', url: 'https://github.com/org/repo/pull/12' }], at: recent },
+    { id: 'd2', kind: 'done', summary: 'Duplicate https://github.com/org/repo/pull/10', links: [], at: recent },
+  ];
+  fs.writeFileSync(evFile, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  store.trimEventsTo(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+
+  const r = await callApi(LOCAL_CTX, 'GET', '/api/bots');
+  assert.equal(r.status, 200);
+  const bot = (r.body as { id: string; shipped: number }[]).find((x) => x.id === t.id)!;
+  assert.equal(bot.shipped, 2, 'counts patched assistant PR #10 and done link PR #12, ignoring old, tool, hidden, and duplicates');
+  assert.equal(store.eventsLoaded(t.id), false, 'cold shipped count must not pull bulky Bot histories into the LRU cache');
 });

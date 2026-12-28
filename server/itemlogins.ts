@@ -42,7 +42,7 @@ export type ReleasePayload = {
   sites: string[];
   vaults: Record<string, VaultLabel>;
   items: ReleaseItem[];
-  /** A card payment: the amount the agent named and whether Taskdesk presses pay. */
+  /** A card payment: the amount the agent named and whether Dreamshift presses pay. */
   card?: { amount: string; submit: boolean };
 };
 

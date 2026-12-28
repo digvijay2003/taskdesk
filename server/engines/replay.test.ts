@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { CHAT_ITEM_TYPES, type ChatItem, type ItemStatus } from '../../shared/contracts/chatitem.gen.ts';
 import { itemProblems } from '../../shared/contracts/validate.ts';
 import type { EngineAdapter, ItemUpdate } from './adapter.ts';
+import { summarizeToolInput } from './adapter.ts';
 import { claudeAdapter } from './claude/items.ts';
 import { codexAdapter } from './codex/items.ts';
 import { acpAdapter } from './acp/items.ts';
@@ -217,7 +218,7 @@ test('claude: live SDK envelope events (message_*, status, rate_limit_event, com
   assert.equal(msgs[0].text, 'Envelope ok.');
 });
 
-test('codex exec: the hook-trust warning Taskdesk causes makes no row; other error items stay red', () => {
+test('codex exec: the hook-trust warning Dreamshift causes makes no row; other error items stay red', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'exec-hook-trust.ndjson'), 'completed');
   const errors = [...r.finalItems.values()].filter((i) => i.type === 'error');
   assert.deepEqual(errors.map((e) => (e as { text?: string }).text), ['Model metadata for gpt-x not found.']);
@@ -259,6 +260,21 @@ test('acp: plan updates reuse stable id and partial tool_call_update preserves t
   assert.equal(cmd.exitCode, 1);
 });
 
+test('acp: live session envelope notifications (available_commands, config, session_info, usage, request_permission) replay cleanly', () => {
+  const r = replayFile(acpAdapter, path.join(FIXTURES_DIR, 'acp', 'session-envelope.ndjson'), 'completed');
+  const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'ACP envelope ok.');
+});
+
+test('codex: app-server session envelope and imageView notifications are ignored cleanly without breaking text', () => {
+  const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'session-envelope.ndjson'), 'completed');
+  const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'Codex envelope ok.');
+  assert.equal(r.finalItems.size, 1);
+});
+
 test('loop: compaction, error failure/retry, and [exit code N] fallback', () => {
   const r = replayFile(loopAdapter, path.join(FIXTURES_DIR, 'loop', 'tools-and-edit.ndjson'), 'completed');
   const cmp = [...r.finalItems.values()].find((i) => i.type === 'compaction');
@@ -284,4 +300,14 @@ test('loop: compaction, error failure/retry, and [exit code N] fallback', () => 
   } else {
     assert.fail('expected failed command item');
   }
+});
+
+test('summarizeToolInput keeps a long tool summary whole at 160 characters', () => {
+  const text = `${'a'.repeat(159)}\u{1F600}tail`;
+  assert.equal(summarizeToolInput('Bash', { description: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Read', { file_path: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Grep', { pattern: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('WebFetch', { url: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('WebSearch', { query: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Custom', { note: text }), 'a'.repeat(159));
 });

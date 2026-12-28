@@ -36,3 +36,23 @@ test('slackcache: a kept view shows again, one read at a time, new messages read
   assert.equal(await loadSlack({ id: 'd', messages: [{ id: '1' }] }), null);
   assert.equal(cachedSlack('d'), null, 'a failed read keeps nothing');
 });
+
+test('a changed thread reads immediately and an older response cannot replace its cache', async (t) => {
+  const replies: (() => void)[] = [];
+  t.mock.method(api, 'inboxSlack', () => new Promise((resolve) => {
+    const id = String(replies.length + 1);
+    replies.push(() => resolve({ ok: true, messages: [{ id }] }));
+  }));
+  const old = { id: 'race', messages: [{ id: '1' }] };
+  const latest = { id: old.id, messages: [{ id: '2' }] };
+  const prefetch = loadSlack(old);
+  const current = loadSlack(latest);
+  assert.equal(loadSlack(latest), current);
+  assert.equal(replies.length, 2);
+  replies[1]();
+  const view = await current;
+  replies[0]();
+  await prefetch;
+  assert.equal(cachedSlack(old.id)?.view, view);
+  assert.equal(cachedSlack(old.id)?.fresh(latest), true);
+});

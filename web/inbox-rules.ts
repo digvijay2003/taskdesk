@@ -4,6 +4,8 @@
 //
 // The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
 // Not web/inbox.ts: that one is the "Up next" rule of the task list.
+import { emojify } from "./slackview.ts";
+import { decodeEntities, tidyText } from "../kit/lib/mailtext.mjs";
 
 export type ThreadState = "needs" | "draft" | "handled" | "fyi" | "done";
 export const THREAD_STATES: ThreadState[] = ["needs", "draft", "handled", "fyi", "done"];
@@ -23,11 +25,19 @@ export type InboxMessage = {
   at: number;
   text: string;
   to?: string;
+  /** Mail: the Cc header, when the mail has one (the search's cc: and New mail's suggestions). */
+  cc?: string;
   /** In a channel with sub-threads (Slack): the id of the message this one answers in its thread. */
   reply?: string;
   url?: string;
   files?: string[];
 };
+
+/** Each edit is a fresh object, including when someone types the same text again. */
+export type ReplyEdit = { text: string; dirty: boolean };
+export function replyAfterSave(current: ReplyEdit, submitted: ReplyEdit, saved: string): ReplyEdit {
+  return current === submitted ? { text: saved, dirty: false } : current;
+}
 
 export type InboxDraft = {
   text: string;
@@ -56,9 +66,11 @@ export type InboxThread = {
   searchParticipants?: { from: string; to: string; sent: boolean; received: boolean; hasAttachment?: boolean };
   state: ThreadState;
   draft?: InboxDraft;
+  /** A held non-code send kept apart from a newer ready draft until the agent reports it sent or failed. */
+  pendingSend?: { text: string; at: number };
   unread?: boolean;
   snoozeUntil?: number;
-  /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */
+  /** When Dreamshift last changed it in the real mailbox (server/inbox.ts markMirrored). */
   mirroredAt?: number;
   /** When the conversation was last brought back into the Inbox on purpose. */
   backAt?: number;
@@ -185,11 +197,12 @@ export const sortThreads = <T extends Pick<InboxThread, "lastAt" | "updatedAt" |
  *  (not Done) go first, then by when they were last touched: their newest message or the last change (`updatedAt`).
  *  An older mail the person opens from the mailbox's search is read in as Done with an old newest message; ranked by
  *  that message alone it was cut again in the same save once the Inbox was full, and the page said "This conversation
- *  is gone". */
-export function keptThreads<T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages" | "state">>(ts: T[], max: number): T[] {
+ *  is gone". Conversations a waiting send or reminder of the outbox needs (`needed`) are kept like open ones. */
+export function keptThreads<T extends Pick<InboxThread, "id" | "lastAt" | "updatedAt" | "messages" | "state">>(ts: T[], max: number, needed: Set<string> = new Set()): T[] {
   if (ts.length <= max) return sortThreads(ts);
   const touched = (t: T) => Math.max(lastAt(t), t.updatedAt ?? 0);
-  const ranked = [...ts].sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || touched(b) - touched(a));
+  const done = (t: T) => Number(t.state === "done" && !needed.has(t.id));
+  const ranked = [...ts].sort((a, b) => done(a) - done(b) || touched(b) - touched(a));
   return sortThreads(ranked.slice(0, max));
 }
 
@@ -257,10 +270,12 @@ export function channelLogo(channel: string, connector?: string, account?: strin
 
 /** Up to two initials of a name or address ("Jane Weber" → JW, "support@example.com" → SU). */
 export function initials(name: string): string {
-  const n = name.replace(/<.*?>/g, "").replace(/@.*/, "").replace(/[^\p{L}\p{N}\s._-]/gu, " ").trim();
-  const words = n.split(/[\s._-]+/).filter(Boolean);
+  // An accent joins its letter (NFC); a vowel sign left over or an invisible joiner is no initial and never splits a word.
+  const n = name.normalize("NFC").replace(/[\p{M}\u200c\u200d]/gu, "").replace(/<.*?>/g, "").replace(/@.*/, "").replace(/[^\p{L}\p{N}\s._-]/gu, " ").trim();
+  // By characters, not UTF-16 units: a letter outside the basic plane (Deseret, Adlam, an astral CJK one) stays whole.
+  const words = n.split(/[\s._-]+/).filter(Boolean).map((w) => [...w]);
   if (!words.length) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).join("").toUpperCase();
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
@@ -382,7 +397,7 @@ export const STYLE_SECTIONS = [
 /** What the agent is told when a channel is added or its style is studied again (also shown to the person). */
 export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "account" | "connector">, name: string): string {
   return [
-    `[Taskdesk Inbox: study ${name}'s writing style in ${channelName(s.channel)} (${s.account}${s.connector ? `, connector ${s.connector}` : ""}), channel id ${s.id}.]`,
+    `[Dreamshift Inbox: study ${name}'s writing style in ${channelName(s.channel)} (${s.account}${s.connector ? `, connector ${s.connector}` : ""}), channel id ${s.id}.]`,
     `Read ${name}'s own sent messages in exactly this channel and account: about 40 recent ones, to different people, written by ${name} (not forwarded, not automatic). Leave out messages written by an agent for ${name} where you can tell.`,
     `Then write the style profile in English, with these sections (short bullet points each, concrete, quote ${name}'s real words):`,
     ...STYLE_SECTIONS.map((x, i) => `${i + 1}. ${x}`),
@@ -391,30 +406,14 @@ export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "accoun
   ].join("\n");
 }
 
-/** Text as a person reads it: character references decoded, invisible filler (mail preheaders) gone,
- * no runs of blank lines or layout indentation. The sync stores mail this way (kit/lib/inboxsync.mjs `tidyText`); this
- * also cleans what was stored before and what other sources post. A ZWNJ/ZWJ between two real characters is part of
- * the text (emoji sequences, Persian words), as in `tidyText`; between spaces, filler or the edges it is padding. */
-export function readable(t: string): string {
-  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", zwnj: "\u200c", zwj: "\u200d", shy: "" };
-  const real = (c: string | undefined) => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c);
-  return t
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-      if (e[0] === "#") {
-        const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
-        return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m;
-      }
-      const key = e.toLowerCase();
-      return Object.hasOwn(named, key) ? named[key] : m;
-    })
-    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off: number, s: string) => ((m === "\u200c" || m === "\u200d") && real(s[off - 1]) && real(s[off + 1]) ? m : ""))
-    .replace(/[\u00a0\t ]+/g, " ")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+/** One line of a message for a list row. `emoji` (a Slack channel): its :shortcodes: as emoji, before the cut, so no name
+ *  is left in half. Pure. */
+export const previewText = (text: string, emoji: Record<string, string> | null = null, max = 200): string => emojify(readable(text), emoji).replace(/\s+/g, " ").slice(0, max);
+
+/** Text as a person reads it: character references decoded (every HTML name), invisible filler (mail preheaders)
+ * gone, no runs of blank lines or layout indentation. The sync stores mail this way; the same rules
+ * (kit/lib/mailtext.mjs) also clean what was stored before and what other sources post. */
+export const readable = (t: string): string => tidyText(decodeEntities(t));
 
 /** A first message can fail while a different conversation's composer is open. */
 export type FirstMessage = { draft: string; sent: string | null };

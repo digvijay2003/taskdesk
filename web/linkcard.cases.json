@@ -1,5 +1,5 @@
 {
-  "about": "The card of a page the agent opened or a visual it made (web/linkcard.ts linkCardOf). Each case: the event, then the card (null: the app shows the plain activity row) with its title and sub line in English and German and the address Open opens. Run by web/linkcard.test.ts, ios TaskdeskTests/LinkCardTests.swift and android LinkCardTest.kt. Regenerate only from the web code.",
+  "about": "The card of a page the agent opened or a visual it made (web/linkcard.ts linkCardOf). Each case: the event, then the card (null: the app shows the plain activity row) with its title and sub line in English and German and the address Open opens. Run by web/linkcard.test.ts, ios DreamshiftTests/LinkCardTests.swift and android LinkCardTest.kt. Regenerate only from the web code.",
   "cases": [
     {
       "name": "a page in the preview",
@@ -147,6 +147,27 @@
       }
     },
     {
+      "name": "a visual with its page in the local browser",
+      "event": {
+        "kind": "activity",
+        "act": "widget",
+        "title": "Plan",
+        "url": "/local-browser/abcdefghijklmnop/ev1.widget.html"
+      },
+      "card": {
+        "kind": "widget",
+        "title": {
+          "en": "Plan",
+          "de": "Plan"
+        },
+        "sub": {
+          "en": "Visual made by the agent",
+          "de": "Grafik des Agenten"
+        },
+        "url": "/local-browser/abcdefghijklmnop/ev1.widget.html"
+      }
+    },
+    {
       "name": "a visual without a title",
       "event": {
         "kind": "activity",
@@ -222,6 +243,56 @@
         "kind": "assistant",
         "act": "page",
         "url": "https://example.com"
+      },
+      "card": null
+    },
+    {
+      "name": "a page on IPv6 loopback without a label shows its host",
+      "event": {
+        "kind": "activity",
+        "act": "page",
+        "url": "http://[::1]:5173/"
+      },
+      "card": {
+        "kind": "page",
+        "title": {
+          "en": "[::1]:5173",
+          "de": "[::1]:5173"
+        },
+        "sub": {
+          "en": "[::1]:5173, opened in the preview",
+          "de": "[::1]:5173, in der Vorschau geöffnet"
+        },
+        "url": "http://[::1]:5173/"
+      }
+    },
+    {
+      "name": "a visual on an IPv6 address keeps its address",
+      "event": {
+        "kind": "activity",
+        "act": "widget",
+        "title": "Dashboard",
+        "url": "https://[2001:DB8::1]:8443/app"
+      },
+      "card": {
+        "kind": "widget",
+        "title": {
+          "en": "Dashboard",
+          "de": "Dashboard"
+        },
+        "sub": {
+          "en": "Visual made by the agent",
+          "de": "Grafik des Agenten"
+        },
+        "url": "https://[2001:DB8::1]:8443/app"
+      }
+    },
+    {
+      "name": "a page with an unclosed IPv6 host: no card",
+      "event": {
+        "kind": "activity",
+        "act": "page",
+        "url": "http://[::1:5173/"
       },
       "card": null
     },

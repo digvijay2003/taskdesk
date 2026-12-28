@@ -53,7 +53,7 @@ export function skipInShot(node: Node): boolean {
 
 /** A picture of the window: the desktop app's own (window:capture), else the page drawn by modern-screenshot. */
 export async function takeScreenshot(): Promise<string | null> {
-  const app = (window as Window & { taskdeskApp?: { capture?: () => Promise<string | null> } }).taskdeskApp;
+  const app = (window as Window & { dreamshiftApp?: { capture?: () => Promise<string | null> } }).dreamshiftApp;
   if (app?.capture) {
     try {
       const shot = await app.capture();
@@ -79,8 +79,8 @@ export async function takeScreenshot(): Promise<string | null> {
 
 /** The words of a sent report's state, for the toast and the list. */
 export function statusText(status: string): string {
-  if (status === 'sent') return tr('Sent to the Taskdesk team');
-  if (status === 'kept') return tr('Kept: Taskdesk sends it when the team’s server answers');
+  if (status === 'sent') return tr('Sent to the Dreamshift team');
+  if (status === 'kept') return tr('Kept: Dreamshift sends it when the team’s server answers');
   if (status === 'refused') return tr('Refused by the team’s server');
   if (status === 'github') return tr('Taken to GitHub');
   return tr('Sending');

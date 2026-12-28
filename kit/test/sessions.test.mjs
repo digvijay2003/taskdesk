@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { listSessions, ownAgy, readClaude, readCodex, rolloutIds, showSession, splitSteps } from '../lib/sessions.mjs'
+import { listSessions, ownAgy, readClaude, readCodex, rolloutIds, selectMessages, showSession, splitSteps } from '../lib/sessions.mjs'
 
 const j = (o) => JSON.stringify(o)
 
@@ -20,7 +20,7 @@ function fakeHome() {
     j({ type: 'assistant', cwd: '/Users/a/app', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }),
     j({ type: 'custom-title', customTitle: 'Login page' }),
   ].join('\n'))
-  // Taskdesk's own (Agent SDK): left out.
+  // Dreamshift's own (Agent SDK): left out.
   fs.writeFileSync(path.join(proj, 'bbbbbbbb-2222.jsonl'), j({ type: 'user', entrypoint: 'sdk-ts', cwd: '/Users/a/app', timestamp: at, message: { role: 'user', content: 'x' } }))
   const cx = path.join(home, '.codex', 'sessions', '2026', '12', '12')
   fs.mkdirSync(cx, { recursive: true })
@@ -48,7 +48,7 @@ async function addAgy(home) {
   const fts = db.prepare('INSERT INTO conversations_fts VALUES (?, ?, ?, ?, ?, ?)')
   const u = 'Plan Lisbonöö' + 'And hotels'
   fts.run('eeeeeeee-5555', 0, u, 'Here is a plan', j([[0, 0], [2, Buffer.byteLength('Plan Lisbonöö')]]), j([[1, 0]]))
-  fts.run('ffffffff-6666', 0, 'You are the Taskdesk orchestrator.', '{}', j([[0, 0]]), j([[1, 0]]))
+  fts.run('ffffffff-6666', 0, 'You are the Dreamshift orchestrator.', '{}', j([[0, 0]]), j([[1, 0]]))
   db.close()
 }
 
@@ -64,9 +64,22 @@ test('Codex: CLI context lines and exec runs left out', () => {
   assert.equal(readCodex([j({ type: 'session_meta', payload: { id: 'x', originator: 'codex_sdk_ts' } }), j({ type: 'response_item', payload: { type: 'message', role: 'user', content: 'hi' } })]), null)
 })
 
+const emptyPage = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
+
+test('Codex: only standalone empty page events are context', () => {
+  const meta = j({ type: 'session_meta', payload: { id: 'x' } })
+  const message = text => j({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })
+  const snapshot = '<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: {"page_id":null,"document_view":null}</external_codex_apps_selected_page_part_1_of_1>'
+  const request = emptyPage + ' Fix the proof'
+  const populated = snapshot.replace('"document_view":null', '"document_view":{}')
+  const result = readCodex([meta, ...[emptyPage, snapshot, request, populated].map(message)])
+  assert.deepEqual(result.messages.map(m => m.text), [request, populated])
+})
+
 test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
   assert.deepEqual(splitSteps('aöb', j([[0, 0], [2, 3]])), [{ step: 0, text: 'aö' }, { step: 2, text: 'b' }])
-  assert.equal(ownAgy('You are the Taskdesk orchestrator.'), true)
+  assert.equal(ownAgy('You are the Dreamshift orchestrator.'), true)
+  assert.equal(ownAgy('You are the Taskdesk orchestrator.'), true, 'from before the rename')
   assert.equal(ownAgy('Plan a trip'), false)
 })
 
@@ -132,6 +145,8 @@ test('a session whose first words come late in the file is listed: a screenshot 
   const content = [{ type: 'input_text', text: '<image name=[Image #1] path="/tmp/a.png">' }, { type: 'input_image', image_url: big }, { type: 'input_text', text: '</image>' }, { type: 'input_text', text: '[Image #1] match that' }]
   fs.writeFileSync(path.join(codex, 'rollout-x-cccccccc-3333.jsonl.zst'), zlib.zstdCompressSync(Buffer.from([
     j({ type: 'session_meta', timestamp: at, payload: { id: 'cccccccc-3333', originator: 'codex-tui' } }),
+    // The empty page must not stop the head scan before the large first request.
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: emptyPage }] } }),
     j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content } }),
   ].join('\n') + '\n')))
   assert.deepEqual((await listSessions({ home })).map((s) => s.title).sort(), ['Fix the build', 'Match this', '[Image #1] match that'])
@@ -203,4 +218,141 @@ test('Claude Code: a session copied into several folders (the desktop app\'s scr
   const list = await listSessions({ home })
   assert.equal(list.filter((s) => s.id === 'aaaaaaaa-1111').length, 1)
   assert.equal((await showSession('claude', 'aaaaaaaa-1111', { home })).title, 'Login page')
+})
+
+test('selectMessages keeps the first user message plus the latest 199 messages for long sessions', () => {
+  const msgs = Array.from({ length: 250 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    text: `msg-${i}`,
+    at: i,
+  }))
+  const picked = selectMessages(msgs)
+  assert.equal(picked.messages.length, 200)
+  assert.equal(picked.cut, 50)
+  assert.equal(picked.keptFirst, true)
+  assert.equal(picked.messages[0].text, 'msg-0', 'original opening user message is preserved')
+  assert.equal(picked.messages[1].text, 'msg-51')
+  assert.equal(picked.messages[199].text, 'msg-249')
+  // Edge cases max <= 1 must never duplicate or return the whole array.
+  assert.deepEqual(selectMessages(msgs, 0), { messages: [], cut: 250, keptFirst: false })
+  const one = selectMessages(msgs, 1)
+  assert.equal(one.messages.length, 1)
+  assert.equal(one.messages[0].text, 'msg-249')
+  assert.equal(one.keptFirst, false)
+})
+
+test('Codex archived_sessions and Claude Desktop claude-code-sessions are discovered and readable', async () => {
+  const home = fakeHome()
+  const at = new Date().toISOString()
+  // Codex archived session
+  const arch = path.join(home, '.codex', 'archived_sessions', '2026', '12', '10')
+  fs.mkdirSync(arch, { recursive: true })
+  fs.writeFileSync(path.join(arch, 'rollout-2026-12-10T08-00-00-11112222-aaaa.jsonl'), [
+    j({ type: 'session_meta', timestamp: at, payload: { id: '11112222-aaaa', cwd: '/Users/a/arch', originator: 'codex-tui' } }),
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Archived refactor' }] } }),
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Refactored.' }] } }),
+  ].join('\n'))
+  // Claude Desktop local Claude Code session (Linux & macOS path pattern)
+  const desk = path.join(home, 'Library', 'Application Support', 'Claude', 'claude-code-sessions', 'ws-1')
+  fs.mkdirSync(desk, { recursive: true })
+  fs.writeFileSync(path.join(desk, '33334444-bbbb.jsonl'), [
+    j({ type: 'user', entrypoint: 'claude-desktop', cwd: '/Users/a/desk', timestamp: at, message: { role: 'user', content: 'Desktop code session' } }),
+    j({ type: 'assistant', cwd: '/Users/a/desk', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'Ready.' }] } }),
+  ].join('\n'))
+
+  const list = await listSessions({ home })
+  assert.ok(list.some((s) => s.engine === 'codex' && s.id === '11112222-aaaa' && s.title === 'Archived refactor'))
+  assert.ok(list.some((s) => s.engine === 'claude' && s.id === '33334444-bbbb' && s.title === 'Desktop code session'))
+  const shownArch = await showSession('codex', '11112222-aaaa', { home })
+  assert.deepEqual(shownArch.messages.map((m) => m.text), ['Archived refactor', 'Refactored.'])
+  const shownDesk = await showSession('claude', '33334444-bbbb', { home })
+  assert.deepEqual(shownDesk.messages.map((m) => m.text), ['Desktop code session', 'Ready.'])
+
+  // Subagent transcripts nested under a session folder are never listed as top-level sessions.
+  const sub = path.join(home, '.claude', 'projects', '-Users-a-app', 'aaaaaaaa-1111', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(sub, 'agent-99998888.jsonl'), [
+    j({ type: 'user', entrypoint: 'cli', cwd: '/Users/a/app', timestamp: at, message: { role: 'user', content: 'Subagent task' } }),
+    j({ type: 'assistant', cwd: '/Users/a/app', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }),
+  ].join('\n'))
+  const deskSub = path.join(desk, '33334444-bbbb', 'subagents')
+  fs.mkdirSync(deskSub, { recursive: true })
+  fs.writeFileSync(path.join(deskSub, 'agent-77776666.jsonl'), [
+    j({ type: 'user', entrypoint: 'claude-desktop', cwd: '/Users/a/desk', timestamp: at, message: { role: 'user', content: 'Desktop subagent' } }),
+  ].join('\n'))
+  // When the same Codex rollout exists in both active sessions and archived_sessions, active wins and is listed once.
+  fs.writeFileSync(path.join(arch, 'rollout-x-cccccccc-3333.jsonl.zst'), zlib.zstdCompressSync(Buffer.from([
+    j({ type: 'session_meta', timestamp: at, payload: { id: 'cccccccc-3333', cwd: '/Users/a/old', originator: 'codex_cli_rs' } }),
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Old copy' }] } }),
+  ].join('\n'))))
+
+  const after = await listSessions({ home })
+  assert.ok(!after.some((s) => s.id === 'agent-99998888' || s.id === 'agent-77776666'), 'subagent jsonls stay out')
+  const activeCx = after.filter((s) => s.engine === 'codex' && s.id === 'cccccccc-3333')
+  assert.equal(activeCx.length, 1, 'duplicate active+archived rollout is listed once')
+  assert.equal(activeCx[0].title, 'Add rate limits', 'active plain rollout wins over archived copy')
+})
+
+test('Claude Code: an incomplete newer copy does not block importing a listed session', async () => {
+  const home = fakeHome()
+  const id = 'aaaaaaaa-1111'
+  const complete = path.join(home, '.claude', 'projects', '-Users-a-app', id + '.jsonl')
+  const scratch = path.join(home, '.claude', 'projects', '-scratch')
+  fs.mkdirSync(scratch)
+  const incomplete = path.join(scratch, id + '.jsonl')
+  fs.writeFileSync(incomplete, '{"type":"user"')
+  const now = Date.now()
+  fs.utimesSync(complete, new Date(now - 60000), new Date(now - 60000))
+  fs.utimesSync(incomplete, new Date(now), new Date(now))
+  assert.equal((await listSessions({ home, now })).find(s => s.id === id)?.title, 'Login page')
+  assert.equal((await showSession('claude', id, { home }))?.title, 'Login page')
+})
+
+test('a title or message cut at its limit never ends in half an emoji', async () => {
+  const at = new Date().toISOString()
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const codexTitle = (text) => readCodex([
+    j({ type: 'session_meta', timestamp: at, payload: { id: 'cccccccc-3333', cwd: '/x', originator: 'codex_cli_rs' } }),
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text } ] } }),
+  ]).meta.title
+  const claudeTitle = (text) => readClaude([j({ type: 'user', entrypoint: 'cli', cwd: '/x', timestamp: at, message: { role: 'user', content: text } })], 'aaaaaaaa-1111').meta.title
+  for (const title of [codexTitle, claudeTitle]) {
+    // The cut at 120 falls inside the emoji: it is left out whole.
+    assert.equal(title('a'.repeat(119) + '😀 and more'), 'a'.repeat(119) + '…')
+    // An emoji that ends at the limit stays.
+    assert.equal(title('a'.repeat(118) + '😀 and more'), 'a'.repeat(118) + '😀…')
+    // Exactly at the limit: not cut.
+    assert.equal(title('a'.repeat(118) + '😀'), 'a'.repeat(118) + '😀')
+  }
+  // A message cut at 6000 in show.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sessions-'))
+  const proj = path.join(home, '.claude', 'projects', '-x')
+  fs.mkdirSync(proj, { recursive: true })
+  fs.writeFileSync(path.join(proj, 'aaaaaaaa-1111.jsonl'), [
+    j({ type: 'user', entrypoint: 'cli', cwd: '/x', timestamp: at, message: { role: 'user', content: 'x'.repeat(5999) + '🎉 the rest' } }),
+    j({ type: 'assistant', cwd: '/x', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }),
+  ].join('\n'))
+  const s = await showSession('claude', 'aaaaaaaa-1111', { home })
+  assert.equal(s.messages[0].text, 'x'.repeat(5999) + '…')
+  assert.ok(!s.messages.some((m) => lone.test(m.text)) && !lone.test(s.title))
+})
+
+test('Claude Code: background task notes and command output are not the person\'s words; a ! command with its output are left out', () => {
+  const u = (content) => j({ type: 'user', entrypoint: 'cli', cwd: '/x', message: { role: 'user', content } })
+  const r = readClaude([
+    u('<bash-input>git status</bash-input><bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>'),
+    u('Fix the login test'),
+    u('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'),
+    u('<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>'),
+    u('<local-command-stderr>Error: nope</local-command-stderr>'),
+  ], 'aaaaaaaa-1111')
+  assert.deepEqual(r.messages.map((m) => m.text), ['Fix the login test'])
+  assert.equal(r.meta.title, 'Fix the login test')
+})
+
+test('Claude Code: the desktop app\'s reminders in front of a message are cut off and the person\'s words stay; its own notes are left out', () => {
+  const reminder = { type: 'text', text: '<system-reminder>\nLinked sessions now: none.\n</system-reminder>' }
+  const u = (text) => j({ type: 'user', entrypoint: 'claude-desktop', cwd: '/x', message: { role: 'user', content: [reminder, reminder, { type: 'text', text }] } })
+  const r = readClaude([u('Fix the footer'), u('<side-sessions-event>\nDone.\n</side-sessions-event>'), u('<ci-monitor-event>\nCI failed.\n</ci-monitor-event>')], 'x')
+  assert.deepEqual(r?.messages.map((m) => m.text), ['Fix the footer'])
 })

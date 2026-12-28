@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { cardTexts, echoesCard } from './cardecho.ts';
 
 test('the question of the card asked in the same turn, said again, is an echo', () => {
-  const cards = cardTexts({ question: 'What would you like Taskdesk to help you with first?' }, null);
-  assert.equal(echoesCard('What would you like Taskdesk to help you with first?', cards), true);
-  assert.equal(echoesCard('  **What would you like Taskdesk to help you with first?**\n', cards), true);
-  assert.equal(echoesCard('What would you like Taskdesk to help you with first? Pick one on the card.', cards), true);
+  const cards = cardTexts({ question: 'What would you like Dreamshift to help you with first?' }, null);
+  assert.equal(echoesCard('What would you like Dreamshift to help you with first?', cards), true);
+  assert.equal(echoesCard('  **What would you like Dreamshift to help you with first?**\n', cards), true);
+  assert.equal(echoesCard('What would you like Dreamshift to help you with first? Pick one on the card.', cards), true);
 });
 
 test('the question with its context counts too', () => {

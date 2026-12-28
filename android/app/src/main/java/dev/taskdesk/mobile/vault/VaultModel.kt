@@ -12,6 +12,7 @@ import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -72,6 +73,10 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     /** The popup: requests put off with Later, and the last decision for a moment. */
     val later = MutableStateFlow<Set<String>>(emptySet())
     val result = MutableStateFlow<Pair<String, Note>?>(null)
+    /** The decision under way: set the moment the fingerprint, face or screen lock passed (or Deny was tapped), until
+     *  its outcome shows, so the popup says at once that it is being approved (ios ApprovalCenter.working). */
+    val working = MutableStateFlow<Working?>(null)
+    data class Working(val id: String, val denying: Boolean, val sms: Boolean)
     /** A request a task's card or a push asked to bring to the front. */
     val front = MutableStateFlow<String?>(null)
     /** "Link <computer> again" from its notification (the security switch, routes/passwords.ts switch-phone): Your
@@ -127,7 +132,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             p.logins?.let { l ->
                 ItemVaults.add(app, l.person, l.vaults.filter { it.tier == "item" }.map { it.slug } + l.listTokens.orEmpty().keys + l.grants.flatMap { it.itemTokens.orEmpty().keys })
                 // Sealed connector approvals held on this phone: answer any remint ask and drop ended ones.
-                MintHolder.prune(l.grants.filter { it.state == "active" || it.state == "approving" }.map { it.id }.toSet())
+                l.hold?.let { MintHolder.prune(it.toSet()) }
                 l.grants.filter { it.remint == true }.forEach { g -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { MintHolder.remint(g.id, a) } }
             }
             source = server
@@ -201,6 +206,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     }
 
     private fun finish(id: String, n: Note?, retry: Pending? = null) {
+        if (working.value?.id == id) working.value = null
         if (n != null) {
             note.value = n
             failed = retry
@@ -223,17 +229,21 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val a = Api(server)
         val asked = round
         busy.value = item.id
+        val authed = { working.value = Working(item.id, denying = false, sms = item is Pending.Sms) }
         scope.launch {
             try {
                 val n = when (item) {
-                    is Pending.Mac -> Approve.mac(a, item.g, window.value)
-                    is Pending.Login -> Approve.login(a, app, item.g, item.page)
-                    is Pending.Connector -> Approve.connector(a, app, item.g, item.page)
-                    is Pending.Sms -> Approve.sms(a, item.r, SmsCode.clean(code.orEmpty()), typed, sender)
+                    is Pending.Mac -> Approve.mac(a, item.g, window.value, authed)
+                    is Pending.Login -> Approve.login(a, app, item.g, item.page, authed)
+                    is Pending.Connector -> Approve.connector(a, app, item.g, item.page, authed)
+                    is Pending.Sms -> Approve.sms(a, item.r, SmsCode.clean(code.orEmpty()), typed, sender, authed)
                 }
                 if (asked != round || pairing.value != server) return@launch
                 finish(item.id, n, if (n != null && item.canRetry(n)) item else null)
-            } finally { busy.value = null }
+            } finally {
+                busy.value = null
+                if (working.value?.id == item.id) working.value = null
+            }
         }
     }
 
@@ -242,14 +252,18 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         if (server != source || busy.value != null || pending().none { it.id == item.id }) return
         val asked = round
         busy.value = item.id
+        working.value = Working(item.id, denying = true, sms = item is Pending.Sms)
         scope.launch {
             try {
                 val error = Approve.deny(Api(server), item.path)
                 if (asked == round && pairing.value == server) {
                     if (error == null) later.value = later.value + item.id
-                    finish(item.id, error)
+                    finish(item.id, error ?: Note(true, tr("The agent is told."), denied = true))
                 }
-            } finally { busy.value = null }
+            } finally {
+                busy.value = null
+                if (working.value?.id == item.id) working.value = null
+            }
         }
     }
 
@@ -350,6 +364,33 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         }
     }
 
+    /** Settings › Your computer › Keep awake (POST /api/mac/awake): toggles keep awake on a paired computer. */
+    fun setMacAwake(c: MacPage.Paired, on: Boolean) {
+        val a = api ?: return
+        val key = "awake-${c.id}"
+        if (busy.value == key) return
+        val before = mac.value
+        val ready = c.info?.awake?.ready ?: (c.platform != "mac")
+        mac.value = before?.copy(macs = before.macs.map { m -> if (m.id == c.id) m.copy(info = (m.info ?: MacPage.Paired.Info()).copy(awake = MacPage.Paired.Awake(on, ready))) else m })
+        busy.value = key
+        scope.launch {
+            try {
+                val r = json.parseToJsonElement(a.call("/api/mac/awake", "POST", mapOf("on" to on, "mac" to c.id))).jsonObject
+                val aw = r["awake"]?.jsonObject
+                val updated = MacPage.Paired.Awake(
+                    on = aw?.get("on")?.jsonPrimitive?.booleanOrNull ?: on,
+                    ready = aw?.get("ready")?.jsonPrimitive?.booleanOrNull ?: ready,
+                )
+                mac.value = mac.value?.let { cur -> cur.copy(macs = cur.macs.map { m -> if (m.id == c.id) m.copy(info = (m.info ?: MacPage.Paired.Info()).copy(awake = updated)) else m }) }
+            } catch (e: Exception) {
+                mac.value = before
+                note.value = Note(false, e.message ?: tr("Failed."))
+            } finally {
+                if (busy.value == key) busy.value = null
+            }
+        }
+    }
+
     /**
      * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server; the
      * answer says how many move and how many of them were working (the iPhone's Your computer page does the same).
@@ -441,7 +482,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val nonce = Crypto.nonce()
                 val b = json.parseToJsonElement(a.call("/api/vault/mac/pair/begin", "POST", mapOf("commit" to Crypto.pairCommit(key, nonce)), long = true)).jsonObject
                 val macNonce = b["macNonce"]?.jsonPrimitive?.contentOrNull
-                if ((b["ok"] as? JsonPrimitive)?.booleanOrNull != true || macNonce == null) throw IllegalStateException(b["error"]?.jsonPrimitive?.contentOrNull ?: tr("The computer did not answer. Update Taskdesk on the computer."))
+                if ((b["ok"] as? JsonPrimitive)?.booleanOrNull != true || macNonce == null) throw IllegalStateException(b["error"]?.jsonPrimitive?.contentOrNull ?: tr("The computer did not answer. Update Dreamshift on the computer."))
                 val loginsKey = b["loginsKey"]?.jsonPrimitive?.contentOrNull
                 pairedLoginsKey = null
                 val code = Crypto.pairCode(key, loginsKey, nonce, macNonce)
@@ -532,7 +573,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                     signed == null -> Note(true, tr("Stopped here."))
                     else -> {
                         val why = o["error"]?.jsonPrimitive?.contentOrNull ?: tr("no answer")
-                        Note(false, if (ComputerCheck.hasGuard(computerPlatform)) tr("Stopped here, but your computer did not take it ({error}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.", "error" to why) else tr("Stopped here, but your computer did not take it ({error}). Linking this phone again replaces it.", "error" to why))
+                        Note(false, if (ComputerCheck.hasGuard(computerPlatform)) tr("Stopped here, but your computer did not take it ({error}). On the computer: Dreamshift ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.", "error" to why) else tr("Stopped here, but your computer did not take it ({error}). Linking this phone again replaces it.", "error" to why))
                     }
                 }
             } catch (_: Cancelled) {
@@ -614,19 +655,20 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val r = kotlinx.serialization.json.Json.parseToJsonElement(a.call("/api/site-logins/vault", "POST", mapOf("name" to name, "account" to account, "tier" to "free", "manager" to manager, "fields" to fields), long = true)).jsonObject["vault"]?.jsonObject
         val shown = r?.get("name")?.jsonPrimitive?.contentOrNull ?: name
         load()
-        return Note(true, tr("{name} added: {n} logins agents can use.", "name" to shown, "n" to (r?.get("items")?.jsonPrimitive?.intOrNull ?: 0)))
+        val n = r?.get("items")?.jsonPrimitive?.intOrNull ?: 0
+        return Note(true, plural("{name} added: 1 login agents can use.", "{name} added: {n} logins agents can use.", n, "name" to shown))
     }
 
     /** Adds a vault on this phone (no computer paired): the token sealed to this phone's key; for a free vault also a
      *  second, read-only token the server keeps. */
     suspend fun addVault(name: String, token: String, free: Boolean, readOnly: String): Note {
         val a = api ?: throw IllegalStateException(tr("Not paired."))
-        val logins = page.value?.logins ?: throw IllegalStateException(tr("No website logins on this Taskdesk."))
+        val logins = page.value?.logins ?: throw IllegalStateException(tr("No website logins on this Dreamshift."))
         val mine = LoginsKey.existing() ?: throw IllegalStateException(tr("Set up website logins on this phone first."))
         val t = token.trim()
         val slug = Slug.of(name)
         val sealed = Crypto.seal(t, mine, SealPurpose.KEEP, logins.person, slug)
-        // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
+        // Its token stays here for reading and changes: never handed to Dreamshift (the free tier sends a read-only one).
         ItemVaults.add(app, logins.person, listOf(slug))
         val body = mutableMapOf<String, Any?>("name" to name, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())
         if (free) body["token"] = readOnly.trim()
@@ -634,7 +676,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         var text = tr("{name} is added.", "name" to name)
         if (!free) {
             val (n, failed) = Approve.sendList(a, app, logins.person, slug, name, t)
-            text = if (failed == null) tr("{name} is added: {n} logins.", "name" to name, "n" to n) else tr("{name} is added: {n} logins, some not read yet.", "name" to name, "n" to n)
+            // One login says so in the singular, as on the iPhone (WebLogins' AddVaultSheet).
+            text = if (failed == null) plural("{name} is added: 1 login.", "{name} is added: {n} logins.", n, "name" to name)
+            else plural("{name} is added: 1 login, some not read yet.", "{name} is added: {n} logins, some not read yet.", n, "name" to name)
         }
         load()
         return Note(true, text)
@@ -647,8 +691,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         o["signInAddress"]?.jsonPrimitive?.contentOrNull.orEmpty()
     }.getOrDefault("")
 
-    /** Unpair this phone from Taskdesk: every protected secret and key goes (the Mac guard key too). */
-    // Taskdesk's own vaults (vault/Passwords.kt, docs/passwords.md "On the phone")
+    /** Unpair this phone from Dreamshift: every protected secret and key goes (the Mac guard key too). */
+    // Dreamshift's own vaults (vault/Passwords.kt, docs/passwords.md "On the phone")
 
     /** The vaults and their items again (the Passwords pages, and the copy autofill fills from). */
     fun loadPasswords(quiet: Boolean = true) {
@@ -661,7 +705,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         if (busy.value != null) return
         busy.value = "pw:" + v.slug
         scope.launch {
-            try { Passwords.unlock(listOf(v.slug), tr("Open {name}", "name" to v.name), tr("Taskdesk passwords on this phone")) }
+            try { Passwords.unlock(listOf(v.slug), tr("Open {name}", "name" to v.name), tr("Dreamshift passwords on this phone")) }
             catch (_: Cancelled) {}
             catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
@@ -714,7 +758,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             try {
                 val person = Passwords.list.value?.person ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
                 val key = Passwords.key(v.slug) ?: throw IllegalStateException(tr("Open the vault first."))
-                if (to.level != "free" || v.level != "free") Auth.confirm(tr("Move {name} to {vault}", "name" to item.title, "vault" to to.name), tr("Taskdesk passwords on this phone"))
+                if (to.level != "free" || v.level != "free") Auth.confirm(tr("Move {name} to {vault}", "name" to item.title, "vault" to to.name), tr("Dreamshift passwords on this phone"))
                 val plain = item.fields.mapValues { (f, sealed) -> PwKeys.openField(key, v.publicKey, item.id, f, sealed) }
                 val id = PwSave.newId()
                 a.call("/api/vault/passwords/item", "POST", PwEdit.moveBody(to.slug, id, item, plain) { f, p -> PwKeys.sealField(to.publicKey, person, to.slug, id, f, p).toMap() })
@@ -746,7 +790,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val r = json.decodeFromString(PwMoved.serializer(), a.call("/api/passwords/move-many", "POST", body, long = true))
                 runCatching { Passwords.refresh(app, a) }
                 val name = r.vault?.name ?: Passwords.list.value?.vaults?.firstOrNull { it.slug == r.to }?.name ?: r.to
-                note.value = Note(true, tr("Moved {n} items to {name}.", "n" to r.moved, "name" to name))
+                note.value = Note(true, plural("Moved 1 item to {name}.", "Moved {n} items to {name}.", r.moved, "name" to name))
                 done(true)
             } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")); done(false) }
             finally { busy.value = null }
@@ -794,7 +838,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         busy.value = "pwdropvault:" + v.slug
         scope.launch {
             try {
-                Auth.confirm(tr("Delete {name} and every item in it", "name" to v.name), tr("Taskdesk passwords on this phone"))
+                Auth.confirm(tr("Delete {name} and every item in it", "name" to v.name), tr("Dreamshift passwords on this phone"))
                 a.call("/api/passwords/delete-vault", "POST", mapOf("slug" to v.slug))
                 Passwords.lock()
                 runCatching { Passwords.refresh(app, a) }
@@ -828,7 +872,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         busy.value = "pwdrop:" + v.slug
         scope.launch {
             try {
-                Auth.confirm(tr("Delete {name} for good", "name" to item.title.ifEmpty { tr("this item") }), tr("Taskdesk passwords on this phone"))
+                Auth.confirm(tr("Delete {name} for good", "name" to item.title.ifEmpty { tr("this item") }), tr("Dreamshift passwords on this phone"))
                 a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id, "archive" to false))
                 runCatching { Passwords.refresh(app, a) }
                 note.value = Note(true, tr("{name} deleted.", "name" to item.title.ifEmpty { tr("The item") }))
@@ -867,6 +911,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         round++
         source = null
         dismissResult()
+        working.value = null
         front.value = null
         window.value = prefs.getInt("macWindow", 120).takeIf { w -> Signed.windows.any { it.first == w } } ?: 120
     }
@@ -885,5 +930,5 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
 /** What "I'm closing my computer" started, in the words of the iPhone's Your computer page (MacView.swift `closing`). */
 fun closingText(moving: Int, working: Int): String =
     if (moving == 0) tr("No chat runs on your computer: close it whenever you like.")
-    else if (working > 0) (if (moving == 1) tr("Moving 1 chat to the server: working ones finish their step, push and go on there (up to a minute).") else tr("Moving {n} chats to the server: working ones finish their step, push and go on there (up to a minute).", "n" to moving))
-    else if (moving == 1) tr("Moving 1 chat to the server.") else tr("Moving {n} chats to the server.", "n" to moving)
+    else if (working > 0) (plural("Moving 1 chat to the server: the working one finishes its step, pushes and goes on there (up to a minute).", "Moving {n} chats to the server: working ones finish their step, push and go on there (up to a minute).", moving))
+    else plural("Moving 1 chat to the server.", "Moving {n} chats to the server.", moving)

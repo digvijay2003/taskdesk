@@ -11,9 +11,11 @@ export function isUnread(t: Seeable, who: string): boolean {
   if (t.status === 'archived' || t.channel) return false;
   const seen = t.seen?.[who];
   if (seen === -1) return true;
-  const news = t.viewAt ?? t.updatedAt ?? 0;
-  return news > (seen ?? UNREAD_FROM);
+  return newsAt(t) > (seen ?? UNREAD_FROM);
 }
+
+/** When the task's latest news came (what `seen` is compared with). */
+export const newsAt = (t: Seeable): number => t.viewAt ?? t.updatedAt ?? 0;
 
 /** Whether a sidebar row shows bold. The open task's row stays plain while its news shows (opening it reads it), but
  *  one the person marked unread right there (row menu) turns bold at once, or the click would seem to do nothing. */

@@ -1,4 +1,4 @@
-// The subscription plan of this person's own sign-ins, for Taskdesk's Usage page (server/fees.ts): only what the
+// The subscription plan of this person's own sign-ins, for Dreamshift's Usage page (server/fees.ts): only what the
 // provider itself says, never a guess. `taskdesk plans --json` prints { google: { id, name } | null }.
 //
 // Google (Antigravity): the agy CLI keeps its Google sign-in in ~/.gemini/antigravity-cli/antigravity-oauth-token.

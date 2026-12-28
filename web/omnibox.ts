@@ -17,6 +17,10 @@ export function bare(url: string): string {
   return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
 }
 
+/** What was typed without the scheme and "www." someone did type or paste: the addresses are matched without them
+ *  (`bare`). A trailing slash stays: "example.com/" asks for the site's pages. */
+const unprefixed = (q: string) => q.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+
 /** Only real pages count (no blank tabs, settings or data pages). */
 export function remembered(url: string): boolean {
   return /^https?:\/\/[^/]/i.test(url) && url.length <= 2048;
@@ -54,12 +58,12 @@ const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** How well a page fits the input; 0: it does not (every word must be in its address or title). */
 export function score(e: HistEntry, q: string, now: number): number {
-  const ws = words(q);
+  const ws = words(unprefixed(q));
   if (!ws.length) return 0;
   const addr = bare(e.url).toLowerCase();
   const title = e.title.toLowerCase();
   if (!ws.every((w) => addr.includes(w) || title.includes(w))) return 0;
-  const first = q.trim().toLowerCase();
+  const first = unprefixed(q).toLowerCase();
   const host = addr.split('/')[0];
   // The address starts with the input (the inline completion): best; a word of the host or the title: good.
   const fit = addr.startsWith(first) ? 8 : host.split('.').some((p) => p.startsWith(ws[0])) ? 3 : title.split(/\W+/).some((p) => p.startsWith(ws[0])) ? 2 : 1;
@@ -72,7 +76,7 @@ export function score(e: HistEntry, q: string, now: number): number {
  * title and counts.
  */
 export function siteEntries(list: HistEntry[], q: string): HistEntry[] {
-  const typed = q.trim().toLowerCase();
+  const typed = unprefixed(q).toLowerCase();
   if (!typed || /\s/.test(typed) || typed.includes('/')) return [];
   const sites = new Map<string, HistEntry>();
   const ranks = new Map<string, number>();
@@ -101,10 +105,10 @@ export function siteEntries(list: HistEntry[], q: string): HistEntry[] {
 }
 
 /** The history's pages that fit the input, best first. */
-export function matches(list: HistEntry[], q: string, now: number, limit = 8): HistEntry[] {
+export function matches(list: HistEntry[], q: string, now: number, limit = 8, hidden: ReadonlySet<string> = new Set()): HistEntry[] {
   const sites = siteEntries(list, q);
   const roots = new Set(sites.map((e) => bare(e.url)));
-  return [...sites, ...list.filter((e) => !roots.has(bare(e.url)))]
+  return [...sites.filter((e) => !hidden.has(e.url)), ...list.filter((e) => !hidden.has(e.url) && !roots.has(bare(e.url)))]
     .map((e) => ({ e, s: score(e, q, now) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || b.e.last - a.e.last)
@@ -117,8 +121,10 @@ export function matches(list: HistEntry[], q: string, now: number, limit = 8): H
 export function inlineFor(top: HistEntry | undefined, q: string): string {
   const typed = q.trim();
   if (!top || !typed || /\s/.test(typed) || typed !== q) return '';
-  const addr = bare(top.url);
-  if (!addr.toLowerCase().startsWith(typed.toLowerCase()) || addr.length === typed.length) return '';
+  // With "www." or the scheme typed, the page's own address with that part: never one the page does not have.
+  const full = top.url.replace(/\/$/, '');
+  const addr = [bare(top.url), full.replace(/^https?:\/\//i, ''), full].find((a) => a.toLowerCase().startsWith(typed.toLowerCase()));
+  if (!addr || addr.length === typed.length) return '';
   // The typed letters keep their case; the rest comes from the address.
   return typed + addr.slice(typed.length);
 }
@@ -127,19 +133,20 @@ export function inlineFor(top: HistEntry | undefined, q: string): string {
  *  last label has a letter, so this is words to search for, not an address. */
 export function numberLike(q: string): boolean {
   const host = q.trim().split(/[:/?#]/)[0];
-  return /^[\w-]+(\.[\w-]+)+$/.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+  return /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+$/u.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
-/** Does the input look like an address (opens it) rather than words to search for? */
+/** Does the input look like an address (opens it) rather than words to search for? A host may have letters of any script
+ *  (müller.de, пример.рф), as in a browser. */
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
   if (!s || /\s/.test(s) || numberLike(s)) return false;
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?/.test(s);
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s) || /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?(\/|$|\?|#)/u.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$|\?|#)/.test(s);
 }
 
 /**
  * The rows under the address bar: what was typed (open it, or search for it) first, then open tabs that fit, then
- * history. An address already shown as a tab is not shown again as history.
+ * history in the order its provider returned it. An address already shown as a tab is not shown again as history.
  */
 export function suggestions(q: string, hist: HistEntry[], tabs: { id: string; url: string; title: string }[], now: number, limit = 8): Suggestion[] {
   const s = q.trim();
@@ -151,7 +158,8 @@ export function suggestions(q: string, hist: HistEntry[], tabs: { id: string; ur
     seen.add(t.url.split('#')[0]);
     rows.push({ kind: 'tab', url: t.url, title: t.title, tab: t.id });
   }
-  for (const e of matches(hist, s, now, limit)) {
+  for (const e of hist) {
+    if (!score(e, s, now)) continue;
     if (seen.has(e.url) || rows.length >= limit) continue;
     seen.add(e.url);
     rows.push({ kind: 'history', url: e.url, title: e.title });

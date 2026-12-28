@@ -1,6 +1,6 @@
 // A real service for tests (server/index.ts in a child process): its own data folder with Ann (admin) and Bob in
 // people.json, a few tasks, a fake sudo and run-as wrapper, the unix socket of the network node's serve, the admin socket and
-// the TCP port. Used by authz.test.ts and isolation.test.ts. Imports nothing of Taskdesk: the service runs in its own
+// the TCP port. Used by authz.test.ts and isolation.test.ts. Imports nothing of Dreamshift: the service runs in its own
 // process with its own TASKDESK_DATA.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -53,8 +53,9 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Starts server/index.ts with its own data folder. `prepare` may add files to it before the service starts. */
-export async function startService(name: string, multiplayer: boolean, extraEnv: Record<string, string> = {}, prepare?: (td: string, peopleHome: string) => void) {
+/** Starts server/index.ts with its own data folder. `prepare` may add files to it before the service starts. `entry`: a
+ *  script that imports server/index.ts itself (a test that also drives the service's store from inside it). */
+export async function startService(name: string, multiplayer: boolean, extraEnv: Record<string, string> = {}, prepare?: (td: string, peopleHome: string) => void, entry = 'server/index.ts') {
   if (!sockDir) sockDir = fs.mkdtempSync(path.join('/tmp', 'td-az-'));
   const dir = tempDir(`td-az-${name}-`);
   const home = path.join(dir, 'home');
@@ -73,6 +74,16 @@ export async function startService(name: string, multiplayer: boolean, extraEnv:
   // No keep-awake (it would change this machine's sleep setting) and a fixed name.
   fs.writeFileSync(path.join(td, 'settings.json'), JSON.stringify({ name: 'Alex', keepAwake: false, onboardedAt: 1 }));
   prepare?.(td, peopleHome);
+  // Multiplayer reads each person's settings instead of the server's. Keep any settings seeded by prepare.
+  if (multiplayer) {
+    for (const { id } of PEOPLE.people) {
+      const dir = path.join(td, 'people', id);
+      const file = path.join(dir, 'settings.json');
+      const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ...settings, keepAwake: false }));
+    }
+  }
   // A fake sudo and run-as wrapper: each call is logged; git (mode git) answers like `git status --porcelain=v2 --branch`.
   const runasLog = path.join(dir, 'runas.log');
   fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
@@ -84,7 +95,7 @@ export async function startService(name: string, multiplayer: boolean, extraEnv:
   const port = await freePort();
   const sock = path.join(sockDir, `${name}.sock`);
   const admin = path.join(sockDir, `${name}-admin.sock`);
-  const child = spawn(process.execPath, ['server/index.ts'], {
+  const child = spawn(process.execPath, [entry], {
     cwd: ROOT,
     env: {
       PATH: process.env.PATH, HOME: home, TASKDESK_DATA: td, TASKDESK_PORT: String(port), TASKDESK_SOCKET: sock, TASKDESK_ADMIN_SOCKET: admin,

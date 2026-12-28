@@ -1269,7 +1269,7 @@
    ]
   },
   {
-   "name": "a status line of Taskdesk (a usage limit) an hour later does not count",
+   "name": "a status line of Dreamshift (a usage limit) an hour later does not count",
    "mode": "fold",
    "rows": [
     {
@@ -2253,7 +2253,7 @@
    ]
   },
   {
-   "name": "a status warning on the way never folds; a retry Taskdesk makes by itself and a plain note fold",
+   "name": "a status warning on the way never folds; a retry Dreamshift makes by itself and a plain note fold",
    "mode": "fold",
    "rows": [
     {

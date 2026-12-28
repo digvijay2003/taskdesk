@@ -1,5 +1,5 @@
-// Apple's built-in speech to text on the Mac the desktop app runs on, also when Taskdesk itself runs on a server
-// (Settings › Voice › "On this Mac: Apple Speech"). The audio stays on this Mac; only the text goes to Taskdesk (its
+// Apple's built-in speech to text on the Mac the desktop app runs on, also when Dreamshift itself runs on a server
+// (Settings › Voice › "On this Mac: Apple Speech"). The audio stays on this Mac; only the text goes to Dreamshift (its
 // dictionary, filler words and clean-up, POST /api/dictate/cleanup with `finish`). The same Swift helper as the Mac's
 // own service uses (native/applespeech.swift, server/speech/apple.ts): in the app's bundle
 // (Resources/service/bin/taskdesk-applespeech) or built by install.sh (~/.taskdesk/bin/taskdesk-applespeech). macOS 26.
@@ -14,7 +14,7 @@ const TRANSCRIBE_TIMEOUT = 2 * 60_000;
 
 /** Where the helper may be, the app's own first. */
 function candidates({ resourcesPath = process.resourcesPath, home = os.homedir(), env = process.env } = {}) {
-  return [env.TASKDESK_APPLE_SPEECH_BIN, resourcesPath && path.join(resourcesPath, 'service', 'bin', 'taskdesk-applespeech'), path.join(home, '.taskdesk', 'bin', 'taskdesk-applespeech')].filter(Boolean);
+  return [env.TASKDESK_APPLE_SPEECH_BIN, resourcesPath && path.join(resourcesPath, 'service', 'bin', 'taskdesk-applespeech'), path.join(require('./dreamshift-paths.cjs').homeDataDir(home), 'bin', 'taskdesk-applespeech')].filter(Boolean);
 }
 
 /** Why Apple's speech to text cannot run on this computer, or null when it can. */
@@ -216,6 +216,7 @@ function create(o = {}) {
     let streamOk = false;
     let pcmChunks = [];
     let pcmBytes = 0;
+    let totalPcmBytes = 0;
     let lastFallbackBytes = 0;
     let fallbackBusy = false;
     let fallbackTimer = null;
@@ -232,9 +233,9 @@ function create(o = {}) {
     });
 
     const runFallback = () => {
-      if (stopped || fallbackBusy || pcmBytes <= lastFallbackBytes || pcmBytes < 16000) return;
+      if (stopped || fallbackBusy || totalPcmBytes <= lastFallbackBytes || pcmBytes < 16000) return;
       fallbackBusy = true;
-      lastFallbackBytes = pcmBytes;
+      lastFallbackBytes = totalPcmBytes;
       const wav = pcmToWav(Buffer.concat(pcmChunks));
       const p = transcribe(wav, wanted, detect)
         .then((r) => {
@@ -249,8 +250,9 @@ function create(o = {}) {
       fallbackInFlight = p;
     };
 
+    child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
-      outBuf += String(chunk);
+      outBuf += chunk;
       let nl;
       while ((nl = outBuf.indexOf('\n')) >= 0) {
         const line = outBuf.slice(0, nl).trim();
@@ -263,6 +265,7 @@ function create(o = {}) {
               streamOk = true;
               pcmChunks = [];
               pcmBytes = 0;
+              totalPcmBytes = 0;
             }
             if (!stopped) onText(v.live);
           }
@@ -285,6 +288,7 @@ function create(o = {}) {
         if (!streamOk) {
           pcmChunks.push(b);
           pcmBytes += b.length;
+          totalPcmBytes += b.length;
           while (pcmBytes > LIVE_MAX_BYTES && pcmChunks.length > 1) {
             pcmBytes -= pcmChunks.shift().length;
           }
@@ -304,6 +308,7 @@ function create(o = {}) {
         }
         pcmChunks = [];
         pcmBytes = 0;
+        totalPcmBytes = 0;
         try {
           child.stdin.end();
         } catch {}

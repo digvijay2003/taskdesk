@@ -7,7 +7,8 @@
 .side-row:not(.sel):hover, .side-row:not(.sel):focus-visible, .side-row-wrap:hover > .side-row:not(.sel) { background: var(--sidebar-hover); }
 .side-row:focus, .side-row:focus-visible { outline: none; }
 .side-row:focus-visible { box-shadow: var(--focus-ring); }
-.side-row.sel { background: var(--sidebar-sel); font-weight: 500; }
+.side-row.sel { background: var(--sidebar-sel); box-shadow: var(--shadow-sel); font-weight: 500; }
+.side-row.sel:focus-visible { box-shadow: var(--shadow-sel), var(--focus-ring); }
 .side-row-icon { flex: none; width: 16px; height: 16px; display: inline-grid; place-items: center; color: var(--ink-muted); }
 .side-row-icon svg { display: block; }
 .side-row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

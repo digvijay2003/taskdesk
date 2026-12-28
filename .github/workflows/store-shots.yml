@@ -51,7 +51,7 @@ jobs:
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"
           "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
-          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
+          xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
       # The simulator app of the Duo lane, for shots on a Mac with a screen: the cloud Mac cannot open the Duo (Device
       # Hub needs a window, the runner has no display), scripts/duo-poses.sh and the store lane can there.
@@ -59,7 +59,7 @@ jobs:
         if: matrix.device == 'iPhone Duo'
         with:
           name: duo-simulator-app
-          path: ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app
+          path: ios/build/Build/Products/Debug-iphonesimulator/Dreamshift.app
           retention-days: 7
       - name: iPhone Duo simulator
         if: matrix.device == 'iPhone Duo'

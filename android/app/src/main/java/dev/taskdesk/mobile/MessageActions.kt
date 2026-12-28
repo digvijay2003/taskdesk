@@ -69,15 +69,20 @@ object Cites {
     fun normText(s: String): String =
         s.replace(REPLY_HEAD, "").replace(STRIP_MARKS, "").replace(SPACES, " ").trim().lowercase()
 
-    /** The newest person message before `before` whose normalised text contains the quote's first words (web/cite.ts citedEvent). */
+    /** The newest person message before `before` whose normalised text contains the whole quote, else its first words
+     *  (web/cite.ts citedEvent). Two messages can share their first 60 characters, and the newest of them is not always
+     *  the one the agent quoted; the short key stays as the fallback for an edited message. */
     fun citedEvent(events: List<ChatEvent>, quote: Quote, before: Int = events.size): ChatEvent? {
-        val key = normText(quote.excerpt.replace(TRAILING_ELLIPSIS, "")).take(60)
+        val full = normText(quote.excerpt.replace(TRAILING_ELLIPSIS, ""))
+        val key = full.take(60)
         if (key.length < 3) return null
         val limit = minOf(before, events.size)
-        for (i in limit - 1 downTo 0) {
-            val e = events[i]
-            if (e.kind == "user" && e.hidden == null && (e.by == null || e.by == "person" || e.by == "coordinator") && normText(e.text.orEmpty()).contains(key)) {
-                return e
+        for (needle in if (full.length > key.length) listOf(full, key) else listOf(key)) {
+            for (i in limit - 1 downTo 0) {
+                val e = events[i]
+                if (e.kind == "user" && e.hidden == null && (e.by == null || e.by == "person" || e.by == "coordinator") && normText(e.text.orEmpty()).contains(needle)) {
+                    return e
+                }
             }
         }
         return null
@@ -136,8 +141,12 @@ object MessageSpeech {
 object ChatLinks {
     data class Item(val label: String, val url: String, val host: String)
 
-    private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://[^\s)<>"'`]+)""")
-    private val TRAILING_PUNCT = Regex("""[.,;:]+$""")
+    // A bracket is part of an address only in pairs, as in the chat: ".../wiki/Mercury_(planet)" is one link, and the ")" of
+    // "(see https://example.com/a)" is text (web/panellinks.ts URL_RE). A bare one also ends at the punctuation of every
+    // other script, while letters and symbols stay in it (web/urlfind.ts urlChar).
+    private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\((?:(?![\s\p{Z}\uFEFF()<>"'`\]])(?:[!-~]|\P{P}))*\)|(?:(?![\s\p{Z}\uFEFF)<>"'`\]])(?:[!-~]|\P{P})))+)""")
+    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
+    private val TRAILING_PUNCT = Regex("""[.,;:!?*_~]+$""")
     private val SCHEME = Regex("""^https?://""")
 
     fun extract(events: List<ChatEvent>): List<Item> {
@@ -173,9 +182,9 @@ object ChatLinks {
     }
 }
 
-/** Restores a queued message back into the reply box (its text and quote). */
+/** Restores a message back into the reply box: its text, its quote and its file list (as it stands in the message, or ""). */
 object QueuedEdit {
-    data class Restored(val text: String, val quote: Quote?, val sourceId: String)
+    data class Restored(val text: String, val quote: Quote?, val sourceId: String, val files: String)
 
     fun restore(raw: String, events: List<ChatEvent>, eventId: String): Restored {
         val (whole, _) = Attachments.split(raw)
@@ -185,7 +194,8 @@ object QueuedEdit {
         val srcId = quote?.let { q ->
             Quotes.sourceOf(events.filter { it.kind == "user" || it.kind == "assistant" }, q, eventId)?.id
         }.orEmpty()
-        return Restored(text = body, quote = quote, sourceId = srcId)
+        val at = raw.indexOf(Attachments.MARKER)
+        return Restored(text = body, quote = quote, sourceId = srcId, files = if (at < 0) "" else "\n\n" + raw.substring(at))
     }
 }
 

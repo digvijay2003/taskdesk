@@ -14,8 +14,11 @@
     "**/*.woff2"
   ],
   "allow": [
+    "conduct@dreamshift.dev",
     "conduct@taskdesk.dev",
+    "security@dreamshift.dev",
     "security@taskdesk.dev",
+    "support@dreamshift.dev",
     "support@taskdesk.dev",
     "noreply@anthropic.com",
     "/^100\\.64\\.0\\.\\d{1,3}$/",

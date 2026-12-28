@@ -102,7 +102,7 @@ async function cheapModelOf(p: Provider, tiers: Tiers, cheapOpen: () => string):
 }
 
 /** Automatic (no pick): the models the clean-up tries in turn, at most `max`. First the main provider's cheap model
- *  (`mainCleanupModel`), then the cheap model of each other provider the person lets Taskdesk switch to automatically
+ *  (`mainCleanupModel`), then the cheap model of each other provider the person lets Dreamshift switch to automatically
  *  (`subscriptionsFor`: switch mode `auto`, subscriptions by default; Settings › AI providers order), ready ones only.
  *  So a Claude that is out of quota hands the clean-up to Codex or Antigravity, as it hands over chats; a provider
  *  paid per use with its default ask-first mode (OpenRouter, an API key) only when it is the main provider or the

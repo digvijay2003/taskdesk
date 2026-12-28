@@ -19,7 +19,7 @@ const BUILD = process.argv[2] || process.env.BUILD;
 const BUNDLE = process.env.ASC_BUNDLE_ID;
 const GROUP = process.env.ASC_PUBLIC_GROUP || 'Public Beta';
 const WAIT_MIN = Number(process.env.ASC_WAIT_MIN || 40);
-const DEFAULT_TEST = 'No Taskdesk yet? Tap Try the demo on the first screen. With your own Taskdesk: press Shift+I there and scan the code. Tell us what is broken or confusing.';
+const DEFAULT_TEST = 'No Dreamshift yet? Tap Try the demo on the first screen. With your own Dreamshift: press Shift+I there and scan the code. Tell us what is broken or confusing.';
 if (!ASC_KEY_ID || !ASC_ISSUER_ID || !ASC_KEY_FILE || !BUNDLE || !BUILD) { console.error('ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE, ASC_BUNDLE_ID and BUILD are needed.'); process.exit(1); }
 
 const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');

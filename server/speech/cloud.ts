@@ -3,11 +3,16 @@
 // self-hosted faster-whisper/speaches, LocalAI, vLLM with an open model). The key is the person's own, in the key store
 // under the name below (the server's TASKDESK_SECRET_<NAME> works too); never sent back to an app.
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import { blocked, safeLookup } from '../mailimg.ts';
 import { readKeyFor } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
 import { internalAddress } from '../netaddr.ts';
 import type { Cloud, CloudProvider } from './prefs.ts';
 import { openaiUrl } from './openaibase.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 export const KEY_NAMES: Record<CloudProvider, string> = {
   openai: 'OPENAI_API_KEY',
@@ -60,11 +65,14 @@ export function cloudReady(c: Cloud | null, person: string | null | undefined): 
 }
 
 /** A custom endpoint's transcription address from what the person typed: the base (with or without /v1) or the
- *  whole path. Pure. */
+ *  whole path, which is used as typed. A base gets /v1 only when its path has no version yet (DeepInfra's base is
+ *  `…/v1/openai`); a query (`?api-version=…`) stays at the end. Pure. */
 export function customUrl(typed: string): string {
-  let base = typed.trim().replace(/\/+$/, '').replace(/\/audio\/transcriptions$/, '');
-  if (!/\/v1$/.test(base)) base += '/v1';
-  return `${base}/audio/transcriptions`;
+  const [, path = '', query = ''] = /^([^?#]*)(\?[^#]*)?/.exec(typed.trim()) ?? [];
+  const base = path.replace(/\/+$/, '');
+  if (/\/audio\/transcriptions$/.test(base)) return base + query;
+  const versioned = /\/v\d+(?:beta\d*)?(?:\/|$)/i.test(base.replace(/^[a-z]+:\/\/[^/]*/i, ''));
+  return `${base}${versioned ? '' : '/v1'}/audio/transcriptions${query}`;
 }
 
 /** The request for one provider. Pure (tested): the form fields each API takes, the person's words as key terms. */
@@ -104,7 +112,7 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
       form.set('format', 'true');
     }
     for (const t of terms) form.append('keyterm', t);
-    // xAI has its own filler-word and silence handling: it follows the person's switches (Taskdesk does both itself too).
+    // xAI has its own filler-word and silence handling: it follows the person's switches (Dreamshift does both itself too).
     form.set('filler_words', String(opts.removeFillers === false));
     if (opts.filterSilence === false) form.set('vad_threshold', '0');
   } else {
@@ -122,13 +130,47 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
 }
 
 /** On a shared server a custom address must not be the server itself or a network behind it (its services, the
- *  Taskdesk network, the cloud's metadata): the request would come from the service. A person's own computer may use one. */
+ *  Dreamshift network, the cloud's metadata): the request would come from the service. A person's own computer may use one. */
 export async function checkCustomHost(url: string, shared = isMultiplayer(), lookup = (h: string) => dns.lookup(h, { all: true })): Promise<void> {
   if (!shared) return;
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  // An address written as such gets no lookup at connection time (pinnedFetch): the stricter rule of mailimg.ts here.
+  if (net.isIP(host) && blocked(host)) throw new Error('Custom endpoint: on a shared server it must be a public address.');
   const all = await lookup(host).catch(() => []);
   if (!all.length) throw new Error(`Custom endpoint: ${host} was not found.`);
   if (all.some((a) => internalAddress(a.address))) throw new Error('Custom endpoint: on a shared server it must be a public address.');
+}
+
+/** A custom address on a shared server: the connection goes to the address its own DNS lookup gave, checked there
+ *  (mailimg.ts safeLookup), so a second answer cannot send it inside after checkCustomHost (no DNS rebinding).
+ *  No redirect is followed, as with fetch's redirect "error". */
+export async function pinnedFetch(url: string, init: RequestInit, signal: AbortSignal, lookup: net.LookupFunction = safeLookup): Promise<Response> {
+  const req = new Request(url, init);
+  const body = Buffer.from(await req.arrayBuffer());
+  const u = new URL(url);
+  const headers = { ...Object.fromEntries(req.headers), 'content-length': String(body.length) };
+  return new Promise((resolve, reject) => {
+    const out = (u.protocol === 'https:' ? https : http).request(u, { method: req.method, headers, lookup, agent: false, signal }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status < 200 || status > 599 || (status >= 300 && status < 400)) {
+        res.destroy();
+        return reject(new Error(status >= 300 && status < 400 ? 'Custom endpoint: it answered with a redirect.' : `Custom endpoint: it answered ${status}.`));
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => resolve(new Response([204, 205].includes(status) ? null : Buffer.concat(chunks), { status })));
+    });
+    out.on('error', reject);
+    out.end(body);
+  });
+}
+
+/** fetch, or pinnedFetch for a custom address on a shared server. */
+function speechFetch(url: string, init: RequestInit, custom: boolean, signal: AbortSignal): Promise<Response> {
+  if (custom && isMultiplayer()) return pinnedFetch(url, init, signal);
+  // A custom address follows no redirect (it could lead to an internal one).
+  return fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal });
 }
 
 /** Transcribes a WAV with the person's cloud choice. */
@@ -138,9 +180,10 @@ export async function cloudTranscribe(c: Cloud, person: string | null | undefine
   const { url, init } = cloudRequest(c, key, wav, language, words, opts);
   const custom = c.provider === 'custom';
   if (custom) await checkCustomHost(url);
-  // A custom address follows no redirect (it could lead to an internal one) and its answer stays out of the error.
-  const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: opts.signal ? AbortSignal.any([AbortSignal.timeout(90_000), opts.signal]) : AbortSignal.timeout(90_000) });
-  if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}${custom ? '' : `: ${(await res.text()).slice(0, 200)}`}`);
+  // A custom address's answer stays out of the error.
+  const res = await speechFetch(url, init, custom, opts.signal ? AbortSignal.any([AbortSignal.timeout(90_000), opts.signal]) : AbortSignal.timeout(90_000));
+  // clip, not slice: the provider's words never end in half an emoji.
+  if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}${custom ? '' : `: ${clip(await res.text(), 200)}`}`);
   return cloudText(c.provider, await res.json()).replace(/\s+/g, ' ').trim();
 }
 
@@ -201,7 +244,7 @@ export async function checkCloudKey(c: Cloud, key: string): Promise<KeyCheck> {
   const custom = c.provider === 'custom';
   try {
     if (custom) await checkCustomHost(url);
-    const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: AbortSignal.timeout(20_000) });
+    const res = await speechFetch(url, init, custom, AbortSignal.timeout(20_000));
     return keyCheckOf(c.provider, res.status, custom ? '' : (await res.text()).slice(0, 500));
   } catch (e) {
     return { ok: false, reason: 'unreachable', message: custom ? (e as Error).message : `${CLOUD_LABELS[c.provider]} did not answer. Try again in a moment.` };

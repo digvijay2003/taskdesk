@@ -1,7 +1,7 @@
 # "Update now" from the app: the service (unprivileged) leaves @DATA@/update/now (server/serverupdate.ts) and this
 # starts deploy/taskdesk-update.service at once, which removes the file. Installed by scripts/install-server.sh.
 [Unit]
-Description=Taskdesk update asked for in the app
+Description=Dreamshift update asked for in the app
 
 [Path]
 PathExists=@DATA@/update/now

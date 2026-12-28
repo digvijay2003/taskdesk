@@ -25,6 +25,7 @@ const flow = await import('./loginflow.ts');
 const cf = await import('./cardfill.ts');
 const macEnd = await import('./loginsmac.ts');
 const { chromeBin, withChrome } = await import('./testchrome.ts');
+const { until } = await import('./testuntil.ts');
 
 const keep = setInterval(() => {}, 1000);
 after(() => clearInterval(keep));
@@ -232,8 +233,8 @@ test('submit only when asked and approved; a deny is final; the approval page na
   const g = sl.loginGrantsOf('alice')[0];
   assert.equal(g.submit, true);
   const t = macEnd.askText({ id: g.id, rev: 1, person: 'alice', taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: [{ title: g.items[0].title, host: 'portal.example.com', vault: VAULT }], minutes: g.minutes, sealed: {}, vaultNames: { [SLUG]: VAULT }, kind: 'card', amount: '$20', submit: true });
-  assert.equal(t.title, 'Taskdesk: pay $20 on example.com?');
-  assert.match(t.info, /One payment, Taskdesk presses pay/);
+  assert.equal(t.title, 'Dreamshift: pay $20 on example.com?');
+  assert.match(t.info, /One payment, Dreamshift presses pay/);
   await phoneApprove(g.id);
   const r = await p;
   assert.match(r.text, /pay button was pressed/);
@@ -286,7 +287,7 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   assert.match(flow.cardList(ctx).text, /no expiry date in the password manager \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Gültigkeitsdatum (Unsupported): empty' }] });
   assert.match(flow.cardList(ctx).text, /fields that could hold it: Gültigkeitsdatum \(Unsupported\): empty\)/);
-  assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Taskdesk reads it itself');
+  assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Dreamshift reads it itself');
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Notes (Text): 4242' }] });
   assert.equal(sl.vaultsOf('alice')[0].cards?.[0].expHint, undefined);
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
@@ -399,7 +400,7 @@ test('a payment form with its fields in a cross-origin iframe: filled, masked, s
       assert.equal(r.submitted, false);
       assert.equal(r.error, undefined, JSON.stringify(r.missing));
       assert.ok(!JSON.stringify(r).includes(NUMBER) && !JSON.stringify(r).includes(`"${CVC}"`));
-      // What the page has now (read by Taskdesk itself, inside the iframe's own target).
+      // What the page has now (read by Dreamshift itself, inside the iframe's own target).
       const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
       const iframe = (targetInfos as { targetId: string; type: string; url: string; parentId?: string }[]).find((t) => t.type === 'iframe' && t.parentId === tab)!;
       assert.ok(iframe, 'the card fields are in an out-of-process iframe');
@@ -505,4 +506,119 @@ test('no expiry in the item: number and code only, the form says so; a billing a
       // Chrome's helpers may still write for a moment
     }
   }
+});
+
+test("Stripe's Payment Element and Address Element in two iframes: each field gets only its own value, a filled name is replaced", { skip: !chromeBin && 'needs Chrome' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardstripe2-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
+  // Shaped like a billing page with Stripe's Payment Element (card tab) and a separate Address Element: each its own
+  // iframe on js.stripe.com, the fields with Stripe's ids, names and autocomplete tokens.
+  const top = (port: number) => `<!doctype html><title>Billing</title>
+    <form onsubmit="event.preventDefault()">
+      <iframe src="https://js.stripe.com:${port}/v3/elements-inner-payment-test.html" style="width:400px;height:220px" name="__privateStripeFrame1"></iframe>
+      <iframe src="https://js.stripe.com:${port}/v3/elements-inner-address-test.html" style="width:400px;height:420px" name="__privateStripeFrame2"></iframe>
+      <button type="submit">Add payment method</button>
+    </form>`;
+  const payment = `<!doctype html><title>payment</title>
+    <label for="Field-numberInput">Card number</label><input id="Field-numberInput" name="number" autocomplete="billing cc-number" inputmode="numeric" placeholder="1234 1234 1234 1234">
+    <label for="Field-expiryInput">Expiration date</label><input id="Field-expiryInput" name="expiry" autocomplete="billing cc-exp" placeholder="MM / YY">
+    <label for="Field-cvcInput">Security code</label><input id="Field-cvcInput" name="cvc" autocomplete="billing cc-csc" placeholder="CVC">`;
+  // The name field of a controlled input: script-set values are thrown away, and on focus the caret goes to the start
+  // (a re-render), so text typed without replacing lands in front of the old value.
+  const address = `<!doctype html><title>address</title>
+    <label for="Field-nameInput">Full name</label><input id="Field-nameInput" name="name" autocomplete="billing name" value="Example Company GmbH">
+    <label for="Field-countryInput">Country or region</label><select id="Field-countryInput" name="country" autocomplete="billing country"><option value="US">United States</option><option value="DE">Germany</option></select>
+    <label for="Field-addressLine1Input">Address line 1</label><input id="Field-addressLine1Input" name="addressLine1" autocomplete="billing address-line1" placeholder="Street address">
+    <label for="Field-addressLine2Input">Address line 2</label><input id="Field-addressLine2Input" name="addressLine2" autocomplete="billing address-line2" placeholder="Apt., suite, unit number, etc. (optional)">
+    <label for="Field-localityInput">City</label><input id="Field-localityInput" name="locality" autocomplete="billing address-level2">
+    <label for="Field-postalCodeInput">Postal code</label><input id="Field-postalCodeInput" name="postalCode" autocomplete="billing postal-code">
+    <label for="Field-administrativeAreaInput">State</label><input id="Field-administrativeAreaInput" name="administrativeArea" autocomplete="billing address-level1">
+    <label for="Field-phoneNumberInput">Phone number</label><input id="Field-phoneNumberInput" name="phone" autocomplete="billing tel" placeholder="(201) 555-0123">
+    <script>
+      const n = document.getElementById('Field-nameInput');
+      let last = n.value;
+      n.addEventListener('input', (e) => { if (!e.isTrusted) n.value = last; else last = n.value; });
+      n.addEventListener('focus', () => setTimeout(() => n.setSelectionRange(0, 0), 0));
+    </script>`;
+  const srv = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
+    const port = (srv.address() as { port: number }).port;
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(req.headers.host?.split(':')[0] !== 'js.stripe.com' ? top(port) : req.url?.includes('address') ? address : payment);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    await withChrome(['--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP cloud.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1'], async ({ cdp }) => {
+      const { targetId: tab } = await cdp.call<{ targetId: string }>('Target.createTarget', { url: `https://cloud.example.com:${port}/billing` });
+      const frameOf = async (part: string) => {
+        const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string; parentId?: string }[] }>('Target.getTargets');
+        return targetInfos.find((t) => t.type === 'iframe' && t.parentId === tab && t.url.includes(part));
+      };
+      const read = async (targetId: string, expr: string) => {
+        const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+        try {
+          return (await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: expr, returnByValue: true }, sessionId)).result.value;
+        } finally {
+          await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+        }
+      };
+      const ready = `String(document.readyState === 'complete' && document.querySelectorAll('input').length > 0)`;
+      let pay: Awaited<ReturnType<typeof frameOf>>;
+      let addr: Awaited<ReturnType<typeof frameOf>>;
+      await until('both Stripe iframes loaded', async () => {
+        pay = await frameOf('inner-payment');
+        addr = await frameOf('inner-address');
+        return !!pay && !!addr && (await read(pay.targetId, ready).catch(() => '')) === 'true' && (await read(addr.targetId, ready).catch(() => '')) === 'true';
+      }, 15_000);
+      const values = { number: NUMBER, cvc: CVC, expMonth: '12', expYear: '2027', name: 'Ann Example', address: 'Example Street 1', city: 'Berlin', zip: '10115', country: 'de' };
+      // Another tab in front: the form's tab has no focus (as on a busy machine), and the name still gets typed.
+      await cdp.call('Target.createTarget', { url: 'about:blank' });
+      const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: false });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      const nameNow = await read(addr!.targetId, `document.getElementById('Field-nameInput').value.length + ' chars'`);
+      assert.deepEqual(new Set(r.filled), new Set(['number', 'exp', 'cvc', 'name', 'country', 'address', 'city', 'zip']), `${JSON.stringify(r)} name field: ${nameNow}`);
+      assert.equal(r.error, undefined, JSON.stringify(r));
+      assert.equal(r.unfilled, undefined, JSON.stringify(r));
+      const cardSide = JSON.parse(await read(pay!.targetId, `JSON.stringify([...document.querySelectorAll('input')].map((e) => e.value))`));
+      assert.deepEqual(cardSide, [NUMBER, '12 / 27', CVC]);
+      const addrSide = JSON.parse(await read(addr!.targetId, `JSON.stringify(Object.fromEntries([...document.querySelectorAll('input, select')].map((e) => [e.name, e.value + (getComputedStyle(e).webkitTextSecurity === 'disc' ? ' (dots)' : '')])))`));
+      assert.deepEqual(addrSide, { name: 'Ann Example', country: 'DE', addressLine1: 'Example Street 1', addressLine2: '', locality: 'Berlin', postalCode: '10115', administrativeArea: '', phone: '' }, 'the address values only, the name replaced, not appended');
+      const all = JSON.stringify(addrSide);
+      assert.ok(!all.includes('4242') && !hasCvc(all), 'only address values in the address iframe');
+    });
+  } finally {
+    srv.close();
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // Chrome's helpers may still write for a moment
+    }
+  }
+});
+
+test('1Password login and card titles, card holder and address fields cut at their limit keep whole characters', () => {
+  const title = `${'t'.repeat(119)}\u{1F600}tail`;
+  const long = (c: string) => `${c.repeat(199)}\u{1F600}tail`;
+  const login = op.parseList(JSON.stringify([{ id: 'l1', title, category: 'LOGIN', urls: [{ href: 'https://example.com' }] }]));
+  assert.equal(login[0].title, 't'.repeat(119));
+  const item = op.parseItem(JSON.stringify({ id: 'l1', title, urls: [{ href: 'https://example.com' }], fields: [] }));
+  assert.equal(item.meta?.title, 't'.repeat(119));
+  const cards = op.parseCardList(JSON.stringify([{ id: 'c1', title, category: 'CREDIT_CARD', additional_information: '4242' }]));
+  assert.equal(cards[0].title, 't'.repeat(119));
+  const card = op.parseCard(JSON.stringify({
+    id: 'c1',
+    title,
+    category: 'CREDIT_CARD',
+    fields: [
+      { id: 'ccnum', type: 'CREDIT_CARD_NUMBER', label: 'number', value: NUMBER },
+      { id: 'cardholder', type: 'STRING', label: 'cardholder name', value: title },
+      { id: 'addr', type: 'ADDRESS', label: 'address', value: { zip: long('z'), street: long('a'), city: long('c'), country: long('o') } },
+    ],
+  }));
+  assert.equal(card.meta?.title, 't'.repeat(119));
+  assert.equal(card.secrets?.name, 't'.repeat(119));
+  assert.equal(card.secrets?.zip, 'z'.repeat(199));
+  assert.equal(card.secrets?.address, 'a'.repeat(199));
+  assert.equal(card.secrets?.city, 'c'.repeat(199));
+  assert.equal(card.secrets?.country, 'o'.repeat(199));
 });

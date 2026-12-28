@@ -13,6 +13,7 @@ import { readTextSafe } from './safefile.ts';
 import { fileURLToPath } from 'node:url';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
+import { clip } from '../web/imagerefs.ts';
 import { HOOK_MAX, heavyGitHook as gitHook, isHeavy } from '../kit/lib/heavymatch.mjs';
 
 export const HEAVY_DIR = process.env.TASKDESK_HEAVY_DIR || '/run/lock/taskdesk-heavy';
@@ -49,7 +50,7 @@ export function heavyScript(): string {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'bin', 'heavy-slot');
 }
 
-/** The BASH_ENV file for engines whose shell Taskdesk cannot hook per call (kit/bin/heavy-env). On a shared server only
+/** The BASH_ENV file for engines whose shell Dreamshift cannot hook per call (kit/bin/heavy-env). On a shared server only
  *  this fixed, root-owned path passes the run-as wrapper (runas.ts drops any other). */
 export const HEAVY_ENV = '/opt/taskdesk/kit/bin/heavy-env';
 export function heavyEnvScript(): string {
@@ -59,9 +60,11 @@ export function heavyEnvScript(): string {
 
 /** The env of a Codex or ACP agent turn on this server for the heavy-job slots: every `bash -c` it starts reads
  *  heavy-env first, which takes a slot for a heavy command (same rule as the Claude Code hook). Empty when off. */
-export function heavyEngineEnv(taskId: string): Record<string, string> {
+export function heavyEngineEnv(taskId: string, { sharedCodex = false } = {}): Record<string, string> {
   if (!heavyOn()) return {};
-  return { BASH_ENV: heavyEnvScript(), TASKDESK_HEAVY_SLOTS: String(heavySlots()), TASKDESK_TASK: taskId };
+  // Bash can exec Node with SHLVL back at 0. With Node's socket stdin, a nested bash -c
+  // then reads ~/.bashrc instead of BASH_ENV. Start shared Codex shells one level higher.
+  return { BASH_ENV: heavyEnvScript(), TASKDESK_HEAVY_SLOTS: String(heavySlots()), TASKDESK_TASK: taskId, ...(sharedCodex ? { SHLVL: '1' } : {}) };
 }
 
 /** How long a command may wait for a slot: a foreground one has Bash's 10-minute limit (so 2 min, leaving 8 for the
@@ -70,7 +73,8 @@ export const waitFor = (background: boolean) => (background ? 1800 : 120);
 
 /** The command with the slot around it. The command's own text stays as it was (heredocs, comments, `cd`). */
 export function wrapHeavy(command: string, slots: number, wait: number, script = heavyScript()): string {
-  const label = command.trim().split('\n')[0].slice(0, 80);
+  // clip, not slice: the label in the slot lists never holds half an emoji.
+  const label = clip(command.trim().split('\n')[0], 80);
   return `. ${sq(script)} ${slots} ${wait} ${sq(label)} && { ${command}\n}; __td_rc=$?; td_heavy_release 2>/dev/null; (exit $__td_rc)`;
 }
 

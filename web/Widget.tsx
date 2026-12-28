@@ -10,7 +10,7 @@ import { previewLink } from "./links.ts";
 import { PublishButton } from "./Publish.tsx";
 import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { useT } from "./i18n.ts";
 import { isDark, useIsDark } from "./theme.ts";
 import { Count, Button, IconButton, Select } from "./ui.tsx";
@@ -61,9 +61,12 @@ function Frame({ html, id, taskId, fill, picking, onPick, frameRef }: FrameProps
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [id, taskId, ref]);
+  const syncPick = () => {
+    ref.current?.contentWindow?.postMessage({ dreamshiftWidget: id, pick: !!picking }, "*");
+  };
   useEffect(() => {
-    ref.current?.contentWindow?.postMessage({ taskdeskWidget: id, pick: !!picking }, "*");
-  }, [picking, id, ref]);
+    syncPick();
+  }, [picking, id, ref]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <iframe
       ref={ref}
@@ -71,6 +74,7 @@ function Frame({ html, id, taskId, fill, picking, onPick, frameRef }: FrameProps
       title="Widget" // i18n-ignore: the same word in German
       sandbox="allow-scripts"
       srcDoc={doc}
+      onLoad={syncPick}
       style={fill ? undefined : { height }}
       referrerPolicy="no-referrer"
     />
@@ -91,6 +95,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
   const tr = useT();
   const [id, setId] = useState(startId);
   const cur = versions.find((v) => v.id === id) ?? versions[versions.length - 1];
+  const curId = cur.id;
   const html = cur.html;
   const latest = cur === versions[versions.length - 1];
   const [picking, setPicking] = useState(false);
@@ -98,7 +103,11 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
   const [open, setOpen] = useState<{ n: number; label: string; x: number; y: number } | null>(null);
   const [text, setText] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
-  const tell = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ taskdeskWidget: id, ...m }, "*");
+  const tell = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ dreamshiftWidget: curId, ...m }, "*");
+  const draftPin = open && !text.trim() ? open.n : 0;
+  useEffect(() => {
+    tell({ draft: draftPin });
+  }, [curId, draftPin]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => {
     if (!open) return;
     if (text.trim()) setComments((cs) => [...cs.filter((c) => c.n !== open.n), { n: open.n, label: open.label, text: text.trim() }]);
@@ -122,7 +131,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
     const key = (e: KeyboardEvent) => {
       const typing = isTyping(e);
       if (e.key === "Escape") {
-        e.stopPropagation();
+        escUsed(e);
         if (open) { tell({ unpin: open.n }); setOpen(null); setText(""); }
         else if (picking) setPicking(false);
         else onClose();
@@ -146,7 +155,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
           <span className="wdg-full-title">{title}</span>
         </DialogTitle>
         {versions.length > 1 ? (
-          <Select className="wdg-ver" value={cur.id} onChange={(v) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(v); }} ariaLabel={tr("Version")} options={versions.map((v, i) => ({ value: v.id, label: i === versions.length - 1 ? tr("Latest") : `v${i + 1}` }))} />
+          <Select className="wdg-ver" value={cur.id} onChange={(v) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setText(""); setId(v); }} ariaLabel={tr("Version")} options={versions.map((v, i) => ({ value: v.id, label: i === versions.length - 1 ? tr("Latest") : `v${i + 1}` }))} />
         ) : (
           <span className="wdg-ver-one">{tr("Latest")}</span>
         )}
@@ -173,7 +182,10 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
           picking={picking}
           frameRef={frame}
           onPick={(p, r) => {
-            if (open) save();
+            if (open) {
+              if (text.trim()) save();
+              else if (open.n !== p.n) tell({ unpin: open.n });
+            }
             setText("");
             setOpen({ n: p.n, label: p.label, x: Math.min(r.left + p.x + 14, window.innerWidth - 340), y: Math.min(r.top + p.y + 14, window.innerHeight - 140) });
           }}

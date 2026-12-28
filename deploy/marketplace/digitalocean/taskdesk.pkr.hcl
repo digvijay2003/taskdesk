@@ -1,13 +1,13 @@
-# Packer template for Taskdesk's 1-Click image in the DigitalOcean Marketplace (the layout of DigitalOcean's
+# Packer template for Dreamshift's 1-Click image in the DigitalOcean Marketplace (the layout of DigitalOcean's
 # marketplace-partners repository: install at build time, then their cleanup and image check).
 #
 #   export DIGITALOCEAN_TOKEN=…        # a token of the team that publishes the image
 #   packer init deploy/marketplace/digitalocean
 #   packer build deploy/marketplace/digitalocean
 #
-# The image has everything installed (Taskdesk, Claude Code, Chrome, Docker, the Taskdesk network's engine) but sets up no
+# The image has everything installed (Dreamshift, Claude Code, Chrome, Docker, the Dreamshift network's engine) but sets up no
 # network and holds no person, key or data. The first root SSH login (files/taskdesk-first-login.sh) finishes the server
-# with scripts/server/mesh-first.sh (the Taskdesk network and an invite link). A droplet made with user data from
+# with scripts/server/mesh-first.sh (the Dreamshift network and an invite link). A droplet made with user data from
 # deploy/cloud-init.yaml finishes by itself instead. README.md in this folder has the steps to submit it.
 
 packer {
@@ -65,7 +65,7 @@ build {
       "cloud-init status --wait || true",
       "curl -fsSL https://taskdesk.dev/install.sh | bash",
       "chmod 0644 /etc/profile.d/taskdesk-first-login.sh",
-      "printf '%s\\n' 'Taskdesk is installed. Log in as root over SSH once: it sets up the Taskdesk network and shows your invite link.' > /etc/taskdesk/motd",
+      "printf '%s\\n' 'Dreamshift is installed. Log in as root over SSH once: it sets up the Dreamshift network and shows your invite link.' > /etc/taskdesk/motd",
       # Nothing of the build machine stays in the image: no tasks, people, sign-ins or tokens.
       "systemctl stop taskdesk taskdesk-browser || true",
       "rm -rf /srv/taskdesk/data/* /home/taskdesk/.claude/.credentials.json",
@@ -79,10 +79,10 @@ build {
       "ufw --force default allow outgoing",
       "ufw --force default deny routed",
       "ufw allow 22/tcp comment 'SSH'",
-      "ufw allow 443/tcp comment 'Taskdesk network (Headscale)'",
-      "ufw allow 3478/udp comment 'Taskdesk network (STUN)'",
-      "ufw allow 41642/udp comment 'Taskdesk network (direct connections)'",
-      "ufw allow 8444/tcp comment 'Taskdesk sign-in'",
+      "ufw allow 443/tcp comment 'Dreamshift network (Headscale)'",
+      "ufw allow 3478/udp comment 'Dreamshift network (STUN)'",
+      "ufw allow 41642/udp comment 'Dreamshift network (direct connections)'",
+      "ufw allow 8444/tcp comment 'Dreamshift sign-in'",
       "ufw --force enable",
     ]
   }

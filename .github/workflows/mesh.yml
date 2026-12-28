@@ -1,6 +1,6 @@
-name: Taskdesk network
+name: Dreamshift network
 
-# The Taskdesk network's client (mesh/, Go; docs/mesh.md): vet, the end-to-end test against a real Headscale (the
+# The Dreamshift network's client (mesh/, Go; docs/mesh.md): vet, the end-to-end test against a real Headscale (the
 # pinned one of scripts/install-headscale.sh), a phone that changes networks (scripts/mesh-netswitch.sh), and the
 # desktop helper built for every desktop platform.
 on:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   mesh:
-    name: Taskdesk network (Go)
+    name: Dreamshift network (Go)
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:

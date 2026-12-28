@@ -1,5 +1,5 @@
-// Pairing the phone app from the web UI (GET /api/mobile/pair, routes/mobile.ts): only through the server's Taskdesk
-// network (the phone invite link, TAS-298). A computer without a server answers "The phone app needs a Taskdesk
+// Pairing the phone app from the web UI (GET /api/mobile/pair, routes/mobile.ts): only through the server's Dreamshift
+// network (the phone invite link, TAS-298). A computer without a server answers "The phone app needs a Dreamshift
 // server."; no person (or an agent) gets nothing; no token is ever logged; the phone listener does not offer the route.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +61,7 @@ async function viaRoute(ctx: Parameters<typeof pairReply>[0], method = 'GET', p 
 
 describe('pairing', () => {
   const SERVER_MESH = { server: true, mesh: true };
-  test('pairReply: a server of the Taskdesk network pairs with the phone invite link; no token in the answer', () => {
+  test('pairReply: a server of the Dreamshift network pairs with the phone invite link; no token in the answer', () => {
     setPeople(false);
     assert.deepEqual(pairReply(LOCAL_CTX, SERVER_MESH), { status: 200, body: { mesh: true } });
     setPeople(true);
@@ -75,10 +75,10 @@ describe('pairing', () => {
   test('pairReply: a computer without a server has no phone app; a server without the network has no way in yet', () => {
     setPeople(false);
     assert.deepEqual(pairReply(LOCAL_CTX, { server: false, mesh: false }), { status: 409, body: { error: PHONE_NEEDS_SERVER } });
-    assert.deepEqual(pairReply(LOCAL_CTX, { server: false, mesh: true }), { status: 409, body: { error: 'The phone app needs a Taskdesk server.' } });
+    assert.deepEqual(pairReply(LOCAL_CTX, { server: false, mesh: true }), { status: 409, body: { error: 'The phone app needs a Dreamshift server.' } });
     const r = pairReply(LOCAL_CTX, { server: true, mesh: false });
     assert.equal(r.status, 409);
-    assert.match(String(r.body.error), /no Taskdesk network/);
+    assert.match(String(r.body.error), /no Dreamshift network/);
   });
 
   test('pairReply: refusals come first (no person, an agent, an unknown person, a mismatched actor, the listener off)', () => {
@@ -115,7 +115,7 @@ describe('pairing', () => {
         nobody = await viaRoute(LOCAL_CTX);
         await viaRoute(ctxOf('bob'));
       });
-      assert.equal(ann?.status, 409); // no Taskdesk network in this test
+      assert.equal(ann?.status, 409); // no Dreamshift network in this test
       assert.equal(ann?.cache, 'no-store');
       if (!isServer()) assert.deepEqual(ann?.body, { error: PHONE_NEEDS_SERVER });
       assert.equal(nobody?.status, 403);
@@ -132,7 +132,7 @@ describe('pairing', () => {
     }
   });
 
-  test('the route with the Taskdesk network: mesh on a server, the server sentence on a computer', async () => {
+  test('the route with the Dreamshift network: mesh on a server, the server sentence on a computer', async () => {
     process.env.TASKDESK_MESH_CONTROL = 'https://mesh.example.com';
     process.env.TASKDESK_MESH_NAME = 'taskdesk.mesh.internal';
     setPeople(true);
@@ -148,7 +148,7 @@ describe('pairing', () => {
     }
   });
 
-  test('the phone listener does not offer it (phones add phones through the Taskdesk network)', async () => {
+  test('the phone listener does not offer it (phones add phones through the Dreamshift network)', async () => {
     setPeople(true);
     const router = new Router();
     pairRoute.register(router);
@@ -188,7 +188,7 @@ describe('pairing', () => {
   });
 });
 
-// TAS-291: a phone that joined the Taskdesk network with a computer's join code (a new server's setup code) asks for its
+// TAS-291: a phone that joined the Dreamshift network with a computer's join code (a new server's setup code) asks for its
 // own phone-listener token on the web port, POST /api/mobile/token.
 describe('POST /api/mobile/token (a phone that joined with a computer code)', async () => {
   const { phoneTokenReply } = await import('./mobile.ts');
@@ -213,16 +213,16 @@ describe('POST /api/mobile/token (a phone that joined with a computer code)', as
       setPeople(false);
     }
   });
-  test('no Taskdesk network here: refused, no token', () => {
+  test('no Dreamshift network here: refused, no token', () => {
     const r = phoneTokenReply(LOCAL_CTX, null);
     assert.equal(r.status, 409);
-    assert.match(String(r.body.error), /no Taskdesk network/);
+    assert.match(String(r.body.error), /no Dreamshift network/);
     assert.equal(r.body.token, undefined);
   });
   test('the route: POST only, no-store, never on the phone listener', async () => {
     setPeople(false);
     const r = await viaRoute(LOCAL_CTX, 'POST', '/api/mobile/token');
-    assert.equal(r.status, 409); // this test has no Taskdesk network
+    assert.equal(r.status, 409); // this test has no Dreamshift network
     assert.equal(r.cache, 'no-store');
     const { allowed } = await import('./mobile.ts');
     assert.equal(allowed('POST', ['api', 'mobile', 'token']), false);

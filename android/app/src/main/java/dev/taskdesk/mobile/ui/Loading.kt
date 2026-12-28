@@ -65,7 +65,7 @@ enum class SkeletonTrailing { NONE, VALUE, SWITCH, BADGE, CHEVRON, TIME }
 
 /** Whether the system asks for less motion (animations off in the developer or accessibility settings). */
 @Composable
-private fun reducedMotion(): Boolean {
+internal fun reducedMotion(): Boolean {
     val ctx = LocalContext.current
     return remember(ctx) {
         android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -73,11 +73,11 @@ private fun reducedMotion(): Boolean {
 }
 
 /** The loading light over this composable: a soft band that runs across it, drawn only where it has pixels. */
-fun Modifier.shimmer(on: Boolean = true): Modifier = if (!on) this else composed {
+fun Modifier.shimmer(on: Boolean = true, durationMillis: Int = 1300): Modifier = if (!on) this else composed {
     if (reducedMotion()) return@composed this.graphicsLayer { alpha = 0.6f }
     val p = LocalPalette.current
     val x by rememberInfiniteTransition(label = "shimmer").animateFloat(
-        -1f, 1.5f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "x",
+        -1f, 1.5f, infiniteRepeatable(tween(durationMillis, easing = LinearEasing), RepeatMode.Restart), label = "x",
     )
     this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -191,7 +191,7 @@ fun ShimmerMark(modifier: Modifier = Modifier, size: Dp = 14.dp) {
 
 /** A text that waits ("Connecting…", "Checking the code…"): its letters shimmer. */
 @Composable
-fun ShimmerText(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+fun ShimmerText(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, durationMillis: Int = 1300) {
     val p = LocalPalette.current
-    Text(text, modifier.shimmer(), color = p.inkMuted, style = style)
+    Text(text, modifier.shimmer(durationMillis = durationMillis), color = p.inkMuted, style = style)
 }

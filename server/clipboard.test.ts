@@ -1,5 +1,5 @@
 // clipboard_set (TAS-225): the rules (target device, refusals, mask) and the tool end to end: the live message to the
-// one window in use, the phone's poll, a push when nobody uses Taskdesk, the activity row and the person's switch.
+// one window in use, the phone's poll, a push when nobody uses Dreamshift, the activity row and the person's switch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const clip = await import('./clipboard.ts');
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { saveSettings } = await import('./settings.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
@@ -30,7 +30,7 @@ test('pickTarget: a window used just now, else the open phone app, else a window
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000)], T0 - 2_000, T0), { kind: 'phone' }, 'the phone is open and the window was quiet for a minute');
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000, 'b', 'web')], undefined, T0), { kind: 'window', client: 'b', device: 'web' });
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000, 'old'), w(T0 - 10_000, 'new', 'web')], undefined, T0), { kind: 'window', client: 'new', device: 'web' }, 'the newest window wins');
-  assert.deepEqual(clip.pickTarget([w(T0 - 5 * 60_000)], T0 - 60_000, T0), { kind: 'push' }, 'nobody uses Taskdesk now');
+  assert.deepEqual(clip.pickTarget([w(T0 - 5 * 60_000)], T0 - 60_000, T0), { kind: 'push' }, 'nobody uses Dreamshift now');
   assert.deepEqual(clip.pickTarget([], undefined, T0), { kind: 'push' });
 });
 
@@ -63,6 +63,8 @@ test('clipRow says where the text went and, once copied, on which device', () =>
   assert.match(clip.clipRow({ ...base, target: { kind: 'window', client: 'a', device: 'web' } }), /Copy waits in your browser/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'phone' } }), /sent to your phone/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'push' } }), /notification/);
+  // A long note is cut at 80 without half an emoji.
+  assert.match(clip.clipRow({ ...base, note: `${'n'.repeat(79)}📅tail`, target: { kind: 'push' } }), new RegExp(`${'n'.repeat(79)}: `));
   assert.equal(clip.clipRow({ ...base, target: { kind: 'push' }, copied: { at: 1, on: 'android' } }), 'Copied to your clipboard on the Android phone: Reply to Anna: Hell… (31 characters)');
 });
 
@@ -87,7 +89,7 @@ test('one person never gets another person\'s clips', () => {
   assert.equal(clip.pendingClip('alice')?.id, c.id);
 });
 
-const toolOf = (taskId: string) => taskdeskTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
+const toolOf = (taskId: string) => dreamshiftTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
 const live: Record<string, unknown>[] = [];
 store.onChange((m) => {
   if ((m as { type?: string }).type === 'clipboard') live.push(m as Record<string, unknown>);
@@ -120,7 +122,7 @@ test('routes: the person\'s app reports the copy, reads pending clips and flips 
   clip.resetClipboard();
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const tool = await toolOf(t.id).handler({ text: 'A longer text for the phone' });
-  assert.match(tool.content[0].text, /notification/, 'nobody uses Taskdesk now: a push');
+  assert.match(tool.content[0].text, /notification/, 'nobody uses Dreamshift now: a push');
   const call = (method: 'GET' | 'POST', url: string, body?: Record<string, unknown>) => callApi(LOCAL_CTX, method, url, body) as Promise<{ status: number; body: any }>;
   const pending = await call('GET', '/api/clipboard');
   assert.equal(pending.status, 200);

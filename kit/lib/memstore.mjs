@@ -1,9 +1,9 @@
-// Taskdesk memory: one memory per person that every engine shares (Claude Code, Codex, Antigravity, local models).
+// Dreamshift memory: one memory per person that every engine shares (Claude Code, Codex, Antigravity, local models).
 // docs/memory.md is the spec. The store is a plain folder in the person's home, by default ~/.taskdesk/memory:
 //   - one fact per file (<name>.md) with frontmatter: name, description, metadata.type (user | feedback | project |
 //     reference), metadata.updated, metadata.source, optional metadata.project (a folder the note is only for);
 //   - MEMORY.md, the index: one line per note, `- [Title](name.md) — hook`.
-// That is exactly the format of Claude Code's own auto memory, so Claude Code uses the store natively (Taskdesk points
+// That is exactly the format of Claude Code's own auto memory, so Claude Code uses the store natively (Dreamshift points
 // its autoMemoryDirectory here) and the other engines use it through the taskdesk `memory_*` tools (server/memory.ts).
 // A note that goes is moved to .trash/ (undo) and gets a tombstone in .tombstones.json, so memsync deletes it on the
 // other side too and an import does not bring it back.
@@ -12,7 +12,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spellLetters } from './letters.mjs'
+import { fold, foldMap } from './fold.mjs'
+import { slug, writeFileAtomic } from './util.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -48,16 +49,8 @@ export const expand = (d, home = os.homedir()) => d.replace(/^~(?=\/|$)/, home)
 /** The store of a person: TASKDESK_MEMORY_DIR, else ~/.taskdesk/memory. */
 export const storeDir = (home = os.homedir(), env = process.env) => expand(env.TASKDESK_MEMORY_DIR || STORE_SETTING, home)
 
-/** A note's name from free text: lower-case kebab, at most 60 characters. */
-export const slugOf = (s) =>
-  spellLetters(String(s ?? ''))
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/, '')
+/** A note's name from free text: the kit's slug (lib/util.mjs), at most 60 characters. */
+export const slugOf = (s) => slug(String(s ?? '')).slice(0, 60).replace(/-+$/, '')
 
 /** A letter of a script other than Latin (Bengali, Japanese, Cyrillic, …): the slug drops it. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u
@@ -73,8 +66,8 @@ const hashedName = (s) => `${slugOf(s).slice(0, 51).replace(/-+$/, '') || 'note'
  *  the text with case, Unicode form and spaces folded, so the same text keeps its note. */
 const noteName = (s) => {
   const t = String(s ?? '').trim()
-  const slug = slugOf(t)
-  if (!t || (slug && !OTHER_SCRIPT.test(t))) return slug
+  const name = slugOf(t)
+  if (!t || (name && !OTHER_SCRIPT.test(t))) return name
   return hashedName(t)
 }
 
@@ -82,16 +75,39 @@ const noteName = (s) => {
 
 /** Frontmatter + body → { meta, body }. Reads Claude Code's notes too (type at the top or under metadata). */
 export function parseNote(text) {
+  text = text.replace(/^\uFEFF/, '') // an editor's byte order mark (Windows) is no part of the note: it would hide the frontmatter
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
   if (!m) return { meta: {}, body: text.trim() }
   const meta = {}
   let block = null
-  for (const line of m[1].split(/\r?\n/)) {
-    const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
-    const sub = /^\s+([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
+  let last = null // the top key whose plain value an indented line may go on
+  const lines = m[1].split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    // [\s\S], not .: a value can hold U+2028 or U+2029 (JSON.stringify keeps them as they are) and . stops there,
+    // which lost the whole line (a note's source, project or name came back null).
+    const top = /^([A-Za-z_][\w-]*):\s*([\s\S]*)$/.exec(line)
+    const sub = /^\s+([A-Za-z_][\w-]*):\s*([\s\S]*)$/.exec(line)
+    // A YAML block value (`description: >-` or `|` and its indented lines below): the lines are the value.
+    const scalar = top && /^([|>])[-+]?\d*[-+]?\s*$/.exec(top[2])
+    if (scalar) {
+      const own = []
+      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]) || !lines[i + 1].trim())) own.push(lines[++i])
+      while (own.length && !own.at(-1).trim()) own.pop()
+      const indent = Math.min(...own.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)[0].length))
+      const text = own.map((l) => l.slice(indent).trimEnd())
+      // `>` folds: lines join with a space, an empty line is a new line. `|` keeps the lines.
+      meta[top[1]] = scalar[1] === '|' ? text.join('\n') : text.join('\n').replace(/([^\n])\n(?=[^\n])/g, '$1 ').replace(/\n\n/g, '\n')
+      block = null
+      last = null
+      continue
+    }
     if (top) {
+      const raw = top[2].trim()
       const v = unquote(top[2])
-      if (v === '') {
+      last = v === '' || /^["']/.test(raw) ? null : top[1]
+      // Only a key with nothing after it starts a block. `description: ""` is a value that happens to be empty.
+      if (raw === '') {
         block = top[1]
         meta[block] = meta[block] ?? {}
       } else {
@@ -99,6 +115,8 @@ export function parseNote(text) {
         meta[top[1]] = v
       }
     } else if (sub && block) meta[block][sub[1]] = unquote(sub[2])
+    // A plain value that goes on on the next, indented line ("description: Long text\n  that goes on").
+    else if (!sub && last && /^\s+\S/.test(line)) meta[last] += ` ${line.trim()}`
   }
   const md = typeof meta.metadata === 'object' ? meta.metadata : {}
   return {
@@ -123,10 +141,19 @@ const unquote = (v) => {
       return JSON.parse(v)
     } catch {}
   }
-  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
+  // YAML's single quotes write a quote inside as two: 'Don''t push to main'.
+  if (v.length > 1 && v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1).replace(/''/g, "'")
+  if (v.length > 1 && v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
-const yamlValue = (v) => (/^[\w./@~ -]*$/.test(v) && !/^\s|\s$/.test(v) && v !== '' ? v : JSON.stringify(v))
+// YAML reads more in a plain value than it looks: "- x" is a list, "yes"/"on"/"null" a boolean or null, "2026-12-14" a
+// date, "1.5" a number, and "@home" or "#x" do not even start a plain scalar. Only a word (a letter or _ first, then
+// letters, digits, . / - and spaces) goes as it is; anything else is a JSON string, which YAML reads as that string.
+const YAML_WORD = /^(?:y|n|yes|no|true|false|on|off|null)$/i
+const yamlValue = (v) => {
+  const s = String(v ?? '')
+  return /^[A-Za-z_][\w./ -]*$/.test(s) && !/\s$/.test(s) && !YAML_WORD.test(s) ? s : JSON.stringify(s)
+}
 
 /** { name, description, type, updated, source, project }, body → the file's text. */
 export function renderNote(meta, body) {
@@ -168,7 +195,8 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const words = (s, min = 3) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
+// Folded like every search (fold.mjs): case, accents, ß, ø, full-width forms.
+const words = (s, min = 3) => new Set(fold(String(s ?? '')).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)
@@ -193,17 +221,7 @@ const readJson = (p, fallback) => {
     return fallback
   }
 }
-function writeAtomic(p, text, mtimeMs = null) {
-  // A link (a settings file kept in a dotfiles repo) stays a link: the new text goes to the file it points at.
-  try {
-    if (fs.lstatSync(p).isSymbolicLink()) p = fs.realpathSync(p)
-  } catch {}
-  fs.mkdirSync(path.dirname(p), { recursive: true })
-  const tmp = path.join(path.dirname(p), `.${path.basename(p)}.${process.pid}.${Date.now()}.tmp`)
-  fs.writeFileSync(tmp, text, { mode: 0o600 })
-  if (mtimeMs) fs.utimesSync(tmp, new Date(mtimeMs), new Date(mtimeMs))
-  fs.renameSync(tmp, p)
-}
+const writeAtomic = (p, text, mtimeMs = null) => writeFileAtomic(p, text, { mtimeMs })
 
 export class Store {
   constructor(dir, home = os.homedir()) {
@@ -268,6 +286,26 @@ export class Store {
       if (f && !by.has(f)) by.set(f, l)
     }
     return by
+  }
+
+  /**
+   * Changes to MEMORY.md made together: `line(file)` is a note's line (the first that links it), `put(file, line)` puts
+   * a new one in its place or at the end, `write()` saves the index once, only when it changed.
+   */
+  indexEdit() {
+    const lines = this.indexLines()
+    let text = this.indexText()
+    return {
+      line: (f) => lines.get(f),
+      put: (f, line) => {
+        const had = lines.get(f)
+        text = had ? text.replace(had, () => line) : `${text.replace(/\n*$/, text ? '\n' : '')}${line}\n`
+        lines.set(f, line)
+      },
+      write: () => {
+        if (text !== this.indexText()) writeAtomic(path.join(this.dir, INDEX), text)
+      },
+    }
   }
 
   /**
@@ -347,19 +385,21 @@ export class Store {
     writeAtomic(this.file(name), renderNote(meta, text))
     // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
     // index agents get never keeps a description the note no longer has.
-    const lines = this.indexLines()
+    const ix = this.indexEdit()
     const f = `${name}.md`
-    const had = lines.get(f)
-    const kept = !input.title && had ? /^\s*[-*]\s*\[(.+?)\]\([^)\s]+\.md\)/.exec(had)?.[1] : undefined
+    const had = ix.line(f)
+    const kept = !input.title && had ? lineTitle(had) : undefined
     if (input.title || !had || kept) {
       // A hashed name says little: the index line keeps the words it came from.
-      const line = indexLine({ ...meta, file: f, title: input.title || kept || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) })
-      const idx = this.indexText()
-      const next = had ? idx.replace(had, () => line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
-      if (next !== idx) writeAtomic(path.join(this.dir, INDEX), next)
+      ix.put(f, indexLine({ ...meta, file: f, title: input.title || kept || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) }))
+      ix.write()
     }
     const stones = this.tombstones()
     if (stones[f]) {
+      // Saved again under a forgotten name: it is newer than the forget, dated as restore dates it (past the sync's
+      // clock tolerance), so the next sync copies it over instead of deleting it on both sides again (#6154).
+      const at = new Date(Math.max(now, stones[f] + RESTORE_MARGIN_MS))
+      fs.utimesSync(this.file(name), at, at)
       delete stones[f]
       writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
     }
@@ -528,17 +568,23 @@ const fits = (n, project, home = os.homedir()) => {
   return want === p || want.startsWith(`${p}/`)
 }
 
+/** About 220 characters of the note around the first word of the search that it contains (folded, so "café" finds
+ *  "Café"), with "…" where it was cut. */
 const excerpt = (body, q) => {
   const flat = body.replace(/\s+/g, ' ')
-  const i = q.map((w) => flat.toLowerCase().indexOf(w)).filter((x) => x >= 0).sort((a, b) => a - b)[0] ?? 0
-  const from = Math.max(0, i - 60)
-  return `${from ? '…' : ''}${flat.slice(from, from + 220)}${from + 220 < flat.length ? '…' : ''}`
+  const m = foldMap(flat)
+  const match = q.map((w) => m.text.indexOf(w)).filter((x) => x >= 0).sort((a, b) => a - b)[0]
+  // 60 folded units before the match, at the start of an original character.
+  const from = match === undefined ? 0 : m.from[Math.max(0, match - 60)]
+  const shown = cutText(flat.slice(from), 220)
+  return `${from ? '…' : ''}${shown}${from + shown.length < flat.length ? '…' : ''}`
 }
 
 export const indexLine = (n) => {
   const title = oneLine(n.title || titleOf(n.name))
   return `- [${title}](${n.file ?? `${n.name}.md`}) — ${[...oneLine(n.description)].slice(0, 150).join('')}`
 }
+const lineTitle = (line) => /^\s*[-*]\s*\[(.+?)\]\([^)\s]+\.md\)/.exec(line)?.[1]
 const titleOf = (name) => {
   const t = String(name).replace(/[-_]+/g, ' ').trim()
   return t.charAt(0).toUpperCase() + t.slice(1)
@@ -586,8 +632,7 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   const owners = state['\u0000owners'] ?? {}
   const taken = new Set(Object.values(owners))
   const res = { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: folders }
-  const lines = store.indexLines()
-  let index = store.indexText()
+  const ix = store.indexEdit()
   for (const dir of folders) {
     const theirLines = new Map()
     try {
@@ -649,15 +694,15 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       taken.add(src)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
-      if (!lines.has(fname)) {
-        const theirs = fname === f ? theirLines.get(f) : null
-        const line = theirs ?? indexLine({ name: fname.slice(0, -3), file: fname, description: meta.description || firstLine(body) })
-        index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
-        lines.set(fname, line)
+      const had = ix.line(fname)
+      const kept = had ? lineTitle(had) : undefined
+      if (!had || kept) {
+        const theirs = !had && fname === f ? theirLines.get(f) : null
+        ix.put(fname, theirs ?? indexLine({ name: fname.slice(0, -3), file: fname, title: kept, description: meta.description || firstLine(body) }))
       }
     }
   }
-  if (index !== store.indexText()) writeAtomic(path.join(store.dir, INDEX), index)
+  ix.write()
   state['\u0000owners'] = owners
   writeAtomic(stateFile, JSON.stringify(state, null, 2))
   writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
@@ -680,7 +725,23 @@ export function antigravityFolders(home = os.homedir()) {
   return [path.join(home, '.gemini', 'antigravity', 'knowledge'), path.join(home, '.gemini', 'antigravity-cli', 'knowledge')].filter((d) => fs.existsSync(d))
 }
 
-const clip = (body) => (body.length > LIMITS.body ? `${body.slice(0, LIMITS.body - 20).trimEnd()}\n\n(shortened)` : body)
+/** An imported body over the store's limit, cut at whole characters with a line that says so. The limit is in bytes, as
+ *  `save` and `lint` count it: a cut by UTF-16 units left a body in Chinese or Urdu (three bytes a character) far over
+ *  it, so lint called the note too long, and a cut through an emoji kept half of it. */
+const clip = (body) => {
+  if (Buffer.byteLength(body) <= LIMITS.body) return body
+  const room = LIMITS.body - 20
+  let used = 0
+  let end = 0
+  for (const ch of body) {
+    used += Buffer.byteLength(ch)
+    if (used > room) break
+    end += ch.length
+  }
+  return `${body.slice(0, end).trimEnd()}\n\n(shortened)`
+}
+/** `s` cut to `n` UTF-16 units (what `save` counts for a description), never between the two halves of an emoji. */
+const cutText = (s, n) => (s.length <= n ? s : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n))
 const sectionOf = (text, heading) => {
   const m = new RegExp(`^## ${heading}\\s*$([\\s\\S]*?)(?=^#{1,2} |(?![\\s\\S]))`, 'mi').exec(text)
   return m ? m[1].trim() : ''
@@ -706,7 +767,8 @@ export function codexItems(dir, home = os.homedir()) {
       const title = /^# Task Group:\s*(.+)$/m.exec(block)?.[1]?.trim()
       if (!title) continue
       const scope = /^scope:\s*(.+)$/m.exec(block)?.[1]?.trim()
-      const cwd = /^applies_to:.*?cwd=([^;\s]+)/m.exec(block)?.[1]
+      // Up to the ; (or the next key=, or the line's end): a folder's name can hold spaces.
+      const cwd = /^applies_to:.*?cwd=([^;\r\n]+?)(?=\s+\w+=|\s*(?:;|$))/m.exec(block)?.[1]
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
       const sub = noteName(title)
       if (!sub) continue
@@ -773,8 +835,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
   const stateFile = path.join(store.dir, '.imported.json')
   const state = readJson(stateFile, {})
   const stones = store.tombstones()
-  const lines = store.indexLines()
-  let index = store.indexText()
+  const ix = store.indexEdit()
   for (const s of sources) {
     let items = []
     try {
@@ -812,19 +873,19 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.mkdirSync(trash, { recursive: true })
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      const description = oneLine(it.description).slice(0, LIMITS.description)
+      const description = cutText(oneLine(it.description), LIMITS.description)
       writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)
-      if (!lines.has(fname)) {
-        const title = it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined
-        const line = indexLine({ name: it.name, file: fname, title, description })
-        index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
-        lines.set(fname, line)
+      const had = ix.line(fname)
+      const kept = had ? lineTitle(had) : undefined
+      if (!had || kept) {
+        const title = kept || (it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined)
+        ix.put(fname, indexLine({ name: it.name, file: fname, title, description }))
       }
     }
   }
-  if (index !== store.indexText()) writeAtomic(path.join(store.dir, INDEX), index)
+  ix.write()
   writeAtomic(stateFile, JSON.stringify(state, null, 2))
   writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
   store.reindex()
@@ -873,10 +934,12 @@ export function projectPath(encoded, home = os.homedir()) {
 }
 /** A folder under the home as ~/…; others as they are. */
 const homeRelative = (p, home) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)
-const firstLine = (body) => oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '').slice(0, 150)
+// Characters, not UTF-16 units (as indexLine's own 150): a cut never leaves half an emoji. Heading, quote and list
+// marks go only at the start, so "*.tmp cleanup" keeps its star (the kit has no web/headline.ts).
+const firstLine = (body) => [...oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^(?:[#>]+\s*|[*+-]\s+)+/, '')].slice(0, 150).join('')
 
 /**
- * Claude Code outside Taskdesk (a terminal on this computer) uses the store too: ~/.claude/settings.json's
+ * Claude Code outside Dreamshift (a terminal on this computer) uses the store too: ~/.claude/settings.json's
  * autoMemoryDirectory points at it. Only when it is unset or one of Claude Code's own folders (never another folder the
  * person chose). The settings file before goes to settings.json.before-taskdesk-memory once.
  * Returns { changed, from }.
@@ -889,7 +952,7 @@ export function adoptClaude({ home = os.homedir(), store = STORE_SETTING } = {})
   const from = typeof s.autoMemoryDirectory === 'string' ? s.autoMemoryDirectory : null
   if (from === store || (from && path.resolve(expand(from, home)) === path.resolve(expand(store, home)))) return { changed: false, from }
   const own = !from || from === LEGACY || path.resolve(expand(from, home)) === path.resolve(home, '.claude', 'memory')
-  if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Taskdesk leaves it' }
+  if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Dreamshift leaves it' }
   const backup = `${file}.before-taskdesk-memory`
   if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup)
   writeAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`)
@@ -918,6 +981,12 @@ export function unadoptClaude({ home = os.homedir(), store = STORE_SETTING } = {
 
 // ---------- the command line (`taskdesk memory <op> --json`, input as JSON on stdin) ----------
 
+/** The note's name for get, forget and restore: given as the argument or in the JSON; else a line that says how. */
+function named(op, name) {
+  if (typeof name === 'string' && name.trim()) return name.trim()
+  throw new Error(`${op} needs a note name: memory ${op} <name>, or {"name": "..."} as JSON on stdin`)
+}
+
 /** One operation for the server (server/memory.ts). Every answer is JSON-safe. */
 export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) {
   const store = new Store(dir ? expand(dir, home) : storeDir(home), home)
@@ -925,7 +994,7 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'list':
       return { dir: store.dir, notes: store.notes().map(({ body, ...n }) => n), lint: store.lint({ home }), trash: store.trash().slice(0, 50) }
     case 'get':
-      return store.get(input.name)
+      return store.get(named(op, input.name))
     case 'search':
       return store.search(input.query ?? '', { limit: input.limit, project: input.project ?? null })
     case 'brief':
@@ -933,9 +1002,9 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'save':
       return store.save(input, { tz: input.tz ?? null })
     case 'forget':
-      return store.forget(input.name)
+      return store.forget(named(op, input.name))
     case 'restore':
-      return store.restore(input.name)
+      return store.restore(named(op, input.name))
     case 'reindex':
       return { index: store.reindex() }
     case 'lint':

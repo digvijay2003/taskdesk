@@ -1,4 +1,4 @@
-// The iPhone app's scroll measurement (ios/TaskdeskUITests/ScrollPerfTests.swift) as a table for the CI run's summary.
+// The iPhone app's scroll measurement (ios/DreamshiftUITests/ScrollPerfTests.swift) as a table for the CI run's summary.
 // Usage: node scripts/ios-perf-summary.mjs <xcodebuild log> [exit code] >> "$GITHUB_STEP_SUMMARY"
 // It reads XCTest's `measured [Metric, unit] average: …` lines; it never fails on a number (there are no limits).
 import fs from 'node:fs'

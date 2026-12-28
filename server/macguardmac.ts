@@ -13,16 +13,17 @@
 // Trust only if their iPhone shows the same code. So a server that swaps the key in between is found out. The
 // trusted key and this Mac's guard id live in ~/.taskdesk/mac-guard.json (600); the channel's file.read/write and
 // unguarded jobs cannot reach it. Live grants are kept there too (they are signed and end by themselves), so an update
-// of Taskdesk on the Mac does not ask the person again; a revoke, a new pairing or Turn off removes them.
+// of Dreamshift on the Mac does not ask the person again; a revoke, a new pairing or Turn off removes them.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setAside } from './setaside.ts';
-import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
+import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, HERE_REASON, REASON_MAX, jobReason, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
+import { homeData } from './datahome.ts';
+import { actionLabel } from './macactions.ts';
 
-const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(os.homedir(), '.taskdesk', 'mac-guard.json');
+const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(homeData(), 'mac-guard.json');
 type Saved = {
   mac: string;
   /** The guard is on (set here with Touch ID, or by a pairing). Missing in files from before 28.11.2026: on while an
@@ -47,10 +48,7 @@ function load(): Saved {
     if (typeof v?.mac === 'string' && v.mac.length >= 16) return v;
     throw new Error('no Mac id in it');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      setAside(FILE, e);
-      broken = true;
-    }
+    broken = setAside(FILE, e) !== null;
   }
   const v: Saved = { mac: randomBytes(12).toString('hex'), ...(broken ? { on: true } : {}) };
   save(v);
@@ -93,9 +91,9 @@ function keep() {
 export type Confirm = (code: string, withLogins?: boolean) => Promise<boolean>;
 export const dialogConfirm: Confirm = (code, withLogins) =>
   new Promise((resolve) => {
-    const what = withLogins ? 'From then on, this computer runs nothing for the Taskdesk server without an approval on that phone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this computer runs nothing for the Taskdesk server without an approval on that phone.';
-    const text = `Taskdesk: trust your phone with the code\\n\\n${code}\\n\\nOnly click Trust when your phone shows exactly this code. ${what}`;
-    const script = `display dialog "${text}" with title "Taskdesk Computer guard" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300`;
+    const what = withLogins ? 'From then on, this computer runs nothing for the Dreamshift server without an approval on that phone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this computer runs nothing for the Dreamshift server without an approval on that phone.';
+    const text = `Dreamshift: trust your phone with the code\\n\\n${code}\\n\\nOnly click Trust when your phone shows exactly this code. ${what}`;
+    const script = `display dialog "${text}" with title "Dreamshift Computer guard" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300`;
     execFile('osascript', ['-e', script], { timeout: 310_000 }, (err, out) => resolve(!err && /button returned:Trust/.test(String(out)) && !/gave up:true/.test(String(out))));
   });
 
@@ -105,7 +103,7 @@ const OPEN_MS = 6 * 60_000;
 
 /** Pairing, step 1: keeps the phone's commitment, answers with this Mac's logins key and a fresh nonce of its own. */
 export function pairBegin(commit: unknown, loginsKey: string | null, now = Date.now()): { ok: boolean; loginsKey?: string | null; macNonce?: string; error?: string } {
-  if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Taskdesk on the phone.' };
+  if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Dreamshift on the phone.' };
   opening = { commit, macNonce: randomBytes(16).toString('base64'), loginsKey, at: now };
   return { ok: true, loginsKey, macNonce: opening.macNonce };
 }
@@ -125,7 +123,7 @@ export async function pair(publicKey: unknown, confirm: Confirm = dialogConfirm,
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
-  if (!o || now - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the phone (update Taskdesk there if it stays so).' };
+  if (!o || now - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the phone (update Dreamshift there if it stays so).' };
   if (!isPairNonce(nonce) || pairCommit(publicKey, nonce) !== o.commit) return { ok: false, error: 'The key does not fit the pairing that was started: start again on the phone.' };
   const code = pairCode(publicKey, o.loginsKey, nonce, o.macNonce);
   if (!(await confirm(code, !!o.loginsKey))) return { ok: false, code, error: 'Not confirmed on the computer.' };
@@ -212,13 +210,13 @@ function once(fn: () => Promise<{ ok: boolean; error?: string }>) {
 export function setGuardHere(on: unknown): Promise<{ ok: boolean; error?: string }> {
   if (typeof on !== 'boolean') return Promise.resolve({ ok: false, error: 'on must be true or false.' });
   if (guardOn(load()) === on) return Promise.resolve({ ok: true });
-  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Taskdesk\'s install.sh there.' });
+  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Dreamshift\'s install.sh there.' });
   return once(async () => {
     const paired = !!load().key;
     const yes = await confirmHere(
       on
-        ? { title: 'Taskdesk: turn the Computer guard on?', info: `From then on, this computer runs nothing for the Taskdesk server (commands, sessions, tools) without your approval: here with Touch ID${paired ? ' or on your paired phone' : ''}.`, button: 'Turn on with Touch ID' }
-        : { title: 'Taskdesk: turn the Computer guard OFF?', info: `The Taskdesk server may then run commands, sessions and tools on this computer without asking you.${paired ? ' Your iPhone stays paired.' : ''}`, button: 'Turn off with Touch ID' },
+        ? { title: 'Dreamshift: turn the Computer guard on?', info: `From then on, this computer runs nothing for the Dreamshift server (commands, sessions, tools) without your approval: here with Touch ID${paired ? ' or on your paired phone' : ''}.`, button: 'Turn on with Touch ID' }
+        : { title: 'Dreamshift: turn the Computer guard OFF?', info: `The Dreamshift server may then run commands, sessions and tools on this computer without asking you.${paired ? ' Your iPhone stays paired.' : ''}`, button: 'Turn off with Touch ID' },
     );
     if (!yes) return { ok: false, error: 'Not confirmed on the computer.' };
     const s = load();
@@ -232,9 +230,9 @@ export function setGuardHere(on: unknown): Promise<{ ok: boolean; error?: string
  *  as it is (on: approvals then only here). */
 export function forgetPhoneHere(): Promise<{ ok: boolean; error?: string }> {
   if (!load().key) return Promise.resolve({ ok: true });
-  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Taskdesk\'s install.sh there.' });
+  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Dreamshift\'s install.sh there.' });
   return once(async () => {
-    const yes = await confirmHere({ title: 'Taskdesk: forget the paired phone?', info: 'This computer then no longer takes approvals from that phone, and website logins are no longer approved here. The Computer guard stays as it is; pair again on the phone any time.', button: 'Forget with Touch ID' });
+    const yes = await confirmHere({ title: 'Dreamshift: forget the paired phone?', info: 'This computer then no longer takes approvals from that phone, and website logins are no longer approved here. The Computer guard stays as it is; pair again on the phone any time.', button: 'Forget with Touch ID' });
     if (!yes) return { ok: false, error: 'Not confirmed on the computer.' };
     const s = load();
     grants = new Map();
@@ -250,17 +248,28 @@ export const endAll = () => ((grants = new Map()), keep());
  * May this job of the server run? With the guard off: yes (as before). With it on: only a job that needs no scope,
  * or one under a live grant (Touch ID here, or signed by the paired iPhone) that covers its scope.
  */
-export function allowed(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown; grant?: unknown }, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
+export function allowed(m: { t?: string; name?: unknown; args?: unknown; command?: unknown; cwd?: unknown; argv?: unknown; script?: unknown; grant?: unknown }, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
   const s = load();
   const scope = scopeOf(m);
   if (!guardOn(s) || !scope) return { ok: true };
   const g = typeof m.grant === 'string' ? live(now).get(m.grant) : undefined;
-  if (g && g.scopes.includes(scope)) {
+  if (g && g.scopes.includes(scope) && (!g.once || coversJob(g.reason, m))) {
     // "Every time": the grant covers this one job.
     if (g.once) live(now).delete(g.id), keep();
     return { ok: true };
   }
   return { ok: false, scope, error: `This computer needs an approval for ${scope} (Computer guard: Touch ID on the computer${s.key ? ' or the paired phone' : ''}).` };
+}
+
+/** Whether a one-job grant's text (what the person saw and the phone or Touch ID here signed) is this job's: a command
+ *  or action only under the text of exactly that job (macguardsig.ts jobReason, built here from what arrived), the
+ *  computer's update from Settings under its own; a command's approval never covers a job of another kind. */
+function coversJob(reason: string, m: { t?: string; name?: unknown; args?: unknown; command?: unknown; cwd?: unknown }): boolean {
+  if (m.t === 'run' || m.t === 'action') {
+    if (m.t === 'action' && m.name === 'taskdesk.update' && reason === `Settings: ${actionLabel({ name: 'taskdesk.update' })}`) return true;
+    return reason === jobReason(m.t === 'run' ? { command: m.command, cwd: m.cwd } : { name: m.name, args: m.args });
+  }
+  return !reason.startsWith('run_on_mac');
 }
 
 /** For tests. */
@@ -273,7 +282,7 @@ export const _grants = () => live();
 // (macOS's own sheet), for as long as this computer's setting says (2 hours at first; ⇧D › Approve commands first). The grant is made here and kept like a signed
 // one; the server only hears the answer. One dialog at a time; a request the iPhone answered first closes it.
 
-export const helperPath = () => process.env.TASKDESK_GUARD_HELPER || path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-guard');
+export const helperPath = () => process.env.TASKDESK_GUARD_HELPER || path.join(homeData(), 'bin', 'taskdesk-guard');
 export const hasHelper = () => fs.existsSync(helperPath());
 export const WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
 export const macWindow = () => {
@@ -354,7 +363,7 @@ export function askHere(req: { id: unknown; rev?: unknown; task: unknown; taskTi
     rev,
     run: async () => {
       if (p.gone) return;
-      const r = await shown(p, { title: 'Taskdesk: use this computer?', info: `${String(req.reason ?? '').slice(0, 1200)}\n\n${String(req.taskTitle ?? '').slice(0, 120)}`, window: macWindow() });
+      const r = await shown(p, { title: 'Dreamshift: use this computer?', info: `${String(req.reason ?? '').slice(0, 1200)}\n\n${String(req.taskTitle ?? '').slice(0, 120)}`, window: macWindow() });
       if (p.gone) return;
       if (!r.ok || typeof r.minutes !== 'number') return answer({ id, rev, ok: false });
       const now = Date.now();
@@ -362,8 +371,8 @@ export function askHere(req: { id: unknown; rev?: unknown; task: unknown; taskTi
       save({ ...load(), window: minutes });
       const g: GrantPayload =
         minutes > 0
-          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: 'approved on this computer' }
-          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this computer', once: true };
+          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: HERE_REASON }
+          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: String(req.reason ?? '').slice(0, REASON_MAX) || HERE_REASON, once: true };
       live(now).set(id, g);
       keep();
       answer({ id, rev, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });

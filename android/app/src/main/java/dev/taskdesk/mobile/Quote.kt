@@ -14,7 +14,7 @@ data class Quote(val who: String, val excerpt: String) {
 }
 
 /**
- * Reply to one earlier message, like WhatsApp's reply: web/quote.ts written again here (`ios/Taskdesk/Quote.swift` too).
+ * Reply to one earlier message, like WhatsApp's reply: web/quote.ts written again here (`ios/Dreamshift/Quote.swift` too).
  * The quote is part of the message's text:
  *
  *     [Replying to the agent's message]
@@ -35,15 +35,17 @@ object Quotes {
     private val SPACES = Regex("[$WS]+")
     private val LAST_WORD = Regex("[$WS]+[^$WS]*\\z")
 
-    // Elements picked in the local browser (web picker.ts PICKED_HEAD): never part of a quote. The old wording ("in the
-    // preview") stays readable: messages sent before the rename carry it.
-    private val PICKED = listOf("\nElements picked in the local browser (", "\nElements picked in the preview (")
+    // Elements picked in the local browser (web picker.ts PICKED_HEADS): never part of a quote, either wording.
+    private val PICKED = listOf(Picks.HEAD, Picks.OLD_HEAD)
 
     /** The person's text without the quote it starts with and without the attached files' list. */
     private fun ownText(text: String): String {
         var body = withoutFiles(text)
-        val p = PICKED.map { body.indexOf(it) }.filter { it >= 0 }.minOrNull()
-        if (p != null) body = body.substring(0, p)
+        for (h in PICKED) {
+            if (body.startsWith(h)) { body = ""; break }
+            val i = body.indexOf("\n$h")
+            if (i >= 0) { body = body.substring(0, i); break }
+        }
         return split(body).second.trim()
     }
 
@@ -63,7 +65,9 @@ object Quotes {
         var out = lines.take(LINES).joinToString("\n")
         var cut = lines.size > LINES
         if (out.length > CHARS) {
-            out = out.substring(0, CHARS).replace(LAST_WORD, "")
+            // Never half an emoji: a cut right after the first half of a surrogate pair goes one unit earlier (web/quote.ts).
+            val end = if (Character.isHighSurrogate(out[CHARS - 1])) CHARS - 1 else CHARS
+            out = out.substring(0, end).replace(LAST_WORD, "")
             cut = true
         }
         return if (cut) out.trimEnd() + " …" else out

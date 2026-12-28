@@ -38,12 +38,23 @@ export function removeSpeechFillerWords(
     ...(baseLanguage ? (LANGUAGE_FILLER_WORDS[baseLanguage] ?? []) : []),
   ];
   const cuePattern = correctionCue?.trim().split(/\s+/).map(escapeRegex).join("\\s+");
+  // A filler joined to a word by a hyphen is part of that word: "Uh-huh", "Mm-hmm" and "uh-oh" stay as they are.
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_])(?:(${cuePattern || "(?!)"})(?![\\p{L}\\p{N}_])|(?:${words.map(escapeRegex).join("|")})(?![\\p{L}\\p{N}_])[,.]?)`,
+    `(?<![\\p{L}\\p{N}_])(?:(${cuePattern || "(?!)"})(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}]-)(?:${words.map(escapeRegex).join("|")})(?![\\p{L}\\p{N}_]|-[\\p{L}\\p{N}]),?)`,
     "giu",
   );
-  const filtered = text.replace(pattern, (_match, cue: string | undefined) => cue ?? "");
+  const filtered = text.replace(pattern, (match, cue: string | undefined, at: number) => {
+    const word = match.replace(/,$/, "");
+    const name = word === word.toUpperCase(); // HM Revenue, UM
+    const unit = /^(?:hm|ah)$/i.test(word) && /\p{N}[^\S\r\n]$/u.test(text.slice(0, at)); // 800 hm, 100 Ah
+    return cue ?? (name || unit ? match : "\u0000");
+  });
   return filtered
+    // A filler that is a sentence of its own ("Um. So we go.") goes with its mark.
+    .replace(/(^|[\r\n("“„«]|[.!?…:;–—-]["')”]*\s)([^\S\r\n]*)(?:\u0000[^\S\r\n]*)+[.!?…]*/g, "$1$2")
+    // One at the end of a sentence leaves the sentence its mark: "Let's go, um. Then" is "Let's go. Then".
+    .replace(/,?[^\S\r\n]*(?:\u0000[^\S\r\n]*)+(?=[.!?…](?!\d))/g, "")
+    .replace(/\u0000/g, "")
     .replace(/[^\S\r\n]{2,}/g, " ")
     .replace(/[^\S\r\n]*([\r\n])[^\S\r\n]*/g, "$1")
     .trim();
@@ -68,6 +79,8 @@ export function makeSpeechTextCorrector(
       .filter((character) => /[\p{L}\p{N}]/u.test(character))
       .join("")
       .toLocaleLowerCase();
+
+  const digits = (value: string) => value.replace(/\D/g, "");
 
   const isAsciiKey = (value: string) => /^[a-z0-9]+$/i.test(value);
 
@@ -145,6 +158,8 @@ export function makeSpeechTextCorrector(
 
   const possessive = /['’]s$/iu;
   const innerPossessives = (value: string) => value.match(/['’]s(?=\s)/giu)?.length ?? 0;
+  // Any other ending: "'ll", or the "to", "in" and "from" Turkish writes on a name ("Vercel'e": to Vercel).
+  const otherEnding = /['’]\p{L}+$/u;
   type Match = { readonly word: string; readonly score: number; readonly suffix: string };
   const bestMatch = (phrase: string, keys: readonly CustomWordKey[]) => {
     const key = matchKey(phrase);
@@ -152,9 +167,13 @@ export function makeSpeechTextCorrector(
     const stem = suffix ? key.slice(0, -1) : key;
     if (!isAsciiKey(stem) || stem.length > 50) return undefined;
     const inner = innerPossessives(phrase);
+    const ending = suffix ? "" : (phrase.match(otherEnding)?.[0] ?? "");
+    const bare = matchKey(phrase.slice(0, phrase.length - ending.length));
     let best: Match | undefined;
     for (const custom of keys) {
       if (inner > 0 && inner > innerPossessives(custom.word)) continue;
+      // A different number is a different thing: "iPhone 15" stays when the term is "iPhone 16".
+      if (digits(key) !== digits(custom.key)) continue;
       const keepSuffix = suffix !== "" && !possessive.test(custom.word);
       const candidate = keepSuffix ? stem : key;
       if (Math.min(candidate.length, custom.key.length) < 4 && candidate !== custom.key) continue;
@@ -164,8 +183,14 @@ export function makeSpeechTextCorrector(
       const phonetic = /^[a-z]+$/i.test(candidate) && /^[a-z]+$/i.test(custom.key);
       const score =
         phonetic && soundex(candidate) === soundex(custom.key) ? distance * 0.3 : distance;
-      if (score < MATCH_THRESHOLD && (!best || score < best.score))
-        best = { word: custom.word, score, suffix: keepSuffix ? suffix : "" };
+      if (score < MATCH_THRESHOLD && (!best || score < best.score)) {
+        // The ending stays when the word is closer to the name without it.
+        // If not, its letters can be the name's own ("Kawa'i" for Kauai).
+        const keepEnding =
+          !/['’]/u.test(custom.word) &&
+          editDistance(bare, custom.key) < editDistance(candidate, custom.key);
+        best = { word: custom.word, score, suffix: keepSuffix ? suffix : keepEnding ? ending : "" };
+      }
     }
     return best;
   };

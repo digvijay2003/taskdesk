@@ -7,7 +7,7 @@ const mac = (o: Partial<SwitchComputer> = {}): SwitchComputer => ({ host: "hanas
 test("needsSwitch: a Mac whose helper can bind and whose key is in the file", () => {
   assert.equal(needsSwitch(mac()), true);
   assert.equal(needsSwitch(mac({ bound: true })), false, "bound already");
-  assert.equal(needsSwitch(mac({ canBind: false })), false, "an older Taskdesk there (no logins-bind) or offline");
+  assert.equal(needsSwitch(mac({ canBind: false })), false, "an older Dreamshift there (no logins-bind) or offline");
   assert.equal(needsSwitch(mac({ platform: "windows" })), false, "Windows keys are never bound");
   assert.equal(needsSwitch(mac({ platform: "linux" })), false);
   assert.equal(needsSwitch(mac({ platform: undefined })), true, "missing platform = a Mac");
@@ -32,7 +32,7 @@ test("promptFor: the desktop app on a Mac stands in when the server cannot tell 
 test("switchNotice: stays until switched; Switch now only on that computer or where the device is unknown", () => {
   assert.equal(switchNotice([mac({ bound: true })], true), null);
   assert.deepEqual(switchNotice([mac({ here: true })], true), { computer: mac({ here: true }), act: true });
-  assert.equal(switchNotice([mac()], true)?.act, false, "elsewhere: open Taskdesk on that computer");
+  assert.equal(switchNotice([mac()], true)?.act, false, "elsewhere: open Dreamshift on that computer");
   assert.equal(switchNotice([mac()], false)?.act, true);
   const two = [mac({ mac: "a", host: "a" }), mac({ mac: "b", host: "b", here: true })];
   assert.equal(switchNotice(two, true)?.computer.host, "b", "this computer first");

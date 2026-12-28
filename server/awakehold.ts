@@ -1,15 +1,17 @@
 // Keep awake on Windows and Linux (server/awake.ts keeps macOS on pmset): a small holder process blocks sleep for as
-// long as it runs, and Taskdesk starts it when a chat starts working and ends it when none works any more.
+// long as it runs, and Dreamshift starts it when a chat starts working and ends it when none works any more.
 //
 // - Linux: `systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block cat`. logind holds the lock while `cat`
 //   runs, so the computer neither sleeps when idle nor when the lid closes. logind asks polkit; an active desktop
-//   session may take these locks by default, a service without one (a systemd unit, an SSH login) needs the one-time
-//   polkit rule from `polkitCommand`.
+//   session may take these locks by default, a process of another session (Dreamshift started from an SSH login)
+//   may not. Then the holder runs in the person's user manager (`systemd-run --user --scope`, where the apps the
+//   desktop starts run too), where polkit goes by the desktop session (#5764). Only without one (a server, a headless
+//   box) it needs the one-time polkit rule from `polkitCommand`.
 // - Windows: PowerShell calls SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) and waits. Windows keeps the
 //   system awake until that thread ends; no admin rights needed. Closing the lid still does what the power plan says
 //   (Windows has no lock for it), so the texts leave "lid closed too" out there (`lidHeld`).
 //
-// The holder reads its stdin until it closes: when Taskdesk stops, even killed, the pipe closes and the holder exits,
+// The holder reads its stdin until it closes: when Dreamshift stops, even killed, the pipe closes and the holder exits,
 // so a crash never leaves the computer unable to sleep. The pure parts are tested in awakehold.test.ts.
 import { execFileSync, spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,13 +19,16 @@ import path from 'node:path';
 
 /** The logind locks Linux holds: idle sleep, suspend and the lid switch. */
 export const LINUX_WHAT = 'sleep:idle:handle-lid-switch';
-const WHO = 'Taskdesk';
+const WHO = 'Dreamshift';
 const WHY = 'Chats are working';
 /** ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x00000001). */
 export const WIN_FLAGS = 0x80000001;
 /** The polkit actions behind LINUX_WHAT in block mode. */
 export const POLKIT_ACTIONS = ['org.freedesktop.login1.inhibit-block-sleep', 'org.freedesktop.login1.inhibit-block-idle', 'org.freedesktop.login1.inhibit-handle-lid-switch'];
 export const POLKIT_FILE = '/etc/polkit-1/rules.d/50-taskdesk-awake.rules';
+
+/** `systemd-run` options that start a program in the person's user manager, like an app the desktop starts. */
+export const SCOPE_ARGS = ['--user', '--scope', '--quiet'];
 
 /** Keep awake works on this platform (macOS through pmset in awake.ts, these two through a holder). */
 export const holderPlatform = (platform: NodeJS.Platform) => platform === 'linux' || platform === 'win32';
@@ -33,8 +38,8 @@ export const lidHeld = (platform: NodeJS.Platform) => platform === 'darwin' || p
 /** The PowerShell script of the Windows holder. */
 export const WIN_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
-  `Add-Type -Namespace Taskdesk -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
-  `if ([Taskdesk.Power]::SetThreadExecutionState([uint32]${WIN_FLAGS}) -eq 0) { exit 1 }`,
+  `Add-Type -Namespace Dreamshift -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+  `if ([Dreamshift.Power]::SetThreadExecutionState([uint32]${WIN_FLAGS}) -eq 0) { exit 1 }`,
   '[Console]::In.ReadToEnd() | Out-Null',
 ].join('\n');
 
@@ -48,9 +53,14 @@ export function windowsReady(env: NodeJS.ProcessEnv = process.env, exists: (p: s
   return exists(windowsPowerShell(env));
 }
 
-/** The holder: the program and its arguments (null: this platform has none). */
-export function holderCommand(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): { cmd: string; args: string[] } | null {
-  if (platform === 'linux') return { cmd: 'systemd-inhibit', args: [`--what=${LINUX_WHAT}`, `--who=${WHO}`, `--why=${WHY}`, '--mode=block', 'cat'] };
+/** The holder: the program and its arguments (null: this platform has none). `scope`: Linux, run it in the user
+ *  manager (`probeLinux` said 'scope'). */
+export function holderCommand(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, scope = false): { cmd: string; args: string[] } | null {
+  if (platform === 'linux') {
+    const args = [`--what=${LINUX_WHAT}`, `--who=${WHO}`, `--why=${WHY}`, '--mode=block', 'cat'];
+    // --scope: systemd-run becomes the program itself (same process, same stdin), so ending it still ends the lock.
+    return scope ? { cmd: 'systemd-run', args: [...SCOPE_ARGS, 'systemd-inhibit', ...args] } : { cmd: 'systemd-inhibit', args };
+  }
   if (platform === 'win32') {
     // -EncodedCommand: base64 of UTF-16LE, so no quoting of the script reaches a command line parser.
     const encoded = Buffer.from(WIN_SCRIPT, 'utf16le').toString('base64');
@@ -64,14 +74,21 @@ export function linuxCheckArgs(): string[] {
   return [`--what=${LINUX_WHAT}`, `--who=${WHO}`, '--why=Checking keep awake', '--mode=block', 'true'];
 }
 
-export type LinuxProbe = 'ok' | 'denied' | 'missing';
+/** 'ok': here; 'scope': only in the user manager (Dreamshift runs outside the desktop session, #5764). */
+export type LinuxProbe = 'ok' | 'scope' | 'denied' | 'missing';
 
 type ExecSync = (cmd: string, args: string[], opts: { stdio: ['ignore', 'ignore', 'pipe']; timeout: number; encoding: 'utf8' }) => unknown;
 
-/** Check whether Linux systemd-inhibit can take the keep-awake locks right now. */
+/** Check whether Linux systemd-inhibit can take the keep-awake locks right now: from here, else in the user manager. */
 export function probeLinux(exec: ExecSync = execFileSync as ExecSync): LinuxProbe {
+  const here = tryInhibit(exec, 'systemd-inhibit', linuxCheckArgs());
+  if (here !== 'denied') return here;
+  return tryInhibit(exec, 'systemd-run', [...SCOPE_ARGS, 'systemd-inhibit', ...linuxCheckArgs()]) === 'ok' ? 'scope' : 'denied';
+}
+
+function tryInhibit(exec: ExecSync, cmd: string, args: string[]): 'ok' | 'denied' | 'missing' {
   try {
-    exec('systemd-inhibit', linuxCheckArgs(), { stdio: ['ignore', 'ignore', 'pipe'], timeout: 5_000, encoding: 'utf8' });
+    exec(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 5_000, encoding: 'utf8' });
     return 'ok';
   } catch (e) {
     const err = e as NodeJS.ErrnoException & { stderr?: string | Buffer };
@@ -114,7 +131,7 @@ export function awakeStateFor(platform: NodeJS.Platform, deps: AwakeStateDeps): 
   }
   if (platform === 'linux') {
     const p = deps.linuxProbe();
-    if (p === 'ok') return { ready: true, command: null, lid };
+    if (p === 'ok' || p === 'scope') return { ready: true, command: null, lid };
     if (p === 'denied') {
       let command: string | null = null;
       try {
@@ -143,12 +160,16 @@ export class Holder {
   private spawn: Spawn;
   private env: NodeJS.ProcessEnv;
   private log: (msg: string) => void;
+  private scope: () => boolean;
   constructor(
     platform: NodeJS.Platform,
     spawn: Spawn = nodeSpawn as Spawn,
     env: NodeJS.ProcessEnv = process.env,
     log: (msg: string) => void = (m) => console.warn(m),
+    /** Linux: start the holder in the user manager (asked at each start: `probeLinux() === 'scope'`). */
+    scope: () => boolean = () => false,
   ) {
+    this.scope = scope;
     this.platform = platform;
     this.spawn = spawn;
     this.env = env;
@@ -166,7 +187,7 @@ export class Holder {
 
   private start(): void {
     if (this.child) return;
-    const c = holderCommand(this.platform, this.env);
+    const c = holderCommand(this.platform, this.env, this.platform === 'linux' && this.scope());
     if (!c) return;
     this.lastError = null;
     let child: ChildProcess;

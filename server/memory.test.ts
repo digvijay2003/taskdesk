@@ -1,4 +1,4 @@
-// Taskdesk memory on the server (memory.ts, memoryday.ts, routes/memory.ts, the retro's prompt): the mode, what a Claude
+// Dreamshift memory on the server (memory.ts, memoryday.ts, routes/memory.ts, the retro's prompt): the mode, what a Claude
 // Code session gets, the index for other engines, the API as the person, the curator's day and the retro's new step.
 // The store itself is tested in kit/test/memstore.test.mjs. No Claude Code runs.
 import type { ChatEvent } from './store.ts';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-memory-')));
-process.env.TASKDESK_DATA = path.join(dir, '.taskdesk'); // where an installed Taskdesk keeps it: not a test instance
+process.env.TASKDESK_DATA = path.join(dir, '.taskdesk'); // where an installed Dreamshift keeps it: not a test instance
 process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
@@ -57,7 +57,7 @@ test('a save shows in the next index for other engines, and their prompt explain
   assert.ok(fs.existsSync(path.join(dir, '.taskdesk', 'memory', 'tim-prefers-short-english-answers.md')));
   settings.saveSettings({ memory: 'native' });
   mem.memoryChanged(who);
-  assert.equal(await mem.memoryBrief(who, '/x'), null, 'native: no Taskdesk index');
+  assert.equal(await mem.memoryBrief(who, '/x'), null, 'native: no Dreamshift index');
   settings.saveSettings({ memory: 'taskdesk' });
 });
 
@@ -98,6 +98,49 @@ test('a test instance imports but never rewrites the developer\'s ~/.claude/sett
     process.env.TASKDESK_DATA = real;
   }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).autoMemoryDirectory, '~/.claude/memory');
+});
+
+test('manual memory import imports notes but does not adopt in a test instance or native mode', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const file = path.join(dir, '.claude', 'settings.json');
+  const legacy = path.join(dir, '.claude', 'memory');
+  const before = JSON.stringify({ autoMemoryDirectory: '~/.claude/memory' });
+  const real = process.env.TASKDESK_DATA;
+  const profile = process.env.USERPROFILE;
+  const originalMemory = settings.getSettings().memory;
+  const note = (name: string) => fs.writeFileSync(path.join(legacy, `${name}.md`), `---\nname: ${name}\ndescription: ${name}\nmetadata:\n  type: user\n---\nBody.\n`);
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(file, before);
+  fs.rmSync(`${file}.before-taskdesk-memory`, { force: true });
+  try {
+    process.env.USERPROFILE = dir;
+    note('test-instance-note');
+    process.env.TASKDESK_DATA = path.join(dir, 'td-dev');
+    settings.saveSettings({ memory: 'taskdesk' });
+    const testInstance = await callApi(LOCAL_CTX, 'POST', '/api/memory/import');
+    assert.equal(testInstance.status, 200);
+    assert.ok((testInstance.body as { imported: string[] }).imported.includes('test-instance-note'));
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(fs.existsSync(`${file}.before-taskdesk-memory`), false);
+
+    note('native-note');
+    process.env.TASKDESK_DATA = path.join(dir, '.taskdesk');
+    settings.saveSettings({ memory: 'native' });
+    const nativeMode = await callApi(LOCAL_CTX, 'POST', '/api/memory/import');
+    assert.equal(nativeMode.status, 200);
+    assert.ok((nativeMode.body as { imported: string[] }).imported.includes('native-note'));
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(fs.existsSync(`${file}.before-taskdesk-memory`), false);
+  } finally {
+    process.env.TASKDESK_DATA = real;
+    if (profile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = profile;
+    settings.saveSettings({ memory: originalMemory });
+  }
+  assert.equal(process.env.TASKDESK_DATA, real);
+  assert.equal(process.env.USERPROFILE, profile);
+  assert.equal(settings.getSettings().memory, originalMemory);
 });
 
 test('the day: the person\'s messages with the agent text before them, newest kept over the limit', () => {
@@ -147,14 +190,26 @@ test('the day keeps the newest messages across tasks with their own context', ()
   const full = dayMessages(tasks, id => id === 'a' ? [user(1), user(401)] : Array.from({ length: 399 }, (_, i) => user(i + 2)), null, 0);
   assert.equal(full.messages, 400);
   assert.deepEqual(full.tasks.map(t => t.messages[0].at), [2, 401]);
+  const emoji = dayMessages([tasks[0]], () => [
+    { id: 'e1', kind: 'assistant', at: 1, text: 'a'.repeat(299) + '🚀tail' },
+    { id: 'e2', kind: 'user', by: 'person', mode: 'continue', at: 2, text: 'b'.repeat(9) + '🚀tail' },
+  ], null, 0, { text: 10 });
+  assert.equal(emoji.tasks[0].messages[0].before, 'a'.repeat(299) + '…');
+  assert.equal(emoji.tasks[0].messages[0].text, 'b'.repeat(9) + '…');
 });
 
 test('the retro runs the memory step every night, and existing retro jobs get the new prompt', () => {
   assert.match(prompts.retroRunPrompt(null), /Memory step \(5\) every night/);
   const made = retro.ensureRetro();
   const t = store.getTask(made[0])!;
-  // The text Taskdesk wrote before the Memory step is brought up to date …
+  // The text Dreamshift wrote before the Memory step is brought up to date …
   store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: retro.retroRunPromptV1(null) }] } });
+  assert.equal(retro.promptFix(store.getTask(t.id), null), true);
+  assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));
+  // … and so is the one that still offered "Skip tonight's changes" (before cards had their own Skip) …
+  const v2 = prompts.retroRunPrompt(null).replace(`"Review one by one" (the card's own Skip leaves tonight's changes out).`, `"Review one by one", "Skip tonight's changes".`);
+  assert.notEqual(v2, prompts.retroRunPrompt(null));
+  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: v2 }] } });
   assert.equal(retro.promptFix(store.getTask(t.id), null), true);
   assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));
   // … one that starts the same but was changed stays as it is.

@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until as pollUntil } from './testuntil.ts';
+import { answerText, pagesOf } from '../web/multiask.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,6 +59,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
     return;
   }
+  // A message sent while the agent still answers "Why is the cache cold?": the turn ends after it.
+  if (m.type === 'user' && started) {
+    out({ ...m, session_id: sid, isReplay: true });
+    said('m2', 'Half of it is done.');
+    return end('Half of it is done.');
+  }
   if (m.type !== 'user' || started) return;
   started = true;
   fs.appendFileSync(L + '/' + unit + '.events', (judge ? 'judge' : 'turn') + '\\n');
@@ -65,6 +72,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + unit });
   if (judge) return;
   out({ ...m, session_id: sid, isReplay: true });
+  if (JSON.stringify(m.message).includes('cache cold')) return fs.writeFileSync(L + '/' + unit + '.asked', '');
   if (JSON.stringify(m.message).includes('Which time')) {
     said('m1', ANSWER);
     out({ type: 'assistant', message: { id: 'm2', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: 'tu1', name: 'mcp__taskdesk__report_done', input: { summary: ANSWER } }], stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null, session_id: sid, uuid: 'u-m2' });
@@ -72,7 +80,17 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_request', request_id: doneCall, request: { subtype: 'mcp_message', server_name: 'taskdesk', message: { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'report_done', arguments: { summary: ANSWER } } } } });
     return;
   }
+  // A status question in the middle of work: the agent looks at something (one tool call), answers, and ends its turn
+  // on the next step, as Grok did.
+  if (JSON.stringify(m.message).includes('How far are you')) {
+    out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: 'tb1', name: 'Bash', input: { command: 'gh run list' } }], stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null, session_id: sid, uuid: 'u-m1' });
+    out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tb1', content: 'queued' }] }, parent_tool_use_id: null, session_id: sid, uuid: 'tr-b1' });
+    said('m2', 'The test job is still queued. I check the runner link now.');
+    return end('The test job is still queued. I check the runner link now.');
+  }
+  if (JSON.stringify(m.message).includes('Just asking')) { said('m1', 'It is at step 3.'); return end('It is at step 3.'); }
   if (JSON.stringify(m.message).includes('import fail')) { said('m1', 'Stripe says usage limit reached.'); return end('Stripe says usage limit reached.'); }
+  if (JSON.stringify(m.message).includes('open the PR')) { said('m1', 'Not logged in to GitHub here: run gh auth login, then I can open the PR.'); return end('Not logged in to GitHub here: run gh auth login, then I can open the PR.'); }
   out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'Because the cache was cold.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null, session_id: sid, uuid: 'a1' });
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Because the cache was cold.', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r1' });
   process.exit(0);
@@ -113,6 +131,8 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
+const voice = await import('./voice.ts');
+const { benchWav } = await import('./speech/bench.ts');
 const { send, isRunning } = await import('./runner.ts');
 const { openDoneOf } = await import('../web/dock.ts');
 // The runner may still write its log while the process exits: a leftover tmp folder is fine, a crash is not.
@@ -216,10 +236,83 @@ test('a question only on a done task: the answer is stored once, no second done 
   assert.equal(store.getTask(task.id)?.status, 'input');
 });
 
-test("an answer that names another service's usage limit is an answer, not Claude at its limit (#3393)", async () => {
+test("an answer that names another service's usage limit or login is an answer, not Claude at its limit or signed out (#3393)", async () => {
+  for (const [ask, answer] of [
+    ['Why did the import fail?', 'Stripe says usage limit reached.'],
+    ['Can you open the PR?', 'Not logged in to GitHub here: run gh auth login, then I can open the PR.'],
+  ]) {
+    const task = newTask();
+    await send(task.id, ask, 'wait', 'person', undefined, { person: 'sam' });
+    await until('the turn ended', () => !isRunning(task.id));
+    assert.equal(store.getTask(task.id)?.pending, 'reply', answer);
+    assert.ok(store.getEvents(task.id).some((e) => e.kind === 'assistant' && e.text === answer));
+  }
+});
+
+test('a message while the agent answers a question: an order is judged like any work, another question keeps the done card', async () => {
+  for (const [text, pending] of [
+    ['OK, now rebuild it.', 'reply'],
+    ['And why was it warm before?', 'done'],
+  ] as const) {
+    const task = newTask();
+    const d = store.addEvent(task.id, { kind: 'done', summary: 'Shipped.', links: [], nextSteps: [] });
+    store.updateTask(task.id, { status: 'input', pending: 'done' });
+    const asked = () => fs.readdirSync(log).filter((f) => f.endsWith('.asked')).length;
+    const n = asked();
+    void send(task.id, 'Why is the cache cold?', 'continue', 'person', undefined, { person: 'sam' });
+    await until('the agent reads the question', () => asked() > n);
+    await send(task.id, text, 'continue', 'person', undefined, { person: 'sam' });
+    await until('the chat waits', () => !isRunning(task.id) && store.getTask(task.id)?.status === 'input');
+    assert.equal(store.getTask(task.id)?.pending, pending, text);
+    assert.equal(openDoneOf(store.getEvents(task.id) as never)?.id, pending === 'done' ? d.id : undefined, text);
+  }
+});
+
+test('Submit on a card with several questions answers it: no question turn, the orchestrator looks at the stop', async () => {
   const task = newTask();
-  await send(task.id, 'Why did the import fail?', 'wait', 'person', undefined, { person: 'sam' });
-  await until('the turn ended', () => !isRunning(task.id));
+  const ask = { kind: 'ask' as const, question: 'Which region should it run in?', options: [{ label: 'EU' }, { label: 'US' }], more: [{ question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }], links: [], commands: [] };
+  const card = store.addEvent(task.id, ask);
+  store.updateTask(task.id, { status: 'input', pending: 'ask' });
+  const judged = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length;
+  const before = judged();
+  await send(task.id, answerText(pagesOf(ask), [{ picked: [0] }, { picked: [0] }] as never), 'continue', 'person', card.id, { person: 'sam' });
+  assert.equal(isAnswered(task.id, card.id), true);
+  await until('the orchestrator looked at the stop', () => judged() > before);
+  assert.match(JSON.parse(turnInput('Which region should it run in?')).content, /answered your card "Which region should it run in\?" with this pick/);
+});
+
+test('a voice question after a done card: the chat goes back to the done card', async () => {
+  voice._resetVoice(async () => 'Why was the first run slow?');
+  const task = newTask();
+  store.addEvent(task.id, { kind: 'done', summary: 'Shipped.', links: [], nextSteps: [] });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  const v = voice.saveVoice(benchWav(2), 'sam');
+  await send(task.id, '', 'continue', 'person', undefined, { person: 'sam', voice: { id: v.id, seconds: v.seconds } });
+  await until('the turn settled', () => !isRunning(task.id) && store.getTask(task.id)?.pending != null);
+  assert.equal(store.getTask(task.id)?.pending, 'done');
+});
+
+test('a question in the middle of work: the orchestrator looks at the stop, an answer alone goes back quietly', async () => {
+  // Seen 2026-12-19 with Grok: "How far are you?" got a check and "I check X now", and the turn ended; with no
+  // orchestrator the chat stopped after every status question. A chat that waits for a reply (no card, no done card)
+  // is in the middle of work.
+  const judged = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length;
+  const task = newTask();
+  store.addEvent(task.id, { kind: 'assistant', text: 'The runner is set; I check the test job next.' });
+  store.updateTask(task.id, { status: 'input', pending: 'reply' });
+  const before = judged();
+  await send(task.id, 'How far are you, why did it stop?', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the orchestrator looked at the stop', () => judged() > before);
+  await until('the chat waits again', () => !isRunning(task.id) && store.getTask(task.id)?.status === 'input' && !store.getTask(task.id)?.judgingStop);
   assert.equal(store.getTask(task.id)?.pending, 'reply');
-  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'assistant' && e.text === 'Stripe says usage limit reached.'));
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').length, 0, 'an answer leaves no orchestrator row');
+  // A plain answer with no tool call goes back at once, with no orchestrator.
+  const quiet = newTask();
+  store.addEvent(quiet.id, { kind: 'assistant', text: 'Working on step 3.' });
+  store.updateTask(quiet.id, { status: 'input', pending: 'reply' });
+  const n = judged();
+  await send(quiet.id, 'Just asking: where are you?', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the chat waits again', () => !isRunning(quiet.id) && store.getTask(quiet.id)?.status === 'input');
+  assert.equal(store.getTask(quiet.id)?.pending, 'reply');
+  assert.equal(judged(), n, 'no orchestrator for a plain answer');
 });

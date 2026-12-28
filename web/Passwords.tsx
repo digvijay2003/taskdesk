@@ -1,18 +1,19 @@
-// Settings › Passwords and keys (server): Taskdesk's own password manager first (server/pwstore.ts, docs/passwords.md: vaults
+// Settings › Passwords and keys (server): Dreamshift's own password manager first (server/pwstore.ts, docs/passwords.md: vaults
 // with a level each, items, import from every common password manager, copying a connected vault in), then the
 // connected password managers (docs/logins.md): 1Password, Bitwarden / Vaultwarden or a KeePass file
 // (server/pwmanagers.ts), the quickest of which is a free vault from a read-only credential typed into hidden fields
 // (checked and stored on the server, never shown or sent back). Vaults that ask each time are set up on the phone or the
 // computer, where their tokens stay sealed.
 import { useRef, useState, type ReactNode } from "react";
-import { api } from "./api.ts";
-import { CopyForm, Devices, PwCell, PwNum, hasDevices, ImportFile, loginVaults, NewVault, SyncRows, usePwPage, useVaultAction, VaultPage, VaultList, BackTo } from "./PasswordVaults.tsx";
+import { api, type PwConnectGuide } from "./api.ts";
+import { CopyForm, countOf, Devices, LOGINS, PwCell, PwNum, hasDevices, ImportFile, loginVaults, NewVault, SyncRows, usePwPage, useVaultAction, VaultPage, VaultList, BackTo } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle, SubpageRow } from "./Settings.tsx";
 import { Notice, Segmented, Button, Card, IconButton, SkeletonRows } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { PW_APPS, PwAppLogo } from "./pwapps.tsx";
 import { Input } from "./components/ui/input.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { useT, useTN } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 
@@ -62,6 +63,37 @@ function howOf(m: Manager, tr: (k: string) => string, tn: ReturnType<typeof useT
       },
     );
   return tr("A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.");
+}
+
+/** "Step by step" under the Connect form: the manager's guide from the server (server/pwguides.ts; the same on the
+ *  iPhone, ConnectGuideView, and Android, ConnectGuide): what you need, the steps in their order, what goes wrong.
+ *  Closed at first, so the form stays short; nothing while the server sends none (an older server). */
+function ConnectSteps({ guide }: { guide?: PwConnectGuide }) {
+  const tr = useT();
+  if (!guide) return null;
+  return (
+    <Collapsible className="disclosure pw-guide" key={guide.manager}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="disclosure-btn">
+          <I.chevron /> {tr("Step by step")}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="disclosure-body pw-guide-body">
+        <b className="small">{tr("You need")}</b>
+        <ul className="small">{guide.needs.map((t) => <li key={t}>{tr(t)}</li>)}</ul>
+        <ol className="small">{guide.steps.map((t) => <li key={t}>{tr(t)}</li>)}</ol>
+        <b className="small">{tr("If something goes wrong")}</b>
+        <ul className="small muted">{guide.pitfalls.map((t) => <li key={t}>{tr(t)}</li>)}</ul>
+        <div className="pw-guide-links small">
+          {guide.links.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer">
+              {tr(l.label)}
+            </a>
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /** right under the title: the row that opens Keys */ top?: ReactNode }) {
@@ -141,7 +173,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       .then((r) => {
         setVals({});
         for (const k of Object.keys(refs.current)) if (refs.current[k]) refs.current[k]!.value = "";
-        flash(tr("{name} added: {n} logins agents can use.", { name: r.vault.name, n: r.vault.items ?? 0 }));
+        flash(r.vault.items === 1 ? tr("{name} added: 1 login agents can use.", { name: r.vault.name }) : tr("{name} added: {n} logins agents can use.", { name: r.vault.name, n: r.vault.items ?? 0 }));
         setAdd(null);
         reload();
       })
@@ -152,7 +184,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       });
   };
   const remove = async (slug: string, vault: string, m: Manager) => {
-    if (!(await ask({ title: tr("Remove {name}?", { name: vault }), body: tr("Taskdesk forgets this vault and its key. Nothing in the password manager is deleted."), action: tr("Remove") }))) return;
+    if (!(await ask({ title: tr("Remove {name}?", { name: vault }), body: tr("Dreamshift forgets this vault and its key. Nothing in the password manager is deleted."), action: tr("Remove") }))) return;
     api
       .siteLoginsRemove(slug)
       .then(() => (flash(m === "onepassword" ? tr("{name} removed. Delete its service account in 1Password too.", { name: vault }) : m === "bitwarden" ? tr("{name} removed. Rotate the API key in Bitwarden too.", { name: vault }) : tr("{name} removed.", { name: vault })), reload()))
@@ -208,7 +240,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       {add === "copy" && own && <CopyForm page={own} flash={flash} reload={loadPw} onDone={close} />}
       {add === "connect" && (
         <div className="pw-form">
-          <Segmented label={tr("Password manager")} value={manager} onChange={(m) => (setManager(m), setError(""))} options={(Object.keys(LABEL) as Manager[]).map((m) => ({ value: m, label: LABEL[m] }))} />
+          <Segmented label={tr("Password manager")} value={manager} onChange={(m) => (setManager(m), setError(""))} options={(Object.keys(LABEL) as Manager[]).map((m) => { const app = PW_APPS.find((a) => a.id === APP[m]); return { value: m, label: <span className="seg-ico">{app && <PwAppLogo app={app} size={16} />}<span className="min-w-0 truncate">{LABEL[m]}</span></span> }; })} />
           <div className="team-keyform" style={fields.length > 2 ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : undefined}>
             {fields.map(([k, placeholder, secret, optional], i) => (
               <Input
@@ -238,13 +270,14 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
             </Button>
           </div>
           {error && <Notice tone="danger" inline>{error}</Notice>}
+          <ConnectSteps guide={pw?.available ? pw.connectGuides?.managers.find((g) => g.manager === manager) : undefined} />
         </div>
       )}
     </SetGroup>
   );
   const connectionsGroup = (
     <SetGroup
-      foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+      foot={tr("Logins stay in that app and Dreamshift reads them from there. Agents never see a password or a card number: Dreamshift types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
       actions={
         <Button size="sm" onClick={() => (setSub(null), setAdd("connect"))} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
           {tr("Connect")}
@@ -266,7 +299,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
               <span className="set-label-text pwl-name" title={v.name}>{v.name}</span>
             </span>
             <span className="pwl-cells">
-              <PwNum n={v.items} tip={tr("{n} logins", { n: v.items ?? 0 })}><I.key /></PwNum>
+              <PwNum n={v.items} tip={countOf(tr, LOGINS, v.items)}><I.key /></PwNum>
               <PwCell tip={level}>
                 {v.tier === "free" ? <I.zap /> : <I.fingerprint />}
                 {v.tier !== "free" && v.tier !== "request" && <span className="pwl-one">1</span>}
@@ -321,7 +354,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
             </SetGroup>
           ) : null}
           <SubpageRow label={tr("Connections")} status={connected.length ? tr("{n} connected", { n: connected.length }) : tr("1Password, Bitwarden or KeePassXC")} onOpen={() => setSub("connections")} />
-          {own && <SubpageRow label={tr("Devices")} status={[own.phone ? tr("Phone ready") : tr("Phone not set up"), computers ? tr("{n} computers", { n: computers }) : ""].filter(Boolean).join(" · ")} onOpen={() => setSub("devices")} />}
+          {own && <SubpageRow label={tr("Devices")} status={[own.phone ? tr("Phone ready") : tr("Phone not set up"), computers === 1 ? tr("1 computer") : computers ? tr("{n} computers", { n: computers }) : ""].filter(Boolean).join(" · ")} onOpen={() => setSub("devices")} />}
         </>
       )}
     </>

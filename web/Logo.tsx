@@ -1,6 +1,7 @@
 // Provider logos (monochrome; Claude, Codex, OpenRouter, Ollama and LM Studio from @lobehub/icons, MIT; the ACP agents'
 // marks drawn here). They take the text colour; brand tints are in styles.css (.logo-<kind>).
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import type { Brand } from './brand.ts';
 
 const PATHS: Record<string, ReactNode> = {
   claude: <><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></>,
@@ -22,8 +23,6 @@ const PATHS: Record<string, ReactNode> = {
   gemini: <><path d="M3 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><path d="M11 19h5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><path d="M18 2c0 2.2-1.8 4-4 4 2.2 0 4 1.8 4 4 0-2.2 1.8-4 4-4-2.2 0-4-1.8-4-4z"></path></>,
   // GitHub Copilot: the goggles face.
   'github-copilot-cli': <path d="M12 3c-2.4 0-4.4.7-5.6 2C4.7 5.2 3 6.6 3 9.2V12l-1 1.3v3.2c0 .5.3.9.7 1.1C5.3 19.1 8.5 21 12 21s6.7-1.9 9.3-3.4c.4-.2.7-.6.7-1.1v-3.2L21 12V9.2c0-2.6-1.7-4-3.4-4.2C16.4 3.7 14.4 3 12 3zM7.5 7c1.7 0 2.8.5 3 2.2.2 1.6-.6 3.3-2.6 3.3S5.2 11.6 5.4 9.6C5.5 7.9 6.3 7 7.5 7zm9 0c1.2 0 2 .9 2.1 2.6.2 2-.5 2.9-2.5 2.9s-2.8-1.7-2.6-3.3c.2-1.7 1.3-2.2 3-2.2zM9.5 15a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1zm5 0a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1z"></path>,
-  // Pi: the letter π.
-  'pi-acp': <path d="M3 6.5c0-1.4 1.1-2.5 2.5-2.5H21v3h-3.5v9.5c0 .8.5 1.3 1.2 1.3.4 0 .8-.1 1.3-.3v2.8c-.7.4-1.6.6-2.6.6-2 0-3.1-1.3-3.1-3.6V7h-4v6.3c0 3.3-1.1 5.7-3.3 6.9l-1.6-2.5c1.2-.8 1.7-2.2 1.7-4.4V7H6c-.6 0-1 .4-1 1v.5H3v-2z"></path>,
   // Muse Code: an open loop (infinity).
   'muse-code': <path d="M6.5 7.5C3.9 7.5 2 9.5 2 12s1.9 4.5 4.5 4.5c3.4 0 7.6-9 11-9 2.6 0 4.5 2 4.5 4.5s-1.9 4.5-4.5 4.5c-3.4 0-7.6-9-11-9z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
   // goose: a goose's head and long neck.
@@ -32,6 +31,8 @@ const PATHS: Record<string, ReactNode> = {
   'qwen-code': <path d="M12 2l1.8 5.9 6-1.4-4.2 4.5 4.2 4.5-6-1.4L12 20l-1.8-5.9-6 1.4 4.2-4.5-4.2-4.5 6 1.4L12 2zm0 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"></path>,
   // Grok Build: a ring cut by a diagonal slash.
   'grok-build': <><path d="M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M3.5 20.5L20.5 3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>,
+  // Devin: a bold letter D.
+  devin: <path d="M5 3h6.5a9 9 0 010 18H5V3zm3.5 3.5v11h3a5.5 5.5 0 000-11h-3z"></path>,
   // Custom endpoint: a plug.
   anthropic: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0V7zM12 17v5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
@@ -45,15 +46,117 @@ export function Logo({ kind, size = 16 }: { kind: string; size?: number }) {
   );
 }
 
-/** The Taskdesk mark (the arc and the green live dot) in the welcome tour's top bar and the desktop app's start page. */
+/** The legacy Taskdesk mark (the arc and green live dot): shown before the v0.6.0 rebrand reveal completes. */
+export function TaskdeskMark({ className = 'side-logo', tile = false }: { className?: string; tile?: boolean }) {
+  if (tile) {
+    return (
+      <svg className={className} viewBox="0 0 48 48" aria-hidden="true">
+        <rect width="48" height="48" rx="10.8" fill="#1C1917" />
+        <g transform="translate(5.5 5.5) scale(.77)">
+          <circle cx="24" cy="24" r="14" fill="none" stroke="#FAFAF8" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" />
+          <circle cx="11.1" cy="18.5" r="4.5" fill="#4ADE80" />
+        </g>
+      </svg>
+    );
+  }
+  return (
+    <svg className={className} viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" />
+      <circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" />
+    </svg>
+  );
+}
+
+/** The official Dreamshift mark (00j Obsidian Corona v6, Rising 3/4 squircle). Uses per-instance IDs so multiple marks never collide. */
+/** `animate` puts the classes Eclipse Rising (web/css/eclipse.css) moves: the planet rises, the light and the rim open. */
+export function DreamshiftMark({ className = 'side-logo', square = false, animate = false }: { className?: string; square?: boolean; animate?: boolean }) {
+  const uid = useId().replace(/:/g, '');
+  const sq = `${uid}_sq`;
+  const bg = `${uid}_bg`;
+  const sun = `${uid}_sun`;
+  const planet = `${uid}_pl`;
+  const bleed = `${uid}_bl`;
+  const rim = `${uid}_rm`;
+  const pclip = `${uid}_pc`;
+  const blur = `${uid}_br`;
+  return (
+    <svg className={className} viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        {!square && <clipPath id={sq}><rect x="0" y="0" width="100" height="100" rx="22.5" ry="22.5" /></clipPath>}
+        <radialGradient id={bg} cx="68%" cy="28%" r="92%">
+          <stop offset="0%" stopColor="#FFF5C4" />
+          <stop offset="18%" stopColor="#FFC24D" />
+          <stop offset="44%" stopColor="#F56E1E" />
+          <stop offset="74%" stopColor="#BA3410" />
+          <stop offset="100%" stopColor="#4A1109" />
+        </radialGradient>
+        <radialGradient id={sun} cx="70%" cy="27%" r="42%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+          <stop offset="28%" stopColor="#FFE68C" stopOpacity="0.96" />
+          <stop offset="62%" stopColor="#FF8424" stopOpacity="0.52" />
+          <stop offset="100%" stopColor="#F56E1E" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={planet} cx="34%" cy="66%" r="76%">
+          <stop offset="0%" stopColor="#171A29" />
+          <stop offset="46%" stopColor="#090B12" />
+          <stop offset="82%" stopColor="#04050A" />
+          <stop offset="100%" stopColor="#020205" />
+        </radialGradient>
+        <radialGradient id={bleed} cx="76%" cy="24%" r="40%">
+          <stop offset="0%" stopColor="#FFAE42" stopOpacity="0.26" />
+          <stop offset="45%" stopColor="#D94C18" stopOpacity="0.10" />
+          <stop offset="100%" stopColor="#020205" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={rim} x1="18" y1="82" x2="84" y2="16" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5C2012" stopOpacity="0.55" />
+          <stop offset="40%" stopColor="#D9541A" stopOpacity="0.82" />
+          <stop offset="72%" stopColor="#FFA436" stopOpacity="1" />
+          <stop offset="92%" stopColor="#FFE89E" stopOpacity="1" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="1" />
+        </linearGradient>
+        <clipPath id={pclip}><circle cx="48" cy="52" r="35" /></clipPath>
+        <filter id={blur} x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.2" /></filter>
+      </defs>
+      <g clipPath={square ? undefined : `url(#${sq})`}>
+        <rect width="100" height="100" fill={`url(#${bg})`} />
+        <g transform="translate(-33 5) scale(1.38)">
+          <circle className={animate ? 'ds-lt' : undefined} cx="68" cy="29" r="32" fill={`url(#${sun})`} filter={`url(#${blur})`} />
+          <circle className={animate ? 'ds-lt' : undefined} cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" strokeWidth="3.6" opacity="0.68" filter={`url(#${blur})`} />
+          <g className={animate ? 'ds-pl' : undefined}>
+            <g clipPath={`url(#${pclip})`}>
+              <circle cx="48" cy="52" r="35" fill={`url(#${planet})`} />
+              <circle cx="48" cy="52" r="35" fill={`url(#${bleed})`} />
+            </g>
+            <circle className={animate ? 'ds-rm' : undefined} cx="48" cy="52" r="34.6" fill="none" stroke={`url(#${rim})`} strokeWidth="1.8" />
+          </g>
+        </g>
+      </g>
+      {!square && <rect x="0.5" y="0.5" width="99" height="99" rx="22" ry="22" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="0.9" />}
+    </svg>
+  );
+}
+
+/** The active brand's mark: Taskdesk before the v0.6.0 reveal, Obsidian Corona v6 after. */
+export function BrandMark({ brand = 'dreamshift', className = 'side-logo', tile = false }: { brand?: Brand; className?: string; tile?: boolean }) {
+  return brand === 'taskdesk' ? <TaskdeskMark className={className} tile={tile} /> : <DreamshiftMark className={className} />;
+}
+
+/** Uniform single-word wordmark: Source Serif 4 Semibold upright monochrome (-0.025em) for Dreamshift, Geist for Taskdesk. */
+export function BrandWordmark({ brand = 'dreamshift', className = '' }: { brand?: Brand; className?: string }) {
+  // i18n-ignore: product name
+  if (brand === 'taskdesk') return <span className={`brand-wordmark-legacy${className ? ` ${className}` : ''}`}>Taskdesk</span>;
+  return <span className={`brand-wordmark${className ? ` ${className}` : ''}`}>Dreamshift</span>;
+}
+
+/** The Dreamshift mark in the welcome tour's top bar and the desktop app's start page. */
 export function TourLogo() {
-  return <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>;
+  return <DreamshiftMark className="tour-logo" />;
 }
 
 /**
- * The mascot: the ring-head Bot of the website's launch film (taskdeskdev/website, film/bots-data.js, set "a-ring"),
- * without the tool it holds there: a round face, the Taskdesk arc as its ring and the green live dot. The ring takes
- * the text colour (`.mascot-ring`); the eyes blink and the face bobs in CSS (`.mascot` in styles.css).
+ * The mascot: the default Bot face (Rim in BotFace.tsx) drawn larger for the welcome tour and onboarding: a pastel
+ * Corona face with the sunrise light around it. The eyes follow the pointer and blink, the light turns slowly and the
+ * face bobs in CSS (`.mascot` in css/mascot.css).
  */
 export function MascotFace({ size = 56, trackWindow = true }: { size?: number; trackWindow?: boolean }) {
   const ref = useRef<SVGSVGElement | null>(null);
@@ -81,7 +184,7 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
       }
       const reach = Math.min(1, dist / 180);
       el.style.setProperty('--mascot-x', `${((dx / dist) * reach * 9.5).toFixed(2)}px`);
-      el.style.setProperty('--mascot-y', `${((dy / dist) * reach * 7.5).toFixed(2)}px`);
+      el.style.setProperty('--mascot-y', `${((dy / dist) * reach * (dy > 0 ? 5.5 : 7.5)).toFixed(2)}px`);
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     document.documentElement.addEventListener('pointerleave', reset);
@@ -92,21 +195,34 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
       window.removeEventListener('blur', reset);
     };
   }, [trackWindow]);
+  const lightId = `mascot-light-${useId().replace(/:/g, '')}`;
   return (
     <svg ref={ref} className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
-      <circle cx="90" cy="94" r="58" fill="#a7f3d0" />
-      <circle cx="90" cy="94" r="58" fill="none" className="mascot-ring" strokeWidth="13" strokeLinecap="round" strokeDasharray="252.48 111.95" transform="rotate(-112 90 94)" />
+      <defs>
+        <linearGradient id={lightId} x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+          {/* design-lint: allow the mascot's Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
+          <stop offset="0.25" stopColor="#f56e1e" stopOpacity="0" />
+          <stop offset="0.6" stopColor="#f56e1e" />
+          <stop offset="1" stopColor="#ffe2c6" />
+        </linearGradient>
+      </defs>
+      <circle cx="90" cy="94" r="58" fill="var(--mascot-face)" />
+      <circle cx="90" cy="94" r="58" fill="none" stroke="var(--mascot-rim)" strokeWidth="7.7" />
+      <g className="mascot-light">
+        <circle cx="90" cy="94" r="59" fill="none" stroke={`url(#${lightId})`} strokeWidth="13" className="mascot-glow" />
+        <circle cx="90" cy="94" r="58" fill="none" stroke={`url(#${lightId})`} strokeWidth="11.8" />
+      </g>
       <g className="mascot-gaze">
         <g className="mascot-eyes">
-          <rect x="75.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
-          <rect x="109.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+          {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
+          <rect x="68.1" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
+          <rect x="97.7" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
         </g>
       </g>
       <g className="mascot-mouth">
-        <path d="M86 114q6.5 7 13 0" stroke="#1c1917" fill="none" strokeWidth="4" strokeLinecap="round" />
+        {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
+        <path d="M77.1 112.6q12.9 13.4 25.8 0" stroke="#18181b" fill="none" strokeWidth="9.3" strokeLinecap="round" />
       </g>
-      <circle cx="36.61" cy="71.34" r="12.5" className="mascot-halo" fill="none" stroke="#4ade80" strokeWidth="3" />
-      <circle cx="36.61" cy="71.34" r="12.5" fill="#4ade80" />
     </svg>
   );
 }

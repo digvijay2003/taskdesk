@@ -13,7 +13,7 @@
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
 // 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
-//    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
+//    window is laid out (DMG_LAYOUT: "Drag Dreamshift into Applications" on assets/dmg/background.png and @2x, the app
 //    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
 //    bridge for installed apps of the earlier universal releases.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
@@ -32,7 +32,7 @@
 //    other program can use it. Without the profile it is signed like the rest (no group: its key stays in the key
 //    file, and approvals on that computer need the Computer guard). Arm64 and x64 also publish the signed helper on its
 //    own, TaskdeskLogins-<stamp>-darwin-<arch>.zip (stamp: the first 12 hex of native/loginskey.swift's SHA-1, what
-//    install.sh compares), so a computer that runs Taskdesk from a checkout uses the same signed helper.
+//    install.sh compares), so a computer that runs Dreamshift from a checkout uses the same signed helper.
 //
 // The pure parts (argument lists, parsers, the order, the feed) are exported and tested in scripts/mac-sign.test.mjs.
 import { spawnSync } from 'node:child_process';
@@ -41,7 +41,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DMG_FORMAT } from './desktop-mac.mjs';
+import { DMG_DRIVE_ICON, DMG_FORMAT, DMG_VOLUME, DMG_VOLUME_ICON } from './desktop-mac.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -198,7 +198,7 @@ export const DMG_LAYOUT = {
 export function dmgSpec({ app, background, icon, layout = DMG_LAYOUT }) {
   const name = path.basename(app);
   return {
-    title: 'Taskdesk',
+    title: DMG_VOLUME,
     icon,
     background,
     'icon-size': layout.iconSize,
@@ -313,11 +313,32 @@ function makeKeychain(cfg, tmp) {
 }
 
 /**
+ * The volume icon: macOS's drive icon (DMG_DRIVE_ICON) with the Dreamshift icon as a sticker, drawn here by
+ * scripts/dmg-volume-icon.swift. When it cannot be drawn (no swiftc, the drive icon moved) the image gets
+ * DMG_VOLUME_ICON as before and the job says so as a warning.
+ */
+export function volumeIcon(tmp, root = ROOT, drive = DMG_DRIVE_ICON) {
+  const fallback = path.join(root, DMG_VOLUME_ICON);
+  try {
+    if (!fs.existsSync(drive)) throw new Error(`${drive} is missing`);
+    const bin = path.join(tmp, 'dmg-volume-icon');
+    run('xcrun', ['swiftc', '-O', path.join(root, 'scripts', 'dmg-volume-icon.swift'), '-o', bin], { quiet: true });
+    const out = path.join(tmp, 'VolumeIcon.icns');
+    run(bin, [drive, fallback, out], { quiet: true });
+    if (!fs.existsSync(out) || fs.statSync(out).size === 0) throw new Error('no icon written');
+    return out;
+  } catch (err) {
+    console.log(`::warning::The disk image's drive icon could not be drawn (${err.message}); it gets the Dreamshift icon alone.`);
+    return fallback;
+  }
+}
+
+/**
  * The disk image of `app` at `dmg`, laid out by dmgbuild (DMG_LAYOUT). When dmgbuild cannot run (no Python 3.11+, pip
  * cannot reach PyPI), the image is made as before, plain (the app and the Applications link, Finder's default view):
  * people can still install from it, so the release does not stop for the layout; the job says so as a warning.
  */
-function makeDmg(app, dmg, tmp, root) {
+export function makeDmg(app, dmg, tmp, root = ROOT) {
   fs.rmSync(dmg, { force: true });
   try {
     const venv = path.join(tmp, 'dmgbuild');
@@ -326,7 +347,7 @@ function makeDmg(app, dmg, tmp, root) {
     run(py, ['-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'], { quiet: true });
     run(py, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--require-hashes', '--only-binary', ':all:', '--no-deps', '-r', path.join(root, 'scripts', 'dmg-requirements.txt')], { quiet: true });
     const settings = path.join(tmp, 'dmg.json');
-    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: path.join(root, 'assets', 'Taskdesk.icns') });
+    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: volumeIcon(tmp, root) });
     fs.writeFileSync(settings, JSON.stringify(spec, null, 2));
     run(py, ['-m', 'dmgbuild', '-s', settings, spec.title, dmg]);
     return { laidOut: true };
@@ -338,7 +359,7 @@ function makeDmg(app, dmg, tmp, root) {
     run('ditto', [app, path.join(stage, path.basename(app))]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(dmg, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', DMG_FORMAT, '-ov', dmg]);
+    run('hdiutil', ['create', '-volname', DMG_VOLUME, '-srcfolder', stage, '-fs', 'HFS+', '-format', DMG_FORMAT, '-ov', dmg]);
     return { laidOut: false };
   }
 }

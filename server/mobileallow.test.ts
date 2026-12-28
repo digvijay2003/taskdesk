@@ -59,6 +59,8 @@ test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings/name'), true);
   assert.equal(ok('POST', '/api/settings/names-in-app-language'), true);
+  assert.equal(ok('POST', '/api/settings/brand-revealed'), true);
+  assert.equal(ok('GET', '/api/settings/brand-revealed'), false);
   assert.equal(ok('GET', '/api/settings/name'), false);
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
@@ -323,6 +325,7 @@ test('the phone may read the brief of a Connect, list, search, add and remove co
     ['GET', '/api/connectors/search'],
     ['POST', '/api/connectors/add'],
     ['POST', '/api/connectors/remove'],
+    ['POST', '/api/connectors/rename'],
   ]) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
     ['POST', '/api/connectors/prompt'],
@@ -330,6 +333,7 @@ test('the phone may read the brief of a Connect, list, search, add and remove co
     ['GET', '/api/connectors/add'],
     ['POST', '/api/connectors/list'],
     ['GET', '/api/connectors/remove'],
+    ['GET', '/api/connectors/rename'],
     ['GET', '/api/connectors/keys'],
     ['POST', '/api/connectors/keys'],
     ['POST', '/api/connectors/login'],
@@ -372,7 +376,7 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('POST', '/api/chromebridge/open-store'), true);
   assert.equal(ok('GET', '/api/chromebridge/open-store'), false);
   assert.equal(ok('POST', '/api/chromebridge/open-store/x'), false);
-  // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
+  // Agent browser › Dreamshift Chrome: state, sites, cookie names, open, send, share; never its settings.
   assert.equal(ok('GET', '/api/macbrowser'), true);
   assert.equal(ok('GET', '/api/macbrowser/sites'), true);
   assert.equal(ok('GET', '/api/macbrowser/preview'), true);
@@ -515,7 +519,7 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
 
-test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Taskdesk network) stays off', () => {
+test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Dreamshift network) stays off', () => {
   assert.equal(allowed('GET', ['api', 'system']), true);
   assert.equal(allowed('POST', ['api', 'system', 'fix']), true);
   assert.equal(allowed('GET', ['api', 'system', 'history']), true);
@@ -546,6 +550,13 @@ test('an export file for Import may be as large as the import route reads; other
   assert.equal(bodyLimitOf('/api/upload'), 50 * 1024 * 1024);
 });
 
+test('a to-do CSV may be as large as its import route reads; other to-do requests stay small', async () => {
+  const { bodyLimitOf } = await import('./mobile.ts');
+  assert.equal(bodyLimitOf('/api/issues/import/csv'), 8 * 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/issues/import/linear'), 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/issues'), 1024 * 1024);
+});
+
 test('Settings parity: the phone sets a connected computer up for the vaults', () => {
   assert.equal(ok('POST', '/api/site-logins/computer'), true);
   assert.equal(ok('GET', '/api/site-logins/computer'), false);
@@ -563,15 +574,16 @@ test('the phone may sign a Microsoft account in again with a code: start it, rea
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('the phone may check a connector and set its level (the route refuses agents); nothing else of logins', () => {
+test('the phone may check a connector, set its level (the route refuses agents) and read an OAuth app\'s redirect address; nothing else of logins', () => {
   assert.equal(ok('POST', '/api/logins/check'), true);
   assert.equal(ok('POST', '/api/logins/level'), true);
+  assert.equal(ok('GET', '/api/logins/redirect'), true);
+  assert.equal(ok('POST', '/api/logins/redirect'), false);
   for (const [m, p] of [
     ['GET', '/api/logins/level'],
     ['GET', '/api/logins/check'],
     ['POST', '/api/logins/level/x'],
     ['POST', '/api/logins/finish'],
-    ['GET', '/api/logins/redirect'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
@@ -652,4 +664,10 @@ test('Settings › Keybindings on the phone reads and changes the person’s sho
   assert.equal(ok('POST', '/api/keybindings'), true);
   assert.equal(ok('DELETE', '/api/keybindings'), false);
   assert.equal(ok('GET', '/api/keybindings/extra'), false);
+});
+
+test('Settings › Your computer › Keep awake on the phone switches keep awake on a paired computer', () => {
+  assert.equal(ok('POST', '/api/mac/awake'), true);
+  assert.equal(ok('GET', '/api/mac/awake'), false);
+  assert.equal(ok('POST', '/api/mac/awake/extra'), false);
 });

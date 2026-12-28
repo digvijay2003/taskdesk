@@ -1,5 +1,5 @@
 // Settings › Maintenance › Versions: one row per device of the person (server/devices.ts, GET /api/devices) with the
-// Taskdesk version it runs and its channel (stable, beta, edge). Pure, tested (devices.test.ts).
+// Dreamshift version it runs and its channel (stable, beta, edge). Pure, tested (devices.test.ts).
 import { t as tr } from "./i18n.ts";
 import { appVersionLabel, serverVersionLabel } from "./serverinfo.ts";
 import { channelName } from "./care.ts";

@@ -5,10 +5,10 @@
 // have). A Google or Microsoft account whose sign-in stays on the phone is a connector like the others at "Asks you"
 // (code name protected, server/vault.ts). A login that broke shows the service's reason; "Sign in again" opens
 // the provider's sign-in, which comes back to /oauth/cb/… and then to /?connectorLogin=…; a missing key is added right in
-// the row (Add key). Keys themselves live on Settings › Passwords and keys › Keys (docs/secrets.md). Also search and add a connector (/),
-// remove one (× twice).
+// the row (Add key). Keys themselves live on Settings › Passwords and keys › Keys (docs/secrets.md). Below: the whole
+// catalog (ConnectorCatalog.tsx: search with /, filters, Connect with a form or "Do it for me"); remove one (menu).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type ConnectorLevel, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
+import { api, type ConnectAnswer, type ConnectorLevel, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';
 import { parseDay } from './calendar.ts';
 import { I } from './icons.tsx';
@@ -17,10 +17,11 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 import type { ReactNode } from 'react';
 import { LiveAccesses } from './LiveAccess.tsx';
-import { ConnectorCatalog, ConnectorLogo, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
-import { CATALOG, byAgent, connectedAs, entryOf, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
-import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, Shimmer, SkeletonRows } from "./ui.tsx";
+import { ConnectorCatalog, ConnectorLogo, type RowNote } from './ConnectorCatalog.tsx';
+import { accountName, type BriefEntry } from './connectorBrowse.ts';
+import { useCatalogPage } from './catalogstore.ts';
+import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 import { SecretLink, openPasswords, openSecret } from './secretlink.tsx';
@@ -36,7 +37,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' }, // i18n-ignore: translated at render
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' }, // i18n-ignore: translated at render
   { id: 'account', title: 'Account sign-in', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
-  { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account an older Taskdesk signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.' }, // i18n-ignore: translated at render
+  { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account an older Dreamshift signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.' }, // i18n-ignore: translated at render
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' }, // i18n-ignore: translated at render
 ];
 /** How a connector gets in, in the row (Settings › Connectors lists by state; the access names the way in). */
@@ -85,7 +86,7 @@ function statusOf(c: LoginConnector, secrets: LoginSecret[]): { icon: ReactNode;
 
 /** Why a level is not open to a connector today (one line in its level form). */
 const levelOff = (c: LoginConnector, l: ConnectorLevel): string =>
-  l === 'free' ? 'Its sign-in stays on your phone, so a chat always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
+  l === 'free' ? 'Its sign-in stays on your phone, so a chat always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Dreamshift on a shared server: the approval goes to your phone.') : '';
 const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', 'never'];
 const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
@@ -93,11 +94,6 @@ const keyName = (id: string) => id.replace(/^taskdesk\//, '');
 /** The person's one GitHub connector, signed in with the GitHub App (kit/lib/github.mjs `CONNECTOR_NAME`). */
 const GITHUB = 'github';
 const isGithub = (c: Pick<LoginConnector, 'name' | 'kind'>) => c.name === GITHUB && c.kind === 'login';
-/** A row's name: the catalog's title (HubSpot, not hubspot); an account whose sign-in is on the phone by its
- *  provider (Google Workspace, Microsoft 365), like the open Google and Microsoft connectors. */
-const PROVIDER_ENTRY: Record<string, string> = { google: 'google', microsoft: 'ms365' };
-const entryFor = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name)) ?? entryOf(c.name);
-const titleOf = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name))?.title ?? c.name;
 /** A key a connector needs that is not stored yet: Replace stores it under that name. */
 const missingSecret = (id: string): LoginSecret => {
   const i = id.indexOf('/');
@@ -174,7 +170,7 @@ export function popupFor(mark: string | null, name: string, now = Date.now()): b
  * sign-in takes the whole page, as before.
  */
 function openSignInWindow(): Window | null {
-  if ((window as Window & { taskdeskApp?: unknown }).taskdeskApp) return null;
+  if ((window as Window & { dreamshiftApp?: unknown }).dreamshiftApp) return null;
   const w = window.open('', 'td-connector-signin', 'popup,width=520,height=720');
   if (!w) return null;
   // No way back to this tab: the provider's page (from the connector's own metadata) must not be able to send it
@@ -199,10 +195,7 @@ type DesktopOAuth = {
   oauthCallbackCancel?: () => Promise<void>;
   onOAuthCallbackDone?: (cb: (r: SigninDone) => void) => () => void;
 };
-/** A connector added but not signed in yet that can sign in here: the catalog shows Connect (not Connected) for it,
- *  and Connect only starts its sign-in. */
-const waitsForSignIn = (c: LoginConnector) => c.state === 'needs-login' && c.canLogin;
-const desktopOAuth = () => (window as Window & { taskdeskApp?: DesktopOAuth }).taskdeskApp;
+const desktopOAuth = () => (window as Window & { dreamshiftApp?: DesktopOAuth }).dreamshiftApp;
 
 function secretSub(s: LoginSecret): string {
   const stored = s.updatedAt ? t('Stored {when}', { when: when(s.updatedAt) }) : t('Stored');
@@ -224,8 +217,8 @@ export function Logins({
   onClose: () => void;
   notice?: { ok: boolean; text: string } | null;
   onFolders?: () => void;
-  /** Hands a service to a new Taskdesk task that connects it (a key, an own OAuth app, an account, or a failed try). */
-  onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
+  /** Hands a service to a new Dreamshift task that connects it (a key, an own OAuth app, an account, or a failed try). */
+  onAgent?: (e: BriefEntry, failed?: string) => Promise<void>;
   /** ⌘K "Connector level": open the first row's level form once the list is there. */
   openLevel?: boolean;
   /** The GitHub row's detail: its sign-in, the GitHub App it goes through and the repositories (web/GithubSettings.tsx). */
@@ -234,19 +227,26 @@ export function Logins({
   onGithubSignIn?: () => void;
 }) {
   const tr = useT();
+  // A row's name: its service's title in the catalog (HubSpot, not hubspot), else the connector's name.
+  const looks = useCatalogPage().looks;
+  const titleOf = (c: Pick<LoginConnector, 'name'>) => looks.get(c.name)?.title ?? c.name;
   const [data, setData] = useState<LoginsPage | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState(notice ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
+  // Rename: the row whose account name is being changed, and the name typed (linear → linear-work).
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [accountDraft, setAccountDraft] = useState('');
   const [value, setValue] = useState('');
   const valueRef = useRef<HTMLInputElement>(null);
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<KitSearchHit[] | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [keyAsk, setKeyAsk] = useState<(KeyAsk & { name: string }) | null>(null);
   const [rowNote, setRowNote] = useState<RowNote | null>(null);
+  // The catalog reads again when the connectors changed (its "connected"); the entries whose sign-in runs now, by
+  // connector name, so the note of its coming back shows under the entry's row.
+  const [catalogV, setCatalogV] = useState(0);
+  const signingIn = useRef(new Map<string, { id: string; title: string }>());
   // The connector whose level form is open (one at a time, under its row).
   const [leveling, setLeveling] = useState<string | null>(null);
   // The row under the pointer or with the focus: L opens its level form (else the first row's).
@@ -276,79 +276,23 @@ export function Logins({
       setBusy(null);
     }
   };
-  // The catalog's search box: Enter searches every connector, or adds a pasted URL.
-  // Only the newest search shows: an older one that answers later (a slow registry) never replaces it, and results
-  // closed (or a connector added) do not come back.
-  const searchSeq = useRef(0);
-  const closeHits = () => (searchSeq.current++, setHits(null));
-  const searchAll = (text: string) => {
-    setQ(text);
-    if (/^https?:\/\//i.test(text)) return void add(text);
-    const n = ++searchSeq.current;
-    void run('search', () => api.kitSearch(text).then((r) => void (n === searchSeq.current && setHits(r.results))));
-  };
-  const add = (input: string) =>
-    run(`add:${input}`, async () => {
-      await api.kitAdd(input);
-      closeHits();
-      setQ('');
-      setData(await api.logins());
-      setNote({ ok: true, text: tr('Added. Your chats get it from their next turn; a key or sign-in it needs shows in its row.') });
-    });
-  // One click on a service of the list: the kit adds it, then what it still needs follows at once: the key field
-  // (one key after the other) or the browser sign-in (it comes back here).
-  const afterAdd = async (e: CatalogEntry, name: string, popup?: Window | null) => {
-    const kc = (await api.kitConnectors()).connectors.find((c) => c.name === name);
-    setData(await api.logins());
-    // A key goes into the hidden field; a missing program (e.g. "uvx (…)") is only named.
-    const key = kc?.waitsFor?.find((w) => /^[A-Z][A-Z0-9_]*$/.test(w));
-    if (key) return (popup?.close(), setKeyAsk({ entry: e.id, key, name }));
-    setKeyAsk(null);
-    if (kc?.waitsFor?.length) {
+  // "Do it for me" on the catalog, or after a Connect that failed here: a Dreamshift chat connects it.
+  const agentFor = (e: BriefEntry, failed?: string) => (onAgent ? () => (setRowNote(null), void run(e.id, () => onAgent(e, failed))) : undefined);
+  // The catalog's Connect added a connector that signs in now: a device code (Microsoft, GitHub) or the browser sign-in,
+  // the one the connect route started (in the desktop app on a server without a public name: its own listener first).
+  const followSignin = async (name: string, a: ConnectAnswer, popup: Window | null, entry: { id: string; title: string }) => {
+    setCatalogV((v) => v + 1);
+    if (a.device === 'microsoft') return (popup?.close(), void deviceSignIn(name));
+    if (a.device === 'github') return (popup?.close(), onGithubSignIn?.());
+    signingIn.current.set(name, entry);
+    await signIn(name, popup, entry.id, a.url ? { url: a.url, loopback: a.loopback } : undefined).catch((err: Error) => {
       popup?.close();
-      return setRowNote({ entry: e.id, ok: false, text: tr('{name} waits for: {what}.', { name: e.title, what: kc.waitsFor.join(', ') }), agent: agentFor(e, `it waits for ${kc.waitsFor.join(', ')}`) });
-    }
-    if (kc?.kind === 'login' && !kc.signedIn) return signIn(name, popup, e.id);
-    popup?.close();
-    setRowNote({ entry: e.id, ok: true, text: tr('{name} is connected. Your chats get it from their next turn.', { name: e.title }) });
-  };
-  // A Connect that needs more than a click (a key, an own OAuth app, an account), or one that failed here: a task does it.
-  const agentFor = (e: CatalogEntry, failed?: string) =>
-    onAgent ? () => (setRowNote(null), void run(e.id, () => onAgent(e, failed))) : undefined;
-  const connect = (e: CatalogEntry) => {
-    setRowNote(null);
-    // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
-    if (e.id === GITHUB && onGithubSignIn) return onGithubSignIn();
-    if (onAgent && byAgent(e)) return void run(e.id, () => onAgent(e));
-    const popup = e.how === 'login' ? openSignInWindow() : null;
-    void run(e.id, async () => {
-      try {
-        // Added before but never signed in (the list shows Connect again): only the sign-in, no second add.
-        const waiting = (data?.connectors ?? []).find((c) => waitsForSignIn(c) && connectedAs(e, [c.name]) === c.name);
-        if (waiting) return void (await signIn(waiting.name, popup, e.id));
-        const before = (data?.connectors ?? []).map((c) => c.name);
-        const r = await api.kitAdd(e.add, e.id);
-        const after = r.connectors.map((c) => c.name);
-        const name = after.includes(e.id) ? e.id : (addedName(before, after) ?? connectedAs(e, after));
-        if (!name) throw new Error(tr('{name} was added, but its name is not clear; it shows in the list below.', { name: e.title }));
-        await afterAdd(e, name, popup);
-      } catch (err) {
-        popup?.close();
-        const text = (err as Error).message || tr('It did not connect.');
-        setRowNote({ entry: e.id, ok: false, text, agent: agentFor(e, text) });
-        throw Object.assign(new Error(''), { quiet: true });
-      }
+      setRowNote({ entry: entry.id, ok: false, text: err.message });
     });
   };
-  const saveCatalogKey = (value: string) => {
-    const ask = keyAsk;
-    if (!ask) return;
-    const e = { id: ask.entry } as CatalogEntry;
-    void run(ask.entry, async () => {
-      await api.setKey(ask.key, value);
-      const full = CATALOG.find((x) => x.id === e.id) ?? e;
-      await afterAdd(full, ask.name);
-    });
+  const connected = () => {
+    setCatalogV((v) => v + 1);
+    void api.logins().then(setData).catch(() => {});
   };
 
   // Twice: the first click asks (the row says so), the second removes.
@@ -357,7 +301,25 @@ export function Logins({
     void run(`remove:${name}`, async () => {
       await api.kitRemove(name);
       setData(await api.logins());
+      setCatalogV((v) => v + 1);
       setNote({ ok: true, text: tr('{name} removed.', { name }) });
+    });
+  };
+  const startRename = (c: LoginConnector) => {
+    if (!c.canRename) return;
+    setReplacing(null);
+    setAccountDraft(c.account ?? '');
+    setRenaming(c.name);
+  };
+  const rename = (c: LoginConnector) => {
+    const account = accountName(accountDraft);
+    if (account === (c.account ?? '')) return setRenaming(null);
+    void run(`rename:${c.name}`, async () => {
+      const r = await api.kitRename(c.name, account);
+      setRenaming(null);
+      setData(await api.logins());
+      setCatalogV((v) => v + 1);
+      setNote({ ok: true, text: tr('{name} is now {to}.', { name: c.name, to: r.name }) });
     });
   };
   const setLevel = (c: LoginConnector, level: ConnectorLevel) => {
@@ -376,14 +338,16 @@ export function Logins({
   const [rowError, setRowError] = useState<{ name: string; text: string } | null>(null);
   // The sign-in in a small window when there is one (it reports back on SIGNIN_CHANNEL and closes), else the whole
   // page goes there and comes back to /?connectorLogin=<name> (App opens Connectors again for it).
-  // In the desktop app on a server's Taskdesk network the browser cannot open the server's name: the app listens on
+  // In the desktop app on a server's Dreamshift network the browser cannot open the server's name: the app listens on
   // 127.0.0.1 for the provider's answer itself (electron/oauthcallback.cjs) and reports on onOAuthCallbackDone.
-  const signIn = async (name: string, popup?: Window | null, entry?: string) => {
+  // `started`: the sign-in Connect started already (POST /api/connectors/connect); started again only for the desktop
+  // app's own listener.
+  const signIn = async (name: string, popup?: Window | null, entry?: string, started?: { url: string; loopback?: boolean }) => {
     const app = desktopOAuth();
     const local = app?.oauthCallbackStart ? await app.oauthCallbackStart(name).catch(() => null) : null;
     let r: { url: string; expiresAt?: string; loopback?: boolean };
     try {
-      r = await api.loginAgain(name, local?.redirect);
+      r = started && !local ? started : await api.loginAgain(name, local?.redirect);
     } catch (e) {
       if (local) void app?.oauthCallbackCancel?.().catch(() => {});
       throw e;
@@ -402,7 +366,7 @@ export function Logins({
     if (local && r.loopback) {
       await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
-      const text = tr('Sign in in your browser; Taskdesk hears back by itself when you are done.');
+      const text = tr('Sign in in your browser; Dreamshift hears back by itself when you are done.');
       if (entry) setRowNote({ entry, ok: true, text });
       else setNote({ ok: true, text: `${name}: ${text}` });
       window.open(r.url, '_blank', 'noopener');
@@ -480,9 +444,11 @@ export function Logins({
     const done = (data: SigninDone | null | undefined) => {
       const { name, ok, error: err } = data ?? {};
       if (!name) return;
-      const entry = CATALOG.find((x) => x.id === name) ?? CATALOG.find((x) => connectedAs(x, [name]) === name);
+      const entry = signingIn.current.get(name);
+      signingIn.current.delete(name);
       const text = ok ? tr('{name} is connected. Your chats get it from their next turn.', { name: entry?.title ?? name }) : tr('The sign-in did not finish: {why}.', { why: err || tr('no answer') });
-      if (entry) setRowNote({ entry: entry.id, ok: !!ok, text, ...(ok ? {} : { agent: agentFor(entry, text) }) });
+      if (entry) setRowNote({ entry: entry.id, ok: !!ok, text, ...(ok ? {} : { agent: agentFor({ id: entry.id, title: entry.title }, text) }) });
+      setCatalogV((v) => v + 1);
       if (!ok) setRowError({ name, text: err || tr('The sign-in did not finish.') });
       setNote({ ok: !!ok, text: ok ? tr('{name}: signed in. Your chats use it from their next turn.', { name }) : `${name}: ${err || tr('the sign-in did not finish.')}` });
       load();
@@ -553,24 +519,30 @@ export function Logins({
       if (keyAway() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
-        if (rowMenuOpen()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        // The catalog's detail sheet closes itself first (ConnectorCatalog.tsx).
+        if (rowMenuOpen() || document.querySelector('.cc-sheet')) return;
+        escUsed(e);
         const t = document.activeElement as HTMLElement | null;
         if (replacing) setReplacing(null);
+        else if (renaming) setRenaming(null);
         else if (leveling) setLeveling(null);
         else if (removing) setRemoving(null);
         else if (t && t.tagName === 'INPUT') t.blur();
         else onClose();
         return;
       }
-      if (isTyping(e)) return;
+      if (isTyping(e) || document.querySelector('.cc-sheet')) return;
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
       else if (e.key === 'f' && onFolders) key(onFolders);
       else if (e.key === 'l') key(() => setLeveling(leveling ? null : (pointed.current ?? firstRow())));
-      else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      else if (e.key === 'n' && data) {
+        // N: Rename the row under the pointer (else the first one that can be renamed).
+        const name = pointed.current ?? firstRow();
+        const c = data.connectors.find((x) => x.name === name && x.canRename) ?? data.connectors.find((x) => x.canRename);
+        if (c) key(() => startRename(c));
+      } else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
         // 1 2 3 in an open level form: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
         const c = data.connectors.find((x) => x.name === leveling);
         const l = LEVELS[Number(e.key) - 1].value;
@@ -579,13 +551,22 @@ export function Logins({
     };
     window.addEventListener('keydown', on, true);
     return () => window.removeEventListener('keydown', on, true);
-  }, [replacing, leveling, removing, onClose, load, onFolders, data]);
+  }, [replacing, renaming, leveling, removing, onClose, load, onFolders, data]);
 
   // What the sidebar's "A connector needs you" counts (the server's broken list): on top, out of its own group.
   const brokenSecrets = new Set((data?.broken ?? []).filter((b) => b.kind === 'secret').map((b) => b.id.slice('secret:'.length)));
   const brokenNames = new Set((data?.broken ?? []).filter((b) => b.kind === 'connector').map((b) => b.name));
   const needsRows = (data?.connectors ?? []).filter((c) => brokenNames.has(c.name) || (c.keys ?? []).some((k) => brokenSecrets.has(k)));
   const needsYou = new Set(needsRows.map((c) => c.name));
+  // The catalog shows "Connected" only for connectors that work (the server leaves out those that need you): it reads
+  // again when a connector comes or goes, or one starts or stops needing you (a sign-in that finished, a key stored).
+  const catalogSig = data ? data.connectors.map((c) => `${c.name}${needsYou.has(c.name) ? '!' : ''}`).join(',') : null;
+  const lastCatalogSig = useRef<string | null>(null);
+  useEffect(() => {
+    if (catalogSig === null) return;
+    if (lastCatalogSig.current !== null && lastCatalogSig.current !== catalogSig) setCatalogV((v) => v + 1);
+    lastCatalogSig.current = catalogSig;
+  }, [catalogSig]);
   // A failed key no connector uses needs you on Settings › Passwords and keys › Keys, not here (docs/secrets.md).
   const keyForm = (s: LoginSecret) => (
     <div className="mrow-form team-keyform">
@@ -609,6 +590,27 @@ export function Logins({
       </Button>
     </div>
   );
+
+  // Rename: the connector's account name, the same for every connector; its sign-in, keys and level stay.
+  const renameForm = (c: LoginConnector) => {
+    const service = c.account && c.name.endsWith(`-${c.account}`) ? c.name.slice(0, -(c.account.length + 1)) : c.name;
+    const next = accountName(accountDraft);
+    const to = next ? `${service}-${next}` : service;
+    return (
+      <div className="mrow-form logins-rename">
+        <div className="team-keyform">
+          <Input className="plain" value={accountDraft} autoFocus maxLength={40} onChange={(e) => setAccountDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), rename(c))}
+            placeholder={tr('Account name, like work')} autoComplete="off" aria-label={tr('Account name of {name}', { name: c.name })} />
+          <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>{tr('Cancel')}</Button>
+          <Button variant="primary" size="sm" busy={busy === `rename:${c.name}`} disabled={!!busy} onClick={() => rename(c)} kbd="↵">
+            {busy === `rename:${c.name}` ? tr('Saving…') : tr('Rename')}
+          </Button>
+        </div>
+        <span className="muted small">{tr('Becomes {name}', { name: to })}</span>
+      </div>
+    );
+  };
 
   // The row's access column: the way in as an icon; a key opens on Settings › Passwords and keys › Keys.
   const accessCell = (page: LoginsPage, c: LoginConnector) => {
@@ -665,6 +667,7 @@ export function Logins({
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
       ...(isGithub(c) && onGithub ? [{ label: tr('GitHub App and repositories'), run: onGithub }] : []),
       ...((c.canLogin || gh || device) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
+      ...(c.canRename ? [{ label: tr('Rename…'), keys: 'N', run: () => startRename(c) }] : []),
       { label: tr('Remove'), danger: true, confirm: true, run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
@@ -685,7 +688,7 @@ export function Logins({
       <div className="mrow" key={c.name} data-connector={c.name} onMouseEnter={() => (pointed.current = c.name)} onMouseLeave={() => pointed.current === c.name && (pointed.current = null)} onFocus={() => (pointed.current = c.name)}>
         <div className="mrow-main logins-row">
           <Dot tone={level === 'never' ? 'muted' : bad ? 'bad' : 'ok'} />
-          <ConnectorLogo name={c.name} entry={entryFor(c)} />
+          <ConnectorLogo name={c.name} />
           <span className={`logins-who ${bad && sub ? 'two' : ''}`}>
             <span className="logins-namerow">
               <span className="mrow-name" title={c.name}>{titleOf(c)}</span>
@@ -761,7 +764,7 @@ export function Logins({
                 <Button size="sm" variant="primary" onClick={() => window.open(codeSignIn.url, '_blank', 'noopener')} tip={codeSignIn.url}>
                   {tr('Open Microsoft')}
                 </Button>
-                <span className="muted small">{tr('Finish signing in at Microsoft. Taskdesk continues automatically.')}</span>
+                <span className="muted small">{tr('Finish signing in at Microsoft. Dreamshift continues automatically.')}</span>
               </>
             ) : (
               <span className="muted small td-shimmer-text">{tr('Getting a code from Microsoft…')}</span>
@@ -770,6 +773,7 @@ export function Logins({
         )}
         {rowError?.name === c.name && <Notice tone="danger" inline>{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</Notice>}
         {formFor && keyForm(page.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
+        {renaming === c.name && renameForm(c)}
       </div>
     );
   };
@@ -788,34 +792,6 @@ export function Logins({
           </Button>
         )}
       </div>
-      {hits && (
-        <div className="mgroup">
-          <div className="mgroup-head logins-found">
-            <span>{tr('Found for “{q}”', { q: q.trim() })}</span>
-            <IconButton size="sm" tip={tr('Close · esc')} label={tr('Close the results')} onClick={closeHits}>
-              <I.close />
-            </IconButton>
-          </div>
-          {hits.length === 0 && <div className="mrow muted">{tr("Nothing found. A connector's URL works too.")}</div>}
-          {hits.slice(0, 8).map((h) => {
-            const have = (data?.connectors ?? []).some((c) => c.name === h.id);
-            return (
-              <div className="mrow" key={h.id}>
-                <div className="mrow-main">
-                  <span className="mrow-name">{h.title || h.id}</span>
-                  {h.trust && <Badge>{h.trust}</Badge>}
-                  <span className="mrow-usage logins-desc" title={h.description}>
-                    {h.description}
-                  </span>
-                  <Button size="sm" busy={busy === `add:${h.id}`} disabled={have || !!busy} onClick={() => void add(h.id)}>
-                    {have ? tr('Added') : busy === `add:${h.id}` ? tr('Adding…') : <><I.plus /> {tr('Add')}</>}
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
       {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
       {error && <Notice tone="danger" inline>{error}</Notice>}
       {data?.signinAddress?.url && !data.signinAddress.reachedAt && (
@@ -823,7 +799,6 @@ export function Logins({
           {tr('Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.', { url: data.signinAddress.url })}
         </Notice>
       )}
-      {busy === 'search' && <div className="mrow muted"><Shimmer>{tr('Searching all connectors…')}</Shimmer></div>}
       {data?.available && needsRows.length > 0 && (
         <div className="mgroup logins-needs" aria-label={tr('Needs you')}>
           <div className="mgroup-head" data-tip={tr("What does not work now: the sidebar's “A connector needs you” means these")}>
@@ -835,7 +810,7 @@ export function Logins({
       {data && !data.available && (
         <div className="mgroup">
           <div className="mrow muted" data-tip={tr('Connectors are per person on a shared server')}>
-            {tr("This Taskdesk uses the computer's own sign-ins.")}
+            {tr("This Dreamshift uses the computer's own sign-ins.")}
           </div>
         </div>
       )}
@@ -878,15 +853,15 @@ export function Logins({
       {/* Add a connector: below what is connected (the list by state first). */}
       {data?.available && (
         <ConnectorCatalog
-          onSearchAll={searchAll}
+          approval
+          version={catalogV}
           searchRef={searchRef}
-          connected={data.connectors.filter((c) => !waitsForSignIn(c)).map((c) => c.name)}
-          busy={busy && !busy.includes(':') && busy !== 'search' && busy !== 'new' ? busy : null}
-          onConnect={(e) => void connect(e)}
-          keyAsk={keyAsk}
-          onKey={saveCatalogKey}
-          onKeyCancel={() => setKeyAsk(null)}
-          rowNote={rowNote}
+          note={rowNote}
+          onNote={setRowNote}
+          onAgent={onAgent ? (e, failed) => agentFor(e, failed)?.() : undefined}
+          onSignin={followSignin}
+          onConnected={connected}
+          openPopup={openSignInWindow}
         />
       )}
       {/* Protected connectors' accesses that still run, with End now (the phone approved them). */}

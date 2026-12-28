@@ -7,19 +7,23 @@ import { openRouterCallback } from './accounts.ts';
 import { actingPerson } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
+import { kitFail } from './kitfail.ts';
 import { DEMO, DEMO_SERVERS, json, meshName, readBody, requestHost, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { finishCallback, gatewayCallback, gatewayRedirect, loopbackRedirect, takeSignin } from '../oauthcallback.ts';
 import { fromThisMachine, localRefused } from '../identity.ts';
 import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
-import { forgetPersonServers, personRules, savePersonRules, userServers } from '../mcp.ts';
+import { forgetPersonServers, personRules, renameInRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
-import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
+import { APP_RETURN, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
-import { CATALOG, connectPrompt } from '../../web/connectorCatalog.ts';
 import { markWebReturn, signinReturnBase, signinReturnOrigin, signinReturnProblem, startLink } from '../signinreturn.ts';
-import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
+import { addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, renameConnector, searchConnectors, setKey } from '../kit.ts';
+import { forgetCatalog } from './connectorcatalog.ts';
+import { listTasks, updateTask } from '../store.ts';
+import { renameSourceConnector } from '../inbox.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
 function me(ctx: Ctx): Person | null {
@@ -29,7 +33,7 @@ function me(ctx: Ctx): Person | null {
 
 /**
  * The public name for a sign-in redirect: the one the request came in on, else the first configured one. Never the
- * server's name on its Taskdesk network (docs/mesh.md): the desktop app reaches it only through its own proxy, while
+ * server's name on its Dreamshift network (docs/mesh.md): the desktop app reaches it only through its own proxy, while
  * the provider sends the system browser back, which cannot resolve that name.
  */
 export function signinHost(requestHost: string, hosts: string[], mesh: string | null): string | null {
@@ -42,7 +46,7 @@ export function publicHost(req: http.IncomingMessage): string | null {
   return signinHost(requestHost(req), publicHosts(), meshName());
 }
 
-/** Why a sign-in cannot start: no address a browser can come back to (a server without the Taskdesk network's own
+/** Why a sign-in cannot start: no address a browser can come back to (a server without the Dreamshift network's own
  *  sign-in address and without a public name, asked from a browser or the phone app). `problem`: why that address
  *  is missing (signinreturn.ts). */
 export function noSigninHost(problem: string | null = signinReturnProblem()): string {
@@ -52,7 +56,7 @@ export const NO_SIGNIN_HOST = noSigninHost(null);
 
 /**
  * Where a connector's sign-in comes back to, first match wins:
- *  1. the server's own sign-in address on its Taskdesk network's public name (`own`, signinreturn.ts), for every
+ *  1. the server's own sign-in address on its Dreamshift network's public name (`own`, signinreturn.ts), for every
  *     start except the desktop app's that offers its own loopback listener (that way works as before; `own: true`
  *     then: the start link binds it to the browser);
  *  2. https://<public name>/oauth/cb/… when the server has a name a browser can open;
@@ -113,7 +117,6 @@ export function noteWebReturn(req: http.IncomingMessage, person: string, name: s
   if (!app && h && publicHosts().includes(h) && h !== meshName()) markWebReturn(person, name, h);
 }
 
-const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
 
 /** The person's connectors (multiplayer): list, search, add, remove, keys, gateway sign-in. Not found otherwise. */
 async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerResponse, url: URL, parts: string[], method: string): Promise<boolean> {
@@ -126,6 +129,7 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       const body = await readBody(req);
       const output = await addConnector(p, String(body.input ?? ''), typeof body.name === 'string' && body.name ? { name: body.name } : {});
       forgetPersonServers(p.id);
+      forgetCatalog(p.id);
       return json(res, 200, { ok: true, output: output.trim().slice(-2000), connectors: await listConnectors(p) });
     }
     if (what === 'remove' && method === 'POST') {
@@ -134,7 +138,31 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       // Its sealed sign-in goes with it (connseal.ts).
       dropSeal(p.id, String(body.name ?? ''));
       forgetPersonServers(p.id);
+      forgetCatalog(p.id);
       return json(res, 200, { ok: true, connectors: await listConnectors(p) });
+    }
+    if (what === 'rename' && method === 'POST') {
+      // Its account name, the same for every connector (linear → linear-work); its sign-in, keys and level stay.
+      const body = await readBody(req);
+      const name = String(body.name ?? '');
+      const c = (await gatewayStatus(p)).connectors.find((x) => x.name === name);
+      if (!c) return json(res, 404, { error: 'No such connector.' });
+      if (name === 'github') return json(res, 400, { error: 'GitHub is one sign-in: it keeps its name.' });
+      if (c.protected) return json(res, 400, { error: 'A sign-in on your phone keeps its name: sign it in again on the server first.' });
+      const to = await renameConnector(p, name, typeof body.account === 'string' ? body.account : '');
+      if (to !== name) {
+        // What Dreamshift keeps by the connector's name goes along: folder rules, a failed sign-in, Inbox channels and scheduled chats.
+        savePersonRules(p.id, renameInRules(personRules(p.id), name, to));
+        renameSigninFailed(p.id, name, to);
+        renameSourceConnector(p.id, name, to);
+        for (const t of listTasks()) {
+          if (t.owner !== p.id || !t.workflow?.jobs.some((j) => j.connectors?.includes(name))) continue;
+          updateTask(t.id, { workflow: { jobs: t.workflow.jobs.map((j) => (j.connectors ? { ...j, connectors: j.connectors.map((n) => (n === name ? to : n)) } : j)) } });
+        }
+      }
+      forgetPersonServers(p.id);
+      forgetCatalog(p.id);
+      return json(res, 200, { ok: true, name: to, connectors: await listConnectors(p) });
     }
     if (what === 'keys' && !arg && method === 'GET') return json(res, 200, await keyNames(p));
     if (what === 'keys' && !arg && method === 'POST') {
@@ -159,7 +187,7 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       return json(res, 200, { ...started, url, ...(r.loopback ? { loopback: true } : {}) });
     }
   } catch (e) {
-    return fail(res, e);
+    return kitFail(res, e);
   }
   return false;
 }
@@ -176,18 +204,18 @@ export async function oauthCallback(ctx: Ctx, req: http.IncomingMessage, res: ht
   const cb = publicHosts().includes(host) && req.method === 'GET' ? gatewayCallback(host, url.pathname, url.search) : null;
   let p = me(ctx);
   // Finished in the server browser: the request comes from this machine, and serve names the node's owner, not the
-  // person. It counts for the person only as the answer to a sign-in Taskdesk started for them (takeSignin).
+  // person. It counts for the person only as the answer to a sign-in Dreamshift started for them (takeSignin).
   if (cb && (!p || cb.person !== p.id) && fromThisMachine(req) && takeSignin(cb.url, cb.person, cb.connector)) p = getPerson(cb.person) ?? null;
   if (!p || !cb || cb.person !== p.id) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-    res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');
+    res.end('This sign-in is not yours or has expired. Start it again in Dreamshift.');
     return true;
   }
   const r = await loginFinish(p, cb.connector, cb.url);
   forgetPersonServers(p.id);
   // The Logins page and badge see the new state at once (no notice: the person just did it).
   void refreshLogins(p, { notify: false }).catch(() => {});
-  const back = new URLSearchParams({ connectorLogin: cb.connector, ...(r.ok ? { ok: '1' } : { error: (r.error ?? 'The sign-in did not finish.').slice(0, 200) }) });
+  const back = new URLSearchParams({ connectorLogin: cb.connector, ...(r.ok ? { ok: '1' } : { error: clip(r.error ?? 'The sign-in did not finish.', 200) }) });
   // Started in the iPhone app: back into the app (its in-app browser waits for this address), else the web app.
   const app = takeAppLogin(p.id, cb.connector);
   // Finished in the server browser: the web app refuses that browser (identity.ts localRefused), so a redirect to it
@@ -212,8 +240,8 @@ export function signinResultPage(connector: string, ok: boolean, error?: string)
   const name = escapeHtml(connector);
   const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
   const detail = ok
-    ? 'The connector is signed in. You can close this page and go back to Taskdesk. Sessions that start from now on have its tools.'
-    : escapeHtml((error ?? 'The sign-in did not finish.').slice(0, 200)) + ' Start the sign-in again in Taskdesk.';
+    ? 'The connector is signed in. You can close this page and go back to Dreamshift. Sessions that start from now on have its tools.'
+    : escapeHtml(clip(error ?? 'The sign-in did not finish.', 200)) + ' Start the sign-in again in Dreamshift.';
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <body style="font:14px -apple-system,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
@@ -225,7 +253,7 @@ export async function googleSignin(ctx: Ctx, req: http.IncomingMessage, res: htt
   const host = requestHost(req).toLowerCase();
   if (!p || !publicHosts().includes(host) || req.method !== 'GET') {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-    res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');
+    res.end('This sign-in is not yours or has expired. Start it again in Dreamshift.');
     return true;
   }
   googleRoute(p, res, url);
@@ -238,15 +266,7 @@ export function register(router: Router) {
     if (url.pathname === OPENROUTER_CALLBACK) return openRouterCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
-    // GET /api/connectors/prompt?id=<catalog id>&failed=<why>: the brief of the task that connects one service of the
-    // catalog (web/connectorCatalog.ts). The phone apps' Connect a service starts a task with it (POST /api/tasks), the
-    // same brief the web's Connect uses. Read only: it holds nothing of the person.
-    if (parts[1] === 'connectors' && parts[2] === 'prompt' && parts.length === 3 && method === 'GET') {
-      const e = CATALOG.find((x) => x.id === url.searchParams.get('id'));
-      if (!e) return json(res, 404, { error: 'No such service.' });
-      const failed = url.searchParams.get('failed')?.slice(0, 500) || undefined;
-      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed }) });
-    }
+    // GET /api/connectors/prompt: routes/connectorcatalog.ts (it resolves every id of the person's catalog).
     if (parts[1] === 'connectors') {
       const p = me(ctx);
       if (isMultiplayer()) {
@@ -266,7 +286,7 @@ export function register(router: Router) {
         return false;
       }
       // Single user: reading connectors/rules is fine for an agent, changing them is the person's own click.
-      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings �?� Connectors.' });
+      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
       // Connectors per folder: which MCP servers the sessions in a folder get.
       const servers = DEMO ? DEMO_SERVERS : userServers();
       if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers });

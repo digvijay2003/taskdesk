@@ -1,4 +1,4 @@
-// The GitHub star prompt (web/StarPrompt.tsx): whether the person starred Taskdesk's repository, and the star itself,
+// The GitHub star prompt (web/StarPrompt.tsx): whether the person starred Dreamshift's repository, and the star itself,
 // through the GitHub CLI login on this machine (`gh`), like T3 Code stars through the server's GitHub account.
 // Multiplayer: `gh` runs as the person (their own login in their home), never as the service.
 import { execFile } from 'node:child_process';
@@ -9,7 +9,7 @@ import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
 
 /** The public repository the prompt asks for a star on. */
-export const STAR_REPO = 'taskdeskdev/taskdesk';
+export const STAR_REPO = 'dreamshiftdev/dreamshift';
 
 /** `owner/name` only: nothing that could walk to another API path. */
 export const starPath = (repo: string): string | null => (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && !repo.split('/').some((p) => p === '.' || p === '..') ? `user/starred/${repo}` : null);

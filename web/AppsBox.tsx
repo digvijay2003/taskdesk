@@ -1,9 +1,10 @@
 // Bottom left of the sidebar: the one "Set up" item. Its head opens the setup chat (⇧S) with the number of open
-// setup items; below it a row per Taskdesk app the person does not use yet (the desktop app, the phone app), from the
-// setup checklist's own checks (`desktop`: Taskdesk saw the Mac app; `iphone`: a phone is paired). Install starts a setup
+// setup items; below it a row per Dreamshift app the person does not use yet (the desktop app, the phone app), from the
+// setup checklist's own checks (`desktop`: Dreamshift saw the Mac app; `iphone`: a phone is paired). Install starts a setup
 // session that installs and opens the Mac app, Connect shows the phone app's QR code (⇧I). × hides the item for good
 // (`appsBoxClosed` in the person's settings); it also hides by itself 14 days after the first start (`setupBoxShown`
 // in setupItems.ts). ⌘K "Show Set up in the sidebar" brings it back.
+import { memo } from 'react';
 import type { SetupChecklist } from './api.ts';
 import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
@@ -25,7 +26,7 @@ const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
 
 type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
-export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
+export const AppsBox = memo(function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
   const tr = useT();
   if (!head && !rows.length) return null;
   return (
@@ -37,7 +38,7 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
             <strong>{head}</strong>
           </Button>
         ) : (
-          <strong>{tr("Get the Taskdesk apps")}</strong>
+          <strong>{tr("Get the Dreamshift apps")}</strong>
         )}
         <CloseX label={tr("Hide for good")} tip={tr("Hide for good (⌘K: Show Set up in the sidebar)")} onClick={onClose} />
       </div>
@@ -58,4 +59,4 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
       ))}
     </div>
   );
-}
+});

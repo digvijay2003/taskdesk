@@ -1,5 +1,5 @@
 // Display names of models whose id is a path (OpenRouter's "moonshotai/kimi-k3.1-pro"): the name the provider itself
-// gives the model ("Kimi K3.1 Pro"), learned from OpenRouter's models API whenever Taskdesk reads it (the model list,
+// gives the model ("Kimi K3.1 Pro"), learned from OpenRouter's models API whenever Dreamshift reads it (the model list,
 // the weekly open-model refresh) and kept in <data>/model-names.json, so labels read the same after a restart and
 // before the next list load. Every list that names a model (the model picker, a task's label, the clean-up list)
 // asks `displayName`; an id it does not know keeps its old short form.

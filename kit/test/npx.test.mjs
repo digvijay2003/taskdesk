@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { npxBin } from '../lib/connectors.mjs'
+import { installHint, npxBin } from '../lib/connectors.mjs'
 
 function cache(entries) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-'))
@@ -74,4 +74,13 @@ test('taskdesk run hands over to the exec helper only where it can', async () =>
   assert.equal(execHelper({}, { platform: 'darwin', can: true, paths: [bin] }), null, 'Linux only')
   assert.equal(execHelper({}, { platform: 'linux', can: false, paths: [bin] }), null, 'Node without process.execve')
   assert.equal(execHelper({ TASKDESK_RUN_EXEC: '0' }, { ...on, paths: [bin] }), null)
+})
+
+test('installHint names the program a connector waits for, not Node for everything (#5760)', () => {
+  assert.equal(installHint('npx', 'linux'), 'Node.js 20+')
+  assert.equal(installHint('npx', 'darwin'), 'brew install node')
+  assert.equal(installHint('uvx', 'linux'), 'uv: astral.sh/uv')
+  assert.equal(installHint('uvx', 'darwin'), 'brew install uv')
+  assert.equal(installHint('cua-driver', 'linux'), 'turn on computer use: Settings › Your computer')
+  assert.equal(installHint('docker', 'darwin'), 'not found: install docker')
 })

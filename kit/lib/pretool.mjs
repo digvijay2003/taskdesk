@@ -5,11 +5,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import dreamshiftPaths from './dreamshift-paths.cjs'
 
 /** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
  *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
 export function preToolHooks(cwd, home = os.homedir()) {
-  const files = [path.join(home, '.taskdesk', 'settings.json'), path.join(home, '.claude', 'settings.json')];
+  const files = [path.join(dreamshiftPaths.homeDataDir(home), 'settings.json'), path.join(home, '.claude', 'settings.json')];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
     if (d !== home) {
       files.push(

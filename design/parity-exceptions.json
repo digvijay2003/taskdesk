@@ -13,7 +13,7 @@
       "refreshTasks("
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / list.refresh",
-    "review": "Residential IP settings on iOS use pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView. Checked 2026-12-16: .refreshable added only to iOS ChatDetails and project files; the web list still reloads over its live connection with no manual refresh."
+    "review": "2026-12-19 (connector catalog): the iPhone Connectors page's pull-to-refresh now reloads the catalog too; the web still reloads over its live connection without a pull gesture, Android keeps its pull refresh."
   },
   "interface.row.swipe": {
     "on": [
@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI. #3809 restores keyboard focus in stacked desktop dialogs without adding commands or changing phone controls. Spanish (#4242) and French (#4050) localizations only translates existing Command Palette strings and language commands; phone reachability and absence of a mobile command palette are unchanged."
+    "review": "2026-12-19 (done card in the decision look): the iPhone done card adds hardware-keyboard shortcuts for buttons that are on screen on every app; the phones still have no command palette."
   },
   "interface.chat.share": {
     "on": [
@@ -60,7 +60,8 @@
       "ACTION_SEND",
       "ShareLink"
     ],
-    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share"
+    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
+    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
   },
   "interface.approval.connector": {
     "on": [
@@ -79,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-17 Web shows retryable failed connector approvals on the card, and phone Connectors icon columns only display sealed/unsealing status on rows. Signing an unlinked phone grant still requires the phone vault key; sealed credentials still offer shared approval. Spanish (#4242) and French (#4050) localizations only translates existing connector prompt text in electron/i18n.cjs without changing unlinked phone grants or sealed credential approval."
+    "review": "2026-12-28 (sealed sign-ins, one refresh per sign-in): the claim of a sealed connector sign-in now waits for another approval of the same sign-in and brings its current boxes, on the desktop app, iPhone and Android alike; the phones keep a held sign-in by the server's hold list; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
@@ -94,7 +95,8 @@
       "vault/sms",
       "SmsRetriever"
     ],
-    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms"
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms",
+    "review": "2026-12-19 (#5612): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
   },
   "interface.approval.mac": {
     "on": [
@@ -109,7 +111,7 @@
       "Pending.Mac"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
-    "review": "Web chat and global approval cards now show Computer guard requests with Approve on computer, Open on phone, Later, and Remove. Signing a guard grant still requires the phone key or the computer unlock dialog."
+    "review": "2026-12-22: a one-job approval is bound to the job it showed (the computer checks the grant against the job it receives); the phones sign the same request text, so which devices offer, sign or approve a guard grant is unchanged."
   },
   "interface.approval.ask-phone": {
     "on": [
@@ -123,7 +125,7 @@
       "site-logins/ask-phone"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.ask-phone",
-    "review": "Web now supports local Later dismissal for approval prompts. Pushing a request to the phone still applies only from a computer where the phone is a separate device."
+    "review": "2026-12-17 (TAS-719): the rename Taskdesk → Dreamshift changes only names in texts; pushing a request to the phone still applies only from a computer where the phone is a separate device."
   },
   "interface.browser.long-press": {
     "on": [
@@ -138,7 +140,7 @@
       "longClick"
     ],
     "decision": "Main interface review 2026-12-16, exc-touch / browser.long-press",
-    "review": "2026-12-17 Phone settings list icon-column tooltips use long press alongside existing handlers; browser touch gestures and desktop context clicks remain unchanged."
+    "review": "2026-12-19 (connector catalog): the watch-word hits are only files the catalog touches; no browser touch gesture or desktop context click changed."
   },
   "interface.todos.beside": {
     "on": [
@@ -150,7 +152,8 @@
       "Beside the chat",
       "todosBeside"
     ],
-    "decision": "Parity closeout 2026-12-17, exc-todos-beside"
+    "decision": "Parity closeout 2026-12-17, exc-todos-beside",
+    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client. 2026-12-20 (open-path): a file path in the chat opens in the local browser beside the chat on web, iPhone and Android alike; no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
@@ -164,7 +167,7 @@
       "bindKey"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-16 Passwords icon columns (web/PasswordVaults.tsx): Bind key stays a button on the computer's device row; still bound by the signed helper with Touch ID on that computer."
+    "review": "2026-12-20 (onboarding night findings): the watch-word match is only the tour's keyboard-binding prop bindKeys; password vault key binding is unchanged."
   },
   "settings.browser.chrome-download": {
     "on": [
@@ -177,7 +180,8 @@
       "chrome-extension.zip",
       "Developer install"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-17 (TAS-719): the rename Taskdesk → Dreamshift changes only the name in texts on every client (labels, prompts, notifications); which devices offer, sign or approve this, and how, is unchanged."
   },
   "settings.places.phone-pair": {
     "on": [
@@ -191,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-17: Tailscale pairing links removed (TAS-298). GET /api/mobile/pair now only returns the Taskdesk network phone join code for the computer's ⇧I QR dialog (or 409 without a server); phones add another phone via POST /api/mesh/join in Settings › Environments › Taskdesk network."
+    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
   },
   "settings.places.disconnect-web": {
     "on": [
@@ -205,7 +209,8 @@
       "removeServer",
       "Disconnect from server"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-26 (sign out for real): the desktop app's Sign out leaves the current server for real and the phones' Disconnect takes their device off the server's network; a plain browser shows its own server origin and has nothing to sign out of or forget."
   },
   "settings.places.share-sheet": {
     "on": [
@@ -220,7 +225,8 @@
       "ACTION_SEND",
       "ActivityView"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
   },
   "settings.places.leave-demo": {
     "on": [
@@ -234,7 +240,8 @@
       "Leave the demo",
       "leaveDemo"
     ],
-    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
+    "review": "2026-12-20 (demo bar on iOS 26.1+): the iPhone shows Leave the demo as a tab bar accessory; only the phone apps pair with the built-in demo as a server entry and keep its Leave the demo row in Settings › Environments."
   },
   "settings.care.update-computer": {
     "on": [
@@ -250,7 +257,7 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "Spanish (#4242) and French (#4050) localizations only translates existing desktop update menu and dialog labels in electron/i18n.cjs; desktop restart/reload updates and store-based phone updates are unchanged."
+    "review": "2026-12-23 (shared chats notice): the watch hit is only web/App.tsx's import from serverinfo.ts; Update Now and Restart to update are unchanged on the desktop app and the web page, the phone apps still update through their store."
   },
   "settings.notifications.system-sound": {
     "on": [
@@ -265,5 +272,20 @@
       "NeedsYouSoundRules.SYSTEM"
     ],
     "decision": "Parity closeout 2026-12-17, exc-system-sound"
+  },
+  "page.app//Start at sign-in": {
+    "on": [
+      "web"
+    ],
+    "why": "the phones have no start at sign-in",
+    "reviewWhen": "iOS or Android let an app start by itself at sign-in, or the desktop app drops its login item.",
+    "watch": [
+      "setLoginItemSettings",
+      "getLoginItemSettings",
+      "startAtLogin",
+      "Start at sign-in"
+    ],
+    "decision": "Approved by Janik on the maintainer decision card for #5703 (2026-12-19): Settings › App › Start at sign-in only in the desktop app on Mac, Windows and Linux",
+    "approved": true
   }
 }

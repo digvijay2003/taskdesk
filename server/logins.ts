@@ -41,6 +41,11 @@ export type ConnectorRow = {
   keys?: string[];
   /** The account it signs in to. */
   email?: string;
+  /** Its account name, so two accounts of one service tell apart (linear-work → work). */
+  account?: string;
+  /** Rename gives it another account name (POST /api/connectors/rename): every connector but GitHub's one sign-in
+   *  and a sign-in still on the phone. */
+  canRename?: true;
   /** Its sign-in lives on the person's phone: the provider (google, microsoft). */
   provider?: string;
   /** "Sign in again on the server" goes with a code (a Microsoft account; POST /api/logins/device), not a page. */
@@ -134,6 +139,8 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
         group: groupOf(c),
         ...(c.keys?.length ? { keys: c.keys.map((k) => `${KIT_SERVICE}/${k}`) } : {}),
         ...(c.email ? { email: c.email } : {}),
+        ...(c.account ? { account: c.account } : {}),
+        ...(c.name !== 'github' && !c.protected ? { canRename: true as const } : {}),
         ...(c.protected && c.protected !== 'yes' ? { provider: c.protected } : {}),
         ...(code ? { codeLogin: true as const } : {}),
         ...(c.sealed && !locked ? { sealed: true as const } : {}),
@@ -153,6 +160,23 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
     ...secrets.filter((s) => s.check?.ok === false).map((s) => ({ kind: 'secret' as const, id: `secret:${s.service}/${s.name}`, name: secretLabel(s), reason: s.check?.detail || 'The last check failed' })),
   ];
   return { connectors, secrets, broken, at: now.toISOString() };
+}
+
+/**
+ * The connectors that need the person (Settings › Connectors' "Needs you"): broken (not signed in, sign-in broken or
+ * expired, key missing) or using a stored key whose check failed. The catalog shows none of them as "Connected".
+ */
+export function needsYou(l: Pick<Logins, 'connectors' | 'broken'>): Set<string> {
+  const badSecrets = new Set(l.broken.filter((b) => b.kind === 'secret').map((b) => b.id.replace(/^secret:/, '')));
+  const names = new Set(l.broken.filter((b) => b.kind === 'connector').map((b) => b.name));
+  for (const c of l.connectors) if (c.keys?.some((k) => badSecrets.has(k))) names.add(c.name);
+  return names;
+}
+
+/** "Connected" only by connectors that work: one that is not signed in or misses its key is not connected yet, and its
+ *  Connect (the same service's name, kit/lib/connectors.mjs addConnector; `added` keeps them all for titles and icons) finishes that one. */
+export function onlyWorking<T extends { connected: string[] }>(entries: T[], needs: Set<string>): T[] {
+  return needs.size ? entries.map((e) => (e.connected.some((n) => needs.has(n)) ? { ...e, connected: e.connected.filter((n) => !needs.has(n)), added: e.connected } : e)) : entries;
 }
 
 export const secretLabel = (s: Pick<SecretItem, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service}/${s.name}`);
@@ -180,8 +204,8 @@ export function noticeText(list: Broken[]): string {
   return list.length === 1 ? first : `${first} (and ${list.length - 1} more)`;
 }
 
-/** The WhatsApp line: what broke and where to fix it (the app's public address when the server has one). A Taskdesk network
- *  name is no address for a messenger: a phone with only the Taskdesk network cannot open it. */
+/** The WhatsApp line: what broke and where to fix it (the app's public address when the server has one). A Dreamshift network
+ *  name is no address for a messenger: a phone with only the Dreamshift network cannot open it. */
 export function chatText(list: Broken[], host?: string): string {
   if (host && /(^|\.)(internal|invalid|localhost)$/i.test(host)) host = undefined;
   const where = host ? `https://${host}/` : 'Connectors';
@@ -214,7 +238,7 @@ export const lastLogins = (person: string) => last.get(person);
 type Reader = (p: KitPerson) => Promise<Logins>;
 const readKit: Reader = async (p) => {
   let [status, secrets] = await Promise.all([gatewayStatus(p), secretItems(p).catch(() => [] as SecretItem[])]);
-  // The connectors at "Asks you" whose key or sign-in the kit keeps: Taskdesk hands them to tasks (vault.ts kitAsks),
+  // The connectors at "Asks you" whose key or sign-in the kit keeps: Dreamshift hands them to tasks (vault.ts kitAsks),
   // also when the level was set in a terminal (`taskdesk level <name> approval`).
   settleMoved(p.id, status.connectors);
   syncKitAsks(p.id, status.connectors.filter((c) => !c.protected && c.level === 'approval').map((c) => c.name));
@@ -251,6 +275,19 @@ export function noteSignin(person: string, name: string, error: string | null, n
     // not kept: the row is honest again at the next failed try
   }
 }
+/** A renamed connector takes its failed "Sign in again" along; nothing stays under the old name for a new one. */
+export function renameSigninFailed(person: string, from: string, to: string): void {
+  const all = loadFailed();
+  const mine = all[person];
+  if (!mine?.[from]) return;
+  mine[to] = mine[from];
+  delete mine[from];
+  try {
+    fs.writeFileSync(FAILED(), `${JSON.stringify(all)}\n`, { mode: 0o600 });
+  } catch {
+    // not kept: the row is honest again at the next failed try
+  }
+}
 /** The failed "Sign in again" of this connector, unless a sign-in recorded after it succeeded. */
 export function signinFailedOf(person: string, name: string, signedInAt?: string): { error: string; at: string } | null {
   const f = loadFailed()[person]?.[name];
@@ -258,7 +295,7 @@ export function signinFailedOf(person: string, name: string, signedInAt?: string
   return signedInAt && Date.parse(signedInAt) > Date.parse(f.at) ? null : f;
 }
 
-/** Taskdesk's own side of the seal (connseal.ts): sealed to no linked device (locked), an unseal waiting. */
+/** Dreamshift's own side of the seal (connseal.ts): sealed to no linked device (locked), an unseal waiting. */
 export function withSeal(status: GatewayStatus, person: string): GatewayStatus {
   return {
     ...status,
@@ -337,7 +374,7 @@ export function startLogins(people: () => KitPerson[] = () => listPeople()) {
 // ---- A login started from the iPhone app: the callback sends the browser back into the app ----
 
 /** The app's own address an in-app sign-in (ASWebAuthenticationSession) ends on. */
-export const APP_RETURN = 'taskdesk://logins';
+export const APP_RETURN = 'taskdesk://logins'; // the scheme the phone apps give their sign-in session; stays taskdesk (web/deeplink.ts LINK_SCHEME)
 const APP_MS = 15 * 60_000;
 const appLogins = new Map<string, number>();
 const appKey = (person: string, connector: string) => `${person}/${connector}`;

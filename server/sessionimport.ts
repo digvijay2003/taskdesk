@@ -1,19 +1,19 @@
-// "Bring your sessions": the person's own Claude Code, Codex and Antigravity sessions from outside Taskdesk become
-// Taskdesk tasks (onboarding's import screen, ⌘K "Bring in sessions", `GET`/`POST /api/session-import`).
+// "Bring your sessions": the person's own Claude Code, Codex and Antigravity sessions from outside Dreamshift become
+// Dreamshift tasks (onboarding's import screen, ⌘K "Bring in sessions", `GET`/`POST /api/session-import`).
 //
 // Where the sessions are read: this machine (the person's own home: in single-user mode in process, on a shared server
 // through their kit, `taskdesk sessions`) and each paired Mac that is online (the named actions sessions.list and
 // sessions.show, macactions.ts; they run under the Mac guard like any job). The scanner is kit/lib/sessions.mjs.
 //
-// What a task gets: the session's title and folder, its messages (the last 80) as the chat, and `imported`. A session
+// What a task gets: the session's title and folder, its messages (first + latest up to 200) as the chat, and `imported`. A session
 // on this machine whose engine is set up here keeps its id (sessionId + sessionProvider), so the next message resumes
 // the very session (Claude Code --resume, Codex resumeThread, Antigravity session/resume). Every other one (another
 // computer, an engine not set up here) has its id kept with a place or provider that differs, so the runner's handover
 // starts a new session with the conversation so far (runner.ts, "moved to …"); ⌘K › Run this task on my computer
 // later resumes a Mac's Claude Code session there.
 //
-// Sessions Taskdesk ran itself are never offered: every id a task ever had (`ownSessionIds` in store.ts) and the
-// scanner's own filters (Agent SDK, codex exec, Taskdesk's agy calls).
+// Sessions Dreamshift ran itself are never offered: every id a task ever had (`ownSessionIds` in store.ts) and the
+// scanner's own filters (Agent SDK, codex exec, Dreamshift's agy calls).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +38,7 @@ const DAYS = 90;
 // Reserve each id across the asynchronous session and model lookups.
 const importing = new Set<string>();
 
-/** Exclude Taskdesk's own sessions and completed or pending imports. */
+/** Exclude Dreamshift's own sessions and completed or pending imports. */
 function taken(): Set<string> {
   const ids = ownSessionIds();
   for (const id of importing) ids.add(id);
@@ -81,13 +81,13 @@ async function macJson<T>(person: string | null, macId: string, action: { name: 
   try {
     parsed = JSON.parse(r.output.trim().split('\n').pop() ?? '');
   } catch {
-    throw new Error(/unknown action/i.test(r.output) ? 'Update Taskdesk on this computer first (Taskdesk › Update Now).' : 'The computer did not answer with a session list. Update Taskdesk on it first.');
+    throw new Error(/unknown action/i.test(r.output) ? 'Update Dreamshift on this computer first (Dreamshift › Update Now).' : 'The computer did not answer with a session list. Update Dreamshift on it first.');
   }
   if (parsed && typeof parsed === 'object' && 'error' in parsed) throw new Error(String((parsed as { error: unknown }).error));
   return parsed as T;
 }
 
-/** Every place the person's sessions are, each with the sessions not yet in Taskdesk (newest first). */
+/** Every place the person's sessions are, each with the sessions not yet in Dreamshift (newest first). */
 export async function importable(person: string | null): Promise<Source[]> {
   const skip = taken();
   const keep = (list: SessionMeta[]) => list.filter((s) => !skip.has(s.id));
@@ -148,7 +148,7 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   const model = (await modelFor(run, undefined)) ?? '';
   const from = sources.get(pick.from) ?? (computer ? 'your computer' : 'this computer');
   const task = createTask({ prompt: s.messages.find((m) => m.role === 'user')?.text ?? s.title, cwd, model, provider: run.id, title: clip(s.title, 90), ...(person ? { owner: person } : {}), ...(createdBy ? { createdBy } : {}) });
-  const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (its last ${s.messages.length} messages; ${s.cut} older ones stay in the session)` : ''}.`;
+  const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (${s.keptFirst ? `its first and last ${s.messages.length - 1} messages; ${s.cut} in between` : `its last ${s.messages.length} messages; ${s.cut} older ones`} stay in the session)` : ''}.`;
   activity(task.id, 'import', head);
   for (const m of s.messages) addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue' } : { kind: 'assistant', text: m.text });
   // Resumes as it is: this machine and the engine set up here. Else the place or provider differs on purpose, so the
@@ -176,7 +176,7 @@ export async function importSessions(person: string | null, picks: Pick[], creat
   const failed: { id: string; error: string }[] = [];
   for (const p of picks.slice(0, MAX_PICKS)) {
     if (taken().has(p.id)) {
-      failed.push({ id: p.id, error: 'already in Taskdesk' });
+      failed.push({ id: p.id, error: 'already in Dreamshift' });
       continue;
     }
     importing.add(p.id);

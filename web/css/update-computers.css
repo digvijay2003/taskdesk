@@ -1,0 +1,6 @@
+/* Settings › Maintenance › Updates: the paired computers inside the one Updates card, a short indented list under
+   their own small title (web/App.tsx ComputerUpdateRow). */
+.set-upd-computers { padding: 4px 0 6px; background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
+.set-upd-computers-title { padding: 10px 16px 2px; font-size: var(--fs-sm); color: var(--ink); }
+.set-upd-computers .set-row { min-height: 38px; margin-left: 16px; padding-left: 12px; border-left: 2px solid var(--line); }
+.settings .set-upd-computers .mrow + .mrow { background: none; }

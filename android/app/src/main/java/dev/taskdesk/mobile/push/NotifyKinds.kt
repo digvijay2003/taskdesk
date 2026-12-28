@@ -3,7 +3,7 @@ package dev.taskdesk.mobile.push
 import dev.taskdesk.mobile.tr
 
 /** The kinds of notifications, as server/push.ts `NOTIFY_KINDS` names them (iPhone: `Push.kinds` in
- *  ios/Taskdesk/Push.swift). Each can be turned off on its own; the server gets the ones off as `off`. */
+ *  ios/Dreamshift/Push.swift). Each can be turned off on its own; the server gets the ones off as `off`. */
 object NotifyKinds {
     data class Kind(val id: String, val title: String, val detail: String)
 
@@ -34,11 +34,11 @@ object NotifyKinds {
         return if (n == 0) tr("All") else tr("{n} of {total}", "n" to total - n, "total" to total)
     }
 
-    /** What the test button shows, from POST /api/push/test (null: Taskdesk did not answer). */
+    /** What the test button shows, from POST /api/push/test (null: Dreamshift did not answer). */
     fun testResult(sent: Int?, configured: Boolean?): String = when {
-        sent == null -> tr("Taskdesk is not reachable.")
-        configured == false -> tr("Taskdesk cannot reach this phone: no Firebase key and no push relay. Its admin sets the key, or leaves TASKDESK_PUSH_RELAY on.")
+        sent == null -> tr("Dreamshift is not reachable.")
+        configured == false -> tr("Dreamshift cannot reach this phone: no Firebase key and no push relay. Its admin sets the key, or leaves TASKDESK_PUSH_RELAY on.")
         sent > 0 -> tr("Sent. It arrives in a few seconds.")
-        else -> tr("Not sent: no phone registered or Firebase refused it. See the Taskdesk log.")
+        else -> tr("Not sent: no phone registered or Firebase refused it. See the Dreamshift log.")
     }
 }

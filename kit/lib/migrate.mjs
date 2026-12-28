@@ -7,7 +7,7 @@
 // date the next start removes both (only when they are still ours).
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun } from './util.mjs'
+import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun, writeFileAtomic } from './util.mjs'
 
 const OLD = 'claude-kit'
 const OLD_ENV = 'CLAUDE_KIT_'
@@ -25,6 +25,9 @@ const OLD_DIR = path.join(HOME, '.config', OLD)
 const OLD_CACHE = path.join(HOME, '.cache', OLD)
 const OLD_LINK = path.join(HOME, 'Source', OLD)
 const OLD_BIN = path.join(HOME, '.local', 'bin', OLD)
+/** The links this file makes are named taskdesk: they lead to the kit's file of that name (a shim of dreamshift since
+ *  the next rename, cliname.mjs, which also adds ~/.local/bin/dreamshift beside them). */
+const TD_BIN = path.join(KIT, 'bin', 'taskdesk')
 const MAC = process.platform === 'darwin'
 /** The keys are in the Keychain: macOS, unless TASKDESK_KIT_SECRETS=file picks the file store (tests), as in secrets.mjs.
  *  With the file store `security` never runs and the old services' Keychain items stay as they are (the kit reads none
@@ -46,7 +49,10 @@ const exists = p => {
 /** ~/.config/claude-kit as our compat link to today's folder (not an old folder of its own). */
 const isCompatDir = (p = OLD_DIR) => {
   try {
-    return fs.lstatSync(p).isSymbolicLink() && path.resolve(path.dirname(p), fs.readlinkSync(p)) === path.resolve(CONFIG_DIR)
+    if (!fs.lstatSync(p).isSymbolicLink()) return false
+    if (path.resolve(path.dirname(p), fs.readlinkSync(p)) === path.resolve(CONFIG_DIR)) return true
+    // After the Dreamshift move it points at ~/.config/taskdesk, itself a link to ~/.config/dreamshift: same folder.
+    return fs.realpathSync(p) === fs.realpathSync(CONFIG_DIR)
   } catch {
     return false
   }
@@ -66,7 +72,7 @@ export function shimText(bin = BIN, until = COMPAT_UNTIL) {
   const q = `'${bin.replace(/'/g, `'\\''`)}'`
   return `#!/bin/sh
 # ${SHIM_MARK}: the command is called taskdesk now (renamed from ${OLD}). This shim keeps old scripts working
-# until ${until}; after that Taskdesk removes it. Change your scripts to call taskdesk.
+# until ${until}; after that Dreamshift removes it. Change your scripts to call taskdesk.
 d=$(dirname "$0")
 if [ -x "$d/taskdesk" ]; then exec "$d/taskdesk" "$@"; fi
 if command -v taskdesk >/dev/null 2>&1; then exec taskdesk "$@"; fi
@@ -93,11 +99,15 @@ export function ensureCompat(now = new Date(), until = COMPAT_UNTIL) {
     }
     return done
   }
+  // The shim only where the old command could be in someone's scripts: an install that puts the command on the PATH
+  // (install.sh's ~/.local/bin/taskdesk, as every claude-kit install had) or an old folder not moved yet. A desktop app
+  // install has neither, never had claude-kit, and its shim would only run a command it does not have (#5760).
+  const oldCommand = exists(path.join(HOME, '.local', 'bin', 'taskdesk')) || (exists(OLD_DIR) && !isCompatDir())
   if (!exists(OLD_DIR) && exists(CONFIG_DIR)) {
     fs.symlinkSync(CONFIG_DIR, OLD_DIR)
     done.push(`${OLD_DIR} → ${CONFIG_DIR} (old name kept as a link until ${until})`)
   }
-  if (!exists(OLD_BIN)) {
+  if (oldCommand && !exists(OLD_BIN)) {
     fs.mkdirSync(path.dirname(OLD_BIN), { recursive: true })
     fs.writeFileSync(OLD_BIN, shimText(), { mode: 0o755 })
     done.push(`${OLD_BIN} runs taskdesk (old name kept until ${until})`)
@@ -147,10 +157,7 @@ function rewriteFile(file, kitDir, command = false) {
   }
   const next = command ? text.split(OLD).join('taskdesk') : rewriteText(text, kitDir)
   if (next === text) return false
-  const mode = fs.statSync(file).mode & 0o777
-  const tmp = `${file}.taskdesk.tmp`
-  fs.writeFileSync(tmp, next, { mode })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, next, { mode: fs.statSync(file).mode & 0o777 })
   return true
 }
 
@@ -307,13 +314,13 @@ function migrateLinks(kitDir, done) {
   try {
     if (fs.lstatSync(own).isSymbolicLink() && fs.readlinkSync(own).endsWith(`/bin/${OLD}`)) {
       fs.unlinkSync(own)
-      fs.symlinkSync(BIN, own)
-      done.push(`${own} → ${BIN}`)
+      fs.symlinkSync(TD_BIN, own)
+      done.push(`${own} → ${TD_BIN}`)
     }
   } catch {}
   if (exists(OLD_BIN) && fs.lstatSync(OLD_BIN).isSymbolicLink()) {
     const own = path.join(path.dirname(OLD_BIN), 'taskdesk')
-    if (!exists(own)) fs.symlinkSync(BIN, own)
+    if (!exists(own)) fs.symlinkSync(TD_BIN, own)
     fs.unlinkSync(OLD_BIN)
     done.push(`${OLD_BIN} removed (the command is taskdesk)`)
   }

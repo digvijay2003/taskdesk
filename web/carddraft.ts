@@ -1,7 +1,7 @@
 /** What the person typed or picked on an open card (the pages of a card with several questions, a card's form) is
  *  kept on this device per card, like the reply box's draft: leaving the task, a reload or closing the app never loses
  *  it. Only an open card reads it back, so an answered card's draft does nothing; drafts older than `KEEP_MS` go.
- *  The iPhone (`CardDrafts` in ios/Taskdesk/MultiAsk.swift) and Android (`CardDrafts` in Drafts.kt) do the same. */
+ *  The iPhone (`CardDrafts` in ios/Dreamshift/MultiAsk.swift) and Android (`CardDrafts` in Drafts.kt) do the same. */
 
 export const KEEP_MS = 30 * 24 * 3600 * 1000;
 const PREFIX = "carddraft:";

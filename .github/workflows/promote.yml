@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'taskdeskdev/taskdesk'
+    if: contains(fromJSON('["taskdeskdev/taskdesk","dreamshiftdev/dreamshift"]'), github.repository)
     name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -116,9 +116,12 @@ jobs:
           path: ${{ runner.temp }}/plan.json
           retention-days: 30
 
+  # The tag waits for Android: Google Play is the one step that can refuse (a running review, scripts/play-promote.mjs),
+  # and a tag whose release notes name an Android build Play did not take would put phones on the wrong channel. When
+  # Android is refused, nothing is tagged; promote again without Android or after the review.
   release:
-    needs: plan
-    if: ${{ !inputs.dry_run && needs.plan.outputs.tag != '' }}
+    needs: [plan, android]
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.tag != '' && contains(fromJSON('["success","skipped"]'), needs.android.result) }}
     name: Service (tag and GitHub release)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -140,7 +143,7 @@ jobs:
         id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}
@@ -203,9 +206,11 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/key.p8"
 
+  # Runs before the tag (the release job waits for it). Never cancels a running Google review: Play refuses the
+  # promotion instead (exit 3, "Android held"), and the whole promotion stops before anything is tagged.
   android:
-    needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
+    needs: [plan]
+    if: ${{ needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04
@@ -228,7 +233,7 @@ jobs:
           fi
       - name: Sign in to Google (no key)
         id: gauth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
@@ -246,9 +251,11 @@ jobs:
 
   # The desktop app: the build of the commit (Plan refuses an older or incomplete one) goes on the channel (desktop-channel.yml; on
   # stable also the download links and the apt/dnf repositories).
+  # The jobs after the release check `always()` and the release's result themselves: the release needs android, which
+  # is skipped when the promotion has no Android, and without always() GitHub skips every job after a skipped one.
   desktop:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.desktop_tag != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.desktop_tag != '' }}
     name: Desktop app
     permissions:
       contents: write
@@ -264,7 +271,7 @@ jobs:
   # docs/RELEASING.md, "The Chrome extension").
   chrome:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.chrome_items != '' }}
     name: Chrome extension
     permissions:
       contents: write
@@ -277,11 +284,11 @@ jobs:
       release: ${{ needs.plan.outputs.tag }}
     secrets: inherit
 
-  # Without a new store package the release still carries the extension, built with its Taskdesk version
+  # Without a new store package the release still carries the extension, built with its Dreamshift version
   # (scripts/chrome-store.mjs attach), so every beta and stable release has the desktop files and it.
   chrome-file:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items == '' && needs.plan.outputs.tag != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.chrome_items == '' && needs.plan.outputs.tag != '' }}
     name: Chrome extension file
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -302,7 +309,7 @@ jobs:
 
   changelog:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.to == 'stable' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.to == 'stable' }}
     name: CHANGELOG and next version
     runs-on: ubuntu-24.04
     timeout-minutes: 5

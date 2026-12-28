@@ -16,7 +16,7 @@ import org.junit.Test
 import java.io.File
 
 /** The working line and the step list: every case of shared/feed/workline.cases.json, the cases shared/feed/workline.test.ts and
- *  ios/TaskdeskTests/PlanTests.swift run too. */
+ *  ios/DreamshiftTests/PlanTests.swift run too. */
 class PlanRulesTest {
     private val cases by lazy { json.parseToJsonElement(javaClass.classLoader!!.getResource("workline.cases.json")!!.readText()).jsonObject }
     private val english: ToolTr = { k, v -> translate(Lang.EN, k, emptyMap(), *v.toList().toTypedArray()) }

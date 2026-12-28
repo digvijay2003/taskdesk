@@ -11,7 +11,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import androidx.core.content.FileProvider
 import dev.taskdesk.mobile.R
-import dev.taskdesk.mobile.TaskdeskApp
+import dev.taskdesk.mobile.DreamshiftApp
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,9 +19,9 @@ import java.io.File
 
 /**
  * "Sound when a chat needs you" on this phone (Settings › Notifications), like the web's switch and Sound picker: a task's
- * notification plays one of Taskdesk's own sounds (res/raw, the web's built-ins made by scripts/phone-sounds.ts), a
+ * notification plays one of Dreamshift's own sounds (res/raw, the web's built-ins made by scripts/phone-sounds.ts), a
  * shared sound cached in filesDir/sounds/, the system's sound, or none. The app builds every notification itself
- * (TaskdeskMessaging), sealed or not, so the sound comes from this phone's choice through the channel it posts to
+ * (DreamshiftMessaging), sealed or not, so the sound comes from this phone's choice through the channel it posts to
  * (NeedsYouSoundRules); in the foreground too. This device only.
  */
 object NeedsYouSound {
@@ -66,7 +66,7 @@ object NeedsYouSound {
                 if (_pickName.value != null) putString(PICK_NAME, _pickName.value) else remove(PICK_NAME)
             }
             .apply()
-        TaskdeskApp.createChannels(ctx)
+        DreamshiftApp.createChannels(ctx)
     }
 
     /** The channel of a task's notification ("tasks" or "priority" as the base). */

@@ -1,7 +1,7 @@
 name: Chrome extension
 
 # The Chrome extension's step of a promotion (docs/RELEASING.md, "The Chrome extension"). The extension carries
-# Taskdesk's version (store version X.Y.Z-beta.N -> X.Y.Z.N, X.Y.Z -> X.Y.Z.999). promote.yml calls it with the store
+# Dreamshift's version (store version X.Y.Z-beta.N -> X.Y.Z.N, X.Y.Z -> X.Y.Z.999). promote.yml calls it with the store
 # items that get a new package (Plan's chrome_items: the beta item on a beta, both items on a stable, each only when the
 # extension changed since its last tag chrome-<item>-v<store version>). Each item gets its package uploaded and submitted
 # (live once approved), the commit its tag, and the release the file chrome-extension-<taskdesk version>.zip. A
@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       version:
-        description: 'The Taskdesk version or its release tag (X.Y.Z, vX.Y.Z-beta.N)'
+        description: 'The Dreamshift version or its release tag (X.Y.Z, vX.Y.Z-beta.N)'
         type: string
         required: true
       release:
@@ -39,7 +39,7 @@ on:
         description: 'The commit of the release'
         required: true
       version:
-        description: 'The Taskdesk version of the release (X.Y.Z or X.Y.Z-beta.N)'
+        description: 'The Dreamshift version of the release (X.Y.Z or X.Y.Z-beta.N)'
         required: true
       release:
         description: 'The service release that gets the file (empty: none)'
@@ -89,7 +89,7 @@ jobs:
       - name: Sign in to Google (no key)
         id: gauth
         if: steps.setup.outputs.ok == 'true'
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.CWS_WIF_PROVIDER }}
           service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
@@ -100,7 +100,7 @@ jobs:
         id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}

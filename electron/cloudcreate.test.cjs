@@ -56,6 +56,27 @@ test('sizes: the exact tier first, else the cheapest bigger one', () => {
   const tiers = cc.tiersIn(sizes, 'r');
   assert.deepEqual(tiers.map((t) => [t.id, t.size?.id || null, t.price]), [['small', 'small', 24], ['rec', 'exact', 48], ['team', null, null]]);
   assert.equal(tiers[0].note, 'Cheaper, slower');
+  assert.deepEqual(tiers.map((t) => t.instead), [null, null, null], 'the usual sizes: nothing stands in');
+});
+
+test('sizes: a dearer size standing in for one not sold in a location says which (Hetzner CX33 → CPX32)', () => {
+  const sizes = [
+    // CX33: sold in fsn1, listed but sold out in nbg1 (a price there, no region), not in ash at all.
+    { id: 'cx33', label: 'CX33', vcpus: 4, memGb: 8, regions: ['fsn1'], prices: { fsn1: 8.49, nbg1: 8.49 }, price: null },
+    { id: 'cpx32', label: 'CPX32', vcpus: 4, memGb: 8, regions: ['fsn1', 'nbg1', 'ash'], prices: { fsn1: 35.49, nbg1: 35.49, ash: 38 }, price: null },
+  ];
+  assert.equal(cc.usualSize(sizes, 'rec').id, 'cx33');
+  const at = (r) => cc.tiersIn(sizes, r).find((t) => t.id === 'rec');
+  assert.equal(at('fsn1').size.id, 'cx33');
+  assert.equal(at('fsn1').instead, null);
+  assert.deepEqual([at('nbg1').size.id, at('nbg1').price, at('nbg1').instead], ['cpx32', 35.49, { id: 'cx33', label: 'CX33' }]);
+  assert.deepEqual(at('ash').instead, { id: 'cx33', label: 'CX33' }, 'any location the usual size is missing from, not one by name');
+  // Sold out everywhere (listed with prices, no region sells it): every location says it.
+  const out = [{ ...sizes[0], regions: [] }, sizes[1]];
+  assert.deepEqual(cc.tiersIn(out, 'fsn1').find((t) => t.id === 'rec').instead, { id: 'cx33', label: 'CX33' });
+  // A stand-in that costs no more needs no reason.
+  const cheap = [sizes[0], { ...sizes[1], prices: { nbg1: 8 } , regions: ['nbg1'] }];
+  assert.equal(cc.tiersIn(cheap, 'nbg1').find((t) => t.id === 'rec').instead, null);
 });
 
 test('regions: the nearest one by this computer’s time zone', () => {
@@ -94,9 +115,18 @@ test('regions: the time zone as the desktop app reads it, older IANA names and a
 
 test('errors in plain words, never with the token', () => {
   const e = (p, s, b) => cc.plainError(p, s, b);
+  // The provider's own words are cut at 240: never half of an emoji.
+  assert.equal(e('hetzner', 400, { error: { message: `${'a'.repeat(239)}📅tail` } }).vars.message, 'a'.repeat(239));
   assert.equal(e('hetzner', 401, { error: { code: 'unauthorized', message: 'unable to authenticate' } }).kind, 'token');
   assert.equal(e('hetzner', 403, { error: { code: 'forbidden', message: 'insufficient permissions' } }).kind, 'scope');
   assert.equal(e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'project limit exceeded' } }).kind, 'quota');
+  // Hetzner's own limit of IPv4 addresses (primary IPs) is not one of servers or CPUs: its own text, with where to free one.
+  const ips = e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'Primary IP limit exceeded' } });
+  assert.equal(ips.kind, 'ips');
+  assert.match(ips.message, /limit of IP addresses \(primary IPs\)/);
+  assert.match(ips.message, /your project › Primary IPs/);
+  assert.doesNotMatch(ips.message, /servers or CPUs/);
+  assert.equal(e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'primary_ip_limit_exceeded' } }).kind, 'ips');
   assert.equal(e('hetzner', 412, { error: { code: 'resource_unavailable', message: 'server type cx33 not available' } }).kind, 'stock');
   assert.equal(e('hetzner', 422, { error: { code: 'placement_error', message: 'no capacity' } }).kind, 'stock');
   assert.equal(e('digitalocean', 422, { id: 'unprocessable_entity', message: 'You have reached the droplet limit for your account.' }).kind, 'quota');
@@ -157,13 +187,19 @@ test('Hetzner: catalog with per-location gross prices, create with user data, ke
   assert.equal(cc.pickSize(cat.sizes, 'fsn1', 'rec').id, 'cx33');
   assert.equal(cc.priceIn(cc.pickSize(cat.sizes, 'fsn1', 'rec'), 'fsn1'), 8.49);
   assert.equal(cc.pickSize(cat.sizes, 'ash', 'rec'), null); // not available there
+  // Sold out in ash: not sold there, but its price there is kept, so a stand-in can say what it stands in for.
+  assert.deepEqual(cat.sizes[0].regions, ['fsn1']);
+  assert.equal(cat.sizes[0].prices.ash, 9);
   const r = await cc.createServer({ provider: 'hetzner', http, region: 'fsn1', size: 'cx33', userData: '#cloud-config\n', key: KEY });
-  assert.deepEqual(r, { provider: 'hetzner', id: '4711', name: 'taskdesk-2', ip: '192.0.2.10', consoleUrl: 'https://console.hetzner.com/projects' });
+  assert.deepEqual(r, { provider: 'hetzner', id: '4711', name: 'dreamshift-2', ip: '192.0.2.10', consoleUrl: 'https://console.hetzner.com/projects' });
   const create = calls.filter((c) => c.path === '/servers').at(-1).body;
   assert.equal(create.image, 'ubuntu-24.04');
   assert.equal(create.user_data, '#cloud-config\n');
   assert.deepEqual(create.ssh_keys, [77]);
   assert.equal(create.location, 'fsn1');
+  // The key's name the person sees in the console says Dreamshift; an older "taskdesk …" key of the same fingerprint
+  // conflicts (409) and is found by its fingerprint, so it is reused.
+  assert.equal(calls.find((c) => c.path === '/ssh_keys').body.name, `dreamshift ${KEY.md5.slice(0, 11)}`);
 });
 
 test('DigitalOcean: Basic sizes, plain user data, IP polled, key by fingerprint', async () => {
@@ -185,10 +221,11 @@ test('DigitalOcean: Basic sizes, plain user data, IP polled, key by fingerprint'
   assert.equal(r.ip, '192.0.2.20');
   assert.equal(r.consoleUrl, 'https://cloud.digitalocean.com/droplets/99');
   const body = calls.find((c) => c.path === '/droplets').body;
-  assert.equal(body.name, 'taskdesk');
+  assert.equal(body.name, 'dreamshift');
   assert.equal(body.image, 'ubuntu-24-04-x64');
   assert.equal(body.user_data, 'UD');
   assert.deepEqual(body.ssh_keys, [512]);
+  assert.equal(calls.find((c) => c.path === '/account/keys').body.name, `dreamshift ${KEY.md5.slice(0, 11)}`);
   assert.deepEqual(steps, ['Adding your SSH key', 'Creating the server at DigitalOcean', 'Waiting for its IP address', 'Waiting for its IP address']);
 });
 
@@ -208,7 +245,7 @@ test('Vultr: vc2 plans with location prices, base64 user data, Ubuntu 24.04 by n
   const body = calls.find((c) => c.path === '/instances').body;
   assert.equal(body.os_id, 2284);
   assert.equal(Buffer.from(body.user_data, 'base64').toString(), '#!/bin/bash\necho hi\n');
-  assert.equal(body.label, 'taskdesk');
+  assert.equal(body.label, 'dreamshift');
   assert.equal(body.sshkey_id, undefined);
   assert.equal(calls.some((c) => c.path.startsWith('/ssh-keys')), false);
 });
@@ -237,7 +274,7 @@ test('Hostinger: only VPS waiting for setup, no purchase, the script removed aft
   const routes = {
     'GET /api/vps/v1/virtual-machines': [{ id: 1, hostname: 'srv1.example.com', state: 'running', plan: 'KVM 2' }, { id: 2, hostname: 'srv2.example.com', state: 'initial', plan: 'KVM 4', cpus: 4, memory: 16384, disk: 204800, data_center_id: 17, ipv4: [{ address: '192.0.2.50' }] }],
     'GET /api/vps/v1/templates': [{ id: 1001, name: 'Ubuntu 24.04 with CUDA' }, { id: 1002, name: 'Ubuntu 24.04 LTS' }, { id: 1003, name: 'Ubuntu 24.04 with cPanel' }],
-    'POST /api/vps/v1/post-install-scripts': { id: 555, name: 'Taskdesk setup' },
+    'POST /api/vps/v1/post-install-scripts': { id: 555, name: 'Dreamshift setup' },
     'POST /api/vps/v1/virtual-machines/2/setup': { id: 2 },
     'DELETE /api/vps/v1/post-install-scripts/555': { message: 'Request accepted' },
   };
@@ -245,9 +282,9 @@ test('Hostinger: only VPS waiting for setup, no purchase, the script removed aft
   const list = await cc.PROVIDERS.hostinger.waiting(http);
   assert.deepEqual(list.map((v) => [v.id, v.memGb, v.ip]), [['2', 16, '192.0.2.50']]);
   const r = await cc.createServer({ provider: 'hostinger', http, vps: list[0], userData: '#!/bin/bash\nUD\n', key: KEY });
-  assert.deepEqual(r, { provider: 'hostinger', id: '2', name: 'taskdesk', ip: '192.0.2.50', consoleUrl: 'https://hpanel.hostinger.com/vps/2/overview', scriptId: '555' });
+  assert.deepEqual(r, { provider: 'hostinger', id: '2', name: 'dreamshift', ip: '192.0.2.50', consoleUrl: 'https://hpanel.hostinger.com/vps/2/overview', scriptId: '555' });
   const setup = calls.find((c) => c.path.endsWith('/setup')).body;
-  assert.deepEqual(setup, { template_id: 1002, data_center_id: 17, post_install_script_id: 555, hostname: 'taskdesk', install_monarx: false, enable_backups: false, ssh_keys: [KEY.publicKey] });
+  assert.deepEqual(setup, { template_id: 1002, data_center_id: 17, post_install_script_id: 555, hostname: 'dreamshift', install_monarx: false, enable_backups: false, ssh_keys: [KEY.publicKey] });
   assert.equal(calls.find((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts').body.content, '#!/bin/bash\nUD\n');
   assert.equal(calls.some((c) => c.method === 'POST' && c.path === '/api/vps/v1/virtual-machines'), false); // never a purchase
   await cc.PROVIDERS.hostinger.dropScript(http, '555');
@@ -302,7 +339,7 @@ test('Hostinger: a retry of a VPS already being set up takes it and its script, 
   const http = async (method, p, body) => {
     calls.push({ method, path: p, body });
     if (p === '/api/vps/v1/virtual-machines/2') return { state, ipv4: [{ address: '192.0.2.50' }] };
-    if (method === 'GET' && p === '/api/vps/v1/post-install-scripts') return { data: [{ id: 555, name: `Taskdesk setup ${id}`, content: 'UD' }] };
+    if (method === 'GET' && p === '/api/vps/v1/post-install-scripts') return { data: [{ id: 555, name: `Dreamshift setup ${id}`, content: 'UD' }] };
     if (p === '/api/vps/v1/templates') return [{ id: 7, name: 'Ubuntu 24.04' }];
     if (method === 'POST' && p.endsWith('/setup')) throw new cc.ProviderError('other', 'refused', 422);
     if (method === 'DELETE') return {};
@@ -338,7 +375,7 @@ test('Hostinger: a retry replaces a stale post-install script with the fresh use
   const r = await cc.createServer({ provider: 'hostinger', http, vps, userData: 'NEW_UD', requestId: id, retry: true, wait: async () => {} });
   assert.equal(r.scriptId, '556');
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/555'), 'stale script removed');
-  assert.deepEqual(calls.find((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts').body, { name: `Taskdesk setup ${id}`, content: 'NEW_UD' });
+  assert.deepEqual(calls.find((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts').body, { name: `Dreamshift setup ${id}`, content: 'NEW_UD' }, 'a script from before the rename is found and replaced under the new name');
   assert.equal(calls.find((c) => c.method === 'POST' && c.path.endsWith('/setup')).body.post_install_script_id, 556);
 });
 
@@ -419,4 +456,13 @@ test('a phone reads its own words: Vultr wants Any IPv4 there (a phone changes i
   const offline = async () => { throw new TypeError('fetch failed'); };
   const away = await cc.makeHttp('vultr', 'k', { fetchImpl: offline, device: 'phone' })('GET', '/regions').catch((e) => e);
   assert.match(away.key, /from this phone/);
+});
+
+test('Vultr: an SSH key already there (an older "taskdesk …" one) is found by its public key; a new one is named dreamshift', async () => {
+  const old = fake({ 'GET /ssh-keys?per_page=500': { ssh_keys: [{ id: 'k-old', name: `taskdesk ${KEY.md5.slice(0, 11)}`, ssh_key: `${KEY.publicKey} me` }] } });
+  assert.equal(await cc.PROVIDERS.vultr.addKey(old.http, KEY), 'k-old');
+  assert.equal(old.calls.some((c) => c.method === 'POST'), false);
+  const fresh = fake({ 'GET /ssh-keys?per_page=500': { ssh_keys: [] }, 'POST /ssh-keys': { ssh_key: { id: 'k-new' } } });
+  assert.equal(await cc.PROVIDERS.vultr.addKey(fresh.http, KEY), 'k-new');
+  assert.equal(fresh.calls.find((c) => c.path === '/ssh-keys').body.name, `dreamshift ${KEY.md5.slice(0, 11)}`);
 });

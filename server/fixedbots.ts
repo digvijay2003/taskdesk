@@ -1,4 +1,4 @@
-// Taskdesk's fixed Bots in the phones' task list (web/view.ts `fixedBotListed`): the Personal Assistant's chat
+// Dreamshift's fixed Bots in the phones' task list (web/view.ts `fixedBotListed`): the Personal Assistant's chat
 // (`channel: 'whatsapp'`) and the person's Inbox manager are hidden tasks (store.ts isHiddenTask), but like every Bot
 // they show in Working while they work and in Needs you when they need the person. The web reads the same rule.
 import { managerTaskId } from './inbox.ts';

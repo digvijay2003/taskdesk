@@ -1,4 +1,4 @@
-# Which icon Windows really shows for the installed Taskdesk: starts it from its Start menu shortcut (like a person),
+# Which icon Windows really shows for the installed Dreamshift: starts it from its Start menu shortcut (like a person),
 # reads the icons of its window (WM_GETICON, the window class) and of the shortcut, compares each with our
 # assets/Taskdesk.ico, Electron's own icon and Windows' generic program icon, checks that the window claims the
 # shortcut's AppUserModelID (the taskbar takes the button's icon from the shortcut of that id) and names an icon file
@@ -22,9 +22,10 @@ public static class W {
 $SquirrelId = 'com.squirrel.taskdesk.Taskdesk' # electron/updater.cjs SQUIRREL_ID
 $env:TASKDESK_SMOKE = $null
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
+# The executable stays Taskdesk.exe (Squirrel id and install path stay taskdesk), so the process name is Taskdesk.
 Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-$lnk = Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' | Select-Object -First 1
+$lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk' | Select-Object -First 1
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
 $lnkId = [AppModel]::OfFile($lnk.FullName, 5)
 Write-Host "shortcut: $($lnk.FullName)"
@@ -38,7 +39,7 @@ function Find-Window {
     $p = Get-Process Taskdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
     if ($p) { Write-Host "window: '$($p.MainWindowTitle)' of $($p.Path)"; Start-Sleep -Seconds 4; return $p.MainWindowHandle }
   }
-  throw 'No Taskdesk window'
+  throw 'No Dreamshift window'
 }
 
 function Bmp([System.Drawing.Icon] $icon) {
@@ -57,16 +58,19 @@ function PixelDiff($a, $b) {
   } }
   $d
 }
-$ours = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Taskdesk.ico').Path, 32, 32))
+# Taskdesk.exe embeds Taskdesk.ico (kept for existing-user reveal continuity) while fresh windows switch to Dreamshift.ico.
+$oursTaskdesk = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Taskdesk.ico').Path, 32, 32))
+$oursDreamshift = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Dreamshift.ico').Path, 32, 32))
 $theirs = Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $ElectronExe).Path))
 $generic = Bmp ([System.Drawing.SystemIcons]::Application)
-$ours.Save("$Out/ours.png"); $theirs.Save("$Out/electron.png"); $generic.Save("$Out/generic.png")
+$oursTaskdesk.Save("$Out/ours-taskdesk.png"); $oursDreamshift.Save("$Out/ours-dreamshift.png"); $theirs.Save("$Out/electron.png"); $generic.Save("$Out/generic.png")
 
 $found = @{}
-# Ours only when it is closer to our icon than to Electron's and to Windows' generic one.
+# Ours only when it is closer to our Taskdesk or Dreamshift icon than to Electron's and to Windows' generic one.
 function Judge([string] $name, $b) {
   $b.Save("$Out/$($name -replace ' ', '-').png")
-  $o = PixelDiff $b $ours; $e = PixelDiff $b $theirs; $g = PixelDiff $b $generic
+  $o = [math]::Min((PixelDiff $b $oursTaskdesk), (PixelDiff $b $oursDreamshift))
+  $e = PixelDiff $b $theirs; $g = PixelDiff $b $generic
   $ok = $o -lt $e -and $o -lt $g
   $script:found[$name] = $ok
   Write-Host "${name}: $(if ($ok) { 'ours' } elseif ($g -le $e) { 'GENERIC' } else { 'ELECTRON' }) (diff ours $o, electron $e, generic $g)"

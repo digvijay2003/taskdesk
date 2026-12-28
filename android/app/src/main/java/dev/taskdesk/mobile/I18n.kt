@@ -61,7 +61,10 @@ object I18n {
         (Json.parseToJsonElement(text) as JsonObject).mapValues { it.value.jsonPrimitive.content }
 
     /** The locale for dates and numbers in the app's language. */
-    val locale: java.util.Locale get() = when (lang) {
+    val locale: java.util.Locale get() = localeOf(lang)
+
+    /** The locale for dates and numbers in `lang` (DateText takes the language for its tests). */
+    fun localeOf(lang: Lang): java.util.Locale = when (lang) {
         Lang.DE -> java.util.Locale.GERMANY
         Lang.ES -> java.util.Locale.forLanguageTag("es-ES")
         Lang.FR -> java.util.Locale.FRANCE
@@ -81,3 +84,9 @@ fun translate(lang: Lang, key: String, dict: Map<String, String>, vararg vars: P
 
 /** The text of `key` in the app's language, with its {marks} filled. */
 fun tr(key: String, vararg vars: Pair<String, Any?>): String = translate(I18n.lang, key, I18n.dicts[I18n.lang].orEmpty(), *vars)
+
+/** A count in words: `one` for exactly 1, else `other`, both keys for tr() with {n} filled ("1 login" / "{n} logins").
+ *  Every count goes through it instead of an `== 1` branch, so no text says "1 logins" (iPhone: plural() in I18n.swift;
+ *  scripts/i18n-phone-scan.mjs reads both keys). */
+fun plural(one: String, other: String, n: Number, vararg vars: Pair<String, Any?>): String =
+    tr(if (n.toDouble() == 1.0) one else other, "n" to n, *vars)

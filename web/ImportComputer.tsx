@@ -2,7 +2,8 @@
 // (Claude, connectors and keys, memory, CLAUDE.md, git, GitHub, a password export file), a tick box each, then one
 // import. The same list in the welcome tour (a screen after the agent connection) and in Settings › Import from your
 // computer. Keys: S scans again, L looks for a password export (on a Mac only then: macOS asks for Downloads, Desktop
-// and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports. The person's own click only (the server
+// and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports, and after the import ⌘↵ is Done (back to
+// Your computer): the results end the list, they never lead back to the same ticks (people imported again and again). The person's own click only (the server
 // refuses agents).
 import { ariaKeys } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
@@ -12,7 +13,7 @@ import { api, type ImportComputerState, type ImportPart, type ImportPartId, type
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
-import { firstTicks, partBadge, partKeys } from "./importcomputer.ts";
+import { firstTicks, partBadge, partKeys, retryTicks } from "./importcomputer.ts";
 import { Notice, Badge, Select, Kbd, SkeletonRows } from "./ui.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -27,16 +28,23 @@ const stateBadge = { done: "ok", skipped: "neutral", failed: "bad" } as const;
 
 export function ImportComputer({
   onOpen,
+  canOpen,
   bindKeys,
   serverHost,
   onControls,
+  onDone,
   fresh = false,
 }: {
+  /** Settings: Done after an import (back to Your computer). The tour goes on with its own Continue. */
+  onDone?: () => void;
   /** The tour: only a read of this visit counts. An older read the server still has (Settings shows it as "Read
    *  {when}") is never shown as the tour's result: the screen starts unread. */
   fresh?: boolean;
-  /** Opens a step of this server (an account, GitHub's sign-in, passwords, Your computer); none in the tour. */
+  /** Opens a step of this server (an account, GitHub's sign-in, passwords, Your computer). */
   onOpen?: (what: ImportOpen) => void;
+  /** Which of them `onOpen` can open (default: all). The tour opens only its own earlier screens (the AI account,
+   *  GitHub); the rest reads "Later in the setup". */
+  canOpen?: (what: ImportOpen) => boolean;
   /** The tour owns the keys: it hands them on through this. Without it the list listens itself. */
   bindKeys?: (fn: ((e: KeyboardEvent) => boolean) | null) => void;
   /** This server's address for the `taskdesk export-to` fallback. */
@@ -131,7 +139,9 @@ export function ImportComputer({
   onKey.current = (e: KeyboardEvent) => {
     if ((e.target instanceof Element && e.target.closest("input, textarea, select")) || inOverlay(e)) return false;
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !onControls) {
-      run();
+      // After an import ⌘↵ is Done, never the same import again.
+      if (results) onDone?.();
+      else run();
       return true;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
@@ -174,7 +184,7 @@ export function ImportComputer({
       <>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <SetGroup title={computer ? tr("{name} is not connected", { name: computer.name }) : tr("No computer is connected yet")}>
-          <SetRow label={tr("Connect your computer")} sub={computer ? tr("Open the desktop app on it with this server set. The list shows here once it is connected.") : tr("Open the Taskdesk desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.")}>
+          <SetRow label={tr("Connect your computer")} sub={computer ? tr("Open the desktop app on it with this server set. The list shows here once it is connected.") : tr("Open the Dreamshift desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.")}>
             {onOpen && (
               <Button size="sm" tip={tr("Settings › Your computer · ⇧D")} onClick={() => onOpen("mac")}>
                 {tr("Your computer ›")}
@@ -228,7 +238,7 @@ export function ImportComputer({
           const sub = r ? tr(r.detail) : badge === "none" ? tr("Nothing found on {name}", { name: computer.name }) : p.why && p.why !== p.detail ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail);
           return (
             <Fragment key={p.id}>
-            <SetRow label={tr(p.title)} status={r || badge === "none" ? sub : undefined} tip={r || badge === "none" ? undefined : compact ? tr(p.detail) : sub}>
+            <SetRow label={tr(p.title)} status={r || badge === "none" || (p.here && !compact) ? sub : undefined} tip={r || badge === "none" || (p.here && !compact) ? undefined : compact ? tr(p.detail) : sub}>
               {r ? (
                 <Badge tone={stateBadge[r.state]}>{tr(stateWord[r.state])}</Badge>
               ) : results && p.importable ? (
@@ -246,7 +256,7 @@ export function ImportComputer({
                 </Button>
               ) : p.here ? (
                 <Badge tone="ok">{tr("Ready here")}</Badge>
-              ) : p.guide && onOpen ? (
+              ) : p.guide && onOpen && (canOpen?.(p.guide.open) ?? true) ? (
                 <Button size="sm" onClick={() => onOpen(p.guide!.open)}>
                   {tr(p.guide.label)} ›
                 </Button>
@@ -289,9 +299,24 @@ export function ImportComputer({
           <span className="muted">
             {tr("{done} imported · {skipped} skipped · {failed} failed", { done: results.filter((r) => r.state === "done").length, skipped: results.filter((r) => r.state === "skipped").length, failed: results.filter((r) => r.state === "failed").length })}
           </span>
-          <Button size="sm" onClick={() => setResults(null)}>
-            {tr("Back to the list")}
-          </Button>
+          <span className="import-bar-end">
+            {results.some((r) => r.state === "failed") && (
+              <Button
+                tip={tr("Only the failed parts ticked")}
+                onClick={() => {
+                  setTicks(retryTicks(results));
+                  setResults(null);
+                }}
+              >
+                {tr("Back to the list")}
+              </Button>
+            )}
+            {onDone && (
+              <Button variant="primary" tip={tr("Back to Your computer · ⌘↵")} onClick={onDone} kbd="⌘↵">
+                {tr("Done")}
+              </Button>
+            )}
+          </span>
         </div>
       )}
     </>

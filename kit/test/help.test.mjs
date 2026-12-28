@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 
 function run(args) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-help-'))

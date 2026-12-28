@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +76,7 @@ fun BotsScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpen: (String) -> Unit,
+    botSheet: (@Composable (id: String, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     var showEnded by rememberSaveable { mutableStateOf(false) }
@@ -93,12 +94,14 @@ fun BotsScreen(
     var company by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var hire by rememberSaveable { mutableStateOf(false) }
+    var settingsBotId by remember(key) { mutableStateOf<String?>(null) }
     var edit by remember(key) { mutableStateOf<BoardEdit?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val filtered = state != "" || company != null || query.isNotBlank()
     val shown = ordered.filter { BotBoard.matches(it, query, state, company) }
     if (hire) HireBot(api, bots, "", { hire = false }) { hire = false; onRefresh(); onOpen(it) }
+    settingsBotId?.let { id -> botSheet?.invoke(id) { settingsBotId = null } }
     edit?.let { change ->
         BotBoardDialog(change, bots, empty, busy || offline, error, { edit = null; error = null }) { moves, folders ->
             busy = true
@@ -133,7 +136,7 @@ fun BotsScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (offline) OfflineLine()
             if (!showEnded) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr("Filter Bots")) }, modifier = Modifier.weight(1f))
                 if (filtered) TextButton(onClick = { query = ""; state = ""; company = null }) { Text(tr("Reset")) }
@@ -167,11 +170,14 @@ fun BotsScreen(
                                 }
                                 is Bots.Row.Bot -> {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.weight(1f)) { BotRow(r.bot, Modifier.padding(start = (r.depth * 16).dp)) { onOpen(r.bot.id) } }
+                                        Box(Modifier.weight(1f)) { BotRow(r.bot, Modifier.padding(start = (r.depth * 16).dp), query = query) { onOpen(r.bot.id) } }
                                         if (r.bot.channel == "inbox" && onManager != null)
                                             TextButton(onClick = onManager) { Text(tr("Settings")) }
                                         if (r.bot.channel == null)
-                                            BotRowMenu(r.bot, ordered, !offline, { edit = it }) { target ->
+                                            BotRowMenu(
+                                                r.bot, ordered, !offline, { edit = it },
+                                                onSettings = if (botSheet != null) ({ settingsBotId = r.bot.id }) else null,
+                                            ) { target ->
                                                 val ids = ordered.map { it.id }.toMutableList()
                                                 java.util.Collections.swap(ids, ids.indexOf(r.bot.id), ids.indexOf(target))
                                                 order = ids
@@ -186,7 +192,19 @@ fun BotsScreen(
                             BotRowSkeleton(i)
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 64.dp))
                         }
-                        if (loaded && shown.isEmpty()) item(key = "empty") { Empty(tr("No Bots yet.")) }
+                        if (loaded && shown.isEmpty()) item(key = "empty") {
+                            if (filtered) {
+                                Empty(tr("No Bots match this filter."))
+                            } else {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.material3.OutlinedButton(onClick = { hire = true }, enabled = !offline) {
+                                        Icon(Icons.Filled.Add, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(tr("New Bot"))
+                                    }
+                                }
+                            }
+                        }
                         if (ended.isNotEmpty() && !filtered) item(key = "ended") {
                             Spacer(Modifier.size(8.dp))
                             HorizontalDivider(color = p.line)
@@ -229,23 +247,17 @@ private fun FolderRow(f: Bots.Folder, folded: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Loading row matching `BotRow` (36dp face avatar, name + status line, right spend). */
+/** Loading row matching `BotRow` (round Bot face avatar and name). */
 @Composable
 private fun BotRowSkeleton(index: Int) {
     val names = listOf(0.54f, 0.68f, 0.46f, 0.60f)
-    val states = listOf(0.72f, 0.56f, 0.64f, 0.48f)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Skeleton(width = 36.dp, height = 36.dp, radius = 18.dp)
+        Skeleton(width = IconSize.chat, height = IconSize.chat, radius = IconSize.chat / 2)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Skeleton(Modifier.fillMaxWidth(names[index % names.size]), height = 14.dp)
-            Skeleton(Modifier.fillMaxWidth(states[index % states.size]), height = 11.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Skeleton(width = 44.dp, height = 12.dp)
+        Skeleton(Modifier.fillMaxWidth(names[index % names.size]), height = 14.dp)
     }
 }
 

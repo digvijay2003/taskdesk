@@ -6,10 +6,14 @@
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
-import { recordCant, record, history, type UndoStep } from "./undo.ts";
+import { recordCant, record, history, pendingWhile, undoNewChat, type UndoStep } from "./undo.ts";
 import { t } from "./i18n.ts";
+import type { plainApi } from "./api.ts";
 
 type Fn = (...a: never[]) => Promise<unknown>;
+/** What an inverse calls: api.ts without the undo wrapper. Loose for the spread calls of the table, typed where a
+ *  helper needs the real calls (undoNewChat). */
+type Calls = Record<string, Fn> & Pick<typeof plainApi, "events" | "action">;
 type Entry = {
   /** What was done, for the toast. */
   what: string | ((args: unknown[]) => string);
@@ -18,7 +22,7 @@ type Entry = {
   /** Calls with these arguments record nothing here (their place of the click records the step itself). */
   skip?: (args: unknown[]) => boolean;
   /** The inverse from the call's arguments and answer; null: this call cannot be taken back (then `why`). */
-  inverse?: (api: Record<string, Fn>, args: unknown[], result: unknown) => (() => unknown) | null;
+  inverse?: (api: Calls, args: unknown[], result: unknown) => (() => unknown) | null;
 };
 
 const MESSAGE = () => t("The agent already has it.");
@@ -33,7 +37,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "stop" ? t("Stopped the agent") : a[1] === "unschedule" ? t("Ended the schedule") : t("Deleted a chat")),
     skip: (a) => !["stop", "unschedule", "delete"].includes(String(a[1])),
     why: (a) => (a[1] === "unschedule" ? t("Ask the chat's agent to schedule it again.") : t("The chat is gone.")),
-    inverse: (api, a) => (a[1] === "stop" ? () => api.action(...([a[0], "resume"] as never[])) : null),
+    inverse: (api, a) => (a[1] === "stop" ? () => api.action(String(a[0]), "resume") : null),
   },
   setContext: {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
@@ -80,11 +84,20 @@ export const UNDO_TABLE: Record<string, Entry> = {
   replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
   bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
+  setupAgent: {
+    // "Opened": a new chat, or the setup chat that was already working (`reused`, nothing to take back then).
+    what: () => t("Opened the setup chat"),
+    why: () => t("It was already working; it stays."),
+    inverse: (api, _a, task) => {
+      const made = task as { id?: string; reused?: true } | null;
+      return made?.id && !made.reused ? () => undoNewChat(made.id!, api) : null;
+    },
+  },
   fixSystem: {
     what: () => t("Started an agent to free up this computer"),
-    inverse: (api, _a, t) => {
-      const id = (t as { id?: string } | null)?.id;
-      return id ? async () => { await api.action(...([id, "stop"] as never[])).catch(() => {}); await api.action(...([id, "delete"] as never[])); } : null;
+    inverse: (api, _a, task) => {
+      const id = (task as { id?: string } | null)?.id;
+      return id ? () => undoNewChat(id, api) : null;
     },
   },
   // Bots and workflows
@@ -105,11 +118,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
       return back ? () => api.setupItem(...([a[0], back] as never[])) : null;
     },
   },
-  githubStarNow: { what: () => t("Starred Taskdesk on GitHub"), why: () => t("Unstar it on GitHub.") },
+  githubStarNow: { what: () => t("Starred Dreamshift on GitHub"), why: () => t("Unstar it on GitHub.") },
   githubStarDismiss: { what: () => t("Closed the GitHub star prompt"), why: () => t("It is not shown again.") },
+  meshSwitchSeen: { what: () => t("Closed the Dreamshift network notice"), why: () => t("It is not shown again.") },
+  sharedChatsSeen: { what: () => t("Closed the shared chats notice"), why: () => t("It is not shown again.") },
   // Places and providers
   addPlace: {
     what: () => t("Added a place"),
+    skip: (a) => Boolean((a[0] as { id?: string } | null)?.id), // With an id it updates a place; Environments.tsx records that step.
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
       return id ? () => api.removePlace(...([id] as never[])) : null;
@@ -128,9 +144,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
   providerKey: { what: () => t("Saved a provider key"), why: SECRET },
   setProviderKey: { what: () => t("Saved a provider key"), why: SECRET },
   providerLogin: { what: () => t("Signed in to a provider"), why: SECRET },
+  providerLoginCode: { what: () => t("Sent the sign-in code"), why: SECRET },
+  codexLoginStart: { what: () => t("Signed in to a provider"), why: SECRET },
+  codexLoginCallback: { what: () => t("Sent the sign-in code"), why: SECRET },
+  codexLoginCancel: { what: () => t("Cancelled ChatGPT sign-in"), why: () => t("Change it again in Models.") },
   // Claude accounts
   loginAccount: { what: () => t("Signed in to Claude"), why: SECRET },
   addAccount: { what: () => t("Added a Claude account"), why: SECRET },
+  addAccountCode: { what: () => t("Sent the sign-in code"), why: SECRET },
   claudeFromComputerStart: { what: () => t("Started a Claude key on your computer"), why: SECRET },
   claudeFromComputerCode: { what: () => t("Sent the sign-in code"), why: SECRET },
   claudeFromComputerCancel: { what: () => t("Cancelled the Claude key on your computer"), why: () => t("Start it again on the AI account screen.") },
@@ -184,6 +205,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
   macPrimary: { what: () => t("Changed the default computer"), why: () => t("Pick it again in ⇧D.") },
   macAuto: { what: () => t("Changed “Run without asking”"), why: SECURITY },
+  macAwake: {
+    what: (a) => (a[0] ? t("Turned Keep awake on") : t("Turned Keep awake off")),
+    inverse: (api, a) => () => api.macAwake(...([!a[0], a[1]] as never[])),
+  },
   macClosing: { what: () => t("Moved chats off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
@@ -199,8 +224,21 @@ export const UNDO_TABLE: Record<string, Entry> = {
   saveConnectors: { what: () => t("Changed the connectors"), why: () => t("Change them again in ⇧M.") },
   kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
+  kitRename: {
+    what: () => t("Renamed a connector"),
+    // Back to the old account name: the service is the new name minus its account, the old account what the old name had after it.
+    inverse: (api, a, r) => {
+      const to = (r as { name?: string } | undefined)?.name;
+      const from = String(a[0] ?? "");
+      const account = String(a[1] ?? "");
+      if (!to) return null;
+      const service = account && to.endsWith(`-${account}`) ? to.slice(0, -(account.length + 1)) : to;
+      const back = from.startsWith(`${service}-`) ? from.slice(service.length + 1) : "";
+      return () => api.kitRename(...([to, back] as never[]));
+    },
+  },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
-  install: { what: () => t("Installed what Taskdesk needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
+  install: { what: () => t("Installed what Dreamshift needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
@@ -215,7 +253,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   setCardTick: { what: () => t("Changed a card's tickbox"), why: () => t("Click it again on the card.") },
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },
-  macBrowserSettings: { what: () => t("Changed the Taskdesk Chrome settings"), why: () => t("Change them again.") },
+  macBrowserSettings: { what: () => t("Changed the Dreamshift Chrome settings"), why: () => t("Change them again.") },
   macBrowserSend: { what: () => t("Sent a login to the server"), why: SECRET },
   macBrowserShare: { what: () => t("Changed sharing of your Chrome"), why: SECURITY },
   // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
@@ -295,7 +333,7 @@ export const AT_CLICK = [
   // Decision stack (Stack.tsx): a pick records its undo (stackUndo), close records reopen (stackClose); stackUndo itself is the way back.
   "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
-  "setKeybinding", "resetKeybindings",
+  "setKeybinding", "changeKeybindings", "resetKeybindings",
   // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
   "meshRename", "macRename",
 ];
@@ -306,6 +344,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "providerCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // Continue acknowledges the welcome screen without changing any setup settings.
+  "onboardingWelcome",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
   // A CSV file's preview in Settings › To-dos › Import to-dos (web/TodoSettings.tsx): it only reads the file; nothing is added.
@@ -314,6 +354,9 @@ export const NO_STEP = [
   "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's page list in the local browser, like opening it.
   "widgetLocalBrowser",
+  // A file path clicked in the chat (server/openpath.ts): only opens the file in the local browser and adds it to the
+  // chat's page list, like opening a page.
+  "openPath",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Upload…).
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
@@ -334,6 +377,8 @@ export const NO_STEP = [
   "secretReveal", "secretCheck",
   // Bot goal tracking preview (web/BotGoal.tsx, web/BotDetails.tsx): only computes the first check time; nothing is saved.
   "previewGoalTracking",
+  // One-time v0.6.0 Dreamshift rebrand reveal acknowledgement (web/BrandReveal.tsx): not undone by ⌘Z.
+  "setBrandRevealed",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
@@ -355,10 +400,10 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
             return inv();
           })
         : recordCant(what, why);
-      return (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
+      const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {
           done = true;
-          if (e.inverse) inv = e.inverse(raw as unknown as Record<string, Fn>, args, r);
+          if (e.inverse) inv = e.inverse(raw as unknown as Calls, args, r);
           return r;
         },
         (err) => {
@@ -366,6 +411,8 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
           throw err;
         },
       );
+      // A Z before the answer must not take the step off for good (#2366): it stays for the Z after it.
+      return e.inverse ? pendingWhile(step, run) : run;
     };
   }
   return out as T;

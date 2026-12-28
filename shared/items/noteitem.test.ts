@@ -24,7 +24,7 @@ test('noteitem.cases.json: the item of each line, and the line in English and Ge
 test('every note key and part has German on the web, iOS and Android, with the same placeholders', () => {
   const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
+  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
   for (const [where, dict] of dicts)
     for (const k of [...NOTE_KEYS, ...NOTE_PARTS]) {
       assert.ok(k in dict, `${where}: ${k}`);
@@ -78,15 +78,15 @@ test('tones: warnings and errors stay in sight, notes and retries fold', () => {
   assert.equal(noteStays('retry'), false);
   assert.equal(noteStays(undefined), false);
   assert.equal(noteItem({ kind: 'status', text: 'The agent did not get your last message. Send it again.' }).tone, 'warn');
-  assert.equal(noteItem({ kind: 'status', text: 'Codex stopped shortly after Taskdesk started. Trying again.' }).tone, 'retry');
-  assert.equal(noteItem({ kind: 'status', text: 'Taskdesk is choosing the folder…' }).tone, 'info');
+  assert.equal(noteItem({ kind: 'status', text: 'Codex stopped shortly after Dreamshift started. Trying again.' }).tone, 'retry');
+  assert.equal(noteItem({ kind: 'status', text: 'Dreamshift is choosing the folder…' }).tone, 'info');
   // A system message is never a status line: its own table.
-  assert.equal(noteItem({ kind: 'user', by: 'system', text: 'Taskdesk is choosing the folder…' }).labelKey, undefined);
+  assert.equal(noteItem({ kind: 'user', by: 'system', text: 'Dreamshift is choosing the folder…' }).labelKey, undefined);
 });
 
 test('noteDef and noteByKey: direct key lookup without English-match regex', () => {
   assert.deepEqual(noteDef('The agent did not get your last message. Send it again.'), { tone: 'warn', icon: 'warn' });
-  assert.deepEqual(noteDef('{provider} stopped shortly after Taskdesk started. Trying again.'), { tone: 'retry', icon: 'retry' });
+  assert.deepEqual(noteDef('{provider} stopped shortly after Dreamshift started. Trying again.'), { tone: 'retry', icon: 'retry' });
   assert.equal(noteDef('not a known key'), null);
 
   const n = noteByKey('{provider}: {text} Trying again in {s} s ({tries}/{max}).', { provider: 'Codex', text: 'Busy.', s: '15', tries: '1', max: '3' });

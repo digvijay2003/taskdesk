@@ -1,5 +1,5 @@
 // Publish in a widget page's full screen, like Conductor's: the person's own click makes the page public (anyone
-// with the link opens it, no Taskdesk needed), every version gets its own link, and Unpublish deletes them all.
+// with the link opens it, no Dreamshift needed), every version gets its own link, and Unpublish deletes them all.
 // Shown only where the server has published pages set up (server/publish.ts, scripts/server/pages.sh).
 import { useEffect, useState } from "react";
 import { api, type PublishedPage } from "./api.ts";

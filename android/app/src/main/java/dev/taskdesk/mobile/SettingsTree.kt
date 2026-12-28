@@ -5,7 +5,7 @@ package dev.taskdesk.mobile
  * page (Profile, Sessions, To-dos (Import to-dos inside it), Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
  * browser, Messenger apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
- * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
+ * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Dreamshift/SettingsTree.swift keep
  * their own list); SettingsTreeTest checks this one against the spec's "android" entries. The screens read their headers
  * and labels from here (ui/SettingsScreen.kt walks `groups` and `sectionsIn`, the pages take `Profile.NAME`, …), so a
  * change in the spec fails the test until the app follows. Labels are English tr() keys, translated where they show.
@@ -29,7 +29,7 @@ object SettingsTree {
     val profile = Section("profile", "Profile settings", "")
     const val PROFILE_SUB = ""
 
-    val groups = listOf("Preferences", "AI agents", "Connections", "Taskdesk")
+    val groups = listOf("Preferences", "AI agents", "Connections", "Dreamshift")
 
     val sections = listOf(
         Section("behavior", "Chats", "Preferences"),
@@ -49,10 +49,10 @@ object SettingsTree {
         Section("browser", "Agent browser", "Connections"),
         Section("chats", "Messenger apps", "Connections"),
         Section("webhooks", "Webhooks", "Connections"),
-        Section("mac", "Your computer", "Taskdesk"),
-        Section("places", "Environments", "Taskdesk"),
-        Section("care", "Maintenance", "Taskdesk"),
-        Section("people", "Team", "Taskdesk"),
+        Section("mac", "Your computer", "Dreamshift"),
+        Section("places", "Environments", "Dreamshift"),
+        Section("care", "Maintenance", "Dreamshift"),
+        Section("people", "Team", "Dreamshift"),
     )
 
     /** Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
@@ -196,7 +196,7 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Taskdesk itself. */
+    /** Settings › Maintenance (CarePage): updates and their settings first, then the care of Dreamshift itself. */
     object Care {
         const val UPDATES = "Updates"
         const val UPDATE_SETTINGS = "Update settings"
@@ -210,11 +210,12 @@ object SettingsTree {
         const val SHOW_FAILURES = "Show all failures"
         const val ADVANCED = "Advanced"
         const val REPAIR = "Repair failures at once"
-        const val REPORT_PROBLEMS = "Send problems to the Taskdesk team"
-        const val OFFER_REPORT = "Offer a report when Taskdesk hits an error"
+        const val REPORT_PROBLEMS = "Send problems to the Dreamshift team"
+        const val OFFER_REPORT = "Offer a report when Dreamshift hits an error"
         val groups = listOf(
             Group("", listOf(UPDATES)),
             Group(UPDATE_SETTINGS, emptyList()),
+            Group(SecurityRules.TITLE, listOf("Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot")),
             Group(HEALTHY, listOf(NIGHTLY, LAST_NIGHTLY)),
             Group(BUG_REPORTS, listOf(REPORT, SHOW_REPORTS)),
             Group(FAILURES, listOf(SHOW_FAILURES)),
@@ -304,6 +305,8 @@ object SettingsTree {
         const val COMPUTER_USE = "Computer use"
         const val IMPORT = "Import from your computer"
         const val CLOSING = "Closing your computer? Move its chats here first"
+        const val KEEP_AWAKE = "Keep awake"
+        const val KEEP_AWAKE_ROW = "Keep the computer awake while chats work"
         const val SECURITY = "Security"
         const val RUN_WITHOUT_ASKING = "Run on my computer without asking"
         const val APPROVE_FIRST = "Approve commands first"
@@ -314,6 +317,7 @@ object SettingsTree {
         const val HISTORY = "Command history"
         val groups = listOf(
             Group("", listOf(COMPUTER_USE, IMPORT, CLOSING)),
+            Group(KEEP_AWAKE, listOf(KEEP_AWAKE_ROW)),
             Group(SECURITY, listOf(RUN_WITHOUT_ASKING, APPROVE_FIRST, APPROVAL_LASTS)),
             Group(ASKS, emptyList()),
             Group(ACCESS_NOW, emptyList()),
@@ -449,7 +453,7 @@ object SettingsTree {
         const val OWN_APP = "Your own GitHub App"
         const val SLUG = "App slug"
         const val CLIENT_ID = "Client ID"
-        const val BACK_TO_DEFAULT = "Back to Taskdesk Agents"
+        const val BACK_TO_DEFAULT = "Back to Dreamshift Agents"
         val groups = listOf(
             Group("", listOf(SIGNED_IN, APP, REPOSITORIES)),
             Group(USE_OWN, listOf(OWN_APP, SLUG, CLIENT_ID, BACK_TO_DEFAULT)),

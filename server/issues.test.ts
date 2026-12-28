@@ -90,6 +90,18 @@ test('groups: keys, shared with the team or private, a move changes the key and 
   assert.throws(() => issues.updateGroup('bob', td.id, { shared: false }), /Only the person who made/);
 });
 
+test('groups: a group can reclaim its previous key and ignores surrounding whitespace on its own key', () => {
+  const g = issues.addGroup('ann', { name: 'Reclaimable', key: 'OLD' });
+  const item = issues.addIssue(ann, { title: 'Keep alias', group: g.id });
+  assert.equal(item.key, 'OLD-1');
+  issues.updateGroup('ann', g.id, { key: 'NEW' });
+  assert.equal(issues.findIssue('ann', item.id)!.key, 'NEW-1');
+  assert.equal(issues.updateGroup('ann', g.id, { key: ' new ' }).key, 'NEW');
+  assert.equal(issues.updateGroup('ann', g.id, { key: 'OLD' }).key, 'OLD');
+  assert.equal(issues.findIssue('ann', item.id)!.key, 'OLD-1');
+  assert.equal(issues.findIssue('ann', 'NEW-1')?.id, item.id);
+});
+
 test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
   const g = issues.addGroup('ann', { name: 'Office', shared: false });
   const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });
@@ -176,6 +188,26 @@ test('labels: Bob cannot rename, recolour or remove a label on Ann\'s private is
   assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'secret'), 'gone once nobody uses it');
 });
 
+test('labels: renaming a label into an existing one merges into it once, in its own case', () => {
+  const urgent = issues.setLabel('ann', { name: 'MergeUrgent', color: '#abcdef' });
+  const both = issues.addIssue(ann, { title: 'Both labels', labels: ['MergeUrgent', 'merge-rush'] });
+  assert.deepEqual(issues.setLabel('ann', { was: 'merge-rush', name: 'mergeurgent' }), urgent);
+  assert.deepEqual(issues.findIssue('ann', both.id)!.labels, ['MergeUrgent']);
+});
+
+test('labels: renaming or removing a label updates issues carrying it in another case', () => {
+  const lower = issues.addIssue(ann, { title: 'Lower case', labels: ['casebug'] });
+  const upper = issues.addIssue(ann, { title: 'Upper case', labels: ['CaseBug'] });
+  issues.setLabel('ann', { was: 'casebug', name: 'casedefect' });
+  assert.deepEqual(issues.findIssue('ann', lower.id)!.labels, ['casedefect']);
+  assert.deepEqual(issues.findIssue('ann', upper.id)!.labels, ['casedefect']);
+  const a = issues.addIssue(ann, { title: 'Lower remove', labels: ['caseui'] });
+  const b = issues.addIssue(ann, { title: 'Upper remove', labels: ['CASEUI'] });
+  issues.removeLabel('ann', 'caseui');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, []);
+  assert.deepEqual(issues.findIssue('ann', b.id)!.labels, []);
+});
+
 test('the board: lanes and what a drop changes', () => {
   assert.equal(rules.laneOf({ status: 'backlog', assignee: null }), 'backlog');
   assert.equal(rules.laneOf({ status: 'backlog', assignee: 'ann' }), 'people');
@@ -214,6 +246,9 @@ test('the board: lanes and what a drop changes', () => {
   assert.equal(rules.groupKeyFor('Taskdesk', ['TAS']), 'TAS2');
   assert.equal(rules.groupKeyFor('Ünïcode Things', []), 'UT');
   assert.equal(rules.groupKeyFor('42', []), 'G42');
+  assert.equal(rules.groupKeyFor('Łódź', []), 'LOD');
+  assert.equal(rules.groupKeyFor('Ørsted', []), 'ORS');
+  assert.equal(rules.groupKeyFor('Straße', []), 'STR');
   assert.ok(rules.matches({ key: 'TD-3', text: 'Ship the board', labels: ['ui'] }, 'td-3 board'));
   assert.ok(!rules.matches({ key: 'TD-3', text: 'Ship the board', labels: ['ui'] }, 'board api'));
 });
@@ -243,6 +278,7 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
 
   const t3 = store.createTask({ prompt: 'Quick question', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const i3 = issues.issueForTask('ann', t3)!;
+  issues.updateIssue({ person: 'ann', agent: true }, i3.id, { title: 'Answer a quick question' });
   store.deleteTask(t3.id);
   assert.equal(issues.findIssue('ann', i3.id), undefined, 'an issue Taskdesk made goes with its task');
 
@@ -265,6 +301,20 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
   store.updateTask(t5.id, { bot: { name: 'Scout', company: 'Examplecorp' } as never });
   assert.equal(issues.findIssue('ann', i5.id), undefined);
   assert.ok(issues.listIssues('bob').groups.some((g) => g.name === 'Examplecorp'), "a Bot's company is a shared group");
+});
+
+test('a to-do opened again after its chat was archived stays open when the chat changes later', () => {
+  issues.watchTasks();
+  const i = issues.addIssue(ann, { title: 'Fix the invoice template' });
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  issues.startedByAgent('ann', i.id, t.id);
+  store.updateTask(t.id, { status: 'archived' });
+  assert.equal(issues.findIssue('ann', i.id)!.status, 'done', 'Archive is done');
+  store.getTask(t.id)!.archivedAt = Date.now() - 1000;
+  issues.updateIssue(ann, i.id, { status: 'todo' });
+  // Any later change of the archived chat (here a new title; after a restart also just opening it).
+  store.updateTask(t.id, { title: 'Invoice template' });
+  assert.equal(issues.findIssue('ann', i.id)!.status, 'todo');
 });
 
 test('done-card to-dos are issues of the task\'s person: once each, ticked both ways, a newer card keeps them, old phones see no doubles', async () => {
@@ -336,6 +386,35 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   const kept = issues.findIssue('ann', pay.id)!;
   assert.notEqual(kept.status, 'canceled');
   assert.equal(kept.card, undefined);
+});
+
+test("a done card's to-do with a due date, reminder or notes stays when a newer card leaves it out", () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  store.addEvent(task.id, { kind: 'done', summary: 'Booked', links: [], todos: [{ text: 'Book the hotel' }, { text: 'Call the host' }, { text: 'Pack' }] } as never);
+  const [hotel, host, pack] = [0, 1, 2].map((i) => issues.issueOfCard(task.id, i)!);
+  issues.updateIssue(ann, hotel.id, { due: '2099-01-15T09:00', remind: [60] });
+  issues.updateIssue(ann, host.id, { notes: 'Ask about late check-in' });
+  store.addEvent(task.id, { kind: 'done', summary: 'Again', links: [], todos: [{ text: 'Print the tickets' }] } as never);
+  const kept = issues.findIssue('ann', hotel.id)!;
+  assert.deepEqual([kept.status, kept.card, kept.due, kept.remind], ['todo', undefined, '2099-01-15T09:00', [60]]);
+  assert.deepEqual([issues.findIssue('ann', host.id)!.status, issues.findIssue('ann', host.id)!.card], ['todo', undefined]);
+  assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled', "one nobody touched is still won't do");
+});
+
+test('a newer done card fills in a due date and group missing on the existing to-do without overwriting set ones', () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Contract', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const acme = issues.listIssues('ann').groups.find((g) => g.name === 'Acme')!;
+  store.addEvent(task.id, { kind: 'done', summary: 'Round 1', links: [], todos: [{ text: 'Send contract' }, { text: 'Archive copy', due: '2099-01-01' }] } as never);
+  const second = store.addEvent(task.id, { kind: 'done', summary: 'Round 2', links: [], todos: [{ text: 'Send contract', due: '2099-03-06', group: acme.id }, { text: 'Archive copy', due: '2099-05-05' }] } as never);
+  const send = issues.issueOfCard(task.id, 0)!;
+  const archive = issues.issueOfCard(task.id, 1)!;
+  assert.deepEqual([send.due, send.group], ['2099-03-06', acme.id]);
+  assert.equal(archive.due, '2099-01-01', 'existing due date stays');
+  const card = store.getEvents(task.id).find((e) => e.id === second.id);
+  const todos = card?.kind === 'done' ? card.todos : undefined;
+  assert.deepEqual([todos?.[0].due, todos?.[0].group, todos?.[1].due], ['2099-03-06', acme.id, '2099-01-01']);
 });
 
 test("a teammate's tick, edit and delete of a done card's to-do stay, and the owner's card follows", () => {
@@ -449,6 +528,15 @@ test('the Linear import: statuses, keys, labels, people by email; again only the
   assert.equal(next.key, 'LIN-389', 'new ones go on after the highest imported number');
 });
 
+test('an import never shares a private group it matches by key or name', () => {
+  const own = issues.addGroup('ann', { name: 'Phoenix', shared: false, key: 'PHX' });
+  const secret = issues.addIssue(ann, { title: 'Private plan', group: own.id });
+  const imp = (id: string, team: { key: string; name: string }) => ({ ext: { linear: id }, key: `${team.key}-1`, text: 'Imported', status: 'todo' as const, priority: 0, labels: [], group: team, assignee: null, at: 1 });
+  issues.importIssues('ann', [imp('lin-phx-1', { key: 'PHX', name: 'Platform' }), imp('lin-phx-2', { key: 'OTH', name: 'phoenix' })]);
+  assert.equal(issues.listIssues('ann').groups.find((g) => g.id === own.id)?.shared, false);
+  assert.equal(issues.findIssue('bob', secret.id), undefined, 'Bob still does not see it');
+});
+
 test('agentTodos: an agent cannot restore a removed personal to-do by sending assignee: agent', async () => {
   const { callApi } = await import('./tools.ts');
   const { saveSettings } = await import('./settings.ts');
@@ -484,7 +572,9 @@ test('the background tidy reads only what exists: a known group, at most two new
   const { readTidy } = await import('./issuetidy.ts');
   const groups = [{ id: 'g1', name: 'Linedesk' }];
   assert.deepEqual(readTidy('Sure: {"title": "Buy a gift for Mom", "group": "linedesk", "labels": ["Errand", "a", "b", "c"]}', groups, ['errand']), { title: 'Buy a gift for Mom', group: 'g1', labels: ['errand', 'a', 'b'] });
+  assert.deepEqual(readTidy('{"labels": ["foo", "FOO", "bar", "baz"]}', groups, []), { labels: ['foo', 'bar'] });
   assert.deepEqual(readTidy('{"title": "x", "group": "Nope", "labels": []}', groups, []), { title: 'x' });
+  assert.deepEqual(readTidy(`{"title": "${'a'.repeat(119)}🚀tail"}`, groups, []), { title: 'a'.repeat(119) });
   assert.deepEqual(readTidy('no json', groups, []), {});
 });
 
@@ -561,4 +651,16 @@ test('agentTodos: an agent that assigns a to-do by display name meets that perso
   } finally {
     saveSettings({ agentTodos: 'ask' }, 'ann');
   }
+});
+
+test('personByRef: a person by id, else by name or git email, any case, spaces at the ends ignored', () => {
+  const person = (id: string, name: string, email: string) => ({ id, name, git: { name, email } }) as Parameters<typeof issues.personByRef>[0][number];
+  const people = [person('ann', 'Ann Lee', 'ann@example.com'), person('bob', ' Bob Marsh', 'bob@example.com')];
+  assert.equal(issues.personByRef(people, 'bob')?.id, 'bob');
+  assert.equal(issues.personByRef(people, 'BOB')?.id, 'bob');
+  assert.equal(issues.personByRef(people, '  ann lee ')?.id, 'ann');
+  assert.equal(issues.personByRef(people, 'bob marsh')?.id, 'bob');
+  assert.equal(issues.personByRef(people, 'Ann@Example.com')?.id, 'ann');
+  assert.equal(issues.personByRef(people, 'carl'), undefined);
+  assert.equal(issues.personByRef(people, ''), undefined);
 });

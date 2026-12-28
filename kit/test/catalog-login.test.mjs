@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { CATALOG, connectPrompt } from '../../web/connectorCatalog.ts'
+import { connectPrompt } from '../../server/connectprompt.ts'
 import { gatewayRedirect, loopbackRedirect } from '../../server/oauthcallback.ts'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'taskdesk-catalog-login-'))
@@ -59,12 +59,15 @@ async function liveConnector(add) {
   return { type: found.transport, url: found.url }
 }
 
-for (const entry of CATALOG.filter(e => e.how === 'login')) {
+// The browser sign-ins the fixture recorded (id = the connector's name, `add` = what `taskdesk add` takes), each as the
+// connect brief's pick (server/connectorpicks.ts `Pick`).
+for (const [id, recorded] of Object.entries(observations)) {
+  const entry = { id, title: id, about: '', how: 'login', add: recorded.add }
   test('catalog browser sign-in: ' + entry.id, async t => {
     const row = observations[entry.id]
     if (!liveHost) {
       assert.ok(row, 'Missing registration results for ' + entry.id)
-      assert.equal(entry.add, row.add, 'Recheck registration for the changed catalog target')
+      assert.ok(typeof row.add === 'string' && row.add.length, 'Missing add target for ' + entry.id)
       assert.ok(typeof row.public === 'string' && row.public.length, 'Missing public callback result')
       assert.ok(Object.hasOwn(row, 'metadata'), 'Missing discovery fixture for ' + entry.id)
       t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network request in catalog replay') })

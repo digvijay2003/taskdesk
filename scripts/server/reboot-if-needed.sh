@@ -11,12 +11,12 @@
 # Reboots only if ALL of these hold:
 #   - /var/run/reboot-required exists (unattended-upgrades installed a kernel, libc, ... that needs it)
 #   - now is inside REBOOT_WINDOW (the server's local time)
-#   - no Taskdesk task works: no task in tasks.json with status "working" or busy (a turn in progress), and no
+#   - no Dreamshift task works: no task in tasks.json with status "working" or busy (a turn in progress), and no
 #     td-task-* unit active (agents of several people). If tasks.json cannot be read: no `claude` process of the
 #     taskdesk or td-* users at all.
-#   - nobody is on the machine: no SSH or console login used within REBOOT_IDLE_MINUTES, no Taskdesk terminal
+#   - nobody is on the machine: no SSH or console login used within REBOOT_IDLE_MINUTES, no Dreamshift terminal
 #     (td-term-* units), no remote desktop connection (port 3389)
-# Anything it cannot check counts as busy. Taskdesk resumes busy tasks after its start anyway; this only keeps a
+# Anything it cannot check counts as busy. Dreamshift resumes busy tasks after its start anyway; this only keeps a
 # reboot from cutting a turn short. Settings: /etc/taskdesk/reboot.env.
 set -uo pipefail
 CONF="${REBOOT_CONF:-/etc/taskdesk/reboot.env}"
@@ -70,7 +70,7 @@ in_window() { # "HH:MM-HH:MM", may wrap past midnight
 }
 
 busy=() # reasons not to reboot now
-# ---- Taskdesk ---------------------------------------------------------------------------------------------------
+# ---- Dreamshift ---------------------------------------------------------------------------------------------------
 tasks="$(python3 -I - "$TASKS_FILE" <<'EOF' 2>/dev/null
 import json, sys
 t = json.load(open(sys.argv[1]))
@@ -80,7 +80,7 @@ print(" ".join(w) if w else "-")
 EOF
 )"
 if [ -n "$tasks" ]; then
-  [ "$tasks" = "-" ] || busy+=("Taskdesk tasks working: $tasks")
+  [ "$tasks" = "-" ] || busy+=("Dreamshift tasks working: $tasks")
 else
   echo "cannot read $TASKS_FILE, falling back to the process check" >&2
   procs="$(ps -eo user:32=,comm= | awk '$2=="claude" && ($1=="taskdesk" || $1 ~ /^td-/) {print $1}' | sort | uniq -c | xargs)"
@@ -100,7 +100,7 @@ while read -r user tty _; do
   [ "$idle" -ge "$REBOOT_IDLE_MINUTES" ] || busy+=("login $user on $tty (idle ${idle} min)")
 done <<<"${w_out:-}"
 terms="$(systemctl list-units --no-legend --plain --state=active 'td-term-*' 2>/dev/null | awk '{print $1}' | xargs)"
-[ -z "$terms" ] || busy+=("Taskdesk terminals open: $terms")
+[ -z "$terms" ] || busy+=("Dreamshift terminals open: $terms")
 rdp="$(ss -Htn state established '( sport = :3389 )' 2>/dev/null | wc -l)"
 [ "$rdp" = 0 ] || busy+=("remote desktop connections: $rdp")
 

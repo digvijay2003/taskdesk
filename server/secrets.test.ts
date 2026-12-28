@@ -87,7 +87,7 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   assert.equal(never.vault.name, 'Keys (never for agents)');
   const r = await s.readSecretFor('ann', 'STRIPE_KEY', 'taskdesk', { by: 'kit' });
   assert.equal(!r.ok && r.why, 'never');
-  assert.equal(s.serverSecret('ann', 'STRIPE_KEY'), null, 'not for Taskdesk itself either');
+  assert.equal(s.serverSecret('ann', 'STRIPE_KEY'), null, 'not for Dreamshift itself either');
   assert.throws(() => s.setSecretLevel('ann', 'STRIPE_KEY', 'taskdesk', 'free'), /only your phone or computer/);
 
   // Asks you: the free vault's token, kept for the test, is what the phone hands back after Face ID.
@@ -129,6 +129,45 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   assert.ok(!JSON.stringify(used.item.secret).includes('cf-example-value'));
 });
 
+test('levels: after a new phone, a key goes into a vault that phone opens, never into the old phone\'s', () => {
+  const device = () => {
+    const k = createECDH('prime256v1');
+    k.generateKeys();
+    return { priv: k.getPrivateKey(), pub: k.getPublicKey().toString('base64') };
+  };
+  const before = device();
+  const now = device();
+  sl.setPhoneKey('eve', before.pub, undefined);
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `OLD_${level}`, value: 'old' });
+    s.setSecretLevel('eve', `OLD_${level}`, 'taskdesk', level);
+  }
+  sl.setPhoneKey('eve', now.pub, undefined, true);
+  pw.resealForPhone('eve');
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `KEY_${level}`, value: `only-copy-${level}` });
+    const { vault, item } = s.setSecretLevel('eve', `KEY_${level}`, 'taskdesk', level);
+    const token = sealed.open(now.priv, now.pub, pw.storedVaults('eve').find((v) => v.slug === vault.slug)!.keep!, sealed.aadFor('keep', 'eve', vault.slug));
+    assert.equal(pw.openSecretValue('eve', vault.slug, item.id, token), `only-copy-${level}`);
+    // The new vault is used again, also once it is empty.
+    s.removeSecret('eve', `KEY_${level}`);
+    assert.equal(s.secretsVault('eve', level).slug, vault.slug);
+    // A new value for a key in the old phone's vault goes there too, at the same level.
+    const again = s.putSecret('eve', { name: `OLD_${level}`, value: 'new' });
+    assert.equal(again.created, false);
+    assert.equal(again.vault.slug, vault.slug);
+    assert.equal(pw.openSecretValue('eve', vault.slug, s.findSecret('eve', `OLD_${level}`)!.item.id, token), 'new');
+  }
+});
+
+test('levels: keys never go into a vault of the person\'s own with a number in its name', () => {
+  sl.setPhoneKey('fay', phonePub, undefined);
+  pw.createVault('fay', { name: 'Keys 2', level: 'free' });
+  pw.createVault('fay', { name: 'Keys (asks you) 2', level: 'approval' });
+  assert.equal(s.putSecret('fay', { name: 'A_KEY', value: 'v' }).vault.name, 'Keys');
+  assert.equal(s.setSecretLevel('fay', 'A_KEY', 'taskdesk', 'approval').vault.name, 'Keys (asks you)');
+});
+
 /** A request to /kitapi on loopback. */
 async function kit(server: http.Server, key: string, p: string, body?: unknown) {
   const { port } = server.address() as { port: number };
@@ -164,7 +203,7 @@ test('the kit API: only the person\'s key, on loopback; get, set, list, rm, chec
     s.putSecret('bob', { name: 'ROTATE_ME', value: 'two' });
     assert.equal(((await kit(server, bobKey, 'secret/list')).body.items as { name: string; replaced?: boolean }[]).find((i) => i.name === 'ROTATE_ME')?.replaced, true);
     s.removeSecret('bob', 'ROTATE_ME');
-    // Every answer says it is the kit API (an older Taskdesk's does not: the kit then treats it as not linked).
+    // Every answer says it is the kit API (an older Dreamshift's does not: the kit then treats it as not linked).
     assert.equal((await kit(server, 'tdk_wrong', 'ping', {})).body.kitapi, 1);
     // A new key ends the old one.
     const newer = kl.newKitKey('bob');
@@ -260,6 +299,19 @@ test('messengers: a bot token moves into the vaults at its first read; new token
   assert.equal(s.serverSecret('ann', 'MESSENGER_TELEGRAM_TOKEN'), null);
 });
 
+test('messengers: withKeys returns null when a vault key is removed or missing while secret.json stays', () => {
+  const tg = channels.store<{ allow: string[] }, { token: string }>('telegram', () => ({ allow: [] }));
+  tg.setSecret('ann', { token: '123456:AAkept' });
+  s.removeSecret('ann', 'MESSENGER_TELEGRAM_TOKEN');
+  assert.equal(tg.secret('ann'), null, 'deleted key must not return {}');
+  const sl = channels.store<{ allow: string[] }, { bot: string; app: string }>('slack', () => ({ allow: [] }));
+  sl.setSecret('ann', { bot: 'xoxb-1', app: 'xapp-1' });
+  s.removeSecret('ann', 'MESSENGER_SLACK_APP_TOKEN');
+  assert.equal(sl.secret('ann'), null, 'partial slack keys must return null');
+  sl.setSecret('ann', null);
+  tg.setSecret('ann', null);
+});
+
 test('used by: connectors, model providers, voice, messengers and agents name their secret', () => {
   const map = usage.usedByMap({
     connectors: [{ name: 'linear', keys: ['taskdesk/LINEAR_API_KEY'] }],
@@ -309,12 +361,12 @@ test('the same name in an older store and the vaults: the server\'s copy goes fi
   assert.deepEqual(kitsec.guardsOf([{ service: 'taskdesk', name: 'A', level: 'free', conflict: true }]), { 'taskdesk/A': 'conflict' });
 });
 
-test('Taskdesk\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
-  assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Taskdesk's own/);
+test('Dreamshift\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
+  assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Dreamshift's own/);
   assert.equal(kl.importSecrets('ann', [{ service: 'taskdesk-claude-tokens', name: 'ann@example.com', value: 'tok' }], 'kit')[0].status, 'error');
   // Nor an item from the Passwords API (pwstore.ts reservedSecret).
   const v = s.secretsVault('ann');
-  assert.throws(() => pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } }), /Taskdesk's own/);
+  assert.throws(() => pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } }), /Dreamshift's own/);
   // An item an earlier version moved in (written into the vault file the way it did).
   pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'earlier-move-placeholder' } });
   const file = path.join(data, 'passwords', 'ann', `${v.slug}.json`);

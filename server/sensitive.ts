@@ -1,6 +1,6 @@
 // Sensitive sites in the server browser: production dashboards (DNS, servers, payments, phone numbers, VPN admin,
 // Google admin, mail, and what an admin adds, e.g. the product's own admin) never stay signed in. The agent signs in with `login_fill` (or the
-// person in the live view), works, and afterwards Taskdesk wipes the site's cookies and storage: at the end of a
+// person in the live view), works, and afterwards Dreamshift wipes the site's cookies and storage: at the end of a
 // turn, after 30 minutes without an open tab on the site, and once at startup. Never while a tab on the site is open
 // (the person may be signing in right now), nor while a sign-in to it is in progress: a tab that left it for its
 // identity provider (SiteTrail) or the person's open sign-in card (cardHolds). Always on, for every profile (no switch).
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
 import { bareHost, type Cookie } from './sitefilter.ts';
 import { setAside } from './setaside.ts';
+import { homeData } from './datahome.ts';
 
 /** The default list: each entry covers the host and all its subdomains. A server adds its own product's admin
  *  (for example app.example.com) to the list in its data file (POST /api/browser/sensitive, admins). */
@@ -74,7 +75,7 @@ export function sensitiveSiteOfUrl(url: string, sites: string[]): string | null 
 export type SensitiveConf = { sites: string[] };
 
 export function sensitiveFile(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'browser', 'sensitive-sites.json');
+  return path.join(env.TASKDESK_DATA ?? homeData(), 'browser', 'sensitive-sites.json');
 }
 
 /** The list (the default when the file has none). Always on for every profile; an old `on` map in the file is ignored. */
@@ -86,7 +87,7 @@ export function loadSensitive(env: NodeJS.ProcessEnv = process.env): SensitiveCo
   } catch (e) {
     // Only a missing file is the default list; one that does not read is kept aside (setaside.ts), so the next save
     // does not write the defaults over the person's own sites.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(sensitiveFile(env), e);
+    setAside(sensitiveFile(env), e);
     return { sites: [...DEFAULT_SENSITIVE] };
   }
 }

@@ -2,7 +2,7 @@
 // while it has text, the page's "/" key while it is empty. Esc clears the text, a second Esc leaves the field.
 // `SearchEmpty` is what a searched list shows when nothing matches; `Highlight` marks the matched terms in a row's
 // title. The matching itself is web/search.ts. Styles: web/css/search-field.css.
-import { useCallback, useRef, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useRef, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { I } from "../icons.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { cn } from "../lib/utils.ts";
@@ -26,7 +26,7 @@ export type SearchFieldProps = Omit<ComponentProps<"input">, "value" | "onChange
   ref?: Ref<HTMLInputElement>;
 };
 
-export function SearchField({ value, onChange, placeholder, label, shortcut, size = "md", className, ref, onKeyDown, ...rest }: SearchFieldProps) {
+export const SearchField = memo(function SearchField({ value, onChange, placeholder, label, shortcut, size = "md", className, ref, onKeyDown, ...rest }: SearchFieldProps) {
   const tr = useT();
   const input = useRef<HTMLInputElement | null>(null);
   const setRef = useCallback(
@@ -41,7 +41,7 @@ export function SearchField({ value, onChange, placeholder, label, shortcut, siz
     // Radix may already have prevented dismissal in its capture listener. The field still owns Escape.
     const alreadyPrevented = e.defaultPrevented;
     onKeyDown?.(e);
-    if (e.isPropagationStopped() || (!alreadyPrevented && e.defaultPrevented) || e.nativeEvent.isComposing || e.key !== "Escape") return;
+    if (e.isPropagationStopped() || (!alreadyPrevented && e.defaultPrevented) || e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
     if (value) {
@@ -89,7 +89,7 @@ export function SearchField({ value, onChange, placeholder, label, shortcut, siz
       )}
     </div>
   );
-}
+});
 
 /** What a searched list shows when nothing matches: "No <things> match “<q>”." and Clear search. `things` is the
  *  page's noun, translated by the caller (tr("to-dos")). `page` fills the page, `boxed` in a lane or panel. */

@@ -1,6 +1,6 @@
-// WhatsApp: a person talks to their Taskdesk agent from WhatsApp, like a personal assistant in a chat.
-// The person gives Taskdesk a number of its own (a second SIM, an eSIM, a WhatsApp Business number) and links it to
-// Taskdesk as a WhatsApp linked device (Baileys, the WhatsApp Web protocol; QR code or pairing code). Taskdesk then
+// WhatsApp: a person talks to their Dreamshift agent from WhatsApp, like a personal assistant in a chat.
+// The person gives Dreamshift a number of its own (a second SIM, an eSIM, a WhatsApp Business number) and links it to
+// Dreamshift as a WhatsApp linked device (Baileys, the WhatsApp Web protocol; QR code or pairing code). Dreamshift then
 // reads that number's chats, but only messages from the numbers on the person's allowlist reach an agent; every other
 // sender, group, status or channel is ignored without an answer.
 //
@@ -8,7 +8,7 @@
 // to it as replies (voice notes are transcribed like the app's voice messages, photos and files are attached by path).
 // What the agent writes in that task goes back to WhatsApp: its text, its question cards (options as numbers; "2"
 // picks option 2), its done cards (next steps as numbers), errors. "/new" starts a fresh chat task, "/stop" stops the
-// agent. The task is a normal Taskdesk task: the same tools, connectors, browser and schedules (a scheduled run's
+// agent. The task is a normal Dreamshift task: the same tools, connectors, browser and schedules (a scheduled run's
 // message reaches WhatsApp too).
 //
 // Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
@@ -22,13 +22,14 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import type { Ctx } from './ctx.ts';
+import { byAgent, type Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
-import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, ownWords, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
+import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
+import { isInside } from './safefile.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -42,7 +43,7 @@ export type WaConfig = {
   taskId?: string | null;
   /** The chat the agent's messages go to (the last allowed sender's jid). */
   replyTo?: string | null;
-  /** The linked account whose profile picture Taskdesk already set to its icon. */
+  /** The linked account whose profile picture Dreamshift already set to its icon. */
   avatar?: string | null;
   /** On the line's owner: other people of this server who write to the same number, by their number. Each of them
    *  talks to their own agent (their own task, their own access), never to the owner's. */
@@ -132,13 +133,13 @@ export function notesDir(notes: string | null | undefined, home: string): string
   if (!notes || typeof notes !== 'string') return fallback;
   const rel = notes.startsWith('~/') ? notes.slice(2) : notes === '~' ? '' : notes;
   const abs = path.resolve(home, rel);
-  return abs === home || abs.startsWith(home.endsWith('/') ? home : `${home}/`) ? abs : fallback;
+  return isInside(home, abs) ? abs : fallback;
 }
 
 /** The chat's folder of a person, for the session start (runner.ts). */
 export const chatNotesDir = (person: string | null, home: string) => notesDir(readConfig(person).notes, home);
 /** The same folder as the agent's prompt names it: "~/…" (its home on any place). */
-export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)) || '.'}`.replace(/\/\.$/, '');
+export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)).split(path.sep).join('/') || '.'}`.replace(/\/\.$/, '');
 
 // ---------- config ----------
 
@@ -150,7 +151,7 @@ export function readConfig(person: string | null): WaConfig {
     return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    setAside(file, e);
     return { allow: [] };
   }
 }
@@ -166,20 +167,34 @@ function writeConfig(person: string | null, patch: Partial<WaConfig>) {
 
 /** The person sets who may write to their agent (the route refuses agents). */
 export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
-  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person changes who may write to their agent.');
+  if (byAgent(ctx)) throw new Error('Only the person changes who may write to their agent.');
   const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
   if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
   // The linked number cannot write to itself: a person who adds it has linked their own WhatsApp by mistake.
   const own = ownNumber(ctx.person, conns.get(keyOf(ctx.person))?.sock);
   if (own && list.includes(own)) throw new Error(OWN_NUMBER_ALLOW);
-  return writeConfig(ctx.person, { allow: [...new Set(list as string[])] });
+  const allow = [...new Set(list as string[])];
+  // The chat's reply address follows the list: a number taken off it gets nothing more (scheduled runs included).
+  const { replyTo, line } = readConfig(ctx.person);
+  const keep = replyTo && allow.includes(numberOfJid(replyTo) ?? '');
+  // A guest's number taken off their list leaves the line it joined; with none left the guest leaves the line.
+  let left = false;
+  if (line) {
+    const guests = readConfig(line).guests ?? {};
+    const stay = Object.fromEntries(Object.entries(guests).filter(([n, p]) => p !== ctx.person || allow.includes(n)));
+    if (Object.keys(stay).length !== Object.keys(guests).length) writeConfig(line, { guests: stay });
+    left = !Object.entries(stay).some(([, p]) => p === ctx.person);
+  }
+  return writeConfig(ctx.person, { allow, ...(replyTo && !keep ? { replyTo: null } : {}), ...(left ? { line: null, replyTo: null } : {}) });
 }
 
 /** A one-time code (24 h) that lets another person of this server join the owner's WhatsApp number: they send it from
  *  their own WhatsApp, and from then on their messages go to their own agent. Only the line's owner, never an agent:
- *  a code lets a number into another person's agent, so it is a door like the allowlist. */
+ *  a code lets a number into another person's agent, so it is a door like the allowlist. The owner names the person
+ *  and sees the code, so the code alone never says who sends it: it joins only a number the invited person put on
+ *  their own allowlist themselves (`whoWrites`). */
 export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code: string; until: number } {
-  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person invites someone to their WhatsApp number.');
+  if (byAgent(ctx)) throw new Error('Only the person invites someone to their WhatsApp number.');
   if (typeof guest !== 'string' || !/^[a-z0-9_-]+$/i.test(guest) || guest === ctx.person) throw new Error('Name the person to invite.');
   const code = `TD-${randomBytes(4).toString('hex').toUpperCase()}`;
   const until = Date.now() + valid;
@@ -189,15 +204,82 @@ export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code:
   return { code, until };
 }
 
-/** Who a message on the owner's line is for: the owner, a guest (their own agent), a guest joining with a code, or nobody. */
-export function whoWrites(cfg: WaConfig, owner: string | null, from: string, text: string, now = Date.now()): { person: string | null; joined?: boolean } | null {
-  if (cfg.allow.includes(from)) return { person: owner };
-  const guest = cfg.guests?.[from];
-  if (guest) return { person: guest };
+/** The open invite whose code a message on the owner's line carries, else null. */
+export function liveInvite(cfg: WaConfig, text: string, now = Date.now()): { code: string; person: string } | null {
   const code = /\bTD-[0-9A-F]{8}\b/i.exec(text)?.[0]?.toUpperCase();
   const inv = code ? cfg.invites?.[code] : undefined;
-  return inv && inv.until > now ? { person: inv.person, joined: true } : null;
+  return code && inv && inv.until > now ? { code, person: inv.person } : null;
 }
+
+/** The ids of messages the line's own phone handed over again (placeholder resends), for `keep` (longer than
+ *  MISSED_MAX, so messages that waited are covered too). Nothing is dropped early: past `cap` ids every message counts as
+ *  resent until `keep` has passed, so a flood of resends can never push one out. */
+export function resendMarks(keep = MISSED_MAX + 3600_000, cap = 20_000) {
+  const at = new Map<string, number>();
+  let flood = 0;
+  const prune = (now: number) => {
+    for (const [k, t] of at) {
+      if (t + keep > now) break;
+      at.delete(k);
+    }
+  };
+  return {
+    add(id: string) {
+      const now = Date.now();
+      prune(now);
+      at.delete(id);
+      at.set(id, now);
+      if (at.size > cap) {
+        at.clear();
+        flood = now + keep;
+        console.log('[whatsapp] more resends than the guard keeps: guests of this line are paused until it expires');
+      }
+    },
+    has(id: string) {
+      prune(Date.now());
+      return Date.now() < flood || at.has(id);
+    },
+  };
+}
+export type ResendMarks = ReturnType<typeof resendMarks>;
+
+/** Baileys' store of the placeholder resends it asks the line's own phone for. Baileys takes a resent message's id out
+ *  of it (`del`) right before it hands that message over, whether or not it asked for it, and before its event buffer
+ *  (which drops `requestId` and can merge or swallow the phone's response): so every id taken out is marked resent. */
+export function resendStore(resent: ResendMarks, ttl = 3600_000): import('baileys').CacheStore {
+  const m = new Map<string, { v: unknown; until: number }>();
+  return {
+    get<T>(k: string) {
+      const e = m.get(k);
+      if (e && e.until < Date.now()) m.delete(k);
+      return e && e.until >= Date.now() ? (e.v as T) : undefined;
+    },
+    set<T>(k: string, v: T) {
+      m.set(k, { v, until: Date.now() + ttl });
+    },
+    del(k: string) {
+      m.delete(k);
+      resent.add(k);
+    },
+    flushAll() {
+      m.clear();
+    },
+  };
+}
+
+/** Who a message on the owner's line is for: the owner, a guest (their own agent), a guest joining with a code, or nobody.
+ *  A guest's number reaches their agent only while it is on the guest's own allowlist, which only the guest changes
+ *  (`setAllow`, never the line's owner, never an agent): joining needs it, and taking the number off cuts it at once. */
+export function whoWrites(cfg: WaConfig, owner: string | null, from: string, text: string, now = Date.now(), allowOf: (person: string) => string[] = (p) => readConfig(p).allow): { person: string | null; joined?: boolean } | null {
+  if (cfg.allow.includes(from)) return { person: owner };
+  const guest = cfg.guests?.[from];
+  if (guest && allowOf(guest).includes(from)) return { person: guest };
+  const inv = liveInvite(cfg, text, now);
+  return inv && allowOf(inv.person).includes(from) ? { person: inv.person, joined: true } : null;
+}
+
+/** The answer to a valid code from a number its person has not allowed: what to do, without naming anyone. */
+export const JOIN_ALLOW_FIRST = 'This code is for a person on this Dreamshift server. To join from this WhatsApp, they first add this number as their own WhatsApp number in their Dreamshift app (Settings › Messenger apps › WhatsApp), then send the code again.';
 
 // ---------- the connection ----------
 
@@ -231,7 +313,7 @@ const quiet = {
 
 const linked = (person: string | null) => fs.existsSync(path.join(authDir(person), 'creds.json'));
 
-/** The number Taskdesk is linked as (from the saved keys). */
+/** The number Dreamshift is linked as (from the saved keys). */
 function ownNumber(person: string | null, sock?: Socket | null): string | null {
   const id = sock?.user?.id;
   if (id) return numberOfJid(id.replace(/:\d+@/, '@'));
@@ -292,9 +374,9 @@ export function summary(person: string | null): WaSummary {
 }
 
 /** Why the own WhatsApp cannot be the linked one: the person writes from it, and a WhatsApp account cannot chat with
- *  itself. Taskdesk needs an account of its own with a second number (e.g. WhatsApp Business as a second app). */
-export const OWN_NUMBER_LINK = "That is your own WhatsApp number. Taskdesk needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.";
-export const OWN_NUMBER_ALLOW = 'That is the number Taskdesk is linked to. Add the number you write from, your own WhatsApp.';
+ *  itself. Dreamshift needs an account of its own with a second number (e.g. WhatsApp Business as a second app). */
+export const OWN_NUMBER_LINK = "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.";
+export const OWN_NUMBER_ALLOW = 'That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.';
 /** The linked number is one the person writes from (their own WhatsApp): refuse it before or right after the link. */
 export const isOwnNumber = (cfg: WaConfig, n: string | null | undefined) => !!n && cfg.allow.includes(n);
 
@@ -343,6 +425,12 @@ export async function unlink(person: string | null): Promise<WaStatus> {
   }
   conns.delete(key);
   fs.rmSync(authDir(person), { recursive: true, force: true });
+  // The shares end with the number: a number linked later carries no guest and no open code until shared again.
+  const { guests, invites } = readConfig(person);
+  if (Object.keys(guests ?? {}).length || Object.keys(invites ?? {}).length) {
+    for (const g of new Set(Object.values(guests ?? {}))) if (readConfig(g).line === person) writeConfig(g, { line: null, replyTo: null });
+    writeConfig(person, { guests: {}, invites: {} });
+  }
   return status(person);
 }
 
@@ -371,16 +459,19 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
     // the library's own version
   }
   if (conn.stopped) return;
+  // Messages the line's own phone handed over again (placeholder resends): their sender only that phone states.
+  const resent = resendMarks();
   const sock = B.makeWASocket({
     auth: { creds: state.creds, keys: B.makeCacheableSignalKeyStore(state.keys, quiet as never) },
     logger: quiet as never,
-    browser: B.Browsers.ubuntu('Taskdesk'),
+    browser: B.Browsers.ubuntu('Dreamshift'),
     markOnlineOnConnect: false,
     // A link waits up to 5 min for the scan or the pairing code (the default QR rounds end after about a minute).
     qrTimeout: 300_000,
     syncFullHistory: false,
     ...(version ? { version } : {}),
     getMessage: async (k) => sent.get(k.id ?? '') as never,
+    placeholderResendCache: resendStore(resent),
   });
   conn.sock = sock;
   sock.ev.on('creds.update', () => {
@@ -457,21 +548,26 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
     }
   });
   const told = new Set<string>();
-  // Every type: a message that waited at WhatsApp while Taskdesk was away comes as 'append', a live one as 'notify'.
-  sock.ev.on('messages.upsert', ({ messages }) => {
+  // Every type: a message that waited at WhatsApp while Dreamshift was away comes as 'append', a live one as 'notify'.
+  sock.ev.on('messages.upsert', ({ messages, requestId }) => {
     if (conn.stopped) return;
     // Waiting messages can come before the connection is open, when nothing can be sent yet.
-    for (const m of messages) void inOrder(key, () => open.then(() => incoming(person, sock, m, told))).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
+    for (const m of messages) {
+      const again = !!requestId || !m.key.id || resent.has(m.key.id);
+      void inOrder(key, () => open.then(() => incoming(person, sock, m, told, again))).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
+    }
   });
 }
 
-/** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */
-const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
+/** The Dreamshift icon as the agent number's profile picture, once per link (`avatar` in the config). */
+const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Dreamshift/Assets.xcassets/DreamshiftIcon.appiconset/icon.png');
+const LEGACY_ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Dreamshift/Assets.xcassets/AppIcon.appiconset/icon.png');
 async function setAvatar(person: string | null, sock: Socket) {
   const me = sock.user?.id;
-  if (!me || readConfig(person).avatar === me || !fs.existsSync(ICON)) return;
+  const iconFile = fs.existsSync(ICON) ? ICON : LEGACY_ICON;
+  if (!me || readConfig(person).avatar === me || !fs.existsSync(iconFile)) return;
   try {
-    await sock.updateProfilePicture(me.replace(/:\d+@/, '@'), fs.readFileSync(ICON));
+    await sock.updateProfilePicture(me.replace(/:\d+@/, '@'), fs.readFileSync(iconFile));
     writeConfig(person, { avatar: me });
   } catch (e) {
     console.error(`[whatsapp] ${keyOf(person)}: profile picture: ${(e as Error).message}`);
@@ -511,11 +607,9 @@ export function quotedText(raw: WAMessage['message']): string | undefined {
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
 
-/** A message that waited longer than this does not run. */
-const MISSED_MAX = 24 * 3_600_000;
-
-/** `told`: the chats that got the line about messages too old to run, once per connection. */
-async function incoming(person: string | null, sock: Socket, m: WAMessage, told: Set<string>) {
+/** `told`: the chats that got the line about messages too old to run, once per connection. `resent`: a message the
+ *  line's own phone handed over again (a placeholder resend), whose sender only that phone states. */
+async function incoming(person: string | null, sock: Socket, m: WAMessage, told: Set<string>, resent = false) {
   const B = await load();
   const k = m.key as WAMessage['key'] & { remoteJidAlt?: string; senderPn?: string };
   if (!isDirect(k) || !m.message) return;
@@ -534,7 +628,10 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   const msg = inner(m.message);
   const plain = (msg?.conversation ?? msg?.extendedTextMessage?.text ?? '').trim();
   const who = from ? whoWrites(lineCfg, line, from, plain) : null;
-  if (!who || (who.person !== line && !getPerson(who.person ?? ''))) {
+  // The owner's own devices could state any sender in a resend: such a message never joins or reaches a guest.
+  if (!who || (who.person !== line && (resent || !getPerson(who.person ?? '')))) {
+    // A valid code from a number its person has not allowed: say what to do, join nothing.
+    if (from && !who && !resent && liveInvite(lineCfg, plain)) await sock.sendMessage(k.remoteJid!, { text: JOIN_ALLOW_FIRST }).catch(() => {});
     console.log(`[whatsapp] ${keyOf(line)}: ignored a message from a number not on the allowlist`);
     return;
   }
@@ -542,31 +639,36 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   void sock.readMessages([m.key]).catch(() => {});
   const jid = k.remoteJid!;
   if (who.joined) {
-    const code = /\bTD-[0-9A-F]{8}\b/i.exec(plain)![0].toUpperCase();
+    const { code } = liveInvite(lineCfg, plain)!;
     const { [code]: _used, ...rest } = lineCfg.invites ?? {};
     writeConfig(line, { invites: rest, guests: { ...lineCfg.guests, [from!]: who.person! } });
-    // Added to the guest's own list, never in place of it.
-    writeConfig(who.person, { line, replyTo: jid, allow: [...new Set([...(readConfig(who.person).allow ?? []), from!])] });
+    // The number is on the guest's own allowlist already (`whoWrites`): only the guest ever writes that list.
+    writeConfig(who.person, { line, replyTo: jid });
     console.log(`[whatsapp] ${keyOf(line)}: ${who.person} joined with a code`);
-    return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Taskdesk agent now: it works with your access, as in your Taskdesk app. Write or send a voice note to start. /help shows the commands.`, [], { via: whatsappChannel });
+    return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Dreamshift agent now: it works with your access, as in your Dreamshift app. Write or send a voice note to start. /help shows the commands.`, [], { via: whatsappChannel });
   }
   person = who.person;
   const cfg = readConfig(person);
   if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
 
-  if (Date.now() - Number(m.messageTimestamp) * 1000 > MISSED_MAX) {
-    if (told.has(jid)) return;
-    told.add(jid);
-    return say(person, ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'), [], { via: whatsappChannel });
-  }
+  if (!(await runsLate(person, Number(m.messageTimestamp) * 1000, told, jid, (text) => say(person, text, [], { via: whatsappChannel })))) return;
 
   const text = messageText(msg);
   const quoted = quotedText(m.message);
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
-  if (media) {
-    const buf = (await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage })) as Buffer;
+  // A file that does not download (or is over maxFile, left on WhatsApp's servers) never takes the message and its
+  // caption with it.
+  let lost: InMsg['lostFile'] = overMaxFile(whatsappChannel, Number((media as { fileLength?: unknown } | undefined)?.fileLength ?? 0)) ? 'big' : false;
+  const buf =
+    media &&
+    !lost &&
+    ((await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage }).catch((e) => {
+      console.error(`[whatsapp] ${keyOf(person)}: ${(e as Error).message}`);
+      lost = 'failed';
+    })) as Buffer | undefined);
+  if (media && buf) {
     if (msg.audioMessage) audio = buf;
     else {
       const mime = (media as { mimetype?: string | null }).mimetype ?? '';
@@ -574,7 +676,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
       files.push(saveFile(buf, name, 'wa', person));
     }
   }
-  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m });
+  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m, lostFile: lost });
 }
 
 // ---------- outgoing ----------
@@ -582,8 +684,13 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
 /** The connection a person's messages go out on (a guest's: the line's owner's) and the chat they go to. */
 function target(person: string | null): { sock: Socket; to: string } | null {
   const cfg = readConfig(person);
+  // A guest's messages go out on the line only to a number of theirs that line still carries for them.
+  const joined = cfg.line ? Object.entries(readConfig(cfg.line).guests ?? {}).filter(([n, p]) => p === person && cfg.allow.includes(n)).map(([n]) => n) : [];
+  if (cfg.line && !joined.length) return null;
   const c = conns.get(keyOf(cfg.line ?? person));
-  const to = cfg.replyTo ?? (cfg.allow[0] ? `${cfg.allow[0]}@s.whatsapp.net` : null);
+  const to = cfg.line
+    ? cfg.replyTo && joined.includes(numberOfJid(cfg.replyTo) ?? '') ? cfg.replyTo : `${joined[0]}@s.whatsapp.net`
+    : cfg.replyTo ?? (cfg.allow[0] ? `${cfg.allow[0]}@s.whatsapp.net` : null);
   return c?.sock && c.state === 'connected' && to ? { sock: c.sock, to } : null;
 }
 
@@ -603,6 +710,8 @@ export const whatsappChannel: Channel = {
   linked: (person) => linked(readConfig(person).line ?? person),
   format: toWhatsApp,
   maxLen: 3500,
+  // Documents up to 100 MB, like the other messengers (WhatsApp itself sends up to 2 GB; a download is held in memory).
+  maxFile: 100_000_000,
   mediaTypes: MEDIA_TYPES,
   async send(person, msg) {
     const t = target(person);

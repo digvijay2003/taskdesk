@@ -92,5 +92,5 @@ export async function smsCode(ctx: SmsCtx, args: { reason?: string; url?: string
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the SMS code for ${site}. Accept it; do not try another way to get it.` };
   if (after && after.state !== 'pending') return { text: `The request ended without a code (${after.state}).`, isError: true };
-  return { text: `Waiting for ${ctx.name} to send the SMS code from the phone (fingerprint or face) for ${site}. End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call sms_code again (keep the code page open).`, waiting: req.id };
+  return { text: `Waiting for ${ctx.name} to send the SMS code from the phone (fingerprint or face) for ${site}. End your turn now with one short line saying so; Dreamshift sends you a message when ${ctx.name} decides, then call sms_code again (keep the code page open).`, waiting: req.id };
 }

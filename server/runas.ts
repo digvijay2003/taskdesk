@@ -35,7 +35,7 @@ export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'dev' | 'kit' | 'gi
  *  wrapper's --account). */
 /** `engine`: the agent in an incognito box (mode incognito; the wrapper's --engine, wrapperHasIncognitoEngines): claude
  *  (default), agy, codex or acp-<id>; `account` there only with agy. */
-export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string; engine?: IncognitoEngine };
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string; noCopy?: boolean; engine?: IncognitoEngine };
 /** An agent an incognito box can run. */
 export type IncognitoEngine = 'claude' | 'agy' | 'codex' | `acp-${string}`;
 /** An account id the wrapper takes (`--account`). */
@@ -105,6 +105,10 @@ function wrapperKnows(file: string, mark: string): boolean {
 /** The wrapper on this server knows `--tmp` (an older one refuses it: then every unit keeps a fresh private /tmp). */
 export const wrapperHasTaskTmp = (file = wrapperPath()) => wrapperKnows(file, '--tmp)');
 
+/** The wrapper on this server removes an old copy of a shared Codex sign-in on brokered starts (`--no-copy`,
+ *  codextokens.ts); an older one does not know the flag, so the token broker stays off there. */
+export const wrapperHasCodexNoCopy = (file = wrapperPath()) => wrapperKnows(file, '--no-copy)');
+
 /** The wrapper on this server takes `--env TZ` (#2864; an older one refuses the key: then sessions keep its zone). */
 export const wrapperHasTz = (file = wrapperPath()) => wrapperKnows(file, 'valid_tz');
 
@@ -132,6 +136,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
   if (opts.account !== undefined && (!accountOk || !(ACCOUNT_ID.test(opts.account) || (mode === 'codex' && SHARED_CODEX_HOME.test(opts.account))))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
   if (opts.sharedFrom !== undefined && (!(mode === 'codex' || mode === 'agy' || mode.startsWith('acp-')) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
+  if (opts.noCopy && (mode !== 'codex' || !opts.account?.startsWith('shared-') || !!opts.sharedFrom)) throw new Error('runAs: noCopy needs a shared Codex account without sharedFrom');
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -157,6 +162,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   if (tmp && wrapperHasTaskTmp()) args.push('--tmp', tmp);
   if (opts.account) args.push('--account', opts.account);
   if (opts.sharedFrom) args.push('--shared-from', opts.sharedFrom);
+  if (opts.noCopy) args.push('--no-copy');
   args.push('--', ...argv);
   return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
 }
@@ -471,7 +477,7 @@ export function wrapperRefusal(stderr: string): string | null {
 
 /**
  * A turn's error with the wrapper's reason in it. The Agent SDK only says "Claude Code process exited with code 2":
- * without the reason the person sees a bare crash, Taskdesk retries it (the same refusal again) and offers a bug
+ * without the reason the person sees a bare crash, Dreamshift retries it (the same refusal again) and offers a bug
  * report that says nothing. With it the error names the cause and is not retried (crashRetryDelay).
  */
 export const wrapperExit = (error: string) => /^Claude Code process exited with code 2\.?$/.test(error.trim());

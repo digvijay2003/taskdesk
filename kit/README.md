@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.svg" width="120" alt="Taskdesk logo">
+  <img src="assets/logo.svg" width="120" alt="Dreamshift logo">
 </p>
 
-<h1 align="center">Taskdesk: your Claude setup</h1>
+<h1 align="center">Dreamshift: your Claude setup</h1>
 
 <p align="center">
   <strong>Your Claude setup, not your Claude account's.</strong><br>
@@ -33,25 +33,24 @@ Log in to a different Claude account and your connectors are gone, the Code side
 
 ```console
 $ taskdesk doctor
-Version:   part of Taskdesk (~/.taskdesk/app/kit)
-Updates:   The kit is part of Taskdesk now: it updates with Taskdesk (…)
+Version:   part of Dreamshift (~/.taskdesk/app/kit)
+Updates:   The kit is part of Dreamshift now: it updates with Dreamshift (…)
 Profiles:  myteam
 Sync job:  loaded
 Watcher:   loaded
 Terminal:  you@example.com; 2 saved login(s)
-Directory: 331 connectors
 
 Connectors
-  google-work      ok   tested recipe · Google login  (you@example.com)
-  linear           ok   vendor app.linear · browser login
-  notion           ok   vendor com.notion · browser login
-  slack            ok   tested recipe · key
+  google-work      ok   Dreamshift setup · Google login  (you@example.com)
+  linear           ok   Dreamshift setup · key
+  notion           ok   MCP Registry com.notion · browser login
+  slack            ok   Dreamshift setup · key
 ```
 
 ## Quick start
 
 ```bash
-gh repo clone taskdeskdev/taskdesk ~/Source/taskdesk
+gh repo clone dreamshiftdev/dreamshift ~/Source/taskdesk
 ```
 
 ```bash
@@ -73,7 +72,7 @@ You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code
 
 ### 🔌 Any connector, your keys
 
-Search **Anthropic's connector directory** and the **official MCP Registry** (20,000+ servers) in one go. Servers the vendor publishes itself come first, the login method is detected for you, and services without a usable official server come as tested recipes on **your own key** from the macOS Keychain.
+Search the **official MCP Registry** (about 97,000 servers), your team's registries and Dreamshift's own setups in one go. A service's own servers come first, the login method is detected for you, and where a registry entry falls short (Google, Microsoft, Slack's app manifest …) a Dreamshift setup does the sign-in or names the key page, on **your own key**.
 
 ```bash
 taskdesk search notion
@@ -174,7 +173,7 @@ taskdesk setup --coordinator
 
 ### 🔄 Same setup on every Mac
 
-Merge a change to Taskdesk and **every teammate's Mac has it within minutes**: Taskdesk's own update brings the kit and runs setup again with that Mac's own choices. Personal things (accounts, keys, profiles, options) stay on each Mac. [More](docs/same-setup.md)
+Merge a change to Dreamshift and **every teammate's Mac has it within minutes**: Dreamshift's own update brings the kit and runs setup again with that Mac's own choices. Personal things (accounts, keys, profiles, options) stay on each Mac. [More](docs/same-setup.md)
 
 </td>
 </tr>
@@ -221,8 +220,9 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 
 | Command | What it does |
 |---|---|
-| `taskdesk search <words> [--all]` | Find a connector: tested recipes, Anthropic's directory, vendor servers from the MCP Registry (`--all`: everyone's) |
-| `taskdesk add <name\|url>` | Connect it; recipes ask for their key, the rest log in via `/mcp` |
+| `taskdesk search <words> [--all]` | Find a connector: Dreamshift's setups, team files and registries, the official MCP Registry (`--all`: every hit) |
+| `taskdesk sources add <url>` · `list` · `remove <url>` | Your team's own MCP Registry as a source |
+| `taskdesk add <name\|url\|server.json>` | Connect it; a connector with a key asks for it, the rest log in via `/mcp` |
 | `taskdesk add <name> --account <a> [--email e]` | One more account of the same service, as `<name>-<a>` |
 | `taskdesk login <name>` | Log a connector in now and check it works |
 | `taskdesk rename <old> <new>` | Rename a connector (e.g. to `notion-work`), keeping its login |
@@ -237,19 +237,19 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 | `taskdesk setup --coordinator [--ste] [--coordinator-port n] [--coordinator-dir d]` | Coordinator skill (`/subagents`), status page and handoff file; `--no-coordinator` turns it off ([details](docs/coordinator.md)) |
 | `taskdesk status [add\|done\|move\|clear\|set\|handoff]` | Read and change the status page without editing JSON |
 | `taskdesk usage [report <label> <percent> <resetsAt>]` | The known 5-hour and weekly usage; `report` stores the desktop app's (the coordinator passes it on), so the watcher warns there too |
-| `taskdesk plans --json` | The plan your own sign-ins are on, as their provider says it (Google, from the Antigravity sign-in); Taskdesk's Usage page counts its price |
+| `taskdesk plans --json` | The plan your own sign-ins are on, as their provider says it (Google, from the Antigravity sign-in); Dreamshift's Usage page counts its price |
 | `taskdesk agents` | The subagents of this session; flags those that stopped without a report |
 | `taskdesk partner [seen]` | The coordinator's partner check: whose Slack messages it reads every 30 minutes, the window since the last check, the session job ([details](docs/coordinator.md#partner-check)) |
-| `taskdesk update` | Says how the kit updates: with Taskdesk ([details](docs/same-setup.md)) |
+| `taskdesk update` | Says how the kit updates: with Dreamshift ([details](docs/same-setup.md)) |
 | `taskdesk leftovers [--clean] [--all]` | Dev servers, containers and worktrees that finished work left behind; dry run by default, `--clean` stops only the orphaned ones, by PID, `docker stop` and `git worktree remove` ([details](docs/leftovers.md)) |
-| `taskdesk export-to <ssh host> --use-server` | The same setup on a Linux server (Taskdesk), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
+| `taskdesk export-to <ssh host> --use-server` | The same setup on a Linux server (Dreamshift), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
 | `taskdesk use-server <host>` / `use-local` | This Mac's connectors through the server's gateway, or back on this Mac |
 | `taskdesk memory sync [--dry-run]` | This Mac's Claude memory and the server's (the main copy) the same, both ways; the sync job runs it every 10 minutes; deletions only logged ([details](docs/server.md#memory-the-server-is-the-main-copy)) |
 | `taskdesk doctor` | What is set up and what is missing, the version and whether it is up to date |
 
 ## Docs
 
-- **[Connectors](docs/connectors.md):** recipes and where to get each key, Slack and HubSpot scopes, Google Workspace, several accounts per service, strict mode
+- **[Connectors](docs/connectors.md):** our setups and where to get each key, Slack and HubSpot scopes, Google Workspace, several accounts per service, strict mode
 - **[Accounts](docs/accounts.md):** saved logins, the desktop app, the limit watcher, what gets merged
 - **[Profiles](docs/profiles.md):** bundle a team's skills, connectors, shared rules and hooks; team, company and personal layers; how a rule gets promoted
 - **[Token budget](docs/token-budget.md):** continuous coding with fewer tokens and the same quality; compaction first (55% of a 400k window in the team profile), fresh sessions at natural boundaries (started by the coordinator itself only with `setup --rotate`, opt-in per person), MCP allowlist, model per subagent (Opus to build, Sonnet for judgment, Haiku for status and CI checks)
@@ -292,9 +292,9 @@ Before a sync run changes anything, it copies the session folders, `~/.claude.js
 <summary><strong>Linux or Windows?</strong></summary>
 <br>
 
-The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only: the Keychain, the desktop app paths and the LaunchAgents. A Linux server (Taskdesk) gets the same connectors, keys (in a 600 file store), skills and memory with `export-to` and runs the connector gateway; see [Server / Linux](docs/server.md). Windows: no.
+The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only: the Keychain, the desktop app paths and the LaunchAgents. A Linux server (Dreamshift) gets the same connectors, keys (in a 600 file store), skills and memory with `export-to` and runs the connector gateway; see [Server / Linux](docs/server.md). Windows: no.
 </details>
 
 ## Contributing
 
-Recipes are the easiest way to help. A recipe is one entry in [`recipes.json`](recipes.json) that says how to run a service's MCP server with a key. Add one, try it with `taskdesk add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/taskdesk`](bin/taskdesk) and [`lib/`](lib).
+The best help for connectors is upstream: publish a service's MCP server to the [official MCP Registry](https://registry.modelcontextprotocol.io), and Dreamshift lists it. A setup in [`connectors/`](connectors) (a plain MCP `server.json`) is only for what a registry entry cannot say; read [connectors/README.md](connectors/README.md) before you add one, try it with `taskdesk add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/taskdesk`](bin/taskdesk) and [`lib/`](lib).

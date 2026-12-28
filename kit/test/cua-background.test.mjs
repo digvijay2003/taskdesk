@@ -29,6 +29,8 @@ test('focus-taking calls are refused', () => {
   assert.match(check({ tool_name: 'mcp__cua-driver__bring_to_front', tool_input: { pid: 1 } }), /bring_to_front/)
   assert.match(check({ tool_name: 'mcp__cua-driver__press_key', tool_input: { key: 'return', scope: 'desktop' } }), /desktop/)
   assert.match(check({ tool_name: 'mcp__cua_mac__move_cursor', tool_input: { x: 1, y: 1, scope: 'desktop' } }), /desktop/)
+  assert.match(check({ tool_name: 'mcp__cua-driver__run_steps', tool_input: { steps: [{ tool: 'mcp__cua-driver__bring_to_front', args: { pid: 1 } }] } }), /run_steps: bring_to_front/)
+  assert.match(check({ tool_name: 'mcp__cua_mac__run_steps', tool_input: { steps: [{ tool: 'mcp__cua_mac__click', args: { scope: 'desktop' } }] } }), /run_steps: click on the desktop scope/)
 })
 
 test('the hook exits 2 with a reason, 0 otherwise', () => {
@@ -39,7 +41,7 @@ test('the hook exits 2 with a reason, 0 otherwise', () => {
   assert.equal(spawnSync(process.execPath, [HOOK], { input: 'not json' }).status, 0)
 })
 
-test('in a Taskdesk task on a Mac: shell commands and chrome-devtools calls that raise a window are refused', () => {
+test('in a Dreamshift task on a Mac: shell commands and chrome-devtools calls that raise a window are refused', () => {
   const env = { task: true, mac: true }
   assert.match(check({ tool_name: 'Bash', tool_input: { command: 'open https://example.com' } }, env), /open/)
   assert.match(check({ tool_name: 'Bash', tool_input: { command: 'cd x && open -a "Google Chrome"' } }, env), /browser/)
@@ -51,7 +53,7 @@ test('in a Taskdesk task on a Mac: shell commands and chrome-devtools calls that
   assert.equal(check({ tool_name: 'mcp__chrome-devtools__new_page', tool_input: { url: 'https://example.com' } }, env), null)
 })
 
-test('outside a Taskdesk task or off a Mac, shell and chrome-devtools calls are not looked at', () => {
+test('outside a Dreamshift task or off a Mac, shell and chrome-devtools calls are not looked at', () => {
   for (const env of [{ task: false, mac: true }, { task: true, mac: false }]) {
     assert.equal(check({ tool_name: 'Bash', tool_input: { command: 'open https://example.com' } }, env), null)
     assert.equal(check({ tool_name: 'mcp__chrome-devtools__select_page', tool_input: { pageId: 2, bringToFront: true } }, env), null)

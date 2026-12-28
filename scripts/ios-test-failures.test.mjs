@@ -5,8 +5,8 @@ import { failures, summary } from './ios-test-failures.mjs'
 
 const TREE = {
   testNodes: [{
-    name: 'Taskdesk', nodeType: 'Test Plan', result: 'Failed', children: [{
-      name: 'TaskdeskTests', nodeType: 'Unit test bundle', result: 'Failed', children: [
+    name: 'Dreamshift', nodeType: 'Test Plan', result: 'Failed', children: [{
+      name: 'DreamshiftTests', nodeType: 'Unit test bundle', result: 'Failed', children: [
         { name: 'CareTests', nodeType: 'Test Suite', result: 'Failed', children: [
           { name: 'testKindCases()', nodeType: 'Test Case', nodeIdentifier: 'CareTests/testKindCases()', result: 'Failed', children: [
             { name: 'CareTests.swift:42: XCTAssertEqual failed: ("Nachts") is not equal to ("Nightly") - case 1', nodeType: 'Failure Message', result: 'Failed' },

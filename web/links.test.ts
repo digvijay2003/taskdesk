@@ -15,7 +15,7 @@ test('only my server tasks in server mode send links to the server browser', () 
   assert.equal(linksInServerBrowser(true, null, true), false);
 });
 
-test('web addresses go, Taskdesk pages, files and other schemes stay', () => {
+test('web addresses go, Dreamshift pages, files and other schemes stay', () => {
   assert.equal(serverBrowserUrl('https://github.com/x/pull/1', o), 'https://github.com/x/pull/1');
   assert.equal(serverBrowserUrl('http://localhost:5173/', o), 'http://localhost:5173/');
   assert.equal(serverBrowserUrl('/api/media/x.png', o), null);
@@ -68,7 +68,7 @@ test('previewNavKey: back, forward and the start page; plain or Alt keys do noth
   assert.equal(k('ArrowUp', { shiftKey: true }), null);
 });
 
-test('a link to a Taskdesk page opens here in the app (link chips and Markdown links in cards and messages)', () => {
+test('a link to a Dreamshift page opens here in the app (link chips and Markdown links in cards and messages)', () => {
   assert.equal(appPage('#/settings/voice'), true);
   assert.equal(appPage('#/todos'), true);
   assert.equal(appPage('https://example.com/#/settings'), false);

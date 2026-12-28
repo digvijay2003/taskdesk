@@ -1,4 +1,4 @@
-// The Taskdesk network on this computer for the kit (lib/meshlive.mjs): the desktop app's live file, ssh through its
+// The Dreamshift network on this computer for the kit (lib/meshlive.mjs): the desktop app's live file, ssh through its
 // forward with the server's host keys pinned, the gateway through the app's proxy. Other hosts and the person's own ssh
 // config stay as they were. Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
@@ -101,7 +101,7 @@ test('the gateway: the app\'s proxy for the server\'s network name, nothing else
   assert.equal(gatewayUrl('td-alice@taskdesk.mesh.internal', { live }), 'http://127.0.0.1:31000/gateway')
   assert.equal(meshGatewayBase(live), 'http://127.0.0.1:31000/gateway')
   assert.throws(() => gatewayUrl('td-alice@taskdesk.mesh.internal', { live: null }), /desktop app/, 'the app not running')
-  assert.throws(() => gatewayUrl('root@myserver', { live }), /Taskdesk network/, 'not the server\'s network name')
+  assert.throws(() => gatewayUrl('root@myserver', { live }), /Dreamshift network/, 'not the server\'s network name')
   assert.equal(gatewayUrl('http://127.0.0.1:31000/gateway/u/alice/'), 'http://127.0.0.1:31000/gateway/u/alice')
 })
 

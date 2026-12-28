@@ -1,6 +1,6 @@
-# Taskdesk desktop app (https://github.com/taskdeskdev/taskdesk, SETUP.md 6b3). The packages are on GitHub Releases,
+# Taskdesk desktop app (https://github.com/dreamshiftdev/dreamshift, SETUP.md 6b3). The packages are on GitHub Releases,
 # this flat repository's signed index is on the release "desktop". `sudo apt update && sudo apt upgrade` updates it.
 Types: deb
-URIs: https://github.com/taskdeskdev/taskdesk/releases/download/
+URIs: https://github.com/dreamshiftdev/dreamshift/releases/download/
 Suites: desktop/
 Signed-By: /usr/share/keyrings/taskdesk-archive-keyring.asc

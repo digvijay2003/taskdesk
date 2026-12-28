@@ -7,37 +7,56 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,16 +71,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import dev.taskdesk.mobile.BotRules
+import dev.taskdesk.mobile.R
 import dev.taskdesk.mobile.tr
+import dev.taskdesk.mobile.ui.BotAvatarState
+import dev.taskdesk.mobile.ui.BotFace
+import dev.taskdesk.mobile.ui.Dot
+import dev.taskdesk.mobile.ui.DotTone
+import dev.taskdesk.mobile.ui.PartSize
 import dev.taskdesk.mobile.ui.StatusKind
 import dev.taskdesk.mobile.ui.StatusMark
 import dev.taskdesk.mobile.ui.IconLabel
@@ -75,9 +110,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.TimeZone
 import dev.taskdesk.mobile.ui.busy
+import dev.taskdesk.mobile.ui.EclipseMark
 import dev.taskdesk.mobile.ui.ShimmerText
 
-/** S2: the hosting companies Taskdesk rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
+/** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
 private class Host(val id: String, val name: String, val note: String)
 
 private val HOSTS = listOf(
@@ -105,7 +141,7 @@ private val TIER = mapOf(
 )
 
 /** S1's lede (a key with dollar signs, kept out of a string template). */
-private const val RENT_LEDE = "Taskdesk rents a small server for you at a hosting company. It costs about \$10 to \$50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone." // i18n-ignore: translated where it shows
+private const val RENT_LEDE = "Dreamshift rents a small server for you at a hosting company. It costs about \$10 to \$50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone." // i18n-ignore: translated where it shows
 
 /** The watch's phases after which nothing more comes (setupclaim.cjs). */
 private val ENDED = setOf("joined", "gone", "tampered", "expired", "noreport")
@@ -145,6 +181,18 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
     // A code from the camera app or a link: the invite screen; the new server's join offer: its progress.
     LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && at != "invite" && at != "progress") jump("invite") }
     LaunchedEffect(ask) { if (ask != null && at != "progress") jump("progress") }
+    // A server Dreamshift created (Create my server) joins without asking: the person picked it and paid for it, and a
+    // Not now there would leave a server nobody reaches. On its own once; after a failure the button connects. A setup
+    // from a link or by hand still asks.
+    var autoJoined by rememberSaveable { mutableStateOf(false) }
+    var autoConnecting by remember { mutableStateOf(false) }
+    LaunchedEffect(ask) {
+        val a = ask ?: return@LaunchedEffect
+        if (!a.auto || autoConnecting || (autoJoined && !a.fromButton)) return@LaunchedEffect
+        autoJoined = true
+        autoConnecting = true
+        onConnect(a.code) { ok -> autoConnecting = false; if (ok) PhoneSetup.forget(joined = true) else PhoneSetup.dismissJoin() }
+    }
 
     // S6–S9 need the watcher started (one token for all of them); never on the rent path.
     val needsSetup = at == "host-other" || at == "manual" || at == "command" || at == "agent"
@@ -165,9 +213,12 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
     val companyName = HOSTS.firstOrNull { it.id == who }?.name ?: (if (who == "other") tr("your hosting company") else prov?.str("name"))
         ?: model?.str("providerName").orEmpty()
 
+    // S4's Back until the engine says it left its plan step (KeyStep.taken), so S3 does not send the person back.
+    var leftPlan by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(model) { if (leftPlan && model?.str("step") != "plan") leftPlan = false }
     fun goBack() {
         if (at == "host-key") PhoneSetup.act("cancel")
-        if (at == "host-plan") PhoneSetup.act("back")
+        if (at == "host-plan") { leftPlan = true; PhoneSetup.act("back") }
         set(SetupFlow.back(flow))
     }
     val canBack = SetupFlow.canBack(flow)
@@ -175,28 +226,56 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
 
     val p = LocalPalette.current
     val def = SetupFlow.screen(at)
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (canBack) IconButton(onClick = ::goBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
-            else Box(Modifier.size(48.dp))
-            PhaseBar(SetupFlow.phaseStates(flow, ctx), Modifier.weight(1f))
+    val mascotSay = when (at) {
+        "where" -> tr("Hi! First, a home for your agents.")
+        "own-server" -> tr("Quick check — then we will connect it.")
+        "host" -> tr("Any of these works. The first one fits you best.")
+        "host-key" -> tr("This is the only fiddly part, promise.")
+        "host-plan" -> if (model?.str("kind") == "setup") tr("Pick the VPS, I do the rest.") else tr("The recommended size is plenty to start.")
+        "host-other" -> tr("Plenty of choice out there.")
+        "manual" -> tr("Take your time, I’ll wait here.")
+        "command" -> tr("One line, and the server does the rest.")
+        "agent" -> tr("Your AI agent can handle this.")
+        "progress" -> {
+            val step = model?.str("step").orEmpty()
+            val createFailed = model != null && watch == null && PhoneSetupRules.rentFailed(model!!)
+            val ended = end != null || (watch != null && watch!!.str("phase") in ENDED)
+            val failed = watch?.str("phase") == "failed" || createFailed
+            val canConnect = watch?.obj("join") != null && !ended
+            when {
+                failed -> tr("Hmm, something got stuck. Let’s look.")
+                canConnect -> tr("Your server is ready!")
+                else -> tr("Grab a coffee, I’ll keep an eye on it.")
+            }
         }
+        "invite" -> tr("Welcome!")
+        else -> null
+    }
+    Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
+        WizardHeaderBar(
+            states = SetupFlow.phaseStates(flow, ctx),
+            onBack = if (canBack) ::goBack else null,
+        )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            mascotSay?.let { WizardMascot(it) }
             pageError?.let { Text(tr(it), color = p.danger) }
             when (at) {
                 "where" -> WhereScreen(flow, onGo = { go(SetupFlow.Answers(where = it)) }, onDemo = onDemo)
                 "own-server" -> OwnServerScreen(flow) { pick -> go(SetupFlow.Answers(ownServer = pick)) }
                 "host" -> HostScreen(flow) { pick -> go(SetupFlow.Answers(host = pick)) }
-                "host-key" -> HostKeyScreen(flow, who, companyName, model) { byHand -> go(SetupFlow.Answers(byHand = byHand)) }
+                "host-key" -> HostKeyScreen(flow, who, companyName, model, leftPlan) { byHand -> go(SetupFlow.Answers(byHand = byHand)) }
                 "host-plan" -> HostPlanScreen(companyName, model) { go() }
                 "host-other" -> HostOtherScreen(providers, texts != null, flow) { go(SetupFlow.Answers(other = it)) }
                 "manual" -> ManualScreen(flow, who, companyName, prov, texts != null) { useKey -> go(SetupFlow.Answers(useKey = useKey)) }
                 "command" -> CommandScreen(texts) { go() }
                 "agent" -> AgentScreen(texts) { go() }
-                "progress" -> ProgressScreen(model, watch, end, companyName, prov) {
+                "progress" -> ProgressScreen(model, watch, end, companyName, prov,
+                    // Back to S4 with the Back it had before the rent (SetupFlow.retrace), as on the web and the iPhone.
+                    onTryAgain = { set(SetupFlow.retrace(SetupFlow.decode(saved) ?: flow, ctx, "host-plan")) },
+                ) {
                     PhoneSetup.forget(joined = false)
                     PhoneSetup.act("cancel")
                     jump("where", commit = true)
@@ -206,12 +285,12 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
             }
         }
     }
-    ask?.let { a ->
+    ask?.takeIf { !it.auto }?.let { a ->
         var connecting by remember(a) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { if (!connecting) PhoneSetup.dismissJoin() },
             title = { Text(tr("Connect to your new server?")) },
-            text = { Text(tr("Taskdesk at {control} ({ip}). Connect only to your own server.", "control" to a.control, "ip" to a.ip)) },
+            text = { Text(tr("Dreamshift at {control} ({ip}). Connect only to your own server.", "control" to a.control, "ip" to a.ip)) },
             confirmButton = {
                 Button(enabled = !connecting, onClick = {
                     connecting = true
@@ -223,55 +302,314 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
     }
 }
 
-/** The phases of the wizard, compact: done ones ticked, the one now in ink, the rest faint. */
+/** Sticky Dreamshift brand + numbered phase header matching Desktop's SetupFrame (web/SetupShell.tsx). */
+@Composable
+internal fun WizardHeaderBar(
+    states: List<SetupFlow.PhaseState>,
+    onBack: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    val nowIdx = states.indexOfFirst { it.state == "now" }.coerceAtLeast(0)
+    Column(Modifier.fillMaxWidth().background(p.bg)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onBack != null) {
+                    Row(
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = p.ink, modifier = Modifier.size(16.dp))
+                        Text(tr("Back"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = p.ink)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Image(
+                        painter = painterResource(R.drawable.brand_dreamshift),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)),
+                    )
+                    Text(
+                        text = "Dreamshift", // i18n-ignore: product name
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        letterSpacing = (-0.025).em,
+                        color = p.ink,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (states.isNotEmpty()) {
+                    Text(
+                        text = tr("{n} of {total}", "n" to "${nowIdx + 1}", "total" to "${states.size}"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.inkFaint,
+                    )
+                }
+                if (onClose != null) {
+                    TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text(tr("Close"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+                    }
+                }
+            }
+            PhaseBar(states)
+        }
+        HorizontalDivider(thickness = 1.dp, color = p.line)
+    }
+}
+
+/** The phases of the wizard: numbered pills connected by hairlines, done ones ticked, active one named. */
 @Composable
 internal fun PhaseBar(states: List<SetupFlow.PhaseState>, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Row(modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        states.forEach { s ->
-            val label = (if (s.state == "done") "✓ " else "") + tr(s.label) // i18n-ignore: a tick
+    // Centered on the screen like the web's phase bar (web/SetupShell.tsx).
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        states.forEachIndexed { idx, s ->
+            if (idx > 0) {
+                Box(Modifier.widthIn(min = 8.dp, max = 16.dp).height(1.dp).background(if (s.state == "todo") p.line else p.inkMuted.copy(alpha = 0.45f)))
+            }
+            val now = s.state == "now"
+            val done = s.state == "done"
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (now) p.bubble else Color.Transparent)
+                    .padding(start = 3.dp, top = 3.dp, bottom = 3.dp, end = if (now) 9.dp else 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(when { now -> p.ink; done -> p.surfaceStrong; else -> p.bubble }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (done) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = p.ink, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
+                    } else {
+                        Text(
+                            text = "${idx + 1}", // i18n-ignore: step number
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (now) p.onInk else p.inkFaint,
+                        )
+                    }
+                }
+                if (now) {
+                    Text(
+                        text = tr(s.label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = p.ink,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The Dreamshift Corona Bot + speech bubble at the top of each wizard screen (matches web/Mascot.tsx). */
+@Composable
+internal fun WizardMascot(say: String) {
+    val p = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        BotFace(face = BotRules.DEFAULT_FACE, state = BotAvatarState.WORKING, size = 44.dp)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = p.surface,
+            border = BorderStroke(1.dp, p.line),
+        ) {
             Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = when (s.state) { "now" -> p.ink; "done" -> p.inkMuted; else -> p.inkFaint },
-                fontWeight = if (s.state == "now") FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
+                text = say,
+                style = MaterialTheme.typography.bodySmall,
+                color = p.ink,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
+    }
+}
+
+/** Compact architecture diagram on S1 (matches web/DataFlow.tsx): Your devices ⇄ Your server → Your AI account.
+ *  "Your server" uses a generic server rack icon (not the Dreamshift brand mark) so it never implies data lives with Dreamshift. */
+@Composable
+private fun SetupDataFlowCard() {
+    val p = LocalPalette.current
+    val transition = rememberInfiniteTransition(label = "dataflow") // i18n-ignore: animation label
+    val travel by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+        label = "pulse", // i18n-ignore: animation label
+    )
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = p.surface,
+        border = BorderStroke(1.dp, p.line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = p.bubble) {
+                        Text("PC · 📱".take(2), color = p.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) // i18n-ignore: monogram
+                    }
+                    Text(tr("Your devices"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, textAlign = TextAlign.Center)
+                }
+                DataFlowLink(label = tr("encrypted"), locked = true, travel = travel, modifier = Modifier.weight(0.9f))
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = p.bubble,
+                    border = BorderStroke(1.dp, p.line),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = RoundedCornerShape(7.dp),
+                                color = p.surface,
+                                border = BorderStroke(1.dp, p.line),
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    ServerRackGlyph(tint = p.ink)
+                                }
+                            }
+                            Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.align(Alignment.TopEnd))
+                        }
+                        Text(tr("Your server"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, textAlign = TextAlign.Center, maxLines = 2)
+                    }
+                }
+                DataFlowLink(label = tr("prompts only"), locked = false, travel = travel, modifier = Modifier.weight(0.9f))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = p.bubble) {
+                        Text("AI", color = p.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) // i18n-ignore: monogram
+                    }
+                    Text(tr("Your AI account"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, textAlign = TextAlign.Center)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = p.inkMuted, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
+                Text(tr("Only you own your data"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerRackGlyph(tint: Color) {
+    Canvas(Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline)) {
+        val sw = size.width * 0.11f
+        val cr = CornerRadius(size.width * 0.12f, size.width * 0.12f)
+        val w = size.width * 0.84f
+        val h = size.height * 0.32f
+        val x = size.width * 0.08f
+        val y1 = size.height * 0.14f
+        val y2 = size.height * 0.54f
+        drawRoundRect(color = tint, topLeft = Offset(x, y1), size = Size(w, h), cornerRadius = cr, style = Stroke(width = sw))
+        drawRoundRect(color = tint, topLeft = Offset(x, y2), size = Size(w, h), cornerRadius = cr, style = Stroke(width = sw))
+        drawCircle(color = tint, radius = sw * 0.65f, center = Offset(x + w * 0.22f, y1 + h * 0.5f))
+        drawCircle(color = tint, radius = sw * 0.65f, center = Offset(x + w * 0.22f, y2 + h * 0.5f))
+    }
+}
+
+@Composable
+private fun DataFlowLink(label: String, locked: Boolean, travel: Float, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.line))
+            val maxOffset = (maxWidth - 6.dp).coerceAtLeast(0.dp)
+            Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.offset(x = maxOffset * travel))
+        }
+        // The lock above the label and up to two lines: beside the lock, on one line, "encrypted" and "prompts only"
+        // were clipped to "encrypt" and "prompts" on a phone.
+        if (locked) Icon(Icons.Filled.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
+        Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = p.inkFaint, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
 @Composable
 internal fun WizardTitle(text: String, lede: String? = null) {
     val p = LocalPalette.current
-    Text(text, style = MaterialTheme.typography.headlineSmall, color = p.ink, fontWeight = FontWeight.SemiBold)
-    if (!lede.isNullOrEmpty()) Text(lede, color = p.inkMuted)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = p.ink, fontWeight = FontWeight.Bold)
+        if (!lede.isNullOrEmpty()) Text(lede, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+    }
 }
 
 @Composable
 internal fun Primary(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth()) {
-        Text(label, Modifier.busy(busy))
+    Button(
+        onClick = onClick,
+        enabled = enabled && !busy,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+        Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.busy(busy))
+    }
+}
+
+@Composable
+internal fun SecondaryButton(label: String, brandMark: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, p.line),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = p.surface, contentColor = p.ink),
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (brandMark) {
+                Image(
+                    painter = painterResource(R.drawable.brand_dreamshift),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.5.dp)),
+                )
+            }
+            Text(label, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
 @Composable
 private fun Note(text: String) = Text(text, color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.bodySmall)
 
+private fun hostMonogram(id: String): String = when (id) {
+    "hetzner" -> "H" // i18n-ignore: brand monogram
+    "digitalocean" -> "DO" // i18n-ignore: brand monogram
+    "vultr" -> "V" // i18n-ignore: brand monogram
+    "linode" -> "A" // i18n-ignore: brand monogram
+    else -> "…" // i18n-ignore: symbol
+}
+
 @Composable
 private fun WhereScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit, onDemo: () -> Unit) {
     val ctx = LocalContext.current
+    val p = LocalPalette.current
     val a = flow.answers.where
     var pick by rememberSaveable { mutableStateOf(if (a == "existing") "existing" else "rent") }
-    WizardTitle(tr(SetupFlow.screen("where").title), tr("Taskdesk runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone."))
-    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choice(pick == "rent", tr("Set up a new server for me"), null) { pick = "rent" }
-        Choice(pick == "existing", tr("I already have a server"), null) { pick = "existing" }
+    WizardTitle(tr(SetupFlow.screen("where").title), tr("Dreamshift runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone."))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice(pick == "rent", tr("Set up a new server for me"), null, badge = tr("Recommended"), monogram = "☁") { pick = "rent" } // i18n-ignore: symbol
+        Choice(pick == "existing", tr("I already have a server"), null, monogram = ">_") { pick = "existing" } // i18n-ignore: symbol
     }
+    SetupDataFlowCard()
     Primary(tr("Continue")) { onGo(pick) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        TextButton(onClick = onDemo) { Text(tr("Try the demo"), style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = { openPrivacy(ctx) }) { Text(tr("Privacy policy"), style = MaterialTheme.typography.bodySmall) }
+    SecondaryButton(tr("Try the demo"), brandMark = true, onClick = onDemo)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TextButton(onClick = { openPrivacy(ctx) }) { Text(tr("Privacy policy"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
     }
 }
 
@@ -279,10 +617,10 @@ private fun WhereScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit, onDemo: ()
 private fun OwnServerScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
     val a = flow.answers.ownServer
     var pick by rememberSaveable { mutableStateOf(if (a == "invite") "invite" else "install") }
-    WizardTitle(tr(SetupFlow.screen("own-server").title), tr("Choose whether you need to install Taskdesk on this server or connect to an existing installation."))
-    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choice(pick == "install", tr("Taskdesk is not on the server yet"), tr("Install Taskdesk on an Ubuntu server you already rent. You run one command and Taskdesk does the rest."), badge = tr("Default")) { pick = "install" }
-        Choice(pick == "invite", tr("Taskdesk is already installed on my server"), tr("You set it up before and have an invite link from it.")) { pick = "invite" }
+    WizardTitle(tr(SetupFlow.screen("own-server").title), tr("Choose whether you need to install Dreamshift on this server or connect to an existing installation."))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice(pick == "install", tr("Dreamshift is not on the server yet"), tr("Install Dreamshift on an Ubuntu server you already rent. You run one command and Dreamshift does the rest."), badge = tr("Default"), monogram = "↓") { pick = "install" } // i18n-ignore: symbol
+        Choice(pick == "invite", tr("Dreamshift is already installed on my server"), tr("You set it up before and have an invite link from it."), monogram = "⌗") { pick = "invite" } // i18n-ignore: symbol
     }
     Primary(tr("Continue")) { onGo(pick) }
 }
@@ -293,19 +631,19 @@ private fun HostScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
     val rec = SetupFlow.recommendedHost(tz)
     val shown = HOSTS.filter { it.id == rec } + HOSTS.filter { it.id != rec }
     var pick by rememberSaveable { mutableStateOf(flow.answers.host ?: rec) }
-    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly. Taskdesk does the setup."))
-    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly. Dreamshift does the setup."))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         shown.forEach { h ->
             val note = if (h.id == "hetzner" && !SetupFlow.inEurope(tz)) tr("Lowest price in Europe, but much more expensive outside Europe.") else tr(h.note)
-            Choice(pick == h.id, h.name, note, badge = if (h.id == rec) tr("Recommended") else null) { pick = h.id }
+            Choice(pick == h.id, h.name, note, badge = if (h.id == rec) tr("Recommended") else null, monogram = hostMonogram(h.id)) { pick = h.id }
         }
-        Choice(pick == "other", tr("Another hosting company"), tr("AWS, Hostinger, OVHcloud and more, or let a coding agent do it.")) { pick = "other" }
+        Choice(pick == "other", tr("Another hosting company"), tr("AWS, Hostinger, OVHcloud and more, or let an AI agent do it."), monogram = "…") { pick = "other" } // i18n-ignore: symbol
     }
     Primary(tr("Continue")) { onGo(pick) }
 }
 
 @Composable
-private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, model: JsonObject?, onGo: (Boolean) -> Unit) {
+private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, model: JsonObject?, leftPlan: Boolean, onGo: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
@@ -313,20 +651,18 @@ private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, m
     var sent by remember { mutableStateOf(false) }
     val fromSteps = flow.history.lastOrNull() == "manual"
     // The engine runs this company's flow: its token step (from S2, from Hostinger's steps, or after the app was closed).
-    LaunchedEffect(who) {
-        val m = PhoneSetup.model.value
-        if (who != null && who != "other" && (m == null || m.str("provider") != who || m.str("step") == "provider")) PhoneSetup.open(who)
-    }
-    // Once the engine read the account with the key (its plan step), on to S4.
-    LaunchedEffect(model) {
+    LaunchedEffect(who) { if (KeyStep.start(PhoneSetup.model.value, who, known = true)) PhoneSetup.open(who!!) }
+    // Once the engine read the account with the key (its plan step), on to S4. Only the engine's model counts (KeyStep):
+    // `sent` is gone when the screen is drawn again, and a taken key must never sit on S3 in silence.
+    LaunchedEffect(model, leftPlan) {
         val m = model ?: return@LaunchedEffect
-        if (sent && m.str("step") == "plan" && m.str("busy").isEmpty()) { sent = false; onGo(false) }
-        if (sent && m.str("error").isNotEmpty()) sent = false
+        if (KeyStep.taken(m, leftPlan)) { sent = false; onGo(false); return@LaunchedEffect }
+        if (sent && m.str("error").isNotEmpty() && m.str("busy").isEmpty()) sent = false
     }
     val busy = sent || model?.str("busy").orEmpty().isNotEmpty()
     WizardTitle(
         tr(SetupFlow.screen("host-key").title, "company" to company),
-        tr("Taskdesk rents the server in your {company} account. For that it needs an API key: a password that only lets Taskdesk manage servers there.", "company" to company),
+        tr("Dreamshift rents the server in your {company} account. For that it needs an API key: a password that only lets Dreamshift manage servers there.", "company" to company),
     )
     val steps = listOf(tr("Open {company} and sign in, or create a free account.", "company" to company)) + (KEY_STEPS[who.orEmpty()] ?: listOf(KEY_STEP_ANY)).map { tr(it) } + tr("Paste it here:")
     steps.forEachIndexed { i, s -> NumberedStep(i + 1, s) }
@@ -356,16 +692,20 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
     val p = LocalPalette.current
     val ctx = LocalContext.current
     var renting by remember { mutableStateOf(false) }
+    // The error on screen at the Rent click (an earlier try's, still shown after Try again) is not this try's answer:
+    // only a new one ends `renting` (the flow clears it first), as on the web (web/ServerWizard.tsx).
+    var rentErr by remember { mutableStateOf("") }
     // The Create started (it answers at once with `creating`): on to the progress, no way back into renting.
     LaunchedEffect(model, renting) {
         val m = model ?: return@LaunchedEffect
         if (renting && (m.bool("creating") || m.str("step") == "creating" || m.str("step") == "done")) { renting = false; onRented() }
-        if (renting && m.str("error").isNotEmpty() && m.str("step") == "plan") renting = false
+        if (renting && m.str("error").isNotEmpty() && m.str("step") == "plan" && m.str("error") != rentErr) renting = false
+        if (renting) rentErr = m.str("error")
     }
     val setupKind = model?.str("kind") == "setup"
     WizardTitle(
         tr(SetupFlow.screen("host-plan").title),
-        if (setupKind) tr("Taskdesk sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", "company" to company)
+        if (setupKind) tr("Dreamshift sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", "company" to company)
         else tr("The recommended size fits one person with several agents at once."),
     )
     val m = model
@@ -402,7 +742,12 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
                     val name = TIER[t.str("id")]
                     val title = if (name != null) tr(name.first) + " · " + tr(name.second) else tr(t.str("label"))
                     val about = if (!t.bool("available")) tr("Not offered in this location. Pick another location.")
-                    else listOfNotNull(t.str("price").takeIf { it.isNotEmpty() }?.let { tr("{price} a month.", "price" to it) }, name?.let { tr(it.third) } ?: tr(t.str("note"))).joinToString(" ")
+                    else listOfNotNull(
+                        t.str("price").takeIf { it.isNotEmpty() }?.let { tr("{price} a month.", "price" to it) },
+                        // A dearer size standing in for one not offered here (cloudcreate.cjs tiersIn `instead`).
+                        t.str("instead").takeIf { it.isNotEmpty() && t.str("sizeLabel").isNotEmpty() }?.let { tr("{instead} is not offered in {place}, so this is the {size}, which costs more.", "instead" to it, "place" to t.str("place"), "size" to t.str("sizeLabel")) },
+                        name?.let { tr(it.third) } ?: tr(t.str("note")),
+                    ).joinToString(" ")
                     Choice(t.str("id") == m.str("tier"), title, about, enabled = t.bool("available")) { PhoneSetup.act("tier", mapOf("id" to t.str("id"))) }
                 }
             }
@@ -414,7 +759,7 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
     if (!setupKind && price.isNotEmpty()) Note(tr("{company} bills you {price} a month until you delete the server.", "company" to company, "price" to price))
     val ready = if (setupKind) m.str("vpsId").isNotEmpty() else m.str("size").isNotEmpty() || price.isNotEmpty()
     val label = if (setupKind) tr("Set up this VPS") else if (price.isNotEmpty()) tr(SetupFlow.screen("host-plan").primary, "price" to price) else tr("Rent server")
-    Primary(label, enabled = ready && m.str("busy").isEmpty(), busy = renting) { renting = true; PhoneSetup.act("create") }
+    Primary(label, enabled = ready && m.str("busy").isEmpty(), busy = renting) { rentErr = m.str("error"); renting = true; PhoneSetup.act("create") }
 }
 
 /** An unfinished create (the pending record): what it means, its console and Forget it (asked twice). */
@@ -426,7 +771,7 @@ private fun Pending(m: JsonObject) {
     val name = pd.str("providerName")
     WarnBox {
         Text(tr("A server creation at {company} did not finish", "company" to name), color = p.ink, fontWeight = FontWeight.Medium)
-        Text(tr("It may have made a server. Taskdesk looks for that server before it makes a new one."), color = p.ink)
+        Text(tr("It may have made a server. Dreamshift looks for that server before it makes a new one."), color = p.ink)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pd.str("consoleUrl").takeIf { it.isNotEmpty() }?.let { url -> TextButton(onClick = { openUrl(ctx, url) }) { Text(tr("Open {company}", "company" to name)) } }
             if (m.bool("confirmForget")) {
@@ -443,14 +788,14 @@ private fun HostOtherScreen(providers: List<JsonObject>, loaded: Boolean, flow: 
     var pick by rememberSaveable { mutableStateOf(flow.answers.other ?: "lightsail") }
     val list = others.map { it.str("id") } + "agent"
     val chosen = if (pick in list) pick else list.first()
-    WizardTitle(tr(SetupFlow.screen("host-other").title), tr("You create the server there yourself, with a short setup text from Taskdesk. Or a coding agent does it for you."))
+    WizardTitle(tr(SetupFlow.screen("host-other").title), tr("You create the server there yourself, with a short setup text from Dreamshift. Or an AI agent does it for you."))
     if (!loaded) Busy(tr("One moment…"))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         others.forEach { o ->
             val other = o.str("id") == "other"
             Choice(chosen == o.str("id"), if (other) tr("Any other hosting company") else o.str("name"), if (other) tr("Any server with Ubuntu 24.04.") else tr(o.str("where"))) { pick = o.str("id") }
         }
-        Choice(chosen == "agent", tr("Let my coding agent do it"), tr("Claude Code, Codex or another coding agent creates the server for you.")) { pick = "agent" }
+        Choice(chosen == "agent", tr("Let my AI agent do it"), tr("Claude Code, Codex or another AI agent creates the server for you.")) { pick = "agent" }
     }
     Primary(tr("Continue"), enabled = others.isNotEmpty() || chosen == "agent") { onGo(chosen) }
 }
@@ -465,8 +810,8 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
     val line = prov?.str("kind") == "line"
     WizardTitle(
         tr(SetupFlow.screen("manual").title, "company" to company),
-        if (line) tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Taskdesk on its own.", "company" to company)
-        else tr("You create the server in your {company} account. A short setup text makes it install Taskdesk on its own.", "company" to company),
+        if (line) tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Dreamshift on its own.", "company" to company)
+        else tr("You create the server in your {company} account. A short setup text makes it install Dreamshift on its own.", "company" to company),
     )
     if (prov == null) {
         if (!loaded) Busy(tr("One moment…"))
@@ -489,7 +834,7 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
     val viaKey = who in SetupFlow.KEY_SETUP && flow.history.lastOrNull() != "host-key"
     if (viaKey) {
         Note(tr("Bought a VPS there already?"))
-        TextButton(onClick = { onGo(true) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Let Taskdesk set it up with an API key")) }
+        TextButton(onClick = { onGo(true) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Let Dreamshift set it up with an API key")) }
     }
     Primary(tr(SetupFlow.screen("manual").primary)) { onGo(false) }
 }
@@ -497,9 +842,9 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
 @Composable
 private fun CommandScreen(texts: JsonObject?, onGo: () -> Unit) {
     val line = texts?.str("line").orEmpty()
-    WizardTitle(tr(SetupFlow.screen("command").title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Taskdesk; you watch the progress here."))
+    WizardTitle(tr(SetupFlow.screen("command").title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Dreamshift; you watch the progress here."))
     if (line.isEmpty()) Busy(tr("One moment…")) else CodeBox(tr("The command"), line, tr("Copy command"))
-    Note(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup."))
+    Note(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup."))
     Note(tr("This screen moves on by itself once your server starts the install."))
     Primary(tr(SetupFlow.screen("command").primary), enabled = line.isNotEmpty(), onClick = onGo)
 }
@@ -507,7 +852,7 @@ private fun CommandScreen(texts: JsonObject?, onGo: () -> Unit) {
 @Composable
 private fun AgentScreen(texts: JsonObject?, onGo: () -> Unit) {
     val prompt = texts?.str("prompt").orEmpty()
-    WizardTitle(tr(SetupFlow.screen("agent").title), tr("Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Taskdesk on it."))
+    WizardTitle(tr(SetupFlow.screen("agent").title), tr("Paste this into Claude Code, Codex or another AI agent. It creates a server or uses one you have, and installs Dreamshift on it."))
     if (prompt.isEmpty()) Busy(tr("One moment…")) else CodeBox(tr("The prompt"), prompt, tr("Copy"))
     Primary(tr(SetupFlow.screen("agent").primary), enabled = prompt.isNotEmpty(), onClick = onGo)
 }
@@ -531,14 +876,14 @@ private fun CodeBox(head: String, text: String, copy: String) {
 
 /** S5: the rent and the install live (setupclaim.cjs `viewOf`), Connect to my server and Start over. */
 @Composable
-private fun ProgressScreen(model: JsonObject?, v: JsonObject?, end: JsonObject?, company: String, prov: JsonObject?, onStartOver: () -> Unit) {
+private fun ProgressScreen(model: JsonObject?, v: JsonObject?, end: JsonObject?, company: String, prov: JsonObject?, onTryAgain: () -> Unit, onStartOver: () -> Unit) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf(false) }
     val step = model?.str("step").orEmpty()
     val rented = model != null && v == null && (model.bool("creating") || step == "creating" || step == "done")
-    val createFailed = model != null && v == null && !model.bool("creating") && step == "failed"
+    val createFailed = model != null && v == null && PhoneSetupRules.rentFailed(model)
     val endView = end?.obj("view")
     val ended = end != null || (v != null && v.str("phase") in ENDED)
     val failed = v?.str("phase") == "failed" || createFailed
@@ -554,7 +899,7 @@ private fun ProgressScreen(model: JsonObject?, v: JsonObject?, end: JsonObject?,
         ended -> (endView ?: v)?.str("body")?.takeIf { it.isNotEmpty() }?.let { tr(it) }
         failed -> tr("Below is where it stopped and what helps.")
         canConnect -> null
-        else -> tr("This takes about 10 minutes. You can close the app: it goes on when you open it again.")
+        else -> tr("This takes 10 to 15 minutes. You can close the app: it goes on when you open it again.")
     }
     WizardTitle(title, lede)
     if (v != null && !ended) LinearProgressIndicator(progress = { PhoneSetupRules.progress(v) }, modifier = Modifier.fillMaxWidth())
@@ -569,7 +914,11 @@ private fun ProgressScreen(model: JsonObject?, v: JsonObject?, end: JsonObject?,
         steps.forEach { s -> StepRow(s.str("status"), tr(s.str("label")), s.str("text").takeIf { it.isNotEmpty() && s.str("status") != "pending" }?.let { tr(it) }) }
         if (steps.isEmpty() && !rented && !createFailed && !ended) StepRow("running", tr("Waiting for your server"), tr("It reports here a minute or two after it started."))
     }
-    if (createFailed && model != null) ErrorText(model)
+    if (createFailed && model != null) {
+        ErrorText(model)
+        // Refused before a server was made (a limit at the hosting company, a size sold out): S4 again, the plan kept.
+        if (step == "plan") OutlinedButton(onClick = onTryAgain) { Text(tr("Try again")) }
+    }
     v?.obj("fix")?.takeIf { !ended }?.let { f ->
         WarnBox {
             Text(tr("Open {ports} in the firewall at {name}. The setup goes on by itself after that. {text}", "ports" to f.str("ports"), "name" to f.str("name"), "text" to tr(f.str("text"))), color = p.ink)
@@ -629,14 +978,17 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     fun connect(text: String) { bad = !onPair(text.trim()) }
     WizardTitle(tr(SetupFlow.screen("invite").title), tr("Paste the invite link from your server."))
     if (joining) {
-        ShimmerText(tr("Connecting to your server…"))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EclipseMark(Modifier.padding(bottom = 54.dp), size = 64.dp)
+            ShimmerText(tr("Connecting to Dreamshift"), durationMillis = 3200)
+        }
     }
     joinError?.let { Text(it, color = p.danger) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = code, onValueChange = { code = it; bad = false }, singleLine = true, modifier = Modifier.weight(1f),
             label = { Text(tr("Invite link")) }, placeholder = { Text("taskdesk://join?…") }, // i18n-ignore: a link's form
-            isError = bad, supportingText = { if (bad) Text(tr("Not a Taskdesk code.")) },
+            isError = bad, supportingText = { if (bad) Text(tr("Not a Dreamshift code.")) },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), enabled = !joining,
         )
         OutlinedButton(onClick = { code = clip.getText()?.text?.trim().orEmpty(); bad = false }, enabled = !joining) { Text(tr("Paste")) }
@@ -647,38 +999,85 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
                 QrScanner(onCode = { c -> if (!joining) { if (onPair(c)) scanning = false else bad = true } }, modifier = Modifier.fillMaxSize())
             }
             TextButton(onClick = { scanning = false }) { Text(tr("Hide")) }
-        } else OutlinedButton(onClick = { scanning = true; if (!allowed) ask.launch(Manifest.permission.CAMERA) }, enabled = !joining) { Text(tr("Scan the QR code")) }
-        if (denied) Note(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or type the code below."))
+        } else SecondaryButton(tr("Scan the QR code"), enabled = !joining) { scanning = true; if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+        if (denied) Note(tr("Dreamshift may not use the camera, so it cannot scan the code. Allow it, or type the code below."))
     }
     // The server's address and the short code under the QR code (Add phone), when neither scan nor paste works.
     var typing by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { typing = !typing }, enabled = !joining) { Text(if (typing) tr("Hide") else tr("Type the code instead")) }
     if (typing) dev.taskdesk.mobile.ui.TypeCode(enabled = !joining, onPair = onPair)
-    Note(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Taskdesk network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", "cmd" to "sudo taskdesk-join"))
+    Note(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Add › Add computer. Or ask the person who set it up. Just installed the server? Its install printed one at the end. On the server itself, {cmd} makes a new one.", "cmd" to "sudo taskdesk-join"))
     Primary(if (joining) tr("Connecting…") else tr(SetupFlow.screen("invite").primary), enabled = code.isNotBlank(), busy = joining) { connect(code) }
 }
 
-/** One choice of a list: a radio row with its title, a line under it and maybe a badge. */
+/** One choice of a list: a calm Dreamshift card with optional provider logo or monogram tile, title, subtext, badge and crisp custom radio ring. */
 @Composable
-internal fun Choice(on: Boolean, title: String, sub: String?, badge: String? = null, enabled: Boolean = true, onPick: () -> Unit) {
+internal fun Choice(
+    on: Boolean,
+    title: String,
+    sub: String?,
+    badge: String? = null,
+    monogram: String? = null,
+    tint: Color? = null,
+    logoKey: String? = null,
+    enabled: Boolean = true,
+    onPick: () -> Unit,
+) {
     val p = LocalPalette.current
     Surface(
-        shape = RoundedCornerShape(12.dp), color = p.surface,
-        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) p.ink else p.line),
+        shape = RoundedCornerShape(12.dp),
+        color = p.surface,
+        border = BorderStroke(if (on) 1.5.dp else 1.dp, if (on) p.ink else p.line),
         modifier = Modifier.fillMaxWidth().selectable(selected = on, enabled = enabled, role = Role.RadioButton, onClick = onPick),
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = on, onClick = null, enabled = enabled)
-            Column(Modifier.padding(start = 8.dp).weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, color = if (enabled) p.ink else p.inkFaint, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = if (sub.isNullOrEmpty()) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (logoKey != null) {
+                Box(
+                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(p.bubble),
+                    contentAlignment = Alignment.Center,
+                ) { dev.taskdesk.mobile.ui.ProviderLogo(logoKey, 20) }
+            } else if (monogram != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(tint ?: if (on) p.ink.copy(alpha = 0.08f) else p.bubble),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = monogram,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (tint != null) Color.White else p.ink,
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(title, color = if (enabled) p.ink else p.inkFaint, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                     badge?.let {
-                        Surface(shape = RoundedCornerShape(50), color = p.bubble) {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = p.ink, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        Surface(shape = CircleShape, color = if (on) p.ink else p.bubble) {
+                            Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (on) p.onInk else p.ink, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         }
                     }
                 }
-                if (!sub.isNullOrEmpty()) Text(sub, color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+                if (!sub.isNullOrEmpty()) Text(sub, color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = if (sub.isNullOrEmpty()) 0.dp else 1.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .border(1.5.dp, if (on) p.ink else p.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(p.ink))
+                }
             }
         }
     }

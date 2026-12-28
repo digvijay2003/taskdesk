@@ -1,8 +1,8 @@
-// One Settings for every Taskdesk app (web/settings.cases.json, `.claude/rules/settings-parity.md`): the groups, the
+// One Settings for every Dreamshift app (web/settings.cases.json, `.claude/rules/settings-parity.md`): the groups, the
 // sections in their order and their labels come from the shared spec; the web adds only what is its own at run time
 // (a state, a key, a section hidden on this kind of install). An app may hide an entry, never move or rename it.
 // settingstree.test.ts checks this list and SETTINGS_INDEX (web/settingssearch.ts) against the spec; the iPhone
-// (ios/Taskdesk/SettingsTree.swift) and Android (android/.../SettingsTree.kt) check theirs against the same file.
+// (ios/Dreamshift/SettingsTree.swift) and Android (android/.../SettingsTree.kt) check theirs against the same file.
 import spec from "./settings.cases.json" with { type: "json" };
 import type { SettingsId, SettingsSection } from "./Settings.tsx";
 
@@ -22,7 +22,7 @@ export type SettingsSpec = {
 };
 
 /** Settings › App › Help › Privacy policy, the same page on every app. */
-export const PRIVACY_URL = "https://taskdesk.dev/privacy.html";
+export const PRIVACY_URL = "https://dreamshift.dev/privacy.html";
 
 export const SETTINGS_SPEC = spec as SettingsSpec;
 

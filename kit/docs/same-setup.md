@@ -2,7 +2,7 @@
 
 # Same setup on every Mac
 
-The kit is part of Taskdesk, so everyone runs the same version of it: a change goes in through a pull request to Taskdesk, and once it is merged every Mac and the server pick it up with Taskdesk itself (Mac: `~/.taskdesk/app` follows the trunk within 5 minutes, `scripts/update-mac.sh`, which runs `taskdesk setup` again with that Mac's own choices; server: every deploy copies the kit to `/opt/taskdesk/kit`). The kit never pulls or updates itself; `taskdesk update`, `doctor` and `status` only say so.
+The kit is part of Dreamshift, so everyone runs the same version of it: a change goes in through a pull request to Dreamshift, and once it is merged every Mac and the server pick it up with Dreamshift itself (Mac: `~/.taskdesk/app` follows the trunk within 5 minutes, `scripts/update-mac.sh`, which runs `taskdesk setup` again with that Mac's own choices; server: every deploy copies the kit to `/opt/taskdesk/kit`). The kit never pulls or updates itself; `taskdesk update`, `doctor` and `status` only say so.
 
 ## Shared and personal
 
@@ -13,7 +13,7 @@ The kit is part of Taskdesk, so everyone runs the same version of it: a change g
 | Hooks (focus, awake), the watcher, the sync job, the status page code | Which profiles, and which options (`--focus`, `--awake`, `--usage`, `--coordinator`, `--strict` …) |
 | Recipes (pinned connector versions) | The coordinator's state folder (`--coordinator-dir`) and port |
 
-Each Mac's choices live in `~/.config/taskdesk/config.json`. Setup writes every flag you give it there and reads it back when a flag is missing, so a plain `taskdesk setup` repeats exactly this Mac's setup without asking. Taskdesk's update relies on that.
+Each Mac's choices live in `~/.config/taskdesk/config.json`. Setup writes every flag you give it there and reads it back when a flag is missing, so a plain `taskdesk setup` repeats exactly this Mac's setup without asking. Dreamshift's update relies on that.
 
 ## Where rules go
 

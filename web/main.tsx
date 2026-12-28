@@ -1,3 +1,4 @@
+import './desktopbridge.ts';
 import { localizeKeys } from './keys.ts';
 import { installKeymap } from './keymap.ts';
 import { guardComposing } from './typing.ts';
@@ -74,7 +75,7 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
     return (
       <div className="crashed" role="alert">
         <div className="crashed-box">
-          <b>{t('Taskdesk hit an error')}</b>
+          <b>{t('Dreamshift hit an error')}</b>
           <code>{error.message}</code>
           <Button onClick={() => location.reload()} data-tip={t('Load again · R')}>
             {t('Load again')}

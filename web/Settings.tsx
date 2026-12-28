@@ -1,24 +1,25 @@
 import { PHONE_QUERY, useMedia } from "./useMedia.ts";
-// Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Taskdesk on one screen, like the
+// Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Dreamshift on one screen, like the
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
-// (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
+// (accounts, connectors, Your Mac, places, iPhone pairing, Dreamshift Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
 import { ariaKeys, keyText, onlyModKey } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
-import { isMultiplayer, myId } from "./team.ts";
+import { firstChar, isMultiplayer, myId, personColor } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
+import { useCatalogPage } from "./catalogstore.ts";
 import { catalogEntries, findRow, hitWhere, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, Switch, Kbd, shortNote, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
+import { Badge, Button, InfoTip, StatusMark, Segmented, Switch, Kbd, shortNote, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 
@@ -151,7 +152,7 @@ function Who({ onOpen, sel }: { onOpen: () => void; sel: boolean }) {
         <Avatar person={me} size={22} />
       ) : (
         <span className="settings-me-pic" aria-hidden="true">
-          {name ? name.slice(0, 1).toUpperCase() : <I.user />}
+          {name ? firstChar(name).toUpperCase() : <I.user />}
         </span>
       )}
       <span className="settings-item-label">{tr("Profile settings")}</span>
@@ -169,6 +170,7 @@ export function Settings({
   jump,
   beside = false,
   onBeside,
+  serverHint,
   children,
 }: {
   sections: SettingsSection[];
@@ -185,6 +187,9 @@ export function Settings({
   beside?: boolean;
   /** Switch between beside the chat and full screen (⇧⌘,); missing where only one fits (no task open, a phone). */
   onBeside?: () => void;
+  /** Only while Dreamshift runs on this computer alone (no server, no other saved server): the banner on top of the list
+   *  that leads straight to adding one (the desktop app's server wizard, the browser's address dialog). */
+  serverHint?: { onAdd: () => void } | null;
   children: ReactNode;
 }) {
   const tr = useT();
@@ -245,7 +250,9 @@ export function Settings({
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<{ find: string; at: number } | null>(null);
-  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp)), [sections, ctx.server, ctx.mp, ctx.electron]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The catalog's services are found too ("linear"), read once the search has text (catalogstore.ts).
+  const services = useCatalogPage(!!q.trim()).entries;
+  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp, services)), [sections, ctx.server, ctx.mp, ctx.electron, services]); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useMemo(() => searchSettings(q, rows), [q, rows]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
@@ -301,8 +308,7 @@ export function Settings({
   useLayoutEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key === "Escape" && document.activeElement === searchRef.current && qRef.current) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         setQ("");
         return;
       }
@@ -462,6 +468,16 @@ export function Settings({
             </div>
           ) : (
           <>
+          {serverHint && (
+            <div className="settings-server-hint" role="region" aria-label={tr("Use Dreamshift with a server")}>
+              <Badge tone="now">{tr("Recommended")}</Badge>
+              <div className="settings-server-hint-title">{tr("We highly recommend using Dreamshift with a server")}</div>
+              <p>{tr("Your agents keep working when this computer sleeps or is off, and every device you own reaches them.")}</p>
+              <Button variant="primary" onClick={serverHint.onAdd}>
+                {tr("Set up a server")}
+              </Button>
+            </div>
+          )}
           <Who onOpen={() => pick("profile")} sel={marked === "profile"} />
           {groups.map((g) => (
             <div className="settings-group" key={g.name}>
@@ -571,11 +587,12 @@ export function SetAdvanced({ title = "Advanced", groups, open: openAtFirst, chi
 
 /** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
-export function SetSwitch({ label, on, onChange, keys, disabled, tip, status }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode }) {
+export function SetSwitch({ label, on, onChange, keys, disabled, tip, status, icon }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode; /** the icon the same thing has in a list (a chat row's mark), before the label */ icon?: ReactNode }) {
   const tr = useT();
   const id = useId();
   const name = (
     <>
+      {icon && <span className="set-ico" aria-hidden>{icon}</span>}
       <span id={`${id}l`}>{tr(label)}</span>
       {tip && <RowInfo tip={tip} label={tr(label)} />}
       {keys && <Kbd hint>{keys}</Kbd>}
@@ -695,25 +712,11 @@ export function LinkWhere() {
 }
 
 /** Browser notifications of this browser (the Mac app has none; the iPhone has its own switch). */
-export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void }) {
+/** `state`: the app's reading of the permission (App.tsx, again on focus); `onRead` reads it again. */
+export function BrowserNotify({ state, onRead }: { state: ReturnType<typeof canNotify>; onRead: () => void }) {
   const tr = useT();
-  const [state, setState] = useState(() => canNotify());
-  const ask = () =>
-    void Notification.requestPermission().then((p) => {
-      setState(canNotify());
-      onChange(p === "granted");
-    });
-  // The browser says nothing when the person changes it in the site settings: read it again on demand and on return.
-  const recheck = () => {
-    const now = canNotify();
-    setState(now);
-    if (now === "on") onChange(true);
-  };
-  useEffect(() => {
-    const on = () => setState(canNotify());
-    window.addEventListener("focus", on);
-    return () => window.removeEventListener("focus", on);
-  }, []);
+  const ask = () => void Notification.requestPermission().then(onRead);
+  const recheck = onRead;
   return (
     <SetRow label={tr("This browser")} tip={tr("A system notification when a chat needs you and this tab is in the background")}>
       {state === "on" ? (
@@ -738,7 +741,7 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
   );
 }
 
-/** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
+/** Web Push of this browser (web/webpush.ts): notifications also with no Dreamshift tab open. Shown once the browser's
  *  notifications are on. */
 export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
   const tr = useT();
@@ -778,7 +781,7 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
       .then(() => setEndpoint(null))
       .catch(fail);
   return (
-    <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
+    <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Dreamshift tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
       {note?.warn && (
         <InfoTip warn side="end" label={tr("With no tab open")}>
           {note.text}
@@ -809,6 +812,16 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
 /** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
  *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
  *  browser has its own. Shown only while this browser has a subscription. */
+/** Each kind of notification with the mark its chats carry in the list (rowstatus.ts RowMark): the same in the phone apps. */
+const KIND_MARK: Record<string, ReactNode> = {
+  question: <StatusMark state="question" />,
+  approval: <StatusMark state="passkey" />,
+  done: <StatusMark state="done" />,
+  problem: <StatusMark state="error" />,
+  reminder: <StatusMark state="later" />,
+  todo: <StatusMark state="todo" />,
+  account: <I.plug />,
+};
 export function WebPushKinds({ endpoint }: { endpoint: string }) {
   const tr = useT();
   const [off, setOff] = useState<string[] | null>(null);
@@ -840,7 +853,7 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
   return (
     <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
       {NOTIFY_KINDS.map((k) => (
-        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
       ))}
     </SetGroup>
   );
@@ -863,14 +876,14 @@ export async function squarePicture(file: File, size = 256): Promise<string> {
 }
 
 /** The line under "Profile picture": where the picture shown comes from (the phones show the same, `pictureSource` in
- *  ios/Taskdesk/SettingsRows.swift and android/…/ui/SettingsRows.kt). */
+ *  ios/Dreamshift/SettingsRows.swift and android/…/ui/SettingsRows.kt). */
 function pictureSource(pic: ProfilePicture, tr: ReturnType<typeof useT>): string {
   return pic.mode === "upload" ? tr("Your own picture") : tr("Your initial");
 }
 
 /** Shared server: the person's profile picture (server/avatars.ts): one of their own, or the initial. Everyone sees it
  *  next to the person's chats and messages. */
-export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void }) {
+export function ProfilePictureField({ onSaved, name }: { onSaved: (m: string) => void; name?: string }) {
   const tr = useT();
   const [pic, setPic] = useState<ProfilePicture | null>(null);
   const [busy, setBusy] = useState(false);
@@ -897,10 +910,11 @@ export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void 
       onSaved((e as Error).message || tr("Not a picture"));
     }
   };
+  const initialColor = { background: personColor(name ?? null) }; // the person's own colour is data, not a design value
   return (
     <SetRow label={tr("Profile picture")} status={pic ? pictureSource(pic, tr) : undefined} tip={tr("Everyone on this server sees it next to your chats and messages. Without a picture they see your initial.")}>
       <span className="pp-now">
-        <Avatar person={myId()} size={28} />
+        {myId() ? <Avatar person={myId()} size={28} /> : <span className={`avatar pp-me ${pic?.url ? "pic" : ""}`} style={pic?.url ? undefined : initialColor} aria-hidden>{pic?.url ? <img src={pic.url} alt="" width={28} height={28} /> : (firstChar(name) || "?").toUpperCase()}</span>}
       </span>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       <Button size="sm" variant="outline" disabled={busy || !pic} onClick={() => fileRef.current?.click()} tip={tr("Choose a picture from this device")}>

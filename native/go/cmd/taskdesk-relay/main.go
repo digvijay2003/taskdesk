@@ -1,4 +1,4 @@
-// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Taskdesk service restarts.
+// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Dreamshift service restarts.
 // The same program as deploy/taskdesk-relay.mjs (its header is the spec of the protocol), in Go: two Node processes
 // per working session were about 100 MB, this one is a few MB. Both speak the same frames, so a Node relay serves a
 // Go attach and the other way round (a deploy changes the attach while older sessions keep their relay).
@@ -41,13 +41,14 @@ func keep() int64 {
 // client is one attached socket. Writes go through a queue drained by its own goroutine, so a slow reader never
 // stops the relay from reading the child (the Node relay buffers the same way).
 type client struct {
-	conn  *net.UnixConn
-	mu    sync.Mutex
-	cond  *sync.Cond
-	queue [][]byte
-	end   bool // after the queue: half-close and stop
-	gone  bool
-	ended chan struct{}
+	conn     *net.UnixConn
+	mu       sync.Mutex
+	cond     *sync.Cond
+	queue    [][]byte
+	end      bool // after the queue: half-close and stop
+	gone     bool
+	finished bool
+	ended    chan struct{}
 }
 
 func newClient(c *net.UnixConn) *client {
@@ -67,20 +68,28 @@ func (c *client) send(b []byte) {
 }
 
 // finish sends b, then half-closes; ended is closed once it is out (or the socket failed).
-func (c *client) finish(b []byte) {
+func (c *client) finish(b []byte) bool {
 	c.mu.Lock()
-	if !c.gone && !c.end {
-		c.queue = append(c.queue, b)
+	defer c.mu.Unlock()
+	if c.gone || c.end {
+		return false
 	}
+	c.queue = append(c.queue, b)
 	c.end = true
 	c.cond.Signal()
-	c.mu.Unlock()
+	return true
 }
 
 func (c *client) isGone() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.gone
+}
+
+func (c *client) isFinished() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.finished
 }
 
 func (c *client) destroy() {
@@ -107,7 +116,14 @@ func (c *client) pump() {
 		end := c.end && len(q) == 0
 		c.mu.Unlock()
 		if end {
-			c.conn.CloseWrite()
+			err := c.conn.CloseWrite()
+			c.mu.Lock()
+			if err != nil {
+				c.gone = true
+			} else if !c.gone {
+				c.finished = true
+			}
+			c.mu.Unlock()
 			return
 		}
 		for _, b := range q {
@@ -124,12 +140,21 @@ func (c *client) pump() {
 // stderrWait bounds how long the exit waits for the rest of stderr: a process the child left behind may keep it open.
 const stderrWait = time.Second
 
+// stderrKeep bounds the stderr that waits for the next client.
+const stderrKeep = 64 * 1024
+
+func errFrame(b []byte) []byte {
+	enc, _ := json.Marshal(string(b))
+	return append(append([]byte("\x00e "), enc...), '\n')
+}
+
 var attachLine = regexp.MustCompile(`^\x00a (\d+)$`)
 
 func serve(sockPath string, argv []string) {
 	var mu sync.Mutex
 	spool := NewSpool(keep())
 	var cl *client
+	var missed []byte // stderr while no client is attached: often why the child failed right at its start
 	exitCode := -1
 	stdoutDone := false
 	detachedAt := time.Now()
@@ -138,9 +163,12 @@ func serve(sockPath string, argv []string) {
 	lingerMs := envMs("RELAY_LINGER_MS", 10*60_000)
 	detachedMs := envMs("RELAY_DETACHED_MS", 30*60_000)
 
+	var exitOnce sync.Once
 	done := func() {
-		os.Remove(sockPath)
-		os.Exit(0)
+		exitOnce.Do(func() {
+			os.Remove(sockPath)
+			os.Exit(0)
+		})
 	}
 	// finish: with mu held. The end goes to the client once the child exited and its stdout is read.
 	var finish func()
@@ -153,13 +181,36 @@ func serve(sockPath string, argv []string) {
 			detachedAt = time.Now()
 		}
 		if cl != nil {
+			if lingerTimer != nil {
+				lingerTimer.Stop()
+				lingerTimer = nil
+			}
 			c := cl
-			c.finish([]byte(fmt.Sprintf("\x00x %d\n", exitCode)))
-			go func() {
-				<-c.ended
-				done()
-			}()
-			return
+			if !c.finish([]byte(fmt.Sprintf("\x00x %d\n", exitCode))) {
+				if c.isGone() {
+					cl = nil
+					detachedAt = time.Now()
+				} else {
+					return
+				}
+			} else {
+				go func() {
+					<-c.ended
+					mu.Lock()
+					if c.isFinished() && (cl == c || cl == nil) {
+						mu.Unlock()
+						done()
+						return
+					}
+					if cl == c {
+						cl = nil
+						detachedAt = time.Now()
+					}
+					finish()
+					mu.Unlock()
+				}()
+				return
+			}
 		}
 		// An explicit unit stop (including Send now) has no future client. A normal
 		// service restart only detaches, so it still gets the full replay window.
@@ -168,7 +219,15 @@ func serve(sockPath string, argv []string) {
 			return
 		}
 		if lingerTimer == nil {
-			lingerTimer = time.AfterFunc(lingerMs, done)
+			lingerTimer = time.AfterFunc(lingerMs, func() {
+				mu.Lock()
+				if lingerTimer == nil || cl != nil {
+					mu.Unlock()
+					return
+				}
+				mu.Unlock()
+				done()
+			})
 		}
 	}
 
@@ -256,12 +315,12 @@ func serve(sockPath string, argv []string) {
 			for {
 				n, err := stderr.Read(buf)
 				if n > 0 {
-					var s []byte
-					enc, _ := json.Marshal(string(buf[:n]))
-					s = append(append([]byte("\x00e "), enc...), '\n')
 					mu.Lock()
-					if cl != nil {
-						cl.send(s)
+					if cl != nil && !cl.isGone() {
+						cl.send(errFrame(buf[:n]))
+					} else {
+						missed = append(missed, buf[:n]...)
+						missed = missed[max(0, len(missed)-stderrKeep):]
 					}
 					mu.Unlock()
 				}
@@ -323,9 +382,9 @@ func serve(sockPath string, argv []string) {
 	}()
 
 	os.Remove(sockPath)
-	old := syscall.Umask(0o177) // the socket is made 0600 from the start
+	restoreUmask := privateUmask() // the socket is made 0600 from the start
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
-	syscall.Umask(old)
+	restoreUmask()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "taskdesk-relay: %v\n", err)
 		os.Exit(1)
@@ -342,11 +401,11 @@ func serve(sockPath string, argv []string) {
 			time.Sleep(50 * time.Millisecond) // a lasting error (EMFILE) must not spin
 			continue
 		}
-		go handle(conn, &mu, spool, &cl, &exitCode, &stdoutDone, &detachedAt, finish, writeStdin, closeStdin)
+		go handle(conn, &mu, spool, &cl, &missed, &exitCode, &stdoutDone, &detachedAt, finish, writeStdin, closeStdin)
 	}
 }
 
-func handle(conn *net.UnixConn, mu *sync.Mutex, spool *Spool, cl **client, exitCode *int, stdoutDone *bool, detachedAt *time.Time, finish func(), writeStdin func([]byte), closeStdin func()) {
+func handle(conn *net.UnixConn, mu *sync.Mutex, spool *Spool, cl **client, missed *[]byte, exitCode *int, stdoutDone *bool, detachedAt *time.Time, finish func(), writeStdin func([]byte), closeStdin func()) {
 	r := bufio.NewReaderSize(conn, 4096)
 	// The attach line: "\0a <from>\n" within 100 bytes.
 	var head []byte
@@ -389,6 +448,10 @@ func handle(conn *net.UnixConn, mu *sync.Mutex, spool *Spool, cl **client, exitC
 	*cl = me
 	for _, l := range lines {
 		me.send(l.buf)
+	}
+	if len(*missed) > 0 {
+		me.send(errFrame(*missed))
+		*missed = nil
 	}
 	cmds := NewCommands(func(d []byte) {
 		mu.Lock()
@@ -444,6 +507,9 @@ func handle(conn *net.UnixConn, mu *sync.Mutex, spool *Spool, cl **client, exitC
 	if *cl == me {
 		*cl = nil
 		*detachedAt = time.Now()
+		if !me.isFinished() {
+			finish()
+		}
 	}
 	mu.Unlock()
 	conn.Close()

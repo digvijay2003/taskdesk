@@ -74,8 +74,8 @@ Check: captions match what is on screen, the ring is on the right element, nothi
 
 ## 4. Hand it over
 
-In Taskdesk: pass the video path in `media` of `report_done` / `ask_user` (absolute path under `~/ui-walkthroughs`); it plays inline in the chat card. Add one line on what it shows. Outside Taskdesk: the path as a `file://` link (Taskdesk also plays `file://` links to `.mp4`/`.png` inline). Also mention it in the PR description ("Walkthrough video: local, ask the author"); do not commit videos to the repo.
+In Dreamshift: pass the video path in `media` of `report_done` / `ask_user` (absolute path under `~/ui-walkthroughs`); it plays inline in the chat card. Add one line on what it shows. Outside Dreamshift: the path as a `file://` link (Dreamshift also plays `file://` links to `.mp4`/`.png` inline). Also mention it in the PR description ("Walkthrough video: local, ask the author"); do not commit videos to the repo.
 
 Cleanup: the tool closes its browser itself. Old folders in `~/ui-walkthroughs` can be deleted after the PR is merged.
 
-Setup on a new machine: Taskdesk's `scripts/install.sh` links this skill to `~/.claude/skills/ui-walkthrough` and installs it (by hand: `npm install && npx playwright install chromium` in this folder; needs `ffmpeg`).
+Setup on a new machine: Dreamshift's `scripts/install.sh` links this skill to `~/.claude/skills/ui-walkthrough` and installs it (by hand: `npm install && npx playwright install chromium` in this folder; needs `ffmpeg`).

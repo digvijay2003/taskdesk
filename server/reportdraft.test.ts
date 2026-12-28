@@ -38,7 +38,7 @@ test('offer with text: a card with the exact, masked text and Send; it replaces 
   assert.doesNotMatch(card.context ?? '', /alice@example\.com/, 'masked as it will be posted');
   assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-email', 'report-no']);
   assert.deepEqual(card.options.map((o) => o.label), ['Report it (via GitHub)', 'Report it (via Email)', 'Not now']);
-  assert.match(card.context ?? '', /support@taskdesk\.dev/);
+  assert.match(card.context ?? '', /support@dreamshift\.dev/);
   const older = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.question === 'Older question?')!;
   assert.ok(older.closed, 'one open card at a time');
   assert.equal(store.getTask(t.id)?.pending, 'ask');
@@ -120,7 +120,7 @@ test('sending off (TASKDESK_REPORT_URL=off): the cards offer GitHub only', async
 });
 
 test('the posting task gets exactly the approved text, and no second card', () => {
-  const p = githubReportPrompt({ n: 'Alice', repo: 'taskdeskdev/taskdesk', kind: 'idea', note: 'Also on the phone', report: '{}', approved: { title: 'Sort by due date', body: 'Problem: long lists.' } });
+  const p = githubReportPrompt({ n: 'Alice', repo: 'dreamshiftdev/dreamshift', kind: 'idea', note: 'Also on the phone', report: '{}', approved: { title: 'Sort by due date', body: 'Problem: long lists.' } });
   assert.match(p, /exactly this title and text/);
   assert.match(p, /Title: Sort by due date/);
   assert.match(p, /Problem: long lists\./);
@@ -137,12 +137,21 @@ test('review follow-ups: another task\'s agent, a second Send, a closed card', a
   const foreign = await callApi(agentOf(other.id), 'POST', '/api/bug-reports/offer', { task: t.id, kind: 'bug', title: 'T', text: 'B' });
   assert.equal(foreign.status, 403, 'another task\'s agent puts no card into this task');
   assert.equal(draftCard(t.id), undefined);
+  const summary = await callApi(agentOf(other.id), 'POST', '/api/bug-reports/offer', { task: t.id, summary: 'The login page loops.' });
+  assert.equal(summary.status, 403, 'nor an offer card with a summary');
   await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', kind: 'bug', title: 'T', text: 'B' });
   const card = draftCard(t.id)!;
   store.patchEvent(t.id, card.id, { answered: true, closed: 'Replaced by a newer card.' });
   const late = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-send', askId: card.id });
   assert.equal(late.status, 409, 'a closed card posts nothing and sends nothing to the agent');
   assert.equal(br.getStored(card.report!)?.status, 'offered');
+});
+
+test('an orchestrator summary is cut at 500 characters without half an emoji', async () => {
+  const t = store.createTask({ prompt: 'w', cwd: dir, model: 'opus' });
+  await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', summary: `${'s'.repeat(499)}\u{1F600}tail` });
+  const card = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'bug')!;
+  assert.equal(br.getStored(card.proposal?.kind === 'bug' ? card.proposal.report : '')?.report.summary, 's'.repeat(499));
 });
 
 test('an offered report goes to GitHub once: the report dialog twice at once, a retry, then the card', async () => {
@@ -158,4 +167,26 @@ test('an offered report goes to GitHub once: the report dialog twice at once, a 
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/bug-reports/github', { offer, task: t.id })).status, 409);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'bug-github', askId: card.id })).status, 409);
   assert.equal(posting(), 1, 'one task posts it');
+});
+
+test('an offered report goes to GitHub as its sheet shows it: the state of the error, masked, without what is switched off', async () => {
+  const t = store.createTask({ prompt: 'w', cwd: dir, model: 'opus' });
+  const step = (name: string) => store.addEvent(t.id, { kind: 'tool', name, summary: 'x', input: '' });
+  const offer = async (summary: string) => {
+    await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', summary });
+    const card = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'bug' && !e.answered)!;
+    return { askId: card.id, offer: card.proposal?.kind === 'bug' ? card.proposal.report : '' };
+  };
+  const promptOf = (r: { body: unknown }) => store.getTask(((b) => b.task ?? b.newTaskId)(r.body as { task: string; newTaskId: string }))!.prompt;
+  const sheet = { task: t.id, text: 'It failed again, mail alice@example.com', contact: 'bob@example.com' };
+  step('WebFetch');
+  const first = await offer('The page stays empty.');
+  step('Later');
+  const all = promptOf(await callApi(LOCAL_CTX, 'POST', '/api/bug-reports/github', { ...sheet, offer: first.offer }));
+  assert.match(all, /tool WebFetch/);
+  assert.doesNotMatch(all, /tool Later/, 'the steps up to the error');
+  const less = promptOf(await callApi(LOCAL_CTX, 'POST', '/api/bug-reports/github', { ...sheet, offer: (await offer('The list stays empty.')).offer, include: { steps: false, system: false } }));
+  assert.doesNotMatch(less, /tool WebFetch|claude_code/, 'switched off');
+  const byCard = promptOf(await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'bug-github', askId: (await offer('The menu stays empty.')).askId, note: sheet.text }));
+  for (const p of [all, less, byCard]) assert.doesNotMatch(p, /@example\.com/);
 });

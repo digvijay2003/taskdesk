@@ -67,34 +67,3 @@ fun QuestionThread(qa: List<CardQuestion>?, option: Int?, modifier: Modifier = M
         }
     }
 }
-
-/** The field to ask a question on an option or a card. `emptyOk`: an empty Send asks for the default explanation. */
-@Composable
-fun AskField(onSend: (String) -> Unit, onClose: () -> Unit, placeholder: String? = null, emptyOk: Boolean = true, key: String = "") {
-    var text by rememberSaveable(key) { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    fun send() {
-        if (text.isBlank() && !emptyOk) return
-        onSend(text.trim())
-        text = ""
-        onClose()
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text(placeholder ?: tr("Your question on this option. Empty asks for an explanation")) },
-            maxLines = 5,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-            TextButton(onClick = onClose) { Text(tr("Cancel")) }
-            TextButton(onClick = { send() }, enabled = emptyOk || text.isNotBlank()) {
-                Text(if (text.isBlank() && emptyOk) tr("Explain") else tr("Ask"), fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}

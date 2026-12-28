@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Taskdesk hosted pilot: create, watch and remove one customer's private server (docs/hosted.md is the guide).
+// Dreamshift hosted pilot: create, watch and remove one customer's private server (docs/hosted.md is the guide).
 //
 //   node hosted/provision.mjs create <customer> [--plan cloud|team] [--provider contabo|hetzner] [--reuse <id>]
 //                                   [--owner-name "Ada"] [--channel stable] [--ssh-key ~/.ssh/id.pub]
@@ -222,7 +222,7 @@ async function watch(slug, o = {}) {
     if (v.phase === 'ready') {
       writeRecord({ ...readRecord(slug), ip: v.server.ip || ip, meshHost: v.server.meshHost, readyAt: readRecord(slug).readyAt || new Date().toISOString() });
       say(`\nReady. Send the customer this invite link (works once, for one device, until ${new Date(v.join.until).toISOString()}):\n\n${v.join.code}\n`);
-      say('They paste it on the Taskdesk desktop app’s start page (or File › Server › Add Server…), or scan it as a QR code in the phone app.');
+      say('They paste it on the Dreamshift desktop app’s start page (or File › Server › Add Server…), or scan it as a QR code in the phone app.');
       if (o.once !== false) return v.join.code;
     }
     if (tracker.ended) {

@@ -8,7 +8,7 @@ import { getEvents, listTasks, patchEvent, type ChatEvent, type Task } from './s
 import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
-import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, updateGroup as updateIssueGroup, updateIssue, type Group, type Issue } from './issues.ts';
+import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, text, updateGroup as updateIssueGroup, updateIssue, type Group, type Issue } from './issues.ts';
 
 // The to-dos are issues now (server/issues.ts): "my to-dos" are the issues a person does themselves. These calls keep
 // the to-do API (/api/todos, the phone apps, the agents' `api` calls) as it was.
@@ -62,18 +62,18 @@ export function removeGroup(person: string | null, id: string) {
   }
 }
 
-/** A group's id from its id or name (the card to-dos' group field). */
-function cardGroup(person: string | null, v: unknown): { id: string | null } | { error: string } {
+/** A group's id from its id or name (the card to-dos' group field). `names`: an unknown one's error lists the person's
+ *  groups (their own agent); off when someone else may be asking (a teammate's edit), whose groups those are not. */
+function cardGroup(person: string | null, v: unknown, names: boolean): { id: string | null } | { error: string } {
   if (v === null || v === '') return { id: null };
   const groups = listIssues(person).groups;
   const g = groups.find((x) => x.id === v) ?? groups.find((x) => x.name.toLowerCase() === String(v).trim().toLowerCase());
-  return g ? { id: g.id } : { error: `No group "${String(v)}". Groups: ${groups.map((x) => x.name).join(', ') || 'none yet'}.` };
+  if (g) return { id: g.id };
+  return { error: names ? `No group "${String(v)}". Groups: ${groups.map((x) => x.name).join(', ') || 'none yet'}.` : `No group "${String(v)}".` };
 }
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r/g, '').trim().slice(0, max) : '');
-
 /** The fields a card to-do can get (text, group, due, remind). */
-function fieldsOf(person: string | null, body: Record<string, unknown>): { error?: string; set: { text?: string; group?: string | null; due?: string | null; remind?: number[] } } {
+function fieldsOf(person: string | null, body: Record<string, unknown>, names: boolean): { error?: string; set: { text?: string; group?: string | null; due?: string | null; remind?: number[] } } {
   const set: { text?: string; group?: string | null; due?: string | null; remind?: number[] } = {};
   if ('text' in body) {
     const t = text(body.text, 500);
@@ -81,7 +81,7 @@ function fieldsOf(person: string | null, body: Record<string, unknown>): { error
     set.text = t;
   }
   if ('group' in body) {
-    const g = cardGroup(person, body.group);
+    const g = cardGroup(person, body.group, names);
     if ('error' in g) return { error: g.error, set };
     set.group = g.id;
   }
@@ -102,8 +102,8 @@ const doneCard = (taskId: string): Done | undefined => getEvents(taskId).findLas
 const tasksOf = (person: string | null): Task[] => listTasks().filter((t) => person === null || t.owner === person);
 
 /** The fields of a done card's to-do that the editors change (due, remind, group, text); used by the `todo` action. */
-export function cardTodoFields(person: string | null, current: { due?: string | null; remind?: number[]; fired?: string[] }, body: Record<string, unknown>): Record<string, unknown> {
-  const { error, set } = fieldsOf(person, body);
+export function cardTodoFields(person: string | null, current: { due?: string | null; remind?: number[]; fired?: string[] }, body: Record<string, unknown>, o: { names?: boolean } = {}): Record<string, unknown> {
+  const { error, set } = fieldsOf(person, body, o.names ?? true);
   if (error) throw new Error(error);
   const out: Record<string, unknown> = {};
   for (const k of ['text', 'group', 'due', 'remind'] as const) if (k in set) out[k] = set[k] ?? undefined;

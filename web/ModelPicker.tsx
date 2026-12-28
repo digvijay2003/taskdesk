@@ -1,4 +1,4 @@
-// The model picker, built like T3 Code's (MIT; spec in docs) in Taskdesk's look: a bar of provider icons on top with ♥ Favorites, search over every
+// The model picker, built like T3 Code's (MIT; spec in docs) in Dreamshift's look: a bar of provider icons on top with ♥ Favorites, search over every
 // model, ⌘1–⌘9, "Show more", and, docked under the reply box or in New task, the Reasoning column for the picked model
 // and a bottom bar with Speed and Ultracode). One picker for every place that picks a model: the reply box's trigger
 // (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service
@@ -111,6 +111,7 @@ export function ModelPicker({
   focusEffort,
   autoMode,
   onAutoMode,
+  loading,
 }: {
   models: Model[];
   providers: ProviderStatus[];
@@ -136,9 +137,14 @@ export function ModelPicker({
    *  column shows Economy, Balanced and Quality while Automatic is picked. */
   autoMode?: RouteMode;
   onAutoMode?: (m: RouteMode, was: RouteMode) => void;
+  /** Models or providers still coming in (a page that loads them itself, like Settings › AI providers): the list
+   *  shows shimmer rows under the ones it has, so it never looks complete while more will appear. Default: until
+   *  the shared model list has loaded. */
+  loading?: boolean;
 }) {
   const tr = useT();
   const { loaded: modelsLoaded } = useModels();
+  const busy = loading ?? !modelsLoaded;
   const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
   // A task on one of an agent's accounts (`codex-3`) picks within its agent (provideraccount.ts); picking the agent keeps the account.
   const agentId = isAutoPick(given) ? given.provider : agentIdOf(given.provider, providers);
@@ -204,7 +210,7 @@ export function ModelPicker({
   // ⌘1–⌘9 and ⌘⇧↑/↓ win over the app while the picker is open (capture phase, like T3).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!mod(e) || e.altKey || e.isComposing) return;
+      if (!mod(e) || e.altKey) return;
       if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
         const r = pickable[Number(e.code.slice(5)) - 1];
         if (!r) return;
@@ -276,7 +282,6 @@ export function ModelPicker({
               value={q}
               onChange={setQ}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
                 else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
                 else if (e.key === 'Enter') {
@@ -298,8 +303,8 @@ export function ModelPicker({
               }}
             />
           <div className="mp-list" ref={list} role="listbox">
-            {rows.length === 0 && !modelsLoaded && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
-            {rows.length === 0 && modelsLoaded && (q.trim()
+            {rows.length === 0 && busy && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
+            {rows.length === 0 && !busy && (q.trim()
               ? <SearchEmpty query={q} things={tr('models')} onClear={() => setQ('')} />
               : <div className="mp-empty">{tab === FAV ? tr('No favorites yet') : tr('No models found')}</div>)}
             {rows.map((r, i) => {
@@ -333,6 +338,8 @@ export function ModelPicker({
                 </div>
               );
             })}
+            {/* More still coming in: shimmer under the rows we have, never a list that looks finished. */}
+            {rows.length > 0 && busy && <ModelPickerSkeleton rows={2} label={tr('Loading…')} />}
           </div>
           {notReady && !q && (
             <div className="mp-notice">
@@ -445,10 +452,11 @@ function Footer({ options, traits, onSet }: { options: OptionDescriptor[]; trait
   );
 }
 
-/** The button under the reply box: "<logo> Opus 5.5  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
+/** The button under the reply box: "<logo> Opus 5.6  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
  *  the Reasoning column). A pick changes this task from the next message. */
 export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'start' | 'end' }) {
   const tr = useT();
+  const failed = (e: unknown) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: tr('Could not change the model: {error}', { error: (e as Error).message }) }));
   const { models, providers, taskLabel, providerKind } = useModels();
   const [open, setOpen] = useState<false | 'models' | 'effort'>(false);
   // The popup opens above the whole reply box (its frame) at its edge, like T3's composer picker; elsewhere above the
@@ -525,14 +533,14 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               current={current}
               traits={task.traits}
               autoMode={task.route?.mode}
-              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
+              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(failed)}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
-                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
+                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(failed);
                 if (isAutoPick(p)) return;
-                if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
+                if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(failed);
               }}
-              onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {})}
+              onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(failed)}
             />
         </PopoverContent>
       </Popover>

@@ -14,7 +14,7 @@ const buildAt = (...args) => {
 }
 const manifestOf = (file) => JSON.parse(execFileSync('unzip', ['-p', file, 'manifest.json'], { encoding: 'utf8' }))
 
-test('one version: the package carries Taskdesk\'s version (package.json by default), the store number comes from it', () => {
+test('one version: the package carries Dreamshift\'s version (package.json by default), the store number comes from it', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   const file = buildAt()
   assert.ok(file.endsWith(`chrome-extension-${pkg}.zip`))
@@ -32,6 +32,6 @@ test('the same files and version give the same bytes; the beta item\'s package h
   assert.ok(!readFileSync(buildAt('--taskdesk-version', '0.5.0')).equals(readFileSync(buildAt('--taskdesk-version', '0.6.0'))))
   const file = buildAt('--taskdesk-version', '0.5.1-beta.1', '--channel', 'beta')
   assert.ok(file.endsWith('chrome-extension-beta-0.5.1-beta.1.zip'))
-  assert.equal(manifestOf(file).name, 'Taskdesk Beta')
+  assert.equal(manifestOf(file).name, 'Dreamshift Beta')
   assert.throws(() => buildAt('--channel', 'edge'))
 })

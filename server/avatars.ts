@@ -2,7 +2,7 @@
 //   - "upload": a picture the person chose in Settings › Profile (the app makes it small first).
 //   - none: the apps draw the initial in the person's colour (the default).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (a version per person for the apps' cache).
-// Single-user Taskdesk never uses this. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
+// Alone, the one person's picture is kept as OWNER_AVATAR. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
 // longer shows.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -12,6 +12,8 @@ import { DATA_DIR } from './store.ts';
 export const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
 const INDEX = path.join(AVATAR_DIR, 'index.json');
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** The id of the one person when Dreamshift runs alone (no people list): the picture of Settings › Profile. */
+export const OWNER_AVATAR = 'owner';
 /** The largest picture kept (an upload is made 256 px by the app). */
 export const MAX_BYTES = 1024 * 1024;
 /** Where the apps load a picture: outside /api/, since an <img> cannot send the x-taskdesk header (index.ts). */

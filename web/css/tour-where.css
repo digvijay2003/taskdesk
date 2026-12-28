@@ -2,7 +2,7 @@
    the install live; the three short cards after a server's setup (web/Onboarding.tsx). */
 .tour-card.tw-wide { width: min(820px, 100%); }
 
-/* Self-hosted and Taskdesk Cloud side by side; one under the other on a narrow window. */
+/* Self-hosted and Dreamshift Cloud side by side; one under the other on a narrow window. */
 .tw-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px 0 4px; }
 @media (max-width: 640px) { .tw-cards { grid-template-columns: 1fr; } }
 .tw-cards .tour-use { padding: 20px 20px 22px; gap: 8px; }
@@ -31,10 +31,10 @@
 .tw-flash { color: var(--add); }
 .tw-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
 .tw-agent b { color: var(--ink); }
-/* The provider list's two groups: the ones Taskdesk creates with an API key ("Automatic"), then the ones with steps. */
+/* The provider list's two groups: the ones Dreamshift creates with an API key ("Automatic"), then the ones with steps. */
 .tw-prov-group { margin: 6px 0 0; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
 .tw-prov-group:first-child { margin-top: 0; }
-/* One quiet line under the providers: the prompt for a coding agent (a server the person has, or any provider). */
+/* One quiet line under the providers: the prompt for an AI agent (a server the person has, or any provider). */
 .tw-agent-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tw-agent-line svg { width: 16px; height: 16px; color: var(--ink-faint); }
 /* Provider logos (web/providerlogos.tsx): white marks on the brand's color, in the list and the chosen one's head. */
@@ -67,10 +67,6 @@
 .tw-port.fail::before { background: var(--danger); }
 .tw-port.checking::before { background: var(--action); }
 .tw-quiet { color: var(--ink); }
-
-/* "Only on this computer?" */
-.tw-warn h2 { margin: 0; font-size: var(--fs-lg); }
-.tw-warn-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--ink); line-height: 1.45; }
 
 /* The three short cards. */
 .tw-intro { display: flex; flex-direction: column; gap: 12px; animation: tour-step 220ms ease-out; }

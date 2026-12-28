@@ -50,7 +50,7 @@ test('a replaced key starts a new server; the same key, or one that cannot be re
     const second = await pid()
     assert.notEqual(second, first, 'a replaced key')
     keys({})
-    assert.equal(await pid(), second, 'Taskdesk does not answer: the running server goes on')
+    assert.equal(await pid(), second, 'Dreamshift does not answer: the running server goes on')
   } finally {
     await g.close()
   }
@@ -74,7 +74,7 @@ test('a replaced key only in the vault starts a new server after the cache time;
     assert.notEqual(second, first, 'a replaced vault key after the cache time')
     up = false
     mock.timers.tick(31_000)
-    assert.equal(await pid(), second, 'Taskdesk does not answer: the running server goes on')
+    assert.equal(await pid(), second, 'Dreamshift does not answer: the running server goes on')
   } finally {
     mock.timers.reset()
     sec._setCall(null)

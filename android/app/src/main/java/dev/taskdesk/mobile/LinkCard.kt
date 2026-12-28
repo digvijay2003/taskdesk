@@ -22,7 +22,7 @@ data class LinkCard(val kind: Kind, val title: Words, val sub: Words, /** what O
     companion object {
         /** The longest title a card shows. */
         const val TITLE_MAX = 120
-        private val WEB = Regex("^(https?)://([^/?#@]*@)?([^/?#:]+)(:\\d+)?([/?#].*)?$", RegexOption.IGNORE_CASE)
+        private val WEB = Regex("^(https?)://([^/?#@]*@)?(\\[[0-9a-f:.]+\\]|[^/?#:]+)(:\\d+)?([/?#].*)?$", RegexOption.IGNORE_CASE)
         private fun bad(s: String) = s.any { it.code < 0x20 || it.code == 0x7F || it.isWhitespace() }
         private fun clean(s: String?) = s.orEmpty().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
         private fun cut(s: String): String {
@@ -52,7 +52,7 @@ data class LinkCard(val kind: Kind, val title: Words, val sub: Words, /** what O
                 "widget" -> {
                     val t = cut(clean(title))
                     val s = url.orEmpty().trim()
-                    val open = if (s.startsWith("/preview/") && !bad(s)) s else web(s)?.first
+                    val open = if ((s.startsWith("/local-browser/") || s.startsWith("/preview/")) && !bad(s)) s else web(s)?.first
                     LinkCard(Kind.WIDGET, if (t.isEmpty()) Words.Key("Visual") else Words.Text(t), Words.Key("Visual made by the agent"), open)
                 }
                 else -> null

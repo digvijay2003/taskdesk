@@ -5,11 +5,12 @@
 //     (ws://127.0.0.1:<random port>/devtools/browser/<token>; Host checked, no Origin allowed) and a 0600 Unix socket;
 //   - the live view in the web UI (WebSocket /browser/<profile> on the service's own port, behind the Host/Origin checks
 //     and a one-time ticket from the API), where the person clicks, types, pastes keys and signs in;
-//   - "Send login to server": cookies and local storage of one site from the Mac's Taskdesk Chrome profile.
-// Optional: the Mac's Taskdesk Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
+//   - "Send login to server": cookies and local storage of one site from the Mac's Dreamshift Chrome profile.
+// Optional: the Mac's Dreamshift Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
+import { clip as clipText } from '../web/imagerefs.ts';
 import { MacTunnelGuard, macAgentFilter } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
@@ -24,13 +25,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
-import type { Ctx } from './ctx.ts';
+import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { numberLike } from '../web/omnibox.ts';
-import { keepTabs, maxTabs, openerTask, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
+import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
@@ -50,9 +51,10 @@ import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
 import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
 import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { homeData } from './datahome.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Chrome
@@ -96,6 +98,23 @@ export function chromeMajor(bin: string): number | null {
     return null;
   }
 }
+
+/** A GPU render node (/dev/dri/renderD*): without one Chrome has no hardware WebGL. */
+export function hasGpu(dir = '/dev/dri'): boolean {
+  try {
+    return fs.readdirSync(dir).some((f) => f.startsWith('renderD'));
+  } catch {
+    return false;
+  }
+}
+
+/** WebGL on a Linux server without a GPU (Xvfb or headless): SwiftShader, as in cfsolve.ts. Without it
+ * getContext('webgl') is null and maps and other WebGL pages never render. A Mac or a Linux host with a GPU keeps it. */
+export const webglArgs = (platform: NodeJS.Platform = process.platform, gpu = hasGpu()): string[] =>
+  platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
+
+// macOS ignores --password-store=basic. Without this flag Chrome for Testing asks to read "Chrome Safe Storage" in the Keychain.
+export const mockKeychainArgs: readonly string[] = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
 
 /** The system the server browser shows itself as: linux (the real one) or mac (TASKDESK_BROWSER_OS=mac, uapersona.ts). */
 export const browserOs = (env: NodeJS.ProcessEnv = process.env): 'mac' | 'linux' => (/^(mac|macos|darwin)$/i.test(env.TASKDESK_BROWSER_OS?.trim() ?? '') ? 'mac' : 'linux');
@@ -163,6 +182,7 @@ export class ServerBrowser {
       '--no-first-run',
       '--no-default-browser-check',
       '--password-store=basic',
+      ...mockKeychainArgs,
       '--disable-dev-shm-usage',
       '--disable-background-networking',
       '--disable-sync',
@@ -173,10 +193,11 @@ export class ServerBrowser {
       '--disable-smooth-scrolling',
       // navigator.webdriver stays false, as in a normal Chrome (bot checks look at it).
       '--disable-blink-features=AutomationControlled',
-      // Lets Taskdesk load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
+      // Lets Dreamshift load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
       // Agents cannot use it: cdpmux.ts refuses Extensions.* from them.
       '--enable-unsafe-extension-debugging',
-      // The live view's video: Taskdesk's own extension may capture the viewed tab without a click (livevideo.ts).
+      ...webglArgs(),
+      // The live view's video: Dreamshift's own extension may capture the viewed tab without a click (livevideo.ts).
       ...liveVideoArgs(),
       ...(this.version ? [`--user-agent=${desktopUA(this.version)}`] : []),
       // Where the browser appears to be: a proxy (VPN exit), language (browsernet.ts).
@@ -509,7 +530,7 @@ function attachAgent(ws: WebSocket, getMux: () => CdpMux | null) {
 }
 
 /** Pipes a WebSocket to the Mac's Chrome over the tunnel's Unix socket (a real DevTools endpoint: one connection each). */
-/** Agents' plain DevTools pipes to the shared Taskdesk Chrome profile (the tunnel), and whose they are. Nothing on them
+/** Agents' plain DevTools pipes to the shared Dreamshift Chrome profile (the tunnel), and whose they are. Nothing on them
  *  is scrubbed, so they end when that person's Chrome extension connects: login fills go through the extension then
  *  (chromebridge.ts), and an older pipe must not see the values. */
 const tunnelAgents = new Map<WebSocket, string>();
@@ -526,7 +547,7 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   const early: string[] = [];
   // The agents' rules on the person's Chrome (macrules.ts): no file:, chrome: or extension pages, no local files, no
   // download folder, never its window to the front, and never a session on an extension's worker or page (a password
-  // manager's, Taskdesk's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
+  // manager's, Dreamshift's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
   // knows every target's url; an attach waits for its answer, so the messages go in order, each after the one before.
   const guard = new MacTunnelGuard();
   let watch: CdpCaller | null = null;
@@ -724,7 +745,22 @@ type Viewer = {
   acks?: boolean;
   inflight?: number;
 };
-/** Frames on their way to a viewer that confirms them: the link's buffers (the Taskdesk network, TCP) never fill with old pictures. */
+/** A question of a page (Page.javascriptDialogOpening) that holds it until someone answers. */
+type PageDialog = { id: string; session: string; type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; url: string; defaultPrompt: string };
+/** How long after Dreamshift's own reload (the phone layout) the page's "Leave site?" gets Stay without asking. */
+const QUIET_LEAVE_MS = 3_000;
+/** A page's question text and a prompt's answer: at most this long. */
+const DIALOG_TEXT_MAX = 2_000;
+/** What the viewers get of a page's question (never the session). `origin` is the page's own, the question's sender. */
+export function dialogView(d: PageDialog) {
+  let origin = '';
+  try {
+    const u = new URL(d.url);
+    origin = /^https?:$/.test(u.protocol) ? u.host : '';
+  } catch {}
+  return { id: d.id, type: d.type, message: d.type === 'beforeunload' ? '' : d.message, origin, defaultPrompt: d.type === 'prompt' ? d.defaultPrompt : '' };
+}
+/** Frames on their way to a viewer that confirms them: the link's buffers (the Dreamshift network, TCP) never fill with old pictures. */
 const FRAMES_IN_FLIGHT = 2;
 /** A viewer gets the next frame only when less than this is still on its way (one frame in flight, little lag). */
 const FRAME_BUFFER = 48_000;
@@ -892,15 +928,15 @@ const UPLOAD_KEEP_MS = 2 * 60 * 60 * 1000;
 /** Before a long-press's right-click: notes whether the page handles the context menu itself (its own menu). */
 // The probe touch of touchFactor: recorded and stopped before the page's own listeners (window, capture phase).
 const TOUCH_PROBE_JS = `(() => {
-  window.__taskdeskT = null;
-  window.__taskdeskTOn = true;
-  if (window.__taskdeskTSet) return;
-  window.__taskdeskTSet = true;
+  window.__dreamshiftT = null;
+  window.__dreamshiftTOn = true;
+  if (window.__dreamshiftTSet) return;
+  window.__dreamshiftTSet = true;
   const stop = (e) => {
-    if (!window.__taskdeskTOn) return;
-    if (!window.__taskdeskT) {
+    if (!window.__dreamshiftTOn) return;
+    if (!window.__dreamshiftT) {
       const p = e.touches && e.touches[0] ? e.touches[0] : e;
-      if (typeof p.clientX === 'number' && (e.type === 'pointerdown' || e.type === 'touchstart')) window.__taskdeskT = [p.clientX, p.clientY];
+      if (typeof p.clientX === 'number' && (e.type === 'pointerdown' || e.type === 'touchstart')) window.__dreamshiftT = [p.clientX, p.clientY];
     }
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
@@ -909,8 +945,8 @@ const TOUCH_PROBE_JS = `(() => {
 })()`;
 
 const CONTEXT_ARM_JS = `(() => {
-  window.__taskdeskCtx = { seen: false, prevented: false };
-  addEventListener('contextmenu', (e) => { window.__taskdeskCtx = { seen: true, prevented: e.defaultPrevented }; }, { once: true });
+  window.__dreamshiftCtx = { seen: false, prevented: false };
+  addEventListener('contextmenu', (e) => { window.__dreamshiftCtx = { seen: true, prevented: e.defaultPrevented }; }, { once: true });
 })()`;
 
 /**
@@ -918,7 +954,7 @@ const CONTEXT_ARM_JS = `(() => {
  * menu. \`handled\`: the page showed its own menu (or stopped the event), then the phone shows none.
  */
 export const contextInfoJs = (x: number, y: number) => `((x, y) => {
-  const c = window.__taskdeskCtx; delete window.__taskdeskCtx;
+  const c = window.__dreamshiftCtx; delete window.__dreamshiftCtx;
   const handled = !c || !c.seen || c.prevented;
   let el = document.elementFromPoint(x, y);
   while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
@@ -974,7 +1010,7 @@ export function navUrl(input: string): string | null {
   if (!s) return null;
   if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
-  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s)) return null;
+  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s)) return null;
   // A number or a version ("3.14", "1.2.3") is words: the URL parser would read it as an IPv4 address.
   if (numberLike(s)) return null;
   try {
@@ -1006,6 +1042,18 @@ export class LiveView {
   /** A scroll step still waiting in the queue: newer steps add to it instead of queueing behind it. */
   private wheelWait: { v: Viewer; m: { dx: number; dy: number } } | null = null;
   private agentWas = false;
+  /**
+   * A question of the viewed tab's page that holds it until answered (Chrome's "Leave site?" on unsaved changes, an
+   * alert, confirm or prompt). Shown to the viewers while no agent works in the tab; an agent at work answers its own.
+   */
+  private dialog: PageDialog | null = null;
+  /** Steps waiting for the page's answer (a navigation held by "Leave site?"): they end when a question opens. */
+  private dialogWaiters = new Set<() => void>();
+  /**
+   * Dreamshift itself reloads this session (the phone layout): its "Leave site?" until then is answered Stay, the text
+   * stays. A time, since Page.reload answers before the page asks.
+   */
+  private quietLeave: { session: string; until: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<unknown> = Promise.resolve();
   private connecting: Promise<void> | null = null;
@@ -1072,6 +1120,9 @@ export class LiveView {
     this.client = null;
     this.session = null;
     this.target = null;
+    this.dialog = null;
+    this.quietLeave = null;
+    this.wakeDialogWaiters();
     this.casting = false;
     this.connecting = null;
     this.tabs.clear();
@@ -1091,6 +1142,9 @@ export class LiveView {
           this.client = null;
           this.cdp = null;
           this.session = null;
+          this.dialog = null;
+          this.quietLeave = null;
+          this.wakeDialogWaiters();
           this.casting = false;
         }
       });
@@ -1145,6 +1199,15 @@ export class LiveView {
       if (this.fitOf()) void this.queue(() => this.applyFit()).catch(() => {});
       return;
     }
+    if (method === 'Page.javascriptDialogOpening' && sessionId && sessionId === this.session) {
+      this.openDialog(sessionId, params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogClosed' && sessionId && this.dialog?.session === sessionId) {
+      this.dialog = null;
+      this.pushState();
+      return;
+    }
     if (method === 'Page.fileChooserOpened' && sessionId === this.session && typeof params?.backendNodeId === 'number') {
       void this.openChooser(sessionId, params.backendNodeId, params.mode === 'selectMultiple');
       return;
@@ -1154,26 +1217,31 @@ export class LiveView {
       if (t?.type !== 'page') return;
       this.tabs.set(t.targetId, { id: t.targetId, url: t.url, title: t.title });
       this.pushState();
-      // A page opened while nobody looks at any tab becomes the viewed one.
-      if (!this.target && this.viewers.size) void this.queue(() => this.view(t.targetId));
+      // A page opened while nobody looks at any tab becomes the viewed one. Checked again when its turn comes: Chrome
+      // names every open tab to the first viewer, whose own tab is shown by then.
+      if (!this.target && this.viewers.size) void this.queue(async () => (this.target ? undefined : this.view(t.targetId)));
       return;
     }
     if (method === 'Target.targetDestroyed') {
+      // The closed tab's chat, before it is forgotten: the view stays in that chat when it has another tab (pickTab).
+      const task = tabTask(this.profile, params.targetId).task;
       this.tabs.delete(params.targetId);
       forgetTab(this.profile, params.targetId);
       if (params.targetId === this.target) {
         const gone = params.targetId as string;
+        this.dialog = null;
         this.target = null;
         this.session = null;
         this.casting = false;
         this.lastFrame = null;
         // Chrome on macOS reports a viewed tab as destroyed while it lives on (a process swap): keep showing it then.
-        if (this.viewers.size) void this.queue(async () => (this.target ? undefined : (await this.alive(gone)) ? this.view(gone) : this.pickTab()));
+        if (this.viewers.size) void this.queue(async () => (this.target ? undefined : (await this.alive(gone)) ? this.view(gone) : this.pickTab(task)));
       }
       this.pushState();
       return;
     }
     if (method === 'Target.detachedFromTarget' && params.sessionId === this.session) {
+      if (this.dialog?.session === params.sessionId) this.dialog = null;
       this.session = null;
       this.casting = false;
     }
@@ -1201,10 +1269,14 @@ export class LiveView {
     return !!t;
   }
 
-  /** The newest tab (the one most likely just opened), else a new blank one. */
-  private async pickTab() {
+  /** The task's newest tab (as opening the task shows it, tabForUrl), else the newest tab (the one most likely just
+   * opened), else a new blank one. */
+  private async pickTab(task?: string) {
     // A real page before the blank tab Chrome opens at its start (the view looked empty after each restart).
     const open = [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://'));
+    // Only a tab of the task's own: an empty tab of no task is not given to it here.
+    const pick = task ? tabForUrl(open.map((t) => ({ ...t, ...tabTask(this.profile, t.id) })), task, null) : null;
+    if (pick && 'show' in pick && !pick.claim) return this.view(pick.show);
     const last = open.filter((t) => t.url !== 'about:blank').pop() ?? open.pop();
     if (last) return this.view(last.id);
     const { targetId } = await this.cdp!.call<{ targetId: string }>('Target.createTarget', { url: NEW_TAB_URL });
@@ -1239,6 +1311,8 @@ export class LiveView {
     if (this.target === targetId && this.session) return this.startCast();
     if (this.session) {
       const old = this.session;
+      // A question still open on the tab being left: Stay (nothing is lost; the tab is never left frozen unseen).
+      this.dismissDialog('switch');
       this.session = null;
       this.casting = false;
       await this.cdp.call('Page.stopScreencast', {}, old).catch(() => {});
@@ -1600,7 +1674,7 @@ export class LiveView {
     const w = v?.picW ?? this.lastFrame?.w ?? this.metaW;
     return this.cssW > 0 && w > 0 ? this.cssW / w : 1 / this.scale;
   }
-  /** The file input that asked for files (headless Chrome shows no dialog; Taskdesk asks the viewers instead). */
+  /** The file input that asked for files (headless Chrome shows no dialog; Dreamshift asks the viewers instead). */
   private chooser: { session: string; backendNodeId: number; multiple: boolean; accept: string } | null = null;
   /**
    * How Chrome maps input points in the phone layout right now (clientX / x sent). After some tab switches Chrome
@@ -1650,6 +1724,8 @@ export class LiveView {
       manualPause: this.manualPause,
       viewers: this.viewers.size,
       fileChooser: this.chooser ? { multiple: this.chooser.multiple, accept: this.chooser.accept } : null,
+      // Only while no agent works in the tab: an agent at work answers the page itself.
+      dialog: this.dialog && !this.agentAnswers() ? dialogView(this.dialog) : null,
     };
   }
 
@@ -1805,6 +1881,11 @@ export class LiveView {
         hide(DATA_DIR, this.profile, m.url);
         return;
       }
+      // The answer to the page's question: at once, never behind the navigation it holds in the queue.
+      if (m?.t === 'dialog') {
+        this.answerDialog(m.accept === true, typeof m.text === 'string' ? m.text : undefined, m.id);
+        return;
+      }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
       // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
       // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
@@ -1861,7 +1942,12 @@ export class LiveView {
       this.wheelWait = null; // a later scroll step must not jump ahead of this message
       run(m, false);
     });
-    ws.on('close', () => void this.queue(() => this.remove(v)));
+    ws.on('close', () => {
+      // The last one watching left while the page asks: Stay (the text stays, the tab never waits for nobody). At
+      // once, not behind the navigation the question holds in the queue.
+      if (!this.watching(v)) this.dismissDialog('gone');
+      void this.queue(() => this.remove(v));
+    });
     // A dropped connection (phone switching networks) emits 'error' before 'close'; never let it throw.
     ws.on('error', () => ws.terminate());
     void this.queue(async () => {
@@ -1892,6 +1978,8 @@ export class LiveView {
     if (this.viewers.size === 0) {
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
+    }
+    if (!this.watching()) {
       // Nobody watches: stop the screencast, keep the tab. Agents go on (a pause by the person ends with the view).
       this.manualPause = false;
       this.takenFrom = null;
@@ -1913,6 +2001,104 @@ export class LiveView {
       await this.applyFit();
     }
     this.pushState();
+  }
+
+  /** Someone still looks at the view (a connected viewer that is not parked), besides the one leaving. */
+  private watching(leaving?: Viewer) {
+    return [...this.viewers].some((x) => x !== leaving && !x.parked && x.ws.readyState === WebSocket.OPEN);
+  }
+
+  /** The viewed page asks a question that holds it (Page.javascriptDialogOpening). */
+  private openDialog(session: string, params: any) {
+    const type: PageDialog['type'] = ['alert', 'confirm', 'prompt', 'beforeunload'].includes(params?.type) ? params.type : 'alert';
+    // Dreamshift's own reload (the phone layout) on a page with unsaved text: Stay, the text stays, nobody is asked.
+    const quiet = this.quietLeave;
+    if (quiet && (quiet.session !== session || Date.now() > quiet.until)) this.quietLeave = null;
+    if (type === 'beforeunload' && quiet?.session === session && Date.now() <= quiet.until) {
+      this.quietLeave = null;
+      void this.cdp?.call('Page.handleJavaScriptDialog', { accept: false }, session, INPUT_MS).catch(() => {});
+      this.wakeDialogWaiters();
+      return;
+    }
+    // Nobody watches and no agent owns the tab: answer Stay/Cancel at once so Chrome is never left frozen unseen.
+    if (!this.watching() && !this.agentAnswers()) {
+      void this.cdp?.call('Page.handleJavaScriptDialog', { accept: false }, session, INPUT_MS).catch(() => {});
+      this.wakeDialogWaiters();
+      return;
+    }
+    this.dialog = {
+      id: crypto.randomUUID(),
+      session,
+      type,
+      message: clipText(String(params?.message ?? ''), DIALOG_TEXT_MAX),
+      url: String(params?.url ?? ''),
+      defaultPrompt: clipText(String(params?.defaultPrompt ?? ''), DIALOG_TEXT_MAX),
+    };
+    this.wakeDialogWaiters();
+    this.pushState();
+  }
+
+  /** An agent works in the viewed tab and is not paused: the page's questions are its to answer. */
+  private agentAnswers() {
+    const mux = this.getMux();
+    return !!mux && !mux.paused && mux.agentActive(this.target ?? undefined);
+  }
+
+  private wakeDialogWaiters() {
+    for (const w of [...this.dialogWaiters]) w();
+  }
+
+  /**
+   * A viewer's answer: Leave/OK (accept) or Stay/Cancel, with a prompt's text. Only the question still open (its id,
+   * when the viewer sent one) and only while no agent works in the tab (the agent answers its own).
+   */
+  private answerDialog(accept: boolean, text?: string, id?: unknown) {
+    const d = this.dialog;
+    if (!d || !this.cdp || (typeof id === 'string' && id !== d.id)) return;
+    if (this.agentAnswers()) return;
+    this.dialog = null;
+    this.pushState();
+    const promptText = accept && d.type === 'prompt' ? { promptText: clipText(text ?? d.defaultPrompt, DIALOG_TEXT_MAX) } : {};
+    void this.cdp.call('Page.handleJavaScriptDialog', { accept, ...promptText }, d.session, INPUT_MS).catch(() => {});
+  }
+
+  /**
+   * The open question gets Stay/Cancel because nobody can answer it any more: the last viewer left ('gone') or the
+   * view moves to another tab ('switch'). Never while an agent works in the tab: the question is the agent's then.
+   */
+  private dismissDialog(why: 'gone' | 'switch') {
+    const d = this.dialog;
+    if (!d || !this.cdp) return;
+    if (this.agentAnswers()) return;
+    this.dialog = null;
+    void this.cdp.call('Page.handleJavaScriptDialog', { accept: false }, d.session, INPUT_MS).catch(() => {});
+    if (why === 'switch') this.pushState();
+  }
+
+  /**
+   * A navigation step (address, Back, Forward, Reload): a page with unsaved changes holds it until its "Leave site?"
+   * is answered, which can take the person a while. The step ends as soon as the question opens, so the queue goes
+   * on and no "timed out" error shows; the navigation itself goes on once the person answers.
+   */
+  private untilDialog<T>(p: Promise<T>): Promise<T | void> {
+    return new Promise<T | void>((resolve, reject) => {
+      const done = () => {
+        this.dialogWaiters.delete(done);
+        resolve();
+      };
+      this.dialogWaiters.add(done);
+      p.then(
+        (x) => {
+          this.dialogWaiters.delete(done);
+          resolve(x);
+        },
+        (e) => {
+          this.dialogWaiters.delete(done);
+          if (this.dialog) resolve();
+          else reject(e);
+        },
+      );
+    });
   }
 
   /** The page asked for files: remember the input and tell the viewers (with its accept list). */
@@ -1939,11 +2125,13 @@ export class LiveView {
     if (!u) {
       const dir = fs.mkdtempSync(path.join(uploadRoot(), 'taskdesk-upload-'));
       fs.chmodSync(dir, 0o700);
-      const name = (typeof m.name === 'string' ? path.basename(m.name) : '').replace(/[\u0000-\u001f/\\]/g, '').slice(0, 120) || 'file';
+      // "." and ".." are no file names: the file would be its own folder or the uploads folder above it.
+      const base = (typeof m.name === 'string' ? path.basename(m.name) : '').replace(/[\u0000-\u001f/\\]/g, '').slice(0, 120);
+      const name = base && base !== '.' && base !== '..' ? base : 'file';
       u = { path: path.join(dir, name), bytes: 0 };
       v.uploads.set(m.id, u);
-      const gone = u.path;
-      setTimeout(() => fs.rmSync(path.dirname(gone), { recursive: true, force: true }), UPLOAD_KEEP_MS).unref();
+      // Its own temp folder goes, never a folder worked out from the name.
+      setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), UPLOAD_KEEP_MS).unref();
     }
     const buf = Buffer.from(m.data, 'base64');
     if (u.bytes + buf.length > UPLOAD_MAX) throw new Error(`Files up to ${UPLOAD_MAX / 1024 / 1024} MB.`);
@@ -1970,10 +2158,10 @@ export class LiveView {
     const px = Math.max(x, 50), py = Math.max(y, 50);
     if (touch) return (this.inputK = await this.touchFactor(s, px, py));
     // Two moves: Chrome sends no event for a move to where the pointer already is (the last measure was there).
-    await this.cdp.call('Runtime.evaluate', { expression: `window.__taskdeskK = null; if (!window.__taskdeskKOn) { window.__taskdeskKOn = true; addEventListener('mousemove', (e) => { window.__taskdeskK = [e.clientX, e.clientY]; }, { capture: true, passive: true }); }` }, s, INPUT_MS).catch(() => {});
+    await this.cdp.call('Runtime.evaluate', { expression: `window.__dreamshiftK = null; if (!window.__dreamshiftKOn) { window.__dreamshiftKOn = true; addEventListener('mousemove', (e) => { window.__dreamshiftK = [e.clientX, e.clientY]; }, { capture: true, passive: true }); }` }, s, INPUT_MS).catch(() => {});
     await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px + 13, y: py + 13, button: 'none', buttons: 0 }, s, INPUT_MS).catch(() => {});
     await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, button: 'none', buttons: 0 }, s, INPUT_MS).catch(() => {});
-    const r = await this.cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__taskdeskK; delete window.__taskdeskK; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
+    const r = await this.cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__dreamshiftK; delete window.__dreamshiftK; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
     const v = r?.result?.value;
     let k = Array.isArray(v) && v[0] > 0 ? v[0] / px : 1;
     if (!(k > 0.15 && k < 1.5) || Math.abs(k - 1) < 0.05) k = 1;
@@ -1997,7 +2185,7 @@ export class LiveView {
       await cdp.call('Runtime.evaluate', { expression: TOUCH_PROBE_JS }, s, INPUT_MS).catch(() => {});
       await cdp.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: px, y: py, id: 0 }] }, s, INPUT_MS).catch(() => {});
       await cdp.call('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }, s, INPUT_MS).catch(() => {});
-      const r = await cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__taskdeskT; window.__taskdeskTOn = false; delete window.__taskdeskT; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
+      const r = await cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__dreamshiftT; window.__dreamshiftTOn = false; delete window.__dreamshiftT; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
       const v = r?.result?.value;
       k = Array.isArray(v) && v[0] > 0 ? v[0] / px : 1;
       if (!(k > 0.15 && k < 1.5) || Math.abs(k - 1) < 0.05) k = 1;
@@ -2069,7 +2257,7 @@ export class LiveView {
         if (typeof m.task !== 'string' || typeof m.url !== 'string' || typeof m.selector !== 'string') return;
         const n = Math.max(0, ...this.pins.filter((p) => p.task === m.task && samePage(p.url, m.url)).map((p) => p.n)) + 1;
         const r = m.rect ?? {};
-        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: m.selector.slice(0, 500), note: String(m.note ?? '').slice(0, 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
+        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: m.selector.slice(0, 500), note: clipText(String(m.note ?? ''), 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
         if (this.pins.length > 200) this.pins.splice(0, this.pins.length - 200);
         this.pinsChanged();
         return;
@@ -2127,7 +2315,7 @@ export class LiveView {
         return this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pos(m.x), y: pos(m.y), deltaX: css(m.dx), deltaY: css(m.dy) }, s, INPUT_MS);
       case 'text': // typed text and pasted keys: straight into the focused field, never stored or logged
         if (!s || typeof m.text !== 'string' || !m.text) return;
-        return this.cdp.call('Input.insertText', { text: m.text.slice(0, 20_000) }, s, INPUT_MS);
+        return this.cdp.call('Input.insertText', { text: clipText(m.text, 20_000) }, s, INPUT_MS);
       case 'key': {
         if (!s || typeof m.key !== 'string' || !(m.key in SPECIAL)) return;
         const mods = (m.shift ? 8 : 0) | (m.ctrl ? 2 : 0) | (m.alt ? 1 : 0) | (m.meta ? 4 : 0);
@@ -2148,26 +2336,27 @@ export class LiveView {
         // Like Chrome: an address opens, anything else is a Google search.
         const raw = typeof m.url === 'string' ? m.url.trim() : '';
         const direct = navUrl(raw);
-        // Another scheme (javascript:, file:, chrome:) stays refused; only plain words become a search.
-        if (!direct && /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z0-9.-]+:\d+/i.test(raw)) throw new Error('Type a web address (https://…).');
+        // Another scheme (javascript:, file:, chrome:) stays refused; only plain words become a search. With a space
+        // right after the colon it is words ("TypeError: x is not a function").
+        if (!direct && /^[a-z][a-z0-9+.-]*:(?!\s)/i.test(raw) && !/^[a-z0-9.-]+:\d+/i.test(raw)) throw new Error('Type a web address (https://…).');
         // DuckDuckGo: Google answers searches from a server address with a captcha (seen on a server).
         const url = direct ?? (raw ? `https://duckduckgo.com/?q=${encodeURIComponent(raw)}` : null);
         if (!url) return;
         if (!s) return;
         if (this.target) claimTab(this.profile, this.target, typeof m.task === 'string' ? m.task : null);
-        return this.cdp.call('Page.navigate', { url }, s);
+        return this.untilDialog(this.cdp.call('Page.navigate', { url }, s));
       }
       case 'back':
       case 'forward': {
         if (!s) return;
         const h = await this.cdp.call<{ currentIndex: number; entries: { id: number }[] }>('Page.getNavigationHistory', {}, s);
         const e = h.entries[h.currentIndex + (m.t === 'back' ? -1 : 1)];
-        if (e) return this.cdp.call('Page.navigateToHistoryEntry', { entryId: e.id }, s);
+        if (e) return this.untilDialog(this.cdp.call('Page.navigateToHistoryEntry', { entryId: e.id }, s));
         return;
       }
       case 'reload':
         if (!s) return;
-        return this.cdp.call('Page.reload', {}, s);
+        return this.untilDialog(this.cdp.call('Page.reload', {}, s));
       case 'shot': {
         // The screenshot button: the area the person marked (page coordinates of the view, like a click's), else
         // what is in view, as a PNG (the stream's frames are JPEGs, smaller and blurred).
@@ -2244,7 +2433,10 @@ export class LiveView {
         // this tab (a reload could lose what an agent is filling in).
         const url = this.target ? this.tabs.get(this.target)?.url ?? '' : '';
         if (switched && s && /^https?:/.test(url) && (m.reload === true || !this.getMux()?.agentActive(this.target ?? undefined))) {
-          await this.cdp.call('Page.reload', {}, s).catch(() => {});
+          // Opening the phone layout reloads by itself: a page with unsaved text keeps it (Stay, no question). A switch
+          // the person asked for (reload) asks them.
+          if (m.reload !== true) this.quietLeave = { session: s, until: Date.now() + QUIET_LEAVE_MS };
+          await this.untilDialog(this.cdp.call('Page.reload', {}, s)).catch(() => {});
         }
         // The keyboard came up or went (the phone's area changed): the field being typed into stays in sight.
         if (s && v.fit) await this.cdp.call('Runtime.evaluate', { expression: `(() => { const r = ${FOCUS_JS}; if (r.editable) { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; e && e.scrollIntoView && e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } })()` }, s, 1_000).catch(() => {});
@@ -2298,6 +2490,7 @@ export class LiveView {
         v.parked = !!m.on;
         if (v.parked) {
           v.fit = null;
+          if (!this.watching()) this.dismissDialog('gone');
           // Like leaving: a pause by the person ends when nobody watches.
           if (![...this.viewers].some((x) => !x.parked)) {
             this.manualPause = false;
@@ -2386,7 +2579,7 @@ export async function importLogin(mux: CdpMux, body: ImportBody): Promise<Import
   // browser and IP, and here they only make the site's check loop (the server earns its own, cfsolve.ts).
   const cookies = cookiesForSite(raw, site).filter((c) => !isCloudflareCookie(c.name));
   const storage = storageForSite(Array.isArray(body.storage) ? (body.storage as StorageEntry[]) : [], site);
-  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Taskdesk Chrome on the Mac, or the Taskdesk app on the phone), then send again.`);
+  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Dreamshift Chrome on your computer, or the phone app), then send again.`);
   const { client, cdp } = await mux.caller();
   try {
     if (cookies.length) {
@@ -2446,6 +2639,7 @@ const tabTasks: Map<string, Map<string, TabTask>> = (() => {
     return new Map();
   }
 })();
+const writeTabTasks = savedWhole(TAB_TASKS_FILE);
 let saveTimer: NodeJS.Timeout | null = null;
 function saveTabTasks() {
   if (saveTimer) return;
@@ -2453,7 +2647,7 @@ function saveTabTasks() {
     saveTimer = null;
     const o: Record<string, Record<string, TabTask>> = {};
     for (const [k, v] of tabTasks) o[k] = Object.fromEntries(v);
-    fs.promises.writeFile(TAB_TASKS_FILE, JSON.stringify(o), { mode: 0o600 }).catch(() => {});
+    writeTabTasks(JSON.stringify(o));
   }, 2_000);
   saveTimer.unref();
 }
@@ -3288,7 +3482,7 @@ export async function importInto(profile: string, body: ImportBody): Promise<Imp
   return importLogin(mux, body);
 }
 
-/** Taskdesk's own connection to a person's server browser (googlesignin.ts drives Google's sign-in pages in it);
+/** Dreamshift's own connection to a person's server browser (googlesignin.ts drives Google's sign-in pages in it);
  *  null when the person has no profile. Starts the browser when it is not running. */
 export async function personCaller(person: PersonId | null): Promise<{ cdp: CdpCaller; close: () => void } | null> {
   const name = profileFor(person);
@@ -3428,13 +3622,13 @@ export function setSensitive(ctx: Ctx | undefined, change: { sites?: unknown }) 
   if (!sensitiveStatus(ctx).canEditSites) throw new Error('Only an admin can change the list of sensitive sites.');
   if (!Array.isArray(change.sites)) throw new Error('sites: a list of sites, e.g. ["stripe.com"].');
   // An agent may add sites, never take one off: the wipe protects production sign-ins from the agents themselves.
-  if (ctx && (ctx.actor.kind === 'agent' || ctx.via) && droppedSites(loadSensitive().sites, change.sites.map(String)).length) throw new Error('Only a person can take a site off the list of sensitive sites.');
+  if (ctx && byAgent(ctx) && droppedSites(loadSensitive().sites, change.sites.map(String)).length) throw new Error('Only a person can take a site off the list of sensitive sites.');
   saveSensitive({ sites: change.sites.map(String) });
   return sensitiveStatus(ctx);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Website logins (sitelogins.ts): the agent's own tab, and Taskdesk typing a login into it (loginfill.ts).
+// Website logins (sitelogins.ts): the agent's own tab, and Dreamshift typing a login into it (loginfill.ts).
 
 /** `where`: the server browser (default) or the person's own Chrome on their computer (the extension bridge; then
  *  `profile` is the bridge's person and `taskId` the task whose browser_mac connection holds the tab). `at`: when the
@@ -3495,10 +3689,10 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
   }
 }
 
-/** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
+/** Why Dreamshift does not fill into the Dreamshift Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
  *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
 export const TUNNEL_NO_FILL =
-  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+  "Dreamshift fills logins on the computer only in Chrome connected with the Dreamshift extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
 
 /**
  * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
@@ -3514,7 +3708,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
     const t = await bridgeTaskTab(key, taskId, hint).catch(() => null);
     if (t) computer = { profile: key ?? '', targetId: t.targetId, url: t.url, title: t.title, where: 'computer', taskId, at: t.at };
   } else if (where === 'computer' || !server) {
-    // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
+    // The shared Dreamshift profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
     if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
     if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Agent browser › Your Chrome).');
   }

@@ -1,4 +1,4 @@
-// Bug reports to the Taskdesk team: masking, the technical trail, building, sending and the offer card.
+// Bug reports to the Dreamshift team: masking, the technical trail, building, sending and the offer card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -91,6 +91,40 @@ test('mask: prefixed secret flags, keytool, gh secret set, .netrc and *_PWD (rep
   for (const keep of ['--max-tokens 5', '--token-count 5', '--tokens 5', '--admin-password --verbose', 'PWD=/srv/app OLDPWD=/srv']) assert.equal(br.mask(keep, []), keep, keep);
 });
 
+test('mask: secret_access_key names and the password flags of mysql, sshpass, docker login and redis-cli', () => {
+  // private-scan: allow fake test values for the masking
+  const v = ['hu', 'nter', '2!@#'].join(''); // made at run time: a literal trips the secret scan
+  assert.equal(br.mask(`AWS_SECRET_ACCESS_KEY=${v}`, []), 'AWS_SECRET_ACCESS_KEY=[secret]');
+  assert.equal(br.mask(`export JWT_SECRET_KEY="${v}"`, []), 'export JWT_SECRET_KEY="[secret]"');
+  assert.equal(br.mask(`mysql -u app -p${v} -e "select 1"`, []), 'mysql -u app -p[secret] -e "select 1"');
+  assert.equal(br.mask(`mysqldump -uroot -p${v} db`, []), 'mysqldump -uroot -p[secret] db');
+  assert.equal(br.mask(`mariadb -u app -p'${v} x' db`, []), "mariadb -u app -p'[secret]' db");
+  assert.equal(br.mask(`sshpass -p ${v} ssh -p 22 host`, []), 'sshpass -p [secret] ssh -p 22 host');
+  assert.equal(br.mask(`docker login -u bob -p ${v} registry.example.com`, []), 'docker login -u bob -p [secret] registry.example.com');
+  assert.equal(br.mask(`podman login -p ${v} registry.example.com`, []), 'podman login -p [secret] registry.example.com');
+  assert.equal(br.mask(`redis-cli -h cache -a ${v} ping`, []), 'redis-cli -h cache -a [secret] ping');
+  for (const keep of ['mysql -u root -p app', 'mysql -h db -P 3306 app', 'redis-cli -p 6379 ping', 'docker run -p 8080:80 img', 'docker login registry.example.com && docker run -p 8080:80 img', 'sshpass -e ssh -p 22 host', 'mkdir -p /tmp/x', 'ssh -p 22 host', 'max_tokens=4096']) {
+    assert.equal(br.mask(keep, []), keep, keep);
+  }
+});
+
+test('mask: the credential after any Authorization scheme, secret_key / private_key / passphrase names and flags', () => {
+  // private-scan: allow fake test values for the masking
+  const v = ['hu', 'nter', '2xyz'].join(''); // made at run time: a literal trips the secret scan
+  for (const scheme of ['Token', 'token', 'Digest', 'ApiKey', 'Api-Key', 'Negotiate', 'NTLM', 'Bearer', 'Basic']) {
+    assert.equal(br.mask(`Authorization: ${scheme} ${v}`, []), `Authorization: ${scheme} [secret]`, scheme);
+  }
+  assert.equal(br.mask(`curl -H "Authorization: Token ${v}" https://api.example.com`, []), 'curl -H "Authorization: Token [secret]" https://api.example.com');
+  for (const name of ['secret_key', 'SECRET_KEY', 'private_key', 'secret-key', 'passphrase', 'PASSPHRASE']) {
+    assert.equal(br.mask(`${name}=${v}`, []), `${name}=[secret]`, name);
+    assert.equal(br.mask(`${name}: ${v}`, []), `${name}: [secret]`, name);
+  }
+  assert.equal(br.mask(`{"passphrase": "${v}"}`, []), '{"passphrase": "[secret]"}');
+  for (const flag of ['--passphrase', '--secret-key', '--private-key']) assert.equal(br.mask(`tool ${flag} ${v} --next`, []), `tool ${flag} [secret] --next`, flag);
+  // a name that only ends in _key, plain words and a header that has no value stay as they are
+  for (const keep of ['primary_key: user_id_column', 'sort_key: created_at_desc', 'the passphrase prompt appeared twice', 'Authorization header was missing', '--passphrase --verbose']) assert.equal(br.mask(keep, []), keep, keep);
+});
+
 test('mask: a quoted value ends at its own quote, also in JSON in JSON', () => {
   // private-scan: allow fake test values for the masking
   const v = ['hu', 'nter', '2xyz'].join(''); // made at run time: a literal trips the secret scan
@@ -156,7 +190,7 @@ test('buildReport: parts can be left out; preview hides the image bytes', () => 
 });
 
 test('buildReport: the phone\'s performance lines go after its errors, marked, only with errors', () => {
-  const perf = ['day 2026-12-10T00:00:00Z – 2026-12-11T00:00:00Z: scroll hitches 4.2 ms/s, no hangs', 'hang 2026-12-11T08:00:00Z 1200 ms: Taskdesk +0x1a2b < SwiftUI +0x99', ...Array.from({ length: 8 }, (_, i) => `hang ${i}`)];
+  const perf = ['day 2026-12-10T00:00:00Z – 2026-12-11T00:00:00Z: scroll hitches 4.2 ms/s, no hangs', 'hang 2026-12-11T08:00:00Z 1200 ms: Dreamshift +0x1a2b < SwiftUI +0x99', ...Array.from({ length: 8 }, (_, i) => `hang ${i}`)];
   const r = br.buildReport({ person: null, text: 'Slow', clientErrors: ['GET /api/tasks: offline'], clientPerf: perf });
   const client = r.errors?.client ?? [];
   assert.equal(client.at(-7), 'GET /api/tasks: offline');
@@ -164,6 +198,11 @@ test('buildReport: the phone\'s performance lines go after its errors, marked, o
   assert.equal(client.at(-1), 'perf: hang 7');
   const off = br.buildReport({ person: null, text: 'Slow', clientPerf: perf, include: { errors: false } });
   assert.equal(off.errors, undefined);
+});
+
+test('buildReport: a long client error is cut at 2,000 without half an emoji', () => {
+  const r = br.buildReport({ person: null, text: 'x', clientErrors: [`${'a'.repeat(1999)}📅tail`] });
+  assert.equal(r.errors?.client?.[0], 'a'.repeat(1999));
 });
 
 test('deliver: sent, refused on 400, kept on anything else', async () => {
@@ -228,8 +267,8 @@ test('offerReport: a card once per error, not for limits, not when off; Send car
 
 test('githubReportPrompt: the repo, the guide, the masked report, a card before posting', async () => {
   const { githubReportPrompt } = await import('./prompts.ts');
-  const p = githubReportPrompt({ n: 'Alice', repo: 'taskdeskdev/taskdesk', kind: 'bug', note: 'It broke\nafter Archive', report: '{"x":1}', fromTask: 'abc123' });
-  assert.match(p, /taskdeskdev\/taskdesk/);
+  const p = githubReportPrompt({ n: 'Alice', repo: 'dreamshiftdev/dreamshift', kind: 'bug', note: 'It broke\nafter Archive', report: '{"x":1}', fromTask: 'abc123' });
+  assert.match(p, /dreamshiftdev\/dreamshift/);
   assert.match(p, /CONTRIBUTING\.md/);
   assert.match(p, /> It broke\n> after Archive/);
   assert.match(p, /taskdesk github login/);
@@ -237,7 +276,7 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.doesNotMatch(p, /git commit -s/);
   assert.match(p, /Do not fork, edit code, or open a pull request/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
-  assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
+  assert.equal(br.reportRepo({}), 'dreamshiftdev/dreamshift');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
 });
 
@@ -295,13 +334,28 @@ test('issueOf: the report as a GitHub issue, and the prefilled new-issue address
   const r = { kind: 'bug', text: 'The card did not close.\nSecond line.', summary: 'TypeError: x', app: { version: '0.5.0', commit: 'abc', mode: 'server' }, system: { os: 'linux', release: '6.8', arch: 'x64', node: 'v22' }, client: { platform: 'web' }, task: { steps: ['10:00 message', '10:01 tool Bash'], error: 'boom' }, errors: { service: ['line 1'] } };
   const i = br.issueOf(r);
   assert.equal(i.title, 'The card did not close.');
-  for (const part of ['### What happened', 'Second line.', '### Error', 'TypeError: x', '- Taskdesk 0.5.0 (abc), server', '- linux 6.8 x64, Node v22', '- Client: web', '10:01 tool Bash', 'Last error: boom', '### Error lines', 'line 1'])
+  for (const part of ['### What happened', 'Second line.', '### Error', 'TypeError: x', '- Dreamshift 0.5.0 (abc), server', '- linux 6.8 x64, Node v22', '- Client: web', '10:01 tool Bash', 'Last error: boom', '### Error lines', 'line 1'])
     assert.ok(i.body.includes(part), part);
   assert.equal(br.issueOf({ kind: 'idea', text: '' , summary: '' }).title, 'Idea');
-  const url = br.prefilledIssueUrl('taskdeskdev/taskdesk', i);
-  assert.ok(url.startsWith('https://github.com/taskdeskdev/taskdesk/issues/new?title=The%20card%20did%20not%20close.&body='));
+  const url = br.prefilledIssueUrl('dreamshiftdev/dreamshift', i);
+  assert.ok(url.startsWith('https://github.com/dreamshiftdev/dreamshift/issues/new?title=The%20card%20did%20not%20close.&body='));
   assert.equal(new URL(url).searchParams.get('body'), i.body);
   const long = br.prefilledIssueUrl('r/r', { title: 't', body: 'x'.repeat(20000) });
   assert.ok(long.length <= 7000 + 200, 'cut to fit');
   assert.match(decodeURIComponent(long), /cut: the rest did not fit/);
+});
+
+test('buildReport and trailOf cut the client fields, performance lines and error text at whole characters', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const r = br.buildReport({
+    person: null,
+    text: 'x',
+    client: { platform: 'linux', userAgent: `${'a'.repeat(299)}\u{1F600}tail` },
+    clientPerf: [`${'a'.repeat(1999)}\u{1F600}tail`],
+  });
+  assert.equal(r.client?.userAgent, 'a'.repeat(299));
+  assert.equal(r.errors?.client?.[0], `perf: ${'a'.repeat(1999)}`);
+  const trail = br.trailOf([{ id: 'e', at: 0, kind: 'error', text: `${'a'.repeat(1499)}\u{1F600}tail` } as never])[0];
+  assert.ok(!lone.test(trail), JSON.stringify(trail));
+  assert.ok(trail.endsWith(`ERROR ${'a'.repeat(1499)}`), JSON.stringify(trail));
 });

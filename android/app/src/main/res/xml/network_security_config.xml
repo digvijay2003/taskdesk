@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plain HTTP goes only where something else encrypts it: 127.0.0.1, the Taskdesk network's local proxy (MeshNode);
+<!-- Plain HTTP goes only where something else encrypts it: 127.0.0.1, the Dreamshift network's local proxy (MeshNode);
      the node carries the request over WireGuard. Everything else the app reaches (Google, Microsoft, 1Password, the
      push relay) is https. -->
 <network-security-config>

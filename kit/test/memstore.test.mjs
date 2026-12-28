@@ -1,7 +1,8 @@
-// Taskdesk memory (lib/memstore.mjs): the store every engine shares, its save rules, forget/restore, the import of
+// Dreamshift memory (lib/memstore.mjs): the store every engine shares, its save rules, forget/restore, the import of
 // Claude Code's own memory and pointing Claude Code at the store; and the sync passing a forget to the other side.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine, RESTORE_MARGIN_MS } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
@@ -21,6 +22,25 @@ const fresh = () => {
   return { home, store: new Store(path.join(home, '.taskdesk', 'memory'), home) }
 }
 const fb = { type: 'feedback', description: 'Merge Taskdesk PRs without asking after green CI', body: 'Merge and deploy after CI is green.', why: 'Tim said so on 2026-12-01.' }
+
+test('indexEdit: a note\'s line is replaced where it stands or added at the end, and MEMORY.md is written once, only when changed', () => {
+  const { store } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  const file = path.join(store.dir, 'MEMORY.md')
+  fs.writeFileSync(file, '# Notes\n- [A](a.md) — old\n- [B](b.md) — b\n')
+  const ix = store.indexEdit()
+  assert.equal(ix.line('b.md'), '- [B](b.md) — b')
+  ix.put('a.md', '- [A](a.md) — new $& stays')
+  ix.put('c.md', '- [C](c.md) — c')
+  assert.equal(fs.readFileSync(file, 'utf8'), '# Notes\n- [A](a.md) — old\n- [B](b.md) — b\n', 'nothing written before write()')
+  ix.write()
+  assert.equal(fs.readFileSync(file, 'utf8'), '# Notes\n- [A](a.md) — new $& stays\n- [B](b.md) — b\n- [C](c.md) — c\n')
+  fs.utimesSync(file, new Date(1e12), new Date(1e12))
+  const same = store.indexEdit()
+  same.put('b.md', '- [B](b.md) — b')
+  same.write()
+  assert.equal(fs.statSync(file).mtimeMs, 1e12, 'an unchanged index is not rewritten')
+})
 
 test('the store is ~/.taskdesk/memory unless TASKDESK_MEMORY_DIR names another', () => {
   assert.equal(storeDir('/home/alice', {}), '/home/alice/.taskdesk/memory')
@@ -33,9 +53,20 @@ test('a note round-trips, and Claude Code notes (type at the top or under metada
   assert.deepEqual([meta.name, meta.description, meta.type, meta.updated, meta.source, body], ['a-b', 'Say: "hi"', 'user', '2026-12-07', 'task:x', 'Body'])
   assert.equal(parseNote('---\nname: x\ndescription: d\ntype: reference\n---\nB').meta.type, 'reference')
   assert.equal(parseNote('no frontmatter').body, 'no frontmatter')
+  // a note saved by an editor that puts a byte order mark first still has its frontmatter
+  const bom = parseNote('\uFEFF---\nname: b\ndescription: coffee fan\nmetadata:\n  type: user\n---\nlikes coffee')
+  assert.deepEqual([bom.meta.name, bom.meta.description, bom.meta.type, bom.body], ['b', 'coffee fan', 'user', 'likes coffee'])
+  assert.equal(parseNote('\uFEFFno frontmatter').body, 'no frontmatter')
   assert.equal(slugOf('Größe & Über: Test!'), 'grosse-uber-test')
   assert.equal(slugOf('Æsop Søren Akıncı Łukasz Þór Đakovo Œuvre'), 'aesop-soren-akinci-lukasz-thor-dakovo-oeuvre')
   assert.equal(slugOf('STRAẞE'), 'strasse')
+})
+
+test('slugOf: the kit slug cut to 60 characters, never ending on a dash', () => {
+  assert.equal(slugOf(`${'a'.repeat(59)} b`), 'a'.repeat(59))
+  assert.equal(slugOf('Ünïcödé Ⅻ ﬁle'), 'unicode-xii-file')
+  assert.equal(slugOf(null), '')
+  assert.equal(slugOf(42), '42')
 })
 
 test('a backslash reads back as it was saved, so saving a note as read never doubles it', () => {
@@ -54,6 +85,13 @@ test('a backslash reads back as it was saved, so saving a note as read never dou
   assert.deepEqual([store.get('commit-style').description, store.get('commit-style').project], [description, project])
   // Hand-written YAML that is not JSON reads as before.
   assert.equal(parseNote('---\nname: x\ndescription: "C:\\Users\\x"\n---\nB').meta.description, 'C:\\Users\\x')
+})
+
+test('a value with a line separator (U+2028, U+2029) reads back whole', () => {
+  // JSON.stringify keeps them as they are, and `.` in a regex stops at them: the whole line was lost, so the note
+  // came back without its source and project.
+  const { meta } = parseNote(renderNote({ name: 'a', description: 'd', type: 'user', source: 'mail:\u2028one', project: 'p\u2029q' }, 'B'))
+  assert.deepEqual([meta.source, meta.project], ['mail:\u2028one', 'p\u2029q'])
 })
 
 test('save: creates a note and its index line; the same name updates; the Why goes in', () => {
@@ -205,6 +243,18 @@ test('forget moves to the trash with a tombstone; restore brings it back', () =>
   assert.match(store.indexText(), new RegExp(`${name}\\.md`))
 })
 
+test('save: a note saved again after a forget is dated past the tombstone, so the next sync keeps it (#6154)', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb)
+  const t0 = Date.now()
+  store.forget(name, { now: t0 + 3000 })
+  store.save({ ...fb, body: 'Merge and deploy after CI is green (again).' }, { now: t0 + 4000 })
+  const mtime = fs.statSync(store.file(`${name}.md`)).mtimeMs
+  // The file system keeps the time with sub-millisecond rounding: compare it to the nearest millisecond.
+  assert.ok(mtime >= t0 + 3000 + RESTORE_MARGIN_MS - 1, `mtime is ${Math.round(mtime - t0)} ms after t0`)
+  assert.deepEqual(store.tombstones(), {})
+})
+
 test('search ranks title words over body words; brief puts this folder first and cuts at the budget', () => {
   const { store } = fresh()
   store.save({ type: 'reference', description: 'Cloudflare zone ids of linedesk', body: 'Zones are in the dash.' })
@@ -231,6 +281,19 @@ test('search ranks title words over body words; brief puts this folder first and
   store.save({ type: 'reference', description: 'Go toolchain', body: 'Pinned go version.', new: true })
   assert.deepEqual(store.search('go').map((h) => h.name), ['go-toolchain'])
   assert.ok(!store.search('googl').some((h) => h.name === 'go-toolchain'))
+})
+
+test('search excerpts find accent-folded matches without losing the original text', () => {
+  const { store } = fresh()
+  const prefix = 'Unrelated context. 🧭 '.repeat(25)
+  store.save({ type: 'reference', description: 'Travel notes', body: `${prefix}Café in İstanbul serves coffee.`, new: true })
+  const [hit] = store.search('cafe')
+  assert.ok(hit, 'search finds the accented match')
+  assert.match(hit.excerpt, /^….*Café in İstanbul serves coffee/)
+  assert.ok(hit.excerpt.isWellFormed(), 'never cut through an emoji')
+  // The same fold as every search: ß as ss.
+  store.save({ type: 'reference', description: 'Office address', body: 'Hauptstraße 5', new: true })
+  assert.deepEqual(store.search('hauptstrasse').map((h) => h.excerpt), ['Hauptstraße 5'])
 })
 
 test('lint finds duplicates, missing types, index drift and paths that are gone', () => {
@@ -287,6 +350,10 @@ test('import: Claude Code memory folders come in once, changes again, forgotten 
   put(legacy, 'tado.md', '---\nname: tado\ndescription: tado CLI\n---\nold\n', t0 + 40_000)
   importClaude({ home, store })
   assert.match(store.get('tado').body, /edited in Taskdesk/)
+  // A note without a description takes its first line, cut at 150 characters: never half an emoji.
+  put(proj, 'long.md', `${'x'.repeat(149)}📅tail\n`, t0 + 50_000)
+  importClaude({ home, store })
+  assert.equal(store.get('long').description, `${'x'.repeat(149)}📅`)
 })
 
 test('adopt: Claude Code points at the store, but never away from a folder the person chose', () => {
@@ -312,6 +379,22 @@ test('runOp is what `taskdesk memory <op> --json` runs: save, search, list, forg
   assert.equal(list.notes.length, 1)
   assert.equal(list.notes[0].body, undefined, 'the list has no bodies')
   assert.throws(() => runOp('nope', {}, { home }), /unknown memory operation/)
+  // No name at all: a line that says how to give one, not a TypeError (#5859).
+  assert.throws(() => runOp('get', {}, { home }), /get needs a note name: memory get <name>/)
+})
+
+test('the memory command takes the note name as the argument too: memory get <name>', () => {
+  const { home, store } = fresh()
+  runOp('save', { ...fb, name: 'tado' }, { home })
+  const bin = path.join(import.meta.dirname, '..', 'bin', 'dreamshift')
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TASKDESK_KIT_HOME: path.join(home, '.config', 'taskdesk'), TASKDESK_KIT_SECRETS: 'file', TASKDESK_KIT_NO_UPDATE: '1' }
+  const get = (...args) => spawnSync(process.execPath, [bin, 'memory', ...args, '--dir', store.dir], { encoding: 'utf8', input: '', env })
+  const got = get('get', 'tado', '--json')
+  assert.equal(got.status, 0, got.stderr)
+  assert.equal(JSON.parse(got.stdout).name, 'tado')
+  const none = get('get')
+  assert.equal(none.status, 1)
+  assert.match(none.stderr, /get needs a note name: memory get <name>/)
 })
 
 test('sync: a note forgotten on one side goes to the other side\'s trash and out of both indexes', () => {
@@ -386,6 +469,18 @@ test('lint names notes with a secret (Claude Code can write them natively)', () 
   fs.mkdirSync(store.dir, { recursive: true })
   fs.writeFileSync(path.join(store.dir, 'tok.md'), '---\nname: tok\ndescription: a token\ntype: reference\n---\nghp_abcdefghijklmnopqrstuvwxyz0123456789\n')
   assert.deepEqual(store.lint().secrets, ['tok'])
+})
+
+test('a MEMORY.md kept in a dotfiles repo stays a link when a save changes the index', () => {
+  const { home, store } = fresh()
+  const dot = path.join(home, 'dotfiles')
+  fs.mkdirSync(dot, { recursive: true })
+  fs.mkdirSync(store.dir, { recursive: true })
+  fs.writeFileSync(path.join(dot, 'MEMORY.md'), '# Mine\n')
+  fs.symlinkSync(path.join(dot, 'MEMORY.md'), path.join(store.dir, 'MEMORY.md'))
+  store.save(fb)
+  assert.ok(fs.lstatSync(path.join(store.dir, 'MEMORY.md')).isSymbolicLink())
+  assert.match(fs.readFileSync(path.join(dot, 'MEMORY.md'), 'utf8'), /^# Mine\n- \[.*\]\(.*\.md\)/)
 })
 
 test('adopt keeps a linked settings.json a link; unadopt gives Claude Code its folder back', () => {
@@ -550,6 +645,14 @@ test('import: Codex memories and Antigravity Knowledge Items come in like Claude
   assert.ok(s.from.includes(other))
 })
 
+test("import: a Codex group's folder with spaces keeps its whole path", () => {
+  const { home } = fresh()
+  const codex = path.join(home, '.codex', 'memories_v2')
+  fs.mkdirSync(codex, { recursive: true })
+  fs.writeFileSync(path.join(codex, 'MEMORY.md'), `# Task Group: Invoice exports\napplies_to: cwd=${home}/Source/Client Work; reuse_rule=same repo\n- run make export\n`)
+  assert.deepEqual(codexItems(codex, home).map((i) => i.project), ['~/Source/Client Work'])
+})
+
 test('import: no Codex or Antigravity folders, nothing happens', () => {
   const { home, store } = fresh()
   assert.deepEqual(importOthers({ home, store, env: {} }), { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: [] })
@@ -569,4 +672,92 @@ test('import: Codex and Antigravity titles in other scripts keep separate notes 
   }
   assert.equal(importOthers({ home, store, env: {}, now: t0 }).imported.length, 4)
   assert.match(store.indexText(), /^- \[東京 office\]\(antigravity-office-[0-9a-f]{8}\.md\)/m)
+})
+
+test('import: a changed Codex scope or Claude Code description reaches the index line, its title stays', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (p, text, t) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, text)
+    fs.utimesSync(p, new Date(t), new Date(t))
+  }
+  const codex = path.join(home, '.codex', 'memories_v2', 'MEMORY.md')
+  const taskGroup = (scope) => `# Task Group: Billing deploys\nscope: ${scope}\n## Reusable knowledge\n- ${scope}\n`
+  put(codex, taskGroup('Billing deploys go through Jenkins'), t0)
+
+  const claude = path.join(home, '.claude', 'projects', '-home-a-Source', 'memory')
+  const claudeNote = (desc) => `---\nname: office\ndescription: ${desc}\nmetadata:\n  type: user\n---\n${desc}\n`
+  put(path.join(claude, 'office.md'), claudeNote('Office is in Berlin'), t0)
+  put(path.join(claude, 'MEMORY.md'), '- [Team office](office.md) — Office is in Berlin\n', t0)
+
+  importOthers({ home, store, env: {}, now: t0 + 1 })
+  importClaude({ home, store, now: t0 + 1 })
+  assert.match(store.indexText(), /^- \[Codex billing deploys\]\(codex-billing-deploys\.md\) — Billing deploys go through Jenkins$/m)
+  assert.match(store.indexText(), /^- \[Team office\]\(office\.md\) — Office is in Berlin$/m)
+
+  put(codex, taskGroup('Billing deploys go through GitHub Actions'), t0 + 10_000)
+  put(path.join(claude, 'office.md'), claudeNote('Office moved to Hamburg'), t0 + 10_000)
+  importOthers({ home, store, env: {}, now: t0 + 20_000 })
+  importClaude({ home, store, now: t0 + 20_000 })
+  assert.match(store.indexText(), /^- \[Codex billing deploys\]\(codex-billing-deploys\.md\) — Billing deploys go through GitHub Actions$/m)
+  assert.match(store.indexText(), /^- \[Team office\]\(office\.md\) — Office moved to Hamburg$/m)
+})
+
+test("a note's YAML forms read as YAML means them: '' in single quotes, block values, a value that goes on", () => {
+  const note = (desc) => `---\nname: x\ndescription: ${desc}\nmetadata:\n  type: feedback\n---\nBody`
+  assert.equal(parseNote(note("'Don''t push to main'")).meta.description, "Don't push to main")
+  assert.equal(parseNote(note('>-\n  Folded text\n  continues here')).meta.description, 'Folded text continues here')
+  assert.equal(parseNote(note('|\n  line one\n  line two\n')).meta.description, 'line one\nline two')
+  assert.equal(parseNote(note('Long text\n  that goes on')).meta.description, 'Long text that goes on')
+  // The type under metadata still reads after a block value; the body is untouched.
+  const p = parseNote(note('>-\n  Folded text'))
+  assert.deepEqual([p.meta.type, p.body], ['feedback', 'Body'])
+  // Written back, the note keeps the plain apostrophe.
+  const back = renderNote({ ...parseNote(note("'Don''t push to main'")).meta, updated: '2026-12-18' }, 'Body')
+  assert.equal(parseNote(back).meta.description, "Don't push to main")
+})
+
+test('a description YAML would read as something else is quoted', () => {
+  const line = (v) => /^description: (.*)$/m.exec(renderNote({ name: 'x', description: v, type: 'reference' }, 'Body'))[1]
+  for (const v of ['@home', '- check the logs', 'yes', 'no', 'null', '2026-12-14', '1.5', 'on', '~', '#tag'])
+    assert.equal(line(v), JSON.stringify(v), v)
+  assert.equal(line('plain words'), 'plain words')
+  assert.equal(line('github.com/owner/repo'), 'github.com/owner/repo')
+})
+
+test('an empty quoted frontmatter value stays the empty string, a key with nothing after it still starts a block', () => {
+  // renderNote (and Claude Code) write `description: ""` for a note without one; read as a block, it saved back as [object Object].
+  const { meta } = parseNote('---\nname: x\ndescription: ""\nmetadata:\n  type: user\n---\nB')
+  assert.deepEqual([meta.description, meta.type], ['', 'user'])
+})
+
+test('import: a long description or body is cut to the store\'s limits at whole characters', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const kis = path.join(home, '.gemini', 'antigravity', 'knowledge')
+  const ki = (id, meta, body) => {
+    for (const [p, text] of [[path.join(kis, id, 'metadata.json'), JSON.stringify(meta)], [path.join(kis, id, 'artifacts', 'overview.md'), body]]) {
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, text)
+      fs.utimesSync(p, new Date(t0), new Date(t0))
+    }
+  }
+  ki('ki-emoji', { title: 'Deploy notes', summary: 'a'.repeat(199) + '🚀 and more' }, 'x'.repeat(3979) + '😀' + 'x'.repeat(2000))
+  ki('ki-chinese', { title: 'Chinese notes', summary: 'Notes in Chinese' }, '部署'.repeat(1500))
+  ki('ki-ascii', { title: 'Long notes', summary: 'A long note' }, 'x'.repeat(5000))
+  importOthers({ home, store, env: {}, now: t0 + 1 })
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\uFFFD/
+  const emoji = store.get('antigravity-deploy-notes')
+  // The cut at 200 falls inside the emoji: it is left out whole.
+  assert.equal(emoji.description, 'a'.repeat(199))
+  assert.equal(emoji.body, 'x'.repeat(3979) + '\n\n(shortened)')
+  // Three bytes a character: cut to the byte limit save and lint count, at whole characters.
+  const chinese = store.get('antigravity-chinese-notes')
+  assert.ok(Buffer.byteLength(chinese.body) <= LIMITS.body)
+  assert.match(chinese.body, /^(部署)+部?\n\n\(shortened\)$/)
+  // One byte a character: the same cut as before.
+  assert.equal(store.get('antigravity-long-notes').body, 'x'.repeat(3980) + '\n\n(shortened)')
+  assert.ok(!store.notes().some((n) => lone.test(n.description + n.body)))
+  assert.deepEqual(store.lint({ home }).tooLong, [])
 })

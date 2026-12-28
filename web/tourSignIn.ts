@@ -18,8 +18,25 @@ const lastMatchIndex = (text: string, re: RegExp) => {
   return last;
 };
 
+function googleLoopbackOf(raw: string): { loopbackPort: number; loopbackPath: string } | null {
+  try {
+    const u = new URL(raw);
+    const redirRaw = u.searchParams.get('redirect_uri')?.trim();
+    if (!redirRaw) return null;
+    const redir = new URL(redirRaw);
+    if (redir.protocol !== 'http:' || (redir.hostname !== '127.0.0.1' && redir.hostname !== 'localhost')) return null;
+    if (redir.username || redir.password || redir.search || redir.hash) return null;
+    if (!/^\/[A-Za-z0-9/_-]{1,64}$/.test(redir.pathname)) return null;
+    const port = Number(redir.port);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return null;
+    return { loopbackPort: port, loopbackPath: redir.pathname };
+  } catch {
+    return null;
+  }
+}
+
 /** CLI output may be split across frames. Wait for the full URL and only open the selected provider's sign-in. */
-export function tourSignIn(output: string, provider: BrowserProvider): (SignIn & { pasteCode: boolean; verify?: boolean; startDevicePrompt?: boolean }) | null {
+export function tourSignIn(output: string, provider: BrowserProvider): (SignIn & { pasteCode: boolean; loopbackPort?: number; loopbackPath?: string; verify?: boolean; startDevicePrompt?: boolean }) | null {
   const end = Math.max(output.lastIndexOf('\n'), output.lastIndexOf('\r'));
   if (end < 0) return null;
   const terminal = plainText(output);
@@ -43,9 +60,11 @@ export function tourSignIn(output: string, provider: BrowserProvider): (SignIn &
   const pasteAt = lastMatchIndex(terminal, /paste (?:the )?(?:authorization )?code here/gi);
   const verifyAt = provider === 'antigravity' ? lastMatchIndex(terminal, new RegExp(GOOGLE_VERIFICATION.source, 'gi')) : -1;
   const verify = verifyAt >= 0 && verifyAt >= pasteAt;
+  const lb = provider === 'antigravity' ? googleLoopbackOf(found.url) : null;
   return {
     ...found,
-    pasteCode: pasteAt >= 0 && !verify,
+    pasteCode: (pasteAt >= 0 || !!lb) && !verify,
+    ...(lb ?? {}),
     ...(verify ? { verify: true } : {}),
     ...(provider === 'github' && /press enter to open/i.test(terminal) && { startDevicePrompt: true }),
   };
@@ -56,7 +75,7 @@ export const CLAUDE_CODE_FALLBACK_MS = 15_000;
 
 /**
  * Milliseconds to wait before showing the manual code fallback (`null`: never show, `0`: show immediately). `manual`:
- * the printed link was opened (by Taskdesk or the person); for Claude that is the page that ends with a code to paste.
+ * the printed link was opened (by Dreamshift or the person); for Claude that is the page that ends with a code to paste.
  */
 export function pasteCodeDelayMs(provider: BrowserProvider, pasteCode: boolean, manual = false): number | null {
   if (!pasteCode) return null;

@@ -15,8 +15,8 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
-const { watchDeps } = await import('./runner.ts');
+const { dreamshiftTools } = await import('./tools.ts');
+const { watchDeps, approvalDeps, cardEvents } = await import('./runner.ts');
 const { putSecret } = await import('./secrets.ts');
 const { signedInQuiet } = await import('./providers.ts');
 const { claudeSignedInQuiet } = await import('./accounts.ts');
@@ -31,7 +31,7 @@ const newTask = (over: Partial<Parameters<typeof store.createTask>[0]> = {}) => 
 const askUser = async (taskId: string, args: Record<string, unknown>) => {
   // The chat names the command first (ask_user refuses a card whose command the person never saw).
   store.addEvent(taskId, { kind: 'text', role: 'assistant', text: `Run: ${JSON.stringify(args.commands ?? '')}` } as never);
-  const tool = taskdeskTools(taskId, () => ({}) as never).find((t) => t.name === 'ask_user')!;
+  const tool = dreamshiftTools(taskId, () => ({}) as never).find((t) => t.name === 'ask_user')!;
   let r = await tool.handler(args);
   if (r.isError) r = await tool.handler(args);
   const card = store.getEvents(taskId).filter((e): e is Ask => e.kind === 'ask').pop();
@@ -101,4 +101,23 @@ test('claudeSignedInQuiet: from names only (no login yet: false; a Claude Code l
   if (isServer()) return;
   fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'alex@example.com' } }));
   assert.equal(claudeSignedInQuiet(null), true);
+});
+
+test('card polls: read the card index, not a chat that left memory (a big Bot chat was read from disk every 5 s)', () => {
+  const t = newTask();
+  store.addEvent(t.id, { kind: 'text', role: 'assistant', text: 'x'.repeat(10_000) } as never);
+  const ask = store.addEvent(t.id, { kind: 'ask', question: 'Approve?', links: [], approval: { url: 'https://guard.example.com/a', check: 'https://guard.example.com/p' } } as never);
+  store.updateTask(t.id, { asking: true, status: 'input' });
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  for (const read of [watchDeps.events, approvalDeps.events, cardEvents]) {
+    const cards = read(t.id);
+    assert.deepEqual(cards.map((e) => e.id), [ask.id]);
+    assert.equal(store.eventsLoaded(t.id), false, 'the chat stays out of memory');
+  }
+  // A card answered meanwhile reads answered (the patch loads the chat, the index follows).
+  store.patchEvent(t.id, ask.id, { answered: true });
+  store.sweepEvents(0);
+  assert.equal((cardEvents(t.id)[0] as { answered?: boolean }).answered, true);
+  assert.equal(store.eventsLoaded(t.id), false);
 });

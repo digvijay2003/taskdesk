@@ -1,12 +1,14 @@
-/* The tour's last screen (Ready in web/Onboarding.tsx): the agent greets, the setup topics line up, and the main
-   action launches the setup session (the orb grows, the card lifts away). */
+/* The tour's last screen (Ready in web/Onboarding.tsx): the Dreamshift Bot greets with a Corona sunrise halo, the setup
+   topics line up, and the main action launches the setup session (the Bot grows, the card lifts away). */
 .tour-ready .tour-note { margin-top: 2px; }
 .ready-scene { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
-.ready-orb { position: relative; width: 72px; height: 72px; display: grid; place-items: center; }
-.ready-core { position: relative; z-index: 1; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; color: var(--on-action); background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--info) 70%, var(--action)), var(--action) 70%); box-shadow: 0 6px 20px color-mix(in srgb, var(--info) 35%, transparent); animation: ready-pop 520ms cubic-bezier(.2, 1.4, .4, 1) both; }
-.ready-core svg { width: 20px; height: 20px; }
-.ready-ring { position: absolute; inset: 6px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--info) 45%, transparent); animation: ready-ring 2.4s ease-out infinite 600ms; opacity: 0; }
-.ready-ring.r2 { animation-delay: 1.8s; }
+.ready-orb { position: relative; width: 76px; height: 76px; display: grid; place-items: center; }
+/* design-lint: allow official Dreamshift corona halo (#FFC24D / #F56E1E) */
+.ready-core { position: relative; z-index: 1; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; filter: drop-shadow(0 6px 18px rgba(245, 110, 30, 0.24)); animation: ready-pop 520ms cubic-bezier(.2, 1.4, .4, 1) both; }
+.ready-core svg { width: 64px; height: 64px; }
+/* design-lint: allow official Dreamshift corona pulse ring (#F56E1E) */
+.ready-ring { position: absolute; inset: 6px; border-radius: 50%; border: 1.5px solid rgba(245, 110, 30, 0.44); animation: ready-ring 2.6s ease-out infinite 600ms; opacity: 0; }
+.ready-ring.r2 { animation-delay: 1.9s; }
 .ready-say { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 8px 14px; border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-2xs); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-md); color: var(--ink); animation: tour-step 300ms ease-out 350ms both; }
 .ready-typing { display: inline-flex; gap: 4px; padding: 0 4px; }
 .ready-text { animation: ready-text 260ms ease-out both; }

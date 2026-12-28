@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -50,8 +51,15 @@ import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.ServerUpdate
+import dev.taskdesk.mobile.api.ServerSecurity
+import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.SecurityRules
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
 import dev.taskdesk.mobile.api.TrackReport
 import dev.taskdesk.mobile.api.VersionInfo
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.CareRules
 import dev.taskdesk.mobile.UpdateBefore
@@ -65,7 +73,7 @@ import java.util.Date
 
 /** What the Server row and page know of the server: its mode (server or a computer), version and updates. */
 data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null, val track: TrackReport? = null) {
-    /** A server (shared or not); a single computer's Taskdesk says `mac`. */
+    /** A server (shared or not); a single computer's Dreamshift says `mac`. */
     val isServer: Boolean get() = version?.mode == "server" || update != null
     val behind: VersionInfo.Behind? get() = update?.version?.behind ?: version?.behind
 }
@@ -96,12 +104,12 @@ fun appBuild(context: android.content.Context): Long = runCatching {
 /** The saved servers for a switcher (Settings › Environments, the task list's top bar): their labels (Servers.labels), the
  *  current one and what a pick does. */
 class ServerChoice(val entries: List<Entry>, val current: String?, val onSwitch: (String) -> Unit, val onAdd: () -> Unit) {
-    class Entry(val id: String, val label: String, val host: String)
+    class Entry(val id: String, val label: String, val host: String, val name: String = "")
     val currentLabel: String? get() = entries.firstOrNull { it.id == current }?.label
 
     companion object {
         fun of(list: List<ServerEntry>, current: String?, onSwitch: (String) -> Unit, onAdd: () -> Unit) =
-            ServerChoice(list.zip(Servers.labels(list.map { it.saved })).map { (e, l) -> Entry(e.id, l, e.host) }, current, onSwitch, onAdd)
+            ServerChoice(list.zip(Servers.labels(list.map { it.saved })).map { (e, l) -> Entry(e.id, l, e.shownHost, e.name) }, current, onSwitch, onAdd)
     }
 }
 
@@ -298,8 +306,11 @@ internal fun LazyListScope.trackBlock(up: ServerUpdates, offline: Boolean) {
     item { SetFoot(if (s.update?.admin == true) tr("Server, desktop app and phone app belong on the same channel.") else tr("Server, desktop app and phone app belong on the same channel. Only an admin can switch the server and the desktop app.")) }
 }
 
-/** Updates, the first block of Maintenance: the state, why it waits, the last check and Update now. `fallback`: the
- *  care status's line while the server's own state is not there (a single computer answers no /api/server-update). */
+/** Updates, the first block of Maintenance (the web's updatesGroup): the state as one badge (ServerInfo.updateBadge),
+ *  "Updates itself" or why it waits, a failure's message, Update now only when there is something to install
+ *  (ServerInfo.updateNowLabel), then the one channel (on a server it moves the server and every paired computer,
+ *  server/channelfollow.ts) and automatic updates. `fallback`: the care status's line while the server's own state is
+ *  not there (a single computer answers no /api/server-update). */
 internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fallback: String?) {
     val s = up.state
     val u = s?.update
@@ -309,43 +320,40 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
         item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2, trailing = SkeletonTrailing.VALUE) }
         return
     }
-    item { InfoRow(tr(SettingsTree.Care.UPDATES), u?.let { ServerInfo.updateLabel(it)?.text } ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }
+    val su = u?.takeIf { it.installed }
+    val behind = su?.version?.behind?.commits
+    val badge = if (su != null) ServerInfo.updateBadge(su, behind) else u?.let { ServerInfo.updateLabel(it) }
+    item { InfoRow(tr(SettingsTree.Care.UPDATES), badge?.text ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }
     if (u == null) return
-    // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
-    if (u.installed && u.auto != false && u.state != "failed") item { Plain(tr("Updates itself")) }
-    if (u.state == "waiting") item { InfoRow(tr("Why it waits"), waitLine(u)) }
-    if (u.state == "failed" && !u.message.isNullOrEmpty()) item { Plain(u.message) }
-    u.checkedAt?.let { at -> item { InfoRow(tr("Last check"), DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
-    if (u.installed && up.canAsk) item {
+    when {
+        u.state == "waiting" -> item { Plain(waitLine(u)) }
+        u.state == "failed" && !u.message.isNullOrEmpty() -> item { Plain(u.message) }
+        // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
+        u.installed && u.auto != false && u.state != "failed" -> item { Plain(tr("Updates itself")) }
+    }
+    // The one button, only when it has something to do; a failed run's Try again already shows with its steps.
+    val now = ServerInfo.updateNowLabel(su, behind)
+    if (now != null && up.canAsk && up.progress?.phase != "failed") item {
         SettingsRow(
-            if (u.state == "waiting") tr("Update now, chats resume") else tr("Update now"),
+            now,
             value = if (up.busy) "…" else null, chevron = false,
-            enabled = !up.busy && !offline && u.pending != true && u.state != "updating" && (up.progress?.let { CareRules.ended(it) } ?: true),
+            enabled = !up.busy && !offline && (up.progress?.let { CareRules.ended(it) } ?: true),
         ) { if (up.canFollow) up.updateNow() else up.ask(mapOf("now" to true), tr("Update started. Working chats resume after the restart.")) }
     }
-    if (!u.installed) item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk.")) }
-}
-
-/** Update settings: automatic updates and the channel (an admin changes them), the versions of the server and this app. */
-internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boolean) {
-    val s = up.state ?: return
-    val u = s.update
-    val v = u?.version ?: s.version
-    val canSwitch = ServerInfo.canSwitchChannel(u)
-    if (v?.commit == null && u?.installed != true) return
-    item { Head(tr(SettingsTree.Care.UPDATE_SETTINGS)) }
-    if (u != null && u.admin == true && u.installed && up.canAsk) {
-        item {
-            SwitchRow(tr("Update automatically"), null, u.auto != false, !up.busy && !offline) { on ->
-                up.ask(mapOf("auto" to on), if (on) tr("Automatic updates on") else tr("Automatic updates paused (Update now still works)"))
-            }
-        }
+    if (!u.installed) {
+        item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Dreamshift.")) }
+        return
+    }
+    if (u.admin == true && up.canAsk) {
         item {
             val p = LocalPalette.current
             var channelOpen by remember { mutableStateOf(false) }
             val currentChannel = ServerInfo.channelId(u.channel)
             Box {
-                SettingsRow(tr("Channel"), value = ServerInfo.channelName(u.channel), enabled = !up.busy && !offline) { channelOpen = true }
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsRow(tr("Channel"), value = ServerInfo.channelName(u.channel), enabled = !up.busy && !offline) { channelOpen = true }
+                    Text(tr("This server and all your computers"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                }
                 DropdownMenu(channelOpen, onDismissRequest = { channelOpen = false }, modifier = Modifier.align(Alignment.TopEnd)) {
                     ServerInfo.channels.forEach { (id, label, tip) ->
                         DropdownMenuItem(
@@ -357,35 +365,231 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
                             },
                             onClick = {
                                 channelOpen = false
-                                if (id != currentChannel) up.ask(mapOf("channel" to id), tr("Channel: {name}. The server follows it from the next check.", "name" to label))
+                                if (id != currentChannel) up.ask(mapOf("channel" to id), tr("Channel: {channel}. The server and all your computers follow it from the next check (never back to an older version)", "channel" to label))
                             },
                         )
                     }
                 }
             }
         }
-    } else if (u?.installed == true) {
-        item { InfoRow(tr("Automatic updates"), (if (u.auto == false) tr("Paused") else tr("Automatic")) + " · " + ServerInfo.channelName(u.channel)) }
+        item {
+            SwitchRow(tr("Update automatically"), null, u.auto != false, !up.busy && !offline) { on ->
+                up.ask(mapOf("auto" to on), if (on) tr("Automatic updates on") else tr("Automatic updates paused (Update now still works)"))
+            }
+        }
+        item {
+            SetFoot(
+                tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes") + ". " +
+                    (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: ""),
+            )
+        }
+    } else {
+        // Read-only for everyone else: the channel and whether it updates by itself, and who sets it.
+        item {
+            val p = LocalPalette.current
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Channel"), color = p.ink, modifier = Modifier.padding(end = 12.dp))
+                    Text(
+                        ServerInfo.channelName(u.channel) + " · " + (if (u.auto == false) tr("Paused") else tr("Automatic")), // i18n-ignore: a product name and translated words
+                        style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                }
+                Text(
+                    u.admins?.takeIf { it.isNotEmpty() }?.let { tr("Set by {names} for this server and all computers", "names" to it.joinToString(", ")) }
+                        ?: tr("An admin of this server sets it for this server and all computers"),
+                    style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+                )
+            }
+        }
     }
-    if (v?.commit != null) {
-        item { InfoRow(tr("Running"), (ServerInfo.serverVersion(v.version, v.commit) ?: v.commit.take(7)) + (v.at?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.toLong())) } ?: "")) }
-        item { appVersionLabel(androidx.compose.ui.platform.LocalContext.current)?.let { a -> InfoRow(tr("This app"), a) } }
-        // When the person can switch the channel above, no second display-only Channel row (#1325).
-        if (!canSwitch && u?.installed != true) item { InfoRow(tr("Channel"), ServerInfo.channelName(u?.channel ?: v.channel)) }
-        item { InfoRow(tr("Newest"), ServerInfo.behindLabel(v.behind?.commits) ?: tr("Up to date")) }
+}
+
+/** Update settings: the versions of the server and this app (the channel and automatic updates are in Updates above). */
+internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boolean) {
+    val s = up.state ?: return
+    val u = s.update
+    val v = u?.version ?: s.version
+    if (v?.commit == null) return
+    item { Head(tr(SettingsTree.Care.UPDATE_SETTINGS)) }
+    item { InfoRow(tr("Running"), (ServerInfo.serverVersion(v.version, v.commit) ?: v.commit.take(7)) + (v.at?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong())) } ?: "")) }
+    item { appVersionLabel(androidx.compose.ui.platform.LocalContext.current)?.let { a -> InfoRow(tr("This app"), a) } }
+    // A server without the update timer: no channel row in Updates, so its channel shows here.
+    if (u?.installed != true) item { InfoRow(tr("Channel"), ServerInfo.channelName(u?.channel ?: v.channel)) }
+}
+
+/**
+ * Server security in Settings › Maintenance, after Update settings (docs/server-security.md; the web's and the iPhone's
+ * block): GET /api/server-security, admins only: a 403 (not an admin) or a 404 (a server without it) leaves the block
+ * out. A change is the person's own click: POST /api/server-security/settings answers with the new state. Words from
+ * SecurityRules.
+ */
+class ServerSecurityBlock internal constructor(private val call: SettingsCall, private val scope: kotlinx.coroutines.CoroutineScope) {
+    var status by mutableStateOf<ServerSecurity?>(null)
+    var hidden by mutableStateOf(false)
+    var failed by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    var note by mutableStateOf<Note?>(null)
+
+    suspend fun reload() {
+        runCatching { call.read<ServerSecurity>("/api/server-security") }
+            .onSuccess { status = it; failed = null; hidden = false }
+            .onFailure { e -> if ((e as? ApiException)?.code in setOf(403, 404)) hidden = true else if (status == null) failed = e.message ?: tr("Could not load") }
     }
-    if (u != null && u.installed) item {
-        SetFoot(
-            if (u.admin == true) tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes") + ". " +
-                (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: "")
-            else u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."),
+
+    fun set(body: Map<String, Any?>, done: String) = scope.launch {
+        busy = true
+        runCatching { call.send<ServerSecurity>("/api/server-security/settings", body) }
+            .onSuccess { status = it; note = Note(true, done) }
+            .onFailure { note = Note(false, it.message ?: tr("Did not work")) }
+        busy = false
+    }
+}
+
+/** Server security's state, loaded when the page opens and read again every minute while it is open. null `call`: the
+ *  demo or a single computer. */
+@Composable
+fun rememberServerSecurity(call: SettingsCall?, isServer: Boolean): ServerSecurityBlock? {
+    val scope = rememberCoroutineScope()
+    if (call == null || !isServer) return null
+    val b = remember { ServerSecurityBlock(call, scope) }
+    LaunchedEffect(b) { while (true) { b.reload(); delay(60_000) } }
+    return b
+}
+
+/** One choice of Server security's three: a radio row. */
+@Composable
+private fun ModeRow(label: String, on: Boolean, enabled: Boolean, onPick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = on, enabled = enabled, role = Role.RadioButton, onClick = onPick).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = on, onClick = null, enabled = enabled, modifier = Modifier.padding(8.dp))
+        Text(label, color = if (enabled) p.ink else p.inkFaint)
+    }
+}
+
+/** A line with a small second line under it (a finding, an action, a waiting update). */
+@Composable
+private fun TwoLines(title: String, sub: String?, titleColor: androidx.compose.ui.graphics.Color? = null) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, color = titleColor ?: p.ink)
+        if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+    }
+}
+
+/** Server security: the status, the three choices, the no-guarantee line, and while it is on the last scan, the findings
+ *  that need action, the updates that wait, the last actions, its settings and the bot's chat. */
+internal fun LazyListScope.securityBlock(b: ServerSecurityBlock, offline: Boolean, openTask: (String) -> Unit) {
+    if (b.hidden) return
+    val st = b.status
+    item { Head(tr(SecurityRules.TITLE)) }
+    b.note?.let { n -> item { NoteRow(n) } }
+    if (st == null) {
+        item { b.failed?.let { Plain(it) } ?: SkeletonRows(2, trailing = SkeletonTrailing.VALUE) }
+        return
+    }
+    val g = st.guard
+    if (g == null || !g.installed) {
+        item { Plain(tr("Comes with the next server update")) }
+        return
+    }
+    val s = g.settings
+    val can = !b.busy && !offline
+    item { InfoRow(tr("Status"), SecurityRules.status(g)) }
+    item { Head(tr("Who takes care of it")) }
+    SecurityRules.modes.forEach { (mode, label) ->
+        item(key = "sec-mode-$mode") {
+            ModeRow(tr(label), s.mode == mode, can) {
+                if (s.mode != mode) b.set(mapOf("mode" to mode), tr("Server security: {choice}", "choice" to tr(label)))
+            }
+        }
+    }
+    item { SetFoot(tr(SecurityRules.NO_GUARANTEE)) }
+    if (s.mode == "off") return
+
+    // The last scan, its errors and the findings that need action.
+    item { Head(tr("Last scan")) }
+    item { Plain(SecurityRules.scanLine(g.scan)) }
+    g.scan?.errors.orEmpty().forEachIndexed { i, e -> item(key = "sec-err-$i") { TwoLines(e, null, LocalPalette.current.danger) } }
+    SecurityRules.actFindings(g.scan).forEach { f ->
+        item(key = "sec-f-" + f.id) {
+            TwoLines(SecurityRules.findingTitle(f), listOf(SecurityRules.findingWhere(f), f.why).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+    }
+    SecurityRules.waitingLine(g.updates)?.let { line ->
+        item { Plain(line) }
+        SecurityRules.waitingRows(g.updates).forEachIndexed { i, r -> item(key = "sec-w-$i") { TwoLines(r, null) } }
+    }
+
+    val actions = SecurityRules.lastActions(g)
+    if (actions.isNotEmpty()) {
+        item { Head(tr("Last actions")) }
+        actions.forEach { a ->
+            item(key = "sec-a-" + a.id) {
+                TwoLines(a.message, SecurityRules.actionState(a) + " · " + ago(a.at.toLong()))
+            }
+        }
+    }
+
+    // Its settings.
+    item { Head(tr("Server security settings")) }
+    item {
+        val p = LocalPalette.current
+        var open by remember { mutableStateOf(false) }
+        Box {
+            SettingsRow(tr("Safety delay for updates"), value = SecurityRules.delayLabel(s.delayDays), enabled = can) { open = true }
+            DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
+                SecurityRules.delays.forEach { d ->
+                    DropdownMenuItem(
+                        text = { Text(SecurityRules.delayLabel(d), fontWeight = if (d == s.delayDays) FontWeight.SemiBold else null, color = p.ink) },
+                        onClick = {
+                            open = false
+                            if (d != s.delayDays) b.set(mapOf("delayDays" to d), tr("Safety delay: {delay}", "delay" to SecurityRules.delayLabel(d)))
+                        },
+                    )
+                }
+            }
+        }
+    }
+    item {
+        SwitchRow(tr("Act at once on known exploited vulnerabilities the internet reaches"), null, s.emergency, can) { on ->
+            b.set(mapOf("emergency" to on), if (on) tr("Emergency actions on") else tr("Emergency actions off"))
+        }
+    }
+    item {
+        var edit by remember { mutableStateOf(false) }
+        var window by remember { mutableStateOf(s.rebootWindow) }
+        SettingsRow(tr("Reboot window"), value = s.rebootWindow, enabled = can) {
+            window = s.rebootWindow
+            edit = true
+        }
+        if (edit) AlertDialog(
+            onDismissRequest = { edit = false },
+            title = { Text(tr("Reboot window")) },
+            text = { OutlinedTextField(value = window, onValueChange = { window = it }, singleLine = true, label = { Text("HH:MM-HH:MM") }) }, // i18n-ignore
+            confirmButton = { TextButton(onClick = { edit = false; b.set(mapOf("rebootWindow" to window), tr("Reboot window")) }) { Text(tr("Save")) } },
+            dismissButton = { TextButton(onClick = { edit = false }) { Text(tr("Cancel")) } },
         )
+    }
+    item {
+        if (SecurityRules.paused(s)) SettingsRow(tr("Resume"), value = SecurityRules.status(g), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 0), tr("Server security resumed")) }
+        else {
+            SettingsRow(tr("Pause for 24 hours"), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 24), tr("Pause for 24 hours")) }
+            SettingsRow(tr("Pause for 7 days"), chevron = false, enabled = can) { b.set(mapOf("pauseHours" to 168), tr("Pause for 7 days")) }
+        }
+    }
+    item { SetFoot(tr("Updates that are not Ubuntu security fixes wait the safety delay. Reboots happen only in the reboot window, server time. A pause stops reboots and actions.")) }
+    g.bot?.taskId?.let { id ->
+        item { SettingsRow(tr("Open the Server Security bot")) { openTask(id) } }
     }
 }
 
 /**
  * The network blocks at the end of Settings › Environments (DevicesScreen; the web's NetworkPage in web/Network.tsx, the
- * iPhone's NetworkSections), in the groups of web/settings.cases.json (SettingsTree.Places): the Taskdesk network (a
+ * iPhone's NetworkSections), in the groups of web/settings.cases.json (SettingsTree.Places): the Dreamshift network (a
  * one-time code for another phone, a QR code, or a computer, text to paste into the desktop app; only the person makes a
  * code; the code shows right below), the Connection (the server this phone is connected to: address, the saved servers
  * to switch, add or remove (web/servers.ts), how it is reached, Disconnect: the current one is removed, the next saved
@@ -405,19 +609,43 @@ class NetworkBlocks internal constructor(private val api: Api, private val scope
     var copied by mutableStateOf(false)
     /** Advanced (Shared links): folded, like the web's. */
     var advanced by mutableStateOf(false)
+    /** Add computer (AddComputer.kt): the scanner for the computer's QR code is open; a new round restarts the camera. */
+    var scanning by mutableStateOf(false)
+    var scanRound by mutableStateOf(0)
+    /** A scanned computer code waiting for Add or Cancel (AddComputerDialog). */
+    var claim by mutableStateOf<dev.taskdesk.mobile.AddComputer?>(null)
+    /** A claim went out: "Sent. Confirm on the computer to finish." */
+    var claimSent by mutableStateOf(false)
+
+    suspend fun sendClaim(add: dev.taskdesk.mobile.AddComputer) = sendAddComputer(api, add)
+
+    /** After Add: the camera closes, and the device list is read again a few times while the person confirms there. */
+    fun claimDone() {
+        claim = null; scanning = false; claimSent = true
+        scope.launch { repeat(6) { delay(5000); loadMesh() } }
+    }
+
+    /** Cancel: the question closes and the camera reads again (the same code too). */
+    fun claimCancel() { claim = null; scanRound++ }
+
+    /** Add › Add computer: the scanner first (no paste code is made until the person asks for one). */
+    fun scanComputer() { join = null; copied = false; error = null; claimSent = false; claim = null; scanRound++; scanning = true }
+
+    /** "Get a code to paste instead": the scanner closes and the old desktop invite code is made. */
+    fun pasteInstead() { scanning = false; claimSent = false; add("desktop") }
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
 
     fun add(kind: String) = scope.launch {
         busy = true
         runCatching { api.meshJoin(kind) }
-            .onSuccess { join = MeshJoinCode(kind, it.code, runCatching { java.time.Instant.parse(it.expires) }.getOrNull()); copied = false; error = null }
+            .onSuccess { join = MeshJoinCode(kind, it.code, runCatching { java.time.Instant.parse(it.expires) }.getOrNull()); copied = false; error = null; scanning = false; claimSent = false }
             .onFailure { error = it.message }
         busy = false
     }
 }
 
-/** The network blocks' state for this pairing: loads the server's kind and the Taskdesk network, and while a code is
+/** The network blocks' state for this pairing: loads the server's kind and the Dreamshift network, and while a code is
  *  shown reads the network again (a new device shows up on Environments once it joined; the code stays until Done). */
 @Composable
 fun rememberNetworkBlocks(api: Api, pairing: Pairing): NetworkBlocks {
@@ -436,9 +664,11 @@ fun rememberNetworkBlocks(api: Api, pairing: Pairing): NetworkBlocks {
 internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
     // The code (or an error) right below the buttons, where the tap was.
     b.error?.let { e -> item { Text(e, color = LocalPalette.current.danger, modifier = Modifier.padding(16.dp)) } }
+    // Add computer: the scanner for the desktop app's QR code ("Connect from my phone"), and the line after a sent code.
+    if (b.scanning || b.claimSent) item(key = "scan-computer") { ScanComputerCode(b) }
     b.join?.let { j ->
         val forPhone = j.kind == "phone"
-        item { Head(if (forPhone) tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
+        item { Head(if (forPhone) tr("Scan it with the other phone's Dreamshift app") else tr("Paste it into the desktop app on the computer")) }
         item {
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -446,7 +676,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
                 if (forPhone) {
                     val qr = remember(j.code) { qrBitmap(j.code) }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
+                        Image(qr.asImageBitmap(), tr("Invite link for the Dreamshift network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
                     }
                 } else {
                     Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
@@ -458,7 +688,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
                         }) { Text(tr("Send")) }
                     }
                 }
-                TextButton(onClick = { b.join = null; b.copied = false }) { Text(tr("Done")) }
+                TextButton(onClick = { b.join = null; b.copied = false; b.scanning = false; b.claimSent = false }) { Text(tr("Done")) }
             }
         }
         item {
@@ -483,6 +713,8 @@ internal fun LazyListScope.networkAdvanced(b: NetworkBlocks, api: Api, pairing: 
         }
     }
     if (b.advanced) sharedLinksBlock(api)
+    item { Spacer8() }
+    item { SettingsRow(tr("Disconnect"), danger = true, chevron = false, onClick = { b.disconnecting = true }) }
 }
 
 /** The network blocks' questions: remove a saved server, disconnect from the current one. */
@@ -490,6 +722,7 @@ internal fun LazyListScope.networkAdvanced(b: NetworkBlocks, api: Api, pairing: 
 internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit, servers: ServerChoice?, onRemove: (String) -> Unit) {
     val p = LocalPalette.current
     val isServer = b.isServerNow ?: (me?.multiplayer == true)
+    AddComputerDialog(b.claim, send = { b.sendClaim(it) }, onCancel = { b.claimCancel() }, onSent = { b.claimDone() })
     b.removing?.let { e ->
         val last = (servers?.entries?.size ?: 1) <= 1
         AlertDialog(
@@ -509,18 +742,18 @@ internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit,
 
     if (b.disconnecting) AlertDialog(
         onDismissRequest = { b.disconnecting = false },
-        title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Taskdesk?")) },
-        text = { Text(if (isServer) tr("Your chats stay on the server. Connect this phone again, or to another server, any time.") else tr("Your chats stay in Taskdesk. Connect this phone again, or to another server, any time.")) },
+        title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Dreamshift?")) },
+        text = { Text(if (isServer) tr("Your chats stay on the server. Connect this phone again, or to another server, any time.") else tr("Your chats stay in Dreamshift. Connect this phone again, or to another server, any time.")) },
         confirmButton = { TextButton(onClick = { b.disconnecting = false; onDisconnect() }) { Text(tr("Disconnect"), color = p.danger) } },
         dismissButton = { TextButton(onClick = { b.disconnecting = false }) { Text(tr("Cancel")) } },
     )
 }
 
-/** A one-time code of the Taskdesk network on screen: for a phone (a QR code) or a computer (text), until when. */
+/** A one-time code of the Dreamshift network on screen: for a phone (a QR code) or a computer (text), until when. */
 internal data class MeshJoinCode(val kind: String, val code: String, val expires: java.time.Instant?)
 
 private fun waitLine(u: ServerUpdate): String {
-    var s = u.working?.let { if (it == 1) tr("1 chat works") else tr("{n} chats work", "n" to it) } ?: tr("Waits for no chat working")
-    u.waitUntil?.let { s += ", " + tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
+    var s = u.working?.let { plural("1 chat works", "{n} chats work", it) } ?: tr("Waits for no chat working")
+    u.waitUntil?.let { s += ", " + tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong()))) }
     return s
 }

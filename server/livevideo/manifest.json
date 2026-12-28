@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Taskdesk live video",
-  "description": "Sends the viewed tab of the server browser as video to Taskdesk's live view (iPhone app and web UI).",
+  "name": "Dreamshift live video",
+  "description": "Sends the viewed tab of the server browser as video to Dreamshift's live view (iPhone app and web UI).",
   "version": "1",
   "permissions": ["tabCapture", "tabs", "offscreen", "debugger"],
   "background": { "service_worker": "sw.js" }

@@ -1,4 +1,4 @@
-// The Mac's end of the channel when the desktop app restarts on another proxy port (#919): on the Taskdesk network the
+// The Mac's end of the channel when the desktop app restarts on another proxy port (#919): on the Dreamshift network the
 // server's address is the app's proxy, http://127.0.0.1:<port> from server.json. After the app moved to a new port,
 // the channel must reconnect to the new one by itself, without a restart of the service.
 import { test, after } from 'node:test';

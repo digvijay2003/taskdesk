@@ -1,4 +1,7 @@
 {
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/BrandRevealOverlay.kt": {
+    "ink-raw": 1
+  },
   "android/app/src/main/java/dev/taskdesk/mobile/ui/ChatHistory.kt": {
     "icon-size": 1,
     "part-raw": 2
@@ -22,7 +25,6 @@
     "part-raw": 2
   },
   "android/app/src/main/java/dev/taskdesk/mobile/ui/IssuesScreen.kt": {
-    "color-raw": 3,
     "icon-size": 1,
     "part-raw": 1
   },
@@ -54,34 +56,34 @@
   "android/app/src/main/java/dev/taskdesk/mobile/ui/TaskListScreen.kt": {
     "icon-size": 5
   },
-  "android/app/src/main/java/dev/taskdesk/mobile/ui/TodosScreen.kt": {
-    "color-raw": 1
-  },
   "android/app/src/main/java/dev/taskdesk/mobile/ui/ToolSteps.kt": {
     "icon-size": 2
   },
-  "ios/Taskdesk/BotFace.swift": {
+  "ios/Dreamshift/ApprovalPrompt.swift": {
+    "ink-raw": 2
+  },
+  "ios/Dreamshift/BotFace.swift": {
     "color-raw": 4
   },
-  "ios/Taskdesk/IconCells.swift": {
+  "ios/Dreamshift/IconCells.swift": {
     "icon-size": 4
   },
-  "ios/Taskdesk/Issues.swift": {
-    "color-raw": 3
+  "ios/Dreamshift/LiveBrowserView.swift": {
+    "ink-raw": 1
   },
-  "ios/Taskdesk/PasswordSettings.swift": {
+  "ios/Dreamshift/PasswordSettings.swift": {
     "icon-size": 1
   },
-  "ios/Taskdesk/TaskDetailView.swift": {
+  "ios/Dreamshift/SetupFlow.swift": {
+    "ink-raw": 1
+  },
+  "ios/Dreamshift/TaskDetailView.swift": {
     "icon-size": 1
   },
-  "ios/Taskdesk/TaskListView.swift": {
+  "ios/Dreamshift/TaskListView.swift": {
     "color-raw": 2
   },
-  "ios/Taskdesk/Todos.swift": {
-    "color-raw": 1
-  },
-  "ios/Taskdesk/TurnFold.swift": {
+  "ios/Dreamshift/TurnFold.swift": {
     "icon-size": 1
   },
   "web/AccountRow.tsx": {
@@ -198,9 +200,6 @@
   "web/Widget.tsx": {
     "color-raw": 8
   },
-  "web/css/agent-cites.css": {
-    "radius-raw": 1
-  },
   "web/css/bots-parts.css": {
     "icon-size": 6
   },
@@ -229,15 +228,6 @@
   "web/css/password-lists.css": {
     "icon-size": 6
   },
-  "web/css/progress.css": {
-    "radius-raw": 3
-  },
-  "web/css/queued.css": {
-    "radius-raw": 1
-  },
-  "web/css/reactions.css": {
-    "radius-raw": 1
-  },
   "web/css/search-field.css": {
     "icon-size": 2
   },
@@ -245,14 +235,10 @@
     "icon-size": 8
   },
   "web/css/segmented.css": {
-    "color-raw": 1,
-    "radius-raw": 1
+    "color-raw": 1
   },
   "web/css/settings-rows.css": {
     "selector-dup": 1
-  },
-  "web/css/side-pane.css": {
-    "font-size-raw": 3
   },
   "web/css/sidebar-row.css": {
     "icon-size": 4
@@ -271,7 +257,6 @@
   },
   "web/css/widgets.css": {
     "color-raw": 4,
-    "radius-raw": 2,
     "z-index-raw": 3
   },
   "web/dialogs.tsx": {

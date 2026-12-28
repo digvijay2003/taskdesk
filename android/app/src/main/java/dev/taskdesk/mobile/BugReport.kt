@@ -92,7 +92,7 @@ object BugReports {
         body(form.copy(screenshot = false), client, errors, task, null, offer)
 
     /** The default repository when an older server does not name one (`repo` of GET /api/bug-reports). */
-    const val REPO = "taskdeskdev/taskdesk"
+    const val REPO = "dreamshiftdev/dreamshift"
 
     /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
     fun githubNote(repo: String?, github: String?): String {
@@ -145,9 +145,9 @@ object BugReports {
 
     /** The toast after sending: `status` from the answer (sent, kept, refused). */
     fun toast(status: String?, error: String? = null): String = when (status) {
-        "sent" -> tr("Sent to the Taskdesk team")
-        "refused" -> error?.takeIf { it.isNotBlank() }?.let { tr("Not sent: the Taskdesk team's server refused it ({error})", "error" to it) } ?: tr("Not sent: the Taskdesk team's server refused it")
-        else -> tr("Kept: Taskdesk sends it when the team's server answers")
+        "sent" -> tr("Sent to the Dreamshift team")
+        "refused" -> error?.takeIf { it.isNotBlank() }?.let { tr("Not sent: the Dreamshift team's server refused it ({error})", "error" to it) } ?: tr("Not sent: the Dreamshift team's server refused it")
+        else -> tr("Kept: Dreamshift sends it when the team's server answers")
     }
 
     /** A sent report's state in the list. */

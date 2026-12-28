@@ -1,5 +1,5 @@
-// What Taskdesk installs on a computer, each only where it is needed (web/TourInstall.tsx draws the list inline): a
-// fresh computer has nothing (no Claude Code, no GitHub CLI, no Homebrew, no Cua Driver), and Taskdesk must work there
+// What Dreamshift installs on a computer, each only where it is needed (web/TourInstall.tsx draws the list inline): a
+// fresh computer has nothing (no Claude Code, no GitHub CLI, no Homebrew, no Cua Driver), and Dreamshift must work there
 // out of the box. The welcome tour installs Claude Code on the AI account step when the person picks Claude, the GitHub
 // CLI (and on a Mac, optionally, Apple's Command Line Tools) on the GitHub step, Cua Driver after the yes to computer
 // use. No admin rights, no Homebrew:
@@ -24,6 +24,7 @@ import { TOOLS_DIR, cleanEnv } from './env.ts';
 import { resolveClaude } from './claudebin.ts';
 import { desktopService } from './mode.ts';
 import { cltPresent } from '../kit/lib/cltshim.mjs';
+import { homeData } from './datahome.ts';
 
 export type InstallId = 'claude' | 'gh' | 'cua' | 'clt';
 export const INSTALL_IDS: InstallId[] = ['claude', 'gh', 'cua', 'clt'];
@@ -32,7 +33,7 @@ export type InstallState = 'present' | 'missing' | 'waiting' | 'running' | 'done
 /** `optional`: only on its own click (POST with `only`), never part of `ready`. */
 export type InstallItem = { id: InstallId; title: string; about: string; state: InstallState; error?: string; optional?: boolean };
 
-/** The GitHub CLI release Taskdesk installs: pinned (out for 3 days or more, the repo's supply-chain rule), with the
+/** The GitHub CLI release Dreamshift installs: pinned (out for 3 days or more, the repo's supply-chain rule), with the
  *  SHA-256 of each archive from the release's own gh_<version>_checksums.txt. A new version: change both together. */
 export const GH = {
   version: '2.106.1',
@@ -155,22 +156,23 @@ export const isReady = (items: Pick<InstallItem, 'state' | 'optional'>[]) => ite
 export type InstallStatus = ReturnType<typeof installStatus>;
 
 /** A program's run (argv, no shell): its output into the log, resolves with the exit code (null: it could not start). */
-function execArgv(argv: string[], opts: { env?: Record<string, string>; timeoutMs?: number; shown?: string } = {}): Promise<number | null> {
+export function execArgv(argv: string[], opts: { env?: Record<string, string>; timeoutMs?: number; shown?: string; log?: (s: string) => void } = {}): Promise<number | null> {
   const env = opts.env ?? cleanEnv();
   const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
+  const write = opts.log ?? log;
   return new Promise((resolve) => {
-    log(`${opts.shown ?? `$ ${argv.join(' ')}`}\n`);
+    write(`${opts.shown ?? `$ ${argv.join(' ')}`}\n`);
     let child;
     try {
       child = spawn(argv[0], argv.slice(1), { cwd: home(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
-      log(`${(e as Error).message}\n`);
+      write(`${(e as Error).message}\n`);
       return resolve(null);
     }
     const t = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
-    child.stdout.on('data', (d) => log(String(d)));
-    child.stderr.on('data', (d) => log(String(d)));
-    child.on('error', (e) => log(`${e.message}\n`));
+    child.stdout.setEncoding('utf8').on('data', (d: string) => write(d));
+    child.stderr.setEncoding('utf8').on('data', (d: string) => write(d));
+    child.on('error', (e) => write(`${e.message}\n`));
     child.on('close', (code) => {
       clearTimeout(t);
       resolve(code);
@@ -276,7 +278,7 @@ export async function installCuaViaApp(opts: { dir: string; now?: () => number; 
     const mine = r && r.request === at ? r : null;
     if (mine?.state === 'done') return;
     if (mine?.state === 'failed') throw new Error(`Cua Driver did not install: ${mine.error || 'see the desktop app\'s log'}`);
-    if (!mine && now() >= ackBy) throw new Error('The desktop app did not pick up the install. Open the Taskdesk app on this Mac (it installs Cua Driver), then try again.');
+    if (!mine && now() >= ackBy) throw new Error('The desktop app did not pick up the install. Open the Dreamshift app on this Mac (it installs Cua Driver), then try again.');
     if (now() >= end) throw new Error('The Cua Driver install has not finished yet. Try again in a few minutes.');
     await sleep(opts.everyMs ?? 1000);
   }
@@ -321,7 +323,7 @@ const steps: Record<InstallId, (kit: string) => Promise<void>> = {
   cua: async (kit) => {
     if (desktopService() && process.platform === 'darwin') {
       // The Mac app installs it (its pinned, checked release); never a second installer next to it.
-      await installCuaViaApp({ dir: path.join(home(), '.taskdesk') });
+      await installCuaViaApp({ dir: homeData(home()) });
       if (!cuaPath()) throw new Error('Cua Driver is not where it should be after the install. Try again; computer use stays off until then.');
     } else {
       const code = await runScript(CUA_INSTALL, { timeoutMs: 10 * 60_000 });

@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-/** The most UTF-8 bytes of a name: a folder entry may have 255 (macOS, Linux), and freePath may add " (999)". */
+/** The most UTF-8 bytes of a name: a folder entry may have 255 (macOS, Linux), and freePath may add a numeric suffix. */
 const MAX_BYTES = 200;
 
 /** The longest start of `s` (whole letters, never half an emoji) that fits `bytes` UTF-8 bytes. */
@@ -22,6 +22,9 @@ function fit(s, bytes) {
   return out;
 }
 
+/** The two extensions of a packed tar (".tar.gz"), which belong together, else ''. */
+const packedTar = (name) => /[^.](\.tar\.(?:gz|bz2|xz|zst|lz|lzma|z))$/i.exec(name)?.[1] ?? '';
+
 /** A plain file name from what the page or the server named: no folders, no leading dots, no control characters. A
  *  long one is cut before its extension (".pdf" stays), to at most MAX_BYTES bytes: 200 letters of a script with 3
  *  bytes each would be more than the file system takes, and the download would fail. */
@@ -34,19 +37,23 @@ function safeName(raw) {
     .replace(/^[.\s]+/, '')
     .trim();
   if (Buffer.byteLength(base) <= MAX_BYTES) return base || 'download';
-  const ext = /\.[\p{L}\p{N}]{1,10}$/u.exec(base)?.[0] ?? '';
+  const ext = packedTar(base) || (/\.[\p{L}\p{N}]{1,10}$/u.exec(base)?.[0] ?? '');
   return fit(base.slice(0, base.length - ext.length), MAX_BYTES - Buffer.byteLength(ext)).trimEnd() + ext;
 }
 
-/** `name` in `dir`, or `name (2).ext`, `name (3).ext`, … when a file of that name is there already. */
+/** `name` in `dir`, or `name (2).ext`, `name (3).ext`, … when a file of that name is there already
+ *  (`name (2).tar.gz`: the number goes before both extensions). */
 function freePath(dir, name, exists = fs.existsSync) {
   const file = safeName(name);
-  const ext = path.extname(file);
+  const ext = packedTar(file) || path.extname(file);
   const stem = ext ? file.slice(0, -ext.length) : file;
   let p = path.join(dir, file);
-  for (let n = 2; exists(p) && n < 1000; n++) p = path.join(dir, `${stem} (${n})${ext}`);
+  for (let n = 2; exists(p); n++) p = path.join(dir, `${stem} (${n})${ext}`);
   return p;
 }
+
+/** Paths of downloads still running in any session of the app: all sessions save into the one Downloads folder. */
+const running = new Set();
 
 /**
  * Handles every download of `ses`. `dir()` is the Downloads folder; `tell(contents, info)` reaches the page that
@@ -54,7 +61,6 @@ function freePath(dir, name, exists = fs.existsSync) {
  * count as taken too, so two quick downloads of the same name do not write into one file.
  */
 function attach(ses, { dir, tell, exists = fs.existsSync }) {
-  const running = new Set();
   ses.on('will-download', (_e, item, contents) => {
     const p = freePath(dir(), item.getFilename(), (x) => running.has(x) || exists(x));
     running.add(p);

@@ -8,13 +8,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { cleanEnv } from './env.ts';
-import { STATUS_OUT_CAP, capOutput } from './capout.ts';
+import { STATUS_OUT_CAP, capOutput, endProcess } from './capout.ts';
 import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { engineRelay, runAs, type RunAsChild } from './runas.ts';
-import { Acp, rejectPermission, type AcpChild } from './antigravity.ts';
-import { ACP_SIGNED_OUT, agentEnv, learn, readPlan, wrapperMode, type AcpAgentSpec, type AcpPlan, type AcpSession, type Learned } from './acpagents.ts';
+import { Acp, acpExited, rejectPermission, type AcpChild } from './antigravity.ts';
+import { acpFailure } from './turnfailure.ts';
+import { agentAuthEnv, agentEnv, keyAuth, pinnedFileEnv, learn, readPlan, wrapperMode, type AcpAgentSpec, type AcpPlan, type AcpSession, type Learned } from './acpagents.ts';
 import type { OptionDescriptor } from '../web/modeloptions.ts';
 import { acpAuthMethods, type AcpAuthMethod } from './loginmethods.ts';
 
@@ -77,7 +79,7 @@ export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, 
   // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv).
   // `o.zone`: the person's TZ for an agent turn (runner.ts sessionZoneEnv, #2864).
   const basePath = binRuntimePath(bin, base.PATH ?? '');
-  const env = { ...base, ...(basePath ? { PATH: basePath } : {}), ...agentEnv(spec, basePath), ...(o.zone ?? {}), ...(o.env ?? {}) };
+  const env = { ...base, ...(basePath ? { PATH: basePath } : {}), ...pinnedFileEnv(agentEnv(spec, basePath), fs.existsSync), ...(o.zone ?? {}), ...agentAuthEnv(spec, o.env) };
   return spawn(bin, args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -89,7 +91,7 @@ export function acpLoginCommand(spec: AcpAgentSpec): string | undefined {
   const bin = perPerson() ? spec.system : acpBin(spec);
   if (!bin) return undefined;
   const q = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
-  const env = Object.entries(spec.env ?? {}).map(([k, v]) => `${k}=${q(v)} `).join('');
+  const env = Object.entries(pinnedFileEnv(spec.env ?? {}, fs.existsSync)).map(([k, v]) => `${k}=${q(v)} `).join('');
   return `${env}${q(bin)}${spec.login.map((a) => ` ${q(a)}`).join('')}`;
 }
 
@@ -131,16 +133,8 @@ export function remember(spec: AcpAgentSpec, s: AcpSession, model: string, perso
 }
 export const learnedModels = (agent: string, person: string | null | undefined): { id: string; label: string }[] => load(person)[agent]?.models ?? [];
 
-/** Ends an agent's process: SIGTERM, then SIGKILL if it still runs after `graceMs` (an agent may ignore SIGTERM). */
-export function stopAgent(child: AcpProcess, graceMs = 3000) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const hard = setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }, graceMs);
-  hard.unref?.();
-  child.once('exit', () => clearTimeout(hard));
-  child.kill('SIGTERM');
-}
+/** Ends an agent's process: SIGTERM, then SIGKILL if it still runs after 3 s (an agent may ignore SIGTERM). */
+const stopAgent = (child: AcpProcess) => void endProcess(child, { graceMs: 3000 });
 
 /** A short command of the agent's CLI as the person (its sign-in check): exit 0 and the output, and how it ended
  *  (the code, the signal, the output cap, the timeout), so a caller can tell a check that answered from one that never ran.
@@ -160,12 +154,12 @@ export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, ar
     const timer = setTimeout(() => {
       timedOut = true;
       stopAgent(child);
-      cap = setTimeout(() => resolve({ ok: false, out: out.text.trim().slice(0, 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
+      cap = setTimeout(() => resolve({ ok: false, out: clip(out.text.trim(), 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
     }, timeout);
     const done = () => (clearTimeout(timer), clearTimeout(cap));
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       done();
-      resolve({ ok: code === 0 && !out.over, out: out.text.trim().slice(0, 2000), code, signal, over: out.over, timedOut });
+      resolve({ ok: code === 0 && !out.over, out: clip(out.text.trim(), 2000), code, signal, over: out.over, timedOut });
     });
     child.on('error', (e: Error) => {
       done();
@@ -216,11 +210,17 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
   // An agent with a sign-in check of its own: no session without a sign-in (Kiro would open a browser login).
   if (spec.status && !env) {
     const st = await acpRun(spec, person, spec.status);
+    // A check that says so in its words although it exits 0 (spec.signedOutText).
+    if (st.ok && spec.signedOutText?.test(st.out)) {
+      const r = { ok: false, signedOut: true, error: clip(st.out.split('\n')[0] ?? '', 200), models: learnedModels(spec.id, person) };
+      if (isFresh()) probes.set(key, { at: Date.now(), r });
+      return r;
+    }
     if (!st.ok) {
       // Only a check that ends by itself with an error code means signed out. One that cannot start, is killed,
       // times out or prints past the cap is an error with its own words, not "Not signed in".
       const signedOut = typeof st.code === 'number' && st.code !== 0 && !st.signal && !st.over && !st.timedOut;
-      const said = st.out.split('\n')[0]?.slice(0, 200);
+      const said = clip(st.out.split('\n')[0] ?? '', 200);
       const error = said || (st.timedOut ? 'the sign-in check timed out' : st.signal ? `the sign-in check was killed (${st.signal})` : 'the sign-in check did not answer');
       const r = { ok: false, signedOut, error, models: learnedModels(spec.id, person) };
       if (isFresh()) probes.set(key, { at: Date.now(), r });
@@ -239,6 +239,8 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
   try {
     const init = await acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     if (isFresh()) auths.set(`${spec.id}\0${person ?? ''}`, acpAuthMethods(init));
+    const auth = keyAuth(spec, env);
+    if (auth) await acp.request('authenticate', auth);
     const cwd = perPerson() && person ? homeOf(getPerson(person)?.linuxUser ?? '') : os.homedir();
     const s = await acp.request<AcpSession>('session/new', { cwd, mcpServers: [] });
     if (isFresh()) remember(spec, s, '', person, true);
@@ -247,8 +249,10 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
     const plan = spec.plan && !env ? readPlan(spec.plan.format, await Promise.race([acp.request(spec.plan.method, {}).catch(() => null), new Promise((res) => setTimeout(() => res(null), 8000))])) : null;
     r = { ok: true, models: learnedModels(spec.id, person), ...(plan ? { plan } : {}) };
   } catch (e) {
-    const text = `${(e as Error).message} ${acp.stderr.slice(-300)}`;
-    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: (e as Error).message.slice(0, 200), models: learnedModels(spec.id, person) };
+    // The agent's JSON-RPC code says it (-32000); its words only without one, and its stderr only when it ended.
+    const err = e as Error & { code?: unknown; data?: unknown };
+    const text = acpExited(err) && acp.stderr ? `${err.message} ${acp.stderr.slice(-300)}` : err.message;
+    r = { ok: false, signedOut: acpFailure(err, text).kind === 'auth', error: clip((e as Error).message, 200), models: learnedModels(spec.id, person) };
   } finally {
     clearTimeout(timer);
     child.stdin?.end();
@@ -273,6 +277,20 @@ export function openAgent(agent: string, person: string | null | undefined) {
 export function mayProbe(spec: AcpAgentSpec, person: string | null | undefined): boolean {
   if (!perPerson()) return true;
   return opened.has(`${spec.id}\0${person ?? ''}`) || [...probes.keys()].some((k) => probeKeyOf(k, spec.id, person)) || !!load(person)[spec.id];
+}
+/** "Check again" (a status call with `refresh`, #5803): the person's next status check probes again, also after a
+ *  sign-in outside the sign-in terminal. A person who had a probe keeps the right to one (`mayProbe`). */
+export function recheckProbe(agent: string, person: string | null | undefined) {
+  const had = [...probes.keys(), ...probing.keys()].some((k) => probeKeyOf(k, agent, person ?? null));
+  forgetProbe(agent, person ?? null);
+  if (had) opened.add(`${agent}\0${person ?? ''}`);
+}
+/** The person's newest probe of the agent, however old (no agent started): whether it worked; undefined when none ran
+ *  since the start or since a sign-in or turn cleared it (modelready.ts looksReady, #5787). */
+export function lastProbeOk(agent: string, person: string | null | undefined): boolean | undefined {
+  let newest: { at: number; r: ProbeResult } | undefined;
+  for (const [k, v] of probes) if (probeKeyOf(k, agent, person ?? null) && (!newest || v.at > newest.at)) newest = v;
+  return newest?.r.ok;
 }
 /** A sign-in or a finished turn: the next status check probes again (only for `person` when given). */
 export const forgetProbe = (agent: string, person?: string | null) => {

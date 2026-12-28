@@ -24,3 +24,9 @@ export const LEAVE_DEMO_EVENT = 'taskdesk:leave-demo';
 
 /** The app tells the page which task is open (detail: its id or null), for the welcome tour's coach in the demo. */
 export const OPEN_TASK_EVENT = 'taskdesk:open-task';
+
+/** The coach opens a sample chat or the to-do list in the real app. */
+export const PRACTICE_NAV_EVENT = 'taskdesk:practice-nav';
+export const PRACTICE_BOT_ID = 't6';
+export type PracticeTarget = { page: 'chat'; id: string; bots?: boolean } | { page: 'todos' };
+export const inPractice = () => typeof document !== 'undefined' && document.documentElement.classList.contains('practice');

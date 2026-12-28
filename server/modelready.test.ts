@@ -1,4 +1,4 @@
-// Taskdesk without a Claude account: which providers count as ready, which one a new task starts on, and how a Claude
+// Dreamshift without a Claude account: which providers count as ready, which one a new task starts on, and how a Claude
 // Code provider runs on another place (endpoint in the settings, key as a session secret, a guard against the place's
 // own Claude login). Each case runs in its own process (server mode, an empty HOME: no real Claude login is seen).
 import test from 'node:test';
@@ -386,11 +386,65 @@ test('one provider per agent: further accounts fold under it in the lists and fo
   assert.deepEqual(r.base, ['codex', 'codex', 'antigravity', 'antigravity', 'codex-x', 'openrouter']);
   assert.deepEqual(r.accounts, ['codex', 'codex-2', 'codex-3']);
   assert.deepEqual(r.ordered, ['codex-3', 'codex', 'codex-2']);
-  // codex-2 in the saved order puts Codex first; its accounts follow it in the person's account order.
+  // codex-2 in the saved order puts Codex first in agent lists, and puts codex-2 first in the flat fallback order
+  // (followed by antigravity, then the remaining Codex accounts in providerAccountOrder).
   assert.deepEqual(r.subs.slice(0, 2), ['codex', 'antigravity']);
-  assert.deepEqual(r.all.slice(0, 4), ['codex-3', 'codex', 'codex-2', 'antigravity']);
+  assert.deepEqual(r.all.slice(0, 4), ['codex-2', 'antigravity', 'codex-3', 'codex']);
   // An account whose agent is gone shows by itself.
   assert.deepEqual(r.orphan, ['antigravity-2']);
+});
+
+test('accounts whose first provider was removed stay one group, headed by the lowest account, at the saved place', () => {
+  const acct = (n: number) => ({ ...CODEX, id: `codex-${n}`, name: `Codex ${n}` });
+  const AGY = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
+  const r = run({}, [AGY, acct(3), acct(2), acct(9), OR], `
+    const p = await import('./providers.ts');
+    const m = await import('./modelready.ts');
+    const s = await import('./settings.ts');
+    s.saveSettings({ fallback: { by: 'order', order: ['claude', 'antigravity', 'codex', 'openrouter'], modes: { 'codex-2': 'ask' } } });
+    console.log(JSON.stringify({
+      shown: p.shownProviders().map((x) => x.id),
+      head: ['codex', 'codex-3', 'codex-9', 'antigravity', 'openrouter'].map((id) => p.headIdOf(id)),
+      accounts: p.accountsOf('codex-2').map((x) => x.id),
+      subs: m.subscriptionsShown(null).map((x) => x.id),
+      modes: m.switchModes(null),
+      auto: m.subscriptionsFor(null).map((x) => x.id),
+    }));
+  `);
+  assert.deepEqual(r.shown.filter((id: string) => id !== 'claude'), ['antigravity', 'codex-2', 'openrouter']);
+  assert.deepEqual(r.head, ['codex-2', 'codex-2', 'codex-2', 'antigravity', 'openrouter']);
+  assert.deepEqual(r.accounts, ['codex-2', 'codex-3', 'codex-9']);
+  assert.deepEqual(r.subs.filter((id: string) => id !== 'claude'), ['antigravity', 'codex-2', 'openrouter']);
+  assert.equal(r.modes['codex-2'], 'ask');
+  assert.deepEqual(r.auto.filter((id: string) => id !== 'claude'), ['antigravity']);
+});
+
+test('flat hybrid order: individual accounts interleave across providers with per-account auto/ask switches', () => {
+  const acct = (n: number) => ({ ...CODEX, id: `codex-${n}`, name: `Codex ${n}` });
+  const AGY = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
+  const AGY2 = { ...AGY, id: 'antigravity-2', name: 'Google Antigravity 2' };
+  const r = run({}, [AGY, AGY2, acct(2), acct(3), OR], `
+    const m = await import('./modelready.ts');
+    const s = await import('./settings.ts');
+    s.saveSettings({
+      fallback: {
+        by: 'order',
+        order: ['claude:acct-1', 'codex-3', 'antigravity-2', 'codex-2', 'openrouter', 'antigravity'],
+        modes: { 'codex-3': 'auto', 'codex-2': 'ask', 'openrouter': 'auto', 'claude:acct-2': 'ask' },
+      },
+    });
+    console.log(JSON.stringify({
+      order: m.providersInOrder(null).map((x) => x.id),
+      auto: m.subscriptionsFor(null).map((x) => x.id),
+      modes: m.switchModes(null),
+    }));
+  `);
+  assert.deepEqual(r.order, ['claude', 'codex-3', 'antigravity-2', 'codex-2', 'openrouter', 'antigravity']);
+  assert.deepEqual(r.auto, ['claude', 'codex-3', 'antigravity-2', 'openrouter', 'antigravity']);
+  assert.equal(r.modes['codex-3'], 'auto');
+  assert.equal(r.modes['codex-2'], 'ask');
+  assert.equal(r.modes['openrouter'], 'auto');
+  assert.equal(r.modes['claude:acct-2'], 'ask');
 });
 
 test('manual account selection ("Use for new chats"): overrides default/autoStart without altering saved priority or auto/ask modes, and clears on Preferred AI model pick (#3824)', () => {

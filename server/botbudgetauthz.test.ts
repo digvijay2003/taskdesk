@@ -71,3 +71,21 @@ test('approving an old budget card does not lower a budget the owner raised by h
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(store.getTask(t.id)!.bot!.budget, 200, 'the old $100 card keeps the higher budget');
 });
+
+test('a rejected agent Bot change does not create a budget card', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { bot: { name: 'Ops', face: 'x', job: 'j', budget: 5, level: 1, dir: '~/.claude/bots/o', since: 1, metric: null, spends: [], team: ['bob'], manager: 'bob' } as never });
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id };
+  const cards = () => store.getEvents(t.id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'budget');
+  // The manager is no longer on the team: validation rejects the request.
+  const bad = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { budget: 500, team: [] });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.equal(cards().length, 0, 'no budget card for a rejected change');
+  assert.equal(store.getTask(t.id)!.bot!.budget, 5);
+  // The same raise without the invalid team change still creates the card, and the budget stays until approval.
+  const ok = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { budget: 500 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(cards().length, 1);
+  assert.equal((cards()[0] as { proposal?: { usd?: number } }).proposal?.usd, 500);
+  assert.equal(store.getTask(t.id)!.bot!.budget, 5);
+});

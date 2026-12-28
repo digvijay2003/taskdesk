@@ -1,5 +1,7 @@
 package dev.taskdesk.mobile
 
+import androidx.compose.runtime.saveable.listSaver
+
 /**
  * Pure rules for Repeat schedules (web/repeat.ts) and `@` folder references (web/folderrefs.ts).
  * Tested in ComposerExtrasTest.
@@ -26,6 +28,12 @@ data class RepeatSchedule(
         Kind.WEEK -> "$minute $hour * * ${weekday.coerceIn(0, 6)}"
         Kind.MONTH -> "$minute $hour ${dayOfMonth.coerceIn(1, 28)} * *"
     }
+
+    /** A chat that repeats needs written words: every run starts with its text, so a voice message cannot start it
+     *  (web/NewSession.tsx; the server refuses it too, routes/tasks.ts). */
+    val needsWords: Boolean get() = toCron() != null
+
+    fun changedCron(original: String): String? = toCron()?.takeIf { it != original && it != fromCron(original).toCron() }
 
     val problem: String? get() = if (kind == Kind.CRON) cronProblem(cron) else null
 
@@ -54,6 +62,12 @@ data class RepeatSchedule(
         val WEEKDAY_DEFAULT = RepeatSchedule(kind = Kind.WEEKDAY)
         val WEEKDAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val WEEKDAY_ORDER = listOf(1, 2, 3, 4, 5, 6, 0)
+
+        /** Keeps the picked schedule when the phone turns. */
+        val Saver = listSaver<RepeatSchedule, Any>(
+            save = { listOf(it.kind.name, it.hour, it.minute, it.weekday, it.dayOfMonth, it.cron) },
+            restore = { RepeatSchedule(Kind.valueOf(it[0] as String), it[1] as Int, it[2] as Int, it[3] as Int, it[4] as Int, it[5] as String) },
+        )
 
         fun fromCron(raw: String): RepeatSchedule {
             val c = raw.trim().replace(Regex("\\s+"), " ")
@@ -108,15 +122,14 @@ data class RepeatSchedule(
 }
 
 object FolderRefs {
-    fun atTrigger(text: String): Boolean {
-        if (!text.endsWith("@")) return false
-        return text.length == 1 || text[text.length - 2].isWhitespace()
-    }
+    /** An "@" (or "＠") just typed at the end, at the start of a word (TextIn.triggerAt: also right after Chinese or
+     *  Japanese text), the same rule as web/folderrefs.ts atTrigger. */
+    fun atTrigger(text: String): Boolean = TextIn.triggerAt(text, text.length, "@", 0) != null
 
     fun folderLabel(path: String): String = "@${path.trimEnd('/')}/"
 
     fun homePath(path: String): String =
-        path.replace(Regex("^/(Users|home)/[^/]+(?=/|$)"), "~")
+        path.replace(Regex("^/(?:Users/(?!Shared(?:/|$))|home/)[^/]+(?=/|$)"), "~")
 
     fun insertFolder(text: String, label: String, replaceTrailingAt: Boolean): String {
         val base = if (replaceTrailingAt && text.endsWith("@")) text.dropLast(1) else text

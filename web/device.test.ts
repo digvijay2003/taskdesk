@@ -44,6 +44,8 @@ test("computerLabel: the name people see, never the raw hostname", () => {
     ["Alices-MacBook-Air-12.fritz.box", "Alices MacBook Air"],
   ]) assert.equal(prettyHost(host), name, host);
   assert.equal(cleanLabel("Alice's\nMacBook  Pro "), "Alice's MacBook Pro");
+  // At most 80 characters: a whole emoji, never half of one.
+  assert.equal(cleanLabel(`${'a'.repeat(79)}📅`), 'a'.repeat(79));
   assert.equal(cleanLabel(""), undefined);
   assert.equal(cleanLabel(3), undefined);
 });

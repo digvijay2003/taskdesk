@@ -71,8 +71,8 @@ test('the task prompt shows built pages in the preview next to the chat', async 
   assert.match(p, /put the link on the card too/);
   // The design-options guide lives in the widget tool (loaded when used); the prompt points there.
   assert.match(p, /The `widget` tool says how to build the page/);
-  const { taskdeskTools } = await import('./tools.ts');
-  const widget = taskdeskTools('t1', () => ({ ask: null, done: null })).find((t) => t.name === 'widget')!;
+  const { dreamshiftTools } = await import('./tools.ts');
+  const widget = dreamshiftTools('t1', () => ({ ask: null, done: null })).find((t) => t.name === 'widget')!;
   assert.match(widget.description, /inside a frame of the product/);
   const { previewCommand } = await import('./prompts.ts');
   assert.equal(previewCommand({}), null);

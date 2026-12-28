@@ -42,6 +42,8 @@ test('the same failure counts up; a new one is a new row; old rows go', () => {
   assert.equal(b.count, 2);
   const c = care.addFailure(f, { kind: 'gate-error', task: 't1', title: 'Mail', job: 'j1', text: 'exit 2' }, T0 + H);
   assert.notEqual(c.id, a.id);
+  // A long failure text is cut at 2,000 without half an emoji.
+  assert.equal(care.addFailure(f, { kind: 'turn-error', task: 't9', title: 'Long', text: `${'e'.repeat(1999)}📅tail` }, T0).text.length, 1999);
   // Seven hours later the same text is a new row (the window is 6 h).
   const d = care.addFailure(f, { kind: 'run-failed', task: 't1', title: 'Mail', job: 'j1', text: 'Failed: login 401 at 18:00' }, T0 + 8 * H);
   assert.notEqual(d.id, a.id);
@@ -96,6 +98,9 @@ test('a good run marks the job fixed; patches from the repair; summary', () => {
   assert.equal(p.report?.url, 'https://github.com/example/taskdesk/issues/1');
   const q = care.patchFailure(f, b.id, { report: { url: 'https://evil.example/x' } }) as import('./care.ts').Failure;
   assert.equal(q.report?.url, undefined, 'only GitHub links');
+  // The note is cut at 500: a whole emoji, never half of one.
+  const long = care.patchFailure(f, b.id, { note: `${'n'.repeat(499)}📅tail` }, T0) as import('./care.ts').Failure;
+  assert.equal(long.note, 'n'.repeat(499));
   const s = care.summary(f, T0 + H);
   assert.equal(s.total, 2);
   assert.equal(s.fixed, 1);
@@ -117,7 +122,7 @@ test('a retro job for a colleague gets no care steps', () => {
   assert.equal(care.careForJob('Follow NIGHTLY.md', null), true);
 });
 
-test('the prompts: the repair says what failed and how to tell Taskdesk; the nightly note follows the setting', () => {
+test('the prompts: the repair says what failed and how to tell Dreamshift; the nightly note follows the setting', () => {
   const r = careRepairPrompt({ n: 'Alice', id: 'f_1', kind: 'run-failed', text: 'Failed: 401', cron: '0 9 * * *', jobId: 'j1', gate: 'test -s x', prompt: 'Read mail', paused: true });
   assert.match(r, /Failed: 401/);
   assert.match(r, /POST \/api\/care\/failures\/f_1/);
@@ -164,4 +169,13 @@ test('the API: status with the defaults, settings by person or own agent, failur
   const n = (await call(agent, 'POST', '/api/care/nightly', { summary: 'Up to date; 1 repaired.' })) as { status: number };
   assert.equal(n.status, 200);
   assert.equal(care.loadCare(null).nightly?.summary, 'Up to date; 1 repaired.');
+});
+
+test('the nightly care summary keeps a long text whole at 600 characters', async () => {
+  const { callApi } = await import('./tools.ts');
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Night watch' });
+  const agent = { person: null, actor: { kind: 'agent' as const, taskId: task.id, person: null as unknown as string } };
+  const r = (await callApi(agent as never, 'POST' as never, '/api/care/nightly', { summary: `${'s'.repeat(599)}\u{1F600}tail` })) as { status: number };
+  assert.equal(r.status, 200);
+  assert.equal(care.loadCare(null).nightly?.summary, 's'.repeat(599));
 });

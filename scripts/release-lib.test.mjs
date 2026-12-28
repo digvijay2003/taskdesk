@@ -249,7 +249,7 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
 })
 
 test('release notes: thanks every contributor once, A-Z, no bots; then the star sentence', () => {
-  const star = 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
+  const star = 'If this release helped you, [star Dreamshift on GitHub](https://github.com/dreamshiftdev/dreamshift) so others can find it.'
   assert.equal(thanksLines(['zoe', 'dependabot[bot]', 'Alice', 'zoe', '', 'renovate-bot']),
     `Thanks to everyone who contributed to this release: @Alice, @zoe.\n\n${star}`)
   assert.equal(thanksLines([]), star)
@@ -295,7 +295,7 @@ test('hotfix release branches: parseReleaseBranch, versionGap and changelogSecti
   assert.deepEqual(changelogSection(md, '0.4.2'), [])
 })
 
-test('Chrome extension: store versions from Taskdesk versions, and which items a promotion sends it to', async () => {
+test('Chrome extension: store versions from Dreamshift versions, and which items a promotion sends it to', async () => {
   const { chromeStoreVersion: v, chromeTagOf, newestChromeTag, chromeItems } = await import('./release-lib.mjs')
   assert.equal(v('0.5.1-beta.2'), '0.5.1.2')
   assert.equal(v('v0.5.1'), '0.5.1.999')
@@ -309,14 +309,14 @@ test('Chrome extension: store versions from Taskdesk versions, and which items a
   const changed = () => true
   const same = () => false
   // A beta: only the beta item, and only while it exists.
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed }), [{ item: 'beta', version: '0.5.1.11', since: 'chrome-beta-v0.5.1.10' }])
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed, betaItem: false }), [])
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: same }), [], 'unchanged: no package')
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: changed }), [{ item: 'beta', version: '0.5.1.11', since: 'chrome-beta-v0.5.1.10' }])
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: changed, betaItem: false }), [])
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: same }), [], 'unchanged: no package')
   // A stable: both items, each when the extension changed since its own last package.
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags, changedSince: (sha) => sha === 's1' }).map((i) => i.item), ['stable'])
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags: [], changedSince: same }).map((i) => [i.item, i.version]), [['stable', '0.5.1.999'], ['beta', '0.5.1.999']])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.1', tags, changedSince: (sha) => sha === 's1' }).map((i) => i.item), ['stable'])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.1', tags: [], changedSince: same }).map((i) => [i.item, i.version]), [['stable', '0.5.1.999'], ['beta', '0.5.1.999']])
   // Never a store version at or below the item's last one (a hotfix of an older minor).
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.0', tags, changedSince: changed, betaItem: false }), [])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.0', tags, changedSince: changed, betaItem: false }), [])
 })
 
 test('Chrome extension: the store steps of one item', async () => {
@@ -329,7 +329,7 @@ test('Chrome extension: the store steps of one item', async () => {
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.1.999', null) }).steps, [])
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'STAGED' }) }).steps, ['publish:DEFAULT_PUBLISH'])
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'CANCELLED' }) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
-  assert.throws(() => s({ item: 'beta', version: '0.5.1.3', status: st(null, { version: '0.5.1.3', state: 'REJECTED' }) }), /rejected 0.5.1.3 of Taskdesk Beta/)
+  assert.throws(() => s({ item: 'beta', version: '0.5.1.3', status: st(null, { version: '0.5.1.3', state: 'REJECTED' }) }), /rejected 0.5.1.3 of Dreamshift Beta/)
 })
 
 test('Chrome extension: the store state as the steps read it', async () => {
@@ -385,7 +385,7 @@ test("TestFlight: another build in Apple's review is a warning, not a failure", 
 test('beta notes name the Beta and Stable downloads and the edge switch', () => {
   const t = betaDownloadNotes('owner/repo')
   assert.match(t, /Beta \(this build\).*attached to this release/)
-  assert.match(t, /Stable: https:\/\/taskdesk\.dev\/download\.html/)
+  assert.match(t, /Stable: https:\/\/dreamshift\.dev\/download\.html/)
   assert.match(t, /Settings › Maintenance › Channel/)
 })
 

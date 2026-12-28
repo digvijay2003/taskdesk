@@ -1,8 +1,8 @@
-// Pairing the phone app (iPhone and Android) from the web UI (no SSH): only through the server's Taskdesk network.
+// Pairing the phone app (iPhone and Android) from the web UI (no SSH): only through the server's Dreamshift network.
 //   GET /api/mobile/pair   → { mesh: true }: ⇧I shows the phone invite link of POST /api/mesh/join (pairReply in
-//                            mobile.ts). A computer without a server: 409 "The phone app needs a Taskdesk server."; a
+//                            mobile.ts). A computer without a server: 409 "The phone app needs a Dreamshift server."; a
 //                            server without the network: 409 that says so.
-//   POST /api/mobile/token → { token, target }: a phone that joined the Taskdesk network with a computer's invite link
+//   POST /api/mobile/token → { token, target }: a phone that joined the Dreamshift network with a computer's invite link
 //                            (a new server's setup code) asks for its own phone-listener token; target = the phone
 //                            listener on the network (phoneTokenReply in mobile.ts). The person only, never an agent.
 // Only on the web UI's listeners with their identity checks (identity.ts); the phone listener (mobile.ts `allowed`) does

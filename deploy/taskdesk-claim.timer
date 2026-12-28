@@ -1,7 +1,7 @@
 # Runs taskdesk-claim.service every 2 minutes while a setup without SSH is open; the script stops this timer itself
 # once the first device joined or the claim is 48 hours old (docs/deploy.md, "Without SSH").
 [Unit]
-Description=Taskdesk setup without SSH: check every 2 minutes
+Description=Dreamshift setup without SSH: check every 2 minutes
 
 [Timer]
 OnActiveSec=2min

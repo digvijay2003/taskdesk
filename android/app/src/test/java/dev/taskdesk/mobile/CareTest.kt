@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/care.cases.json (the test resources include web/), the cases web/care.test.ts and
- *  ios/TaskdeskTests/CareTests.swift run too. */
+ *  ios/DreamshiftTests/CareTests.swift run too. */
 class CareTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("care.cases.json")!!.readText()).jsonObject

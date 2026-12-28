@@ -7,14 +7,15 @@ import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { splitForRestore } from "./restore.ts";
-import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
+import { dropRef, goneRefs, keepMessage, messageBody, refParts, splitAttachments, stripRefs } from "./imagerefs.ts";
+import { clipDots } from "../shared/text/clip.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
+import { automationSummary, errorSummary, jobLabel } from "../shared/items/originsummary.ts";
 import { canResume, canStop, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -27,6 +28,7 @@ import {
   type RemindFrom,
   type RewindPreview,
   type Task,
+  type TeamAccount,
   isViewOnly,
 } from "./api.ts";
 import { remindAtOf } from "./when.ts";
@@ -34,16 +36,18 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select } from "./ui.tsx";
+import { SetupRing } from "./SetupChecklist.tsx";
+import { Badge, Button, Chip, Dialog, Dot, IconButton, Kbd, Select, StatusMark } from "./ui.tsx";
 import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
+import { HeadMenu } from "./HeadMenu.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { record } from "./undo.ts";
-import { isServerMode } from "./mode.ts";
+import { isServerMode, useServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
@@ -53,16 +57,19 @@ import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
 import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
-import { Md, ago, duration, kTok, tildify } from "./md.tsx";
+import { Md, StreamMd, ago, duration, kTok, tildify } from "./md.tsx";
+import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
-import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
-import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
-import { Avatar } from "./Team.tsx";
-import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
-import { archiveKey } from "./view.ts";
+import { JumpDownButton, NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
+import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, useMe, type OwnerAction } from "./team.ts";
+import { AddAccount, Avatar } from "./Team.tsx";
+import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLine, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { archiveKey, needsYou, viewOf } from "./view.ts";
+import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
+import { FoldRow, foldAnswerText } from "./DecisionLook.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { showPlan } from "./plan.ts";
@@ -75,8 +82,9 @@ import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./rea
 import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
-import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
+import { cardTarget, clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -95,7 +103,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
-import { headline } from "./headline.ts";
+import { escUsed } from "./typing.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -162,7 +170,14 @@ const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
 export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
   const fromLinks = ev.links
     .filter((l) => l.url.startsWith("file://") && MEDIA_RE.test(l.url))
-    .map((l) => decodeURIComponent(l.url.slice("file://".length)));
+    .map((l) => {
+      const raw = l.url.slice("file://".length);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    });
   return [...new Set([...(ev.media ?? []), ...fromLinks])];
 }
 
@@ -170,28 +185,6 @@ export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
 const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-/** The body with each "[image #n]" of an attached image as a chip (its thumbnail and label; a click opens it). An image
- *  that is an element picked in the local browser (`picks`) reads as that element: its name next to the screenshot. */
-// The pick icon of icons.tsx as markup (the chips are HTML inside Md): an element, not an image, at a glance.
-const PICK_SVG = '<svg class="pick-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M19 3a2 2 0 0 1 2 2v2M3 19a2 2 0 0 0 2 2h4"/><path d="M12 12l3.6 9 1.4-3.9 3.9-1.4z"/></svg>';
-
-function withRefChips(body: string, refs: Map<number, string>, picks: Map<number, PickedShown> = new Map()) {
-  if (!refs.size) return body;
-  return refParts(body)
-    .map((p) => {
-      if (typeof p === "string") return p;
-      const f = refs.get(p.n);
-      if (!f) return `[image #${p.n}]`;
-      const pick = picks.get(p.n);
-      if (pick) {
-        const tip = esc(`${translate(getLang(), "Element from the local browser: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
-        return `<span class="img-ref pick-ref" data-n="${p.n}" data-tip="${tip}">${PICK_SVG}${esc(pickName(pick.selector || pick.what))}</span>`;
-      }
-      return `<span class="img-ref" data-n="${p.n}" data-tip="${esc(translate(getLang(), "Open image #{n}", { n: p.n }))}"><img src="${mediaSrc(f)}" alt="">${esc(translate(getLang(), "image #{n}", { n: p.n }))}</span>`;
-    })
-    .join("");
-}
 
 /** A quoted earlier message (quote.ts): whose and its first lines, with a bar on the left, like WhatsApp's reply.
  *  `source` is the quoted message's whole text: its attached images show as a thumbnail on the right, and each
@@ -293,30 +286,16 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
 function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; onVoiceCancel?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
-  const { body: withPicks, files, refs } = splitAttachments(text);
+  const { body: withPicks, files } = splitAttachments(text);
   // Elements picked in the local browser (picker.ts): a short list under the text, never the block the agent reads.
   const { body: whole, picks } = splitPicks(withPicks);
   // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
   const { quote, body: rest } = splitQuote(whole);
-  const body = quote ? rest.trim() : whole;
-  // Picked elements named in the text show there as element chips; their screenshots then need no tile or row below.
-  const inText = new Set(refParts(body).flatMap((p) => (typeof p === "string" ? [] : [p.n])));
-  const pickByN = new Map(picks.filter((p) => p.n > 0 && inText.has(p.n) && refs.has(p.n)).map((p) => [p.n, p] as const));
-  const shots = new Set([...pickByN.keys()].map((n) => refs.get(n)!));
-  const listed = picks.filter((p) => !pickByN.has(p.n));
-  const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f) && !shots.has(f));
-  const [shot, setShot] = useState<{ path: string; from: DOMRect } | null>(null);
-  // A click on a chip in the text opens its image like a click on its tile (an element's screenshot opens by itself).
-  const openRef = (e: React.MouseEvent<HTMLDivElement>) => {
-    const chip = (e.target as HTMLElement).closest<HTMLElement>(".img-ref");
-    const f = chip && refs.get(Number(chip.dataset.n));
-    if (!f) return;
-    if (shots.has(f)) return setShot({ path: f, from: chip.getBoundingClientRect() });
-    const i = media.indexOf(f);
-    if (i < 0) return;
-    (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".media-tiles > .media-tile")[i])?.click();
-  };
-  const other = files.filter((f) => !media.includes(f) && !shots.has(f));
+  const body = stripRefs(quote ? rest.trim() : whole);
+  // Images show as tiles under the text, picked elements as a short list; the text itself names none of them.
+  const listed = picks;
+  const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f));
+  const other = files.filter((f) => !media.includes(f));
   // A teammate's message is a bubble too, on the left with a small name on top (mine stay on the right).
   const fromOther = !!author && author !== myId();
   // Dictated text sent before it was ready (voicetext.ts): a plain message, "Transcribing…" until the text is there.
@@ -337,8 +316,8 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
       {voice && (!dictated || voice.state !== "done") && <VoiceHead voice={voice} onRetry={onVoiceRetry} onCancel={onVoiceCancel} dictated={dictated && !asVoice} />}
       {quote && <QuoteBlock quote={quote} source={quoteSource?.(quote)} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
-        <div className="msg-body" onClick={openRef}>
-          <Md text={withRefChips(body, refs, pickByN)} />
+        <div className="msg-body">
+          <Md text={body} />
         </div>
       )}
       {voice?.state === "pending" && (
@@ -349,7 +328,6 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
       )}
       {listed.length > 0 && <PickedList picks={listed} />}
       {media.length > 0 && <MediaList paths={media} tiles picked={listed.length > 0} />}
-      {shot && <Lightbox paths={[shot.path]} start={0} from={shot.from} onClose={() => setShot(null)} />}
       {other.map((f) => (
         <div key={f} className="msg-file" title={f}>
           {f.split("/").pop()}
@@ -503,13 +481,14 @@ export function MediaList({ paths, tiles, picked, captions }: { paths: string[];
 
 export function LinkChips({ links: all }: { links: Link[] }) {
   const tr = useT();
+  const server = useServerMode();
   // Artifacts get their own card above; unsafe URL schemes (javascript:, data:, …) are dropped.
   const links = all.flatMap((l) => {
     const url = safeHref(l.url);
     return url && !isArtifact(url) ? [{ label: l.label, url }] : [];
   });
   if (!links.length) return null;
-  // A page of Taskdesk itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
+  // A page of Dreamshift itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
   // window or the server browser, where nothing opened.
   const own = links.filter((l) => appPage(l.url));
   if (own.length) {
@@ -530,7 +509,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   }
   // Server mode: a click asks where to open the link (the server browser, the browser on this device or, in the
   // desktop app, the preview), unless the person told it to remember. ⌥-click or a right click always asks.
-  if (isServerMode()) return <ChoiceChips links={links} />;
+  if (server) return <ChoiceChips links={links} />;
   return (
     <div className="links" data-tip={tr("All links of this chat · L")}>
       {links.map((l) => (
@@ -663,9 +642,18 @@ export function ExplainBtn({ n, keys, what, label, asked, onExplain }: { n: numb
   );
 }
 
+/** The Send bar under a multi-select card's options. It is there from the start (Send greyed out until a tick), so the
+ *  first tick never adds a row and moves the options: a quick second tap still lands on the option it was meant for. */
 export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
   const tr = useT();
-  if (!count) return null;
+  if (!count)
+    return (
+      <div className="picks-bar">
+        <Button variant="primary" size="sm" disabled tip={tr("Pick several, then send them together")}>
+          {tr("Send")}
+        </Button>
+      </div>
+    );
   const sends = what === "options" ? tr("Sends the {n} picked options together", { n: count }) : what === "next steps" ? tr("Sends the {n} picked next steps together", { n: count }) : `Sends the ${count} picked ${what} together`;
   return (
     <div className="picks-bar">
@@ -692,7 +680,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // The orchestrator answered it in the person's place: they never saw it (#1218).
-  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Taskdesk")}</div>;
+  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Dreamshift")}</div>;
   if (!answer) return null;
   const picked = answer.picked.flatMap((i) => (ev.options[i] ? [{ o: ev.options[i], i }] : []));
   // Like Claude's: each picked option as a row with its letter, label, description and a check.
@@ -737,25 +725,29 @@ export function AskCard({
   const tr = useT();
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
-  // Answered (a written answer, an option) while some of its commands never ran: say so, it is not done.
-  const notRun = ev.answered && !ev.closed ? ev.commands.filter((_, i) => !runs[i] && !ev.mac?.[i]).length : 0;
-  if (!open)
+  // Answered (a written answer, an option) while some of its commands never ran: say so, it is not done. A card its
+  // watch answered is done: the step worked, however it ran (#5735).
+  const notRun = ev.answered && !ev.closed && !ev.watch?.done ? ev.commands.filter((_, i) => !runs[i] && !ev.mac?.[i]).length : 0;
+  if (!open) {
+    const line = foldLine(ev, answer);
+    const answered = foldAnswerText(line, tr);
     return (
-      <Collapsible open={false} onOpenChange={setOpen} className="card ask faded folded">
-        <CollapsibleTrigger className="fold-head" data-tip={tr("Show the whole card")}>
-          <span className="card-icon">
-            <I.question />
-          </span>
-          <span className="fold-q">{ev.question}</span>
-          {!ev.closed && by && <span className="card-by">{tr("Answered by {name}", { name: nameOrYou(by) })}</span>}
-          {notRun > 0 && <Badge tone="warn" size="sm" className="not-run">{notRun === 1 && ev.commands.length === 1 ? tr("Command not run") : tr("{n} of {count} commands not run", { n: notRun, count: ev.commands.length })}</Badge>}
-          <span className="chev">
-            <I.chevron />
-          </span>
-        </CollapsibleTrigger>
-        <AnsweredWith ev={ev} answer={answer} />
-      </Collapsible>
+      <div className="card-fold" data-ev={ev.id}>
+        <FoldRow
+          icon={line.icon}
+          title={line.title}
+          answer={answered}
+          onOpen={() => setOpen(true)}
+          extra={
+            <>
+              {!ev.closed && by && <span className="card-by">{tr("Answered by {name}", { name: nameOrYou(by) })}</span>}
+              {notRun > 0 && <Badge tone="warn" size="sm" className="not-run">{notRun === 1 && ev.commands.length === 1 ? tr("Command not run") : tr("{n} of {count} commands not run", { n: notRun, count: ev.commands.length })}</Badge>}
+            </>
+          }
+        />
+      </div>
     );
+  }
   return (
     <Collapsible open onOpenChange={setOpen} className="card ask faded unfolded">
       <CollapsibleTrigger className="card-head fold-toggle" data-tip={tr("Fold the card")}>
@@ -874,31 +866,14 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
   const openTodos = todos.filter((t) => !t.done).length;
   const picked = ev.chosenMany?.length ? ev.chosenMany : ev.chosen !== undefined ? [ev.chosen] : [];
   const chosenAll = picked.map((i) => steps[i]).filter(Boolean);
-  if (!open)
+  if (!open) {
+    const line = foldLine(ev, answer);
     return (
-      <Collapsible open={false} onOpenChange={setOpen} className="card done faded folded" data-ev={ev.id}>
-        <CollapsibleTrigger className="fold-head" data-tip={tr("Show the whole card")}>
-          <span className="card-icon ok">
-            <I.check />
-          </span>
-          <span className="fold-q">{headline(ev.summary) || tr("Done")}</span>
-          <span className="chev">
-            <I.chevron />
-          </span>
-        </CollapsibleTrigger>
-        {(chosenAll.length > 0 || openTodos > 0) && (
-          <div className="fold-answer">
-            {chosenAll.length > 0 && (
-              <span className="fold-pick">
-                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? tr("{label} (new chat)", { label: c.label }) : c.label)).join(" · ")}
-              </span>
-            )}
-            {answer?.note && <span className="fold-note">{answer.note}</span>}
-            {!chosenAll.length && openTodos > 0 && <span className="fold-note">{openTodos === 1 ? tr("1 to-do open") : tr("{n} to-dos open", { n: openTodos })}</span>}
-          </div>
-        )}
-      </Collapsible>
+      <div className="card-fold" data-ev={ev.id}>
+        <FoldRow icon={line.icon} title={line.title || tr("Done")} answer={foldAnswerText(line, tr)} onOpen={() => setOpen(true)} />
+      </div>
     );
+  }
   return (
     <Collapsible open onOpenChange={setOpen} className="card done faded unfolded" data-ev={ev.id}>
       <CollapsibleTrigger className="card-head fold-toggle" data-tip={tr("Fold the card")}>
@@ -1007,11 +982,11 @@ const ACT_ICON: Record<ActIcon, () => ReactNode> = {
   priority: () => <span className="prio-zap" aria-hidden="true"><I.zap /></span>,
 };
 
-/** "14:05" today, else "21 Nov, 14:05". */
+/** "14:05" today, else "21 Nov, 14:05" ("21 Nov 2025, 14:05" in another year). */
 function actTime(at: number): string {
   const d = new Date(at);
   const t = d.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short" })}, ${t}`;
+  return d.toDateString() === new Date().toDateString() ? t : `${dayMonth(at, Date.now())}, ${t}`;
 }
 
 /** Something done to the task without a message (a split, a merge, a reminder, …): one quiet line, icon + text + time. */
@@ -1101,28 +1076,48 @@ function ActivityLine({ ev, onOpenTask, details = false }: { ev: Ev<"activity">;
   const t = (k: string, v?: Record<string, string>) => tr(k, v);
   const text = it.labelKey ? partText({ key: it.labelKey, vars: it.labelVars, subs: it.labelSubs }, t) : serverText(ev.text);
   const who = it.whoKey ? tr(it.whoKey, it.whoVars) : ev.who && serverText(ev.who);
-  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details);
+  const summaryKey = !details && ev.item?.type === "activity" ? ev.item.summaryKey : undefined;
+  const [textRef, over] = useLineOverflow(`${text}|${who ?? ""}|${ev.ref?.title ?? ""}`, !open && !details && !summaryKey);
   const expandable = !details && (over || open);
+  const description = (
+    <>
+      {text}
+      {ev.ref && (
+        <>
+          {" "}
+          <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this chat")} onClick={() => onOpenTask?.(ev.ref!.id)}>
+            {serverText(ev.ref.title)}
+          </UiButton>
+        </>
+      )}
+      {who && <span className="act-who"> {who}</span>}
+      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
+        {actTime(ev.at)}
+      </time>
+    </>
+  );
   const content = (
     <>
       <span className="act-ico" aria-hidden><Icon /></span>
-      <span className="act-text" ref={textRef}>
-        {text}
-        {ev.ref && (
-          <>
-            {" "}
-            <UiButton type="button" variant="link" size="sm" className="act-link" data-tip={tr("Open this chat")} onClick={() => onOpenTask?.(ev.ref!.id)}>
-              {serverText(ev.ref.title)}
-            </UiButton>
-          </>
-        )}
-        {who && <span className="act-who"> {who}</span>}
-        <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
-          {actTime(ev.at)}
-        </time>
-      </span>
+      <span className="act-text" ref={textRef}>{description}</span>
     </>
   );
+  if (summaryKey) {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen} className={`note-row${open ? " open" : ""}`} data-act={ev.act}>
+        <div className="note-head">
+          <CollapsibleTrigger className="note-trigger">
+            <span className="note-ico" aria-hidden><Icon /></span>
+            <span className="note-text">{tr(summaryKey)}</span>
+            <span className="chev" aria-hidden><I.chevron /></span>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent className="note-detail">
+          {description}
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
   if (!expandable) {
     return (
       <div className={`act-row${details ? " open" : ""}`} data-act={ev.act}>
@@ -1209,27 +1204,35 @@ function agentSenderTitle(text: string, fallback: string): string {
   return m?.[1] || fallback;
 }
 
+/** A job's short name for the chat: its title (tidied), else its prompt's first sentence (shared/items/originsummary.ts). */
+function automationName(job: { title?: string; prompt?: string } | undefined): string | undefined {
+  return (job && jobLabel(job, 80)) || undefined;
+}
+
+/** A message an automation sent, as one quiet line like the other origin rows: "Automation · <job name>" and a
+ *  chevron; opened, the whole prompt and "Open schedule". */
 function AutomationRow({ ev, jobName, onOpenSchedule }: { ev: Ev<"user">; jobName?: string; onOpenSchedule?: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
-  const firstLine = automationSummary(ev.text) || ev.text;
+  const name = jobName || automationSummary(ev.text) || ev.text;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="origin-auto" data-ev={ev.id}>
-      <div className="origin-auto-head">
-        <span className="origin-auto-badge">{tr("Automation")}</span>
-        {jobName && <span>{jobName}</span>}
+    <Collapsible open={open} onOpenChange={setOpen} className={`origin-agent origin-auto${open ? " open" : ""}`} data-ev={ev.id}>
+      <CollapsibleTrigger className="origin-agent-trigger" title={automationSummary(ev.text) || undefined}>
+        <span className="note-ico" aria-hidden><I.clock /></span>
+        <span className="origin-agent-label">
+          <span className="origin-auto-badge">{tr("Automation")}</span>
+          <span aria-hidden> · </span>
+          {name}
+        </span>
+        <span className="chev"><I.chevron /></span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="origin-agent-body">
+        <Md text={ev.text} />
         {onOpenSchedule && (
           <UiButton type="button" variant="link" size="sm" className="origin-link" onClick={onOpenSchedule}>
             {tr("Open schedule")}
           </UiButton>
         )}
-      </div>
-      <CollapsibleTrigger className="origin-auto-trigger">
-        <span className="origin-auto-sum">{firstLine}</span>
-        <span className="chev"><I.chevron /></span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="origin-auto-body">
-        <Md text={ev.text} />
       </CollapsibleContent>
     </Collapsible>
   );
@@ -1263,7 +1266,7 @@ function noticeActionLabel(key: NoticeAction["key"], tr: ReturnType<typeof useT>
   }
 }
 
-/** Taskdesk's own line in the chat (web/noteitem.ts): a status line, an error, or the message Taskdesk sent the agent
+/** Dreamshift's own line in the chat (web/noteitem.ts): a status line, an error, or the message Dreamshift sent the agent
  *  in the person's place. Always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the
  *  viewport, a chevron lets the person expand the full text. */
 function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"error"> | Ev<"user">; canAct?: boolean; onAction?: (a: NoticeAction) => void }) {
@@ -1274,8 +1277,12 @@ function NoteRow({ ev, canAct = false, onAction }: { ev: Ev<"status"> | Ev<"erro
   const tone = ev.tone ?? fallback.tone;
   const Icon = NOTE_ICON[ev.icon ?? fallback.icon] ?? I.info;
   const raw = ev.labelKey ? noteText(ev, (k, v) => tr(k, v)) : serverText(ev.text);
-  const fullText = ev.kind === "user" ? raw.split("\n")[0] : raw;
-  const foldedText = ev.kind === "error" && !ev.labelKey ? errorSummary(fullText) || fullText : fullText.split("\n")[0];
+  const item = ev.item;
+  const note = item?.type === "notice" || item?.type === "user_message" ? item : undefined;
+  const summaryKey = note?.summaryKey ?? (item?.type === "error" ? item.summaryKey : undefined);
+  const label = ev.kind === "user" ? raw.split("\n")[0] : raw;
+  const fullText = note?.detail ? serverText(note.detail) : label;
+  const foldedText = summaryKey ? tr(summaryKey) : ev.kind === "error" && !ev.labelKey ? errorSummary(label) || label : label.split("\n")[0];
   const hasDetail = foldedText !== fullText;
   const [textRef, over] = useLineOverflow(foldedText, !open);
   const expandable = hasDetail || over || open;
@@ -1453,16 +1460,15 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
-/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind the conversation and restore the code from Taskdesk's git snapshot (server/gitsnap.ts). */
+/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind the conversation and restore the code from Dreamshift's git snapshot (server/gitsnap.ts). */
 export const canRewind = (task: Task, e: ChatEvent): e is UserEv =>
   isPersonMsg(e) && !e.hidden && !e.queued && !e.local && isMine(task) &&
   (!!e.uuid || (!!task.provider && task.provider !== "claude") || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
-/** The text of a person's message without the attachment list. */
-const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
+/** The text of a person's message without the attachment list or the picked elements. */
 const short = (text: string, n = 70) => {
-  const one = bodyOf(text).replace(/\s+/g, " ").trim();
-  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+  const one = (messageBody(text) || text).replace(/\s+/g, " ").trim();
+  return clipDots(one, n);
 };
 
 const CHOICES = [
@@ -1531,7 +1537,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.stopPropagation();
     if (e.key === "Escape") {
-      e.preventDefault();
+      escUsed(e);
       if (picked && !start) setPicked(null);
       else onClose();
       return;
@@ -1586,7 +1592,8 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                     onClick={() => setPicked(m.id)}
                   >
                     <span className="rw-text">{short(m.text, 110)}</span>
-                    <span className="rw-time">{new Date(m.at).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" })}</span>
+                    {/* A chat can run for days: an earlier day's message names its day, as the activity lines do. */}
+                    <span className="rw-time">{actTime(m.at)}</span>
                   </button>
                 ))}
               </div>
@@ -1684,27 +1691,62 @@ type RowActions = {
   onOpenDiff?: (path: string) => void;
 };
 
-/** Only show rejected accounts this person can actually sign in again. The server checks ownership too. */
-function SignInAgain({ account, open }: { account?: string | null; open?: (id: string) => boolean | void }) {
+/** Only show rejected or expiring accounts this person can sign in again directly (one-click browser OAuth). */
+function SignInAgain({ account }: { account?: string | null }) {
   const tr = useT();
-  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [accounts, setAccounts] = useState<TeamAccount[]>([]);
+  const [again, setAgain] = useState<TeamAccount | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   useEffect(() => {
     let live = true;
     void api.teamAccounts().then((all) => {
       if (!live) return;
-      const eligible = all.filter((a) => (a.owner === myId() || getMe().admin) && (a.expired || !a.hasToken || a.state === "rejected"));
+      const eligible = all.filter(
+        (a) =>
+          (a.owner === myId() || getMe().admin) &&
+          (!a.connectors || a.owner === myId()) &&
+          (a.expired || !a.hasToken || a.state === "rejected" || !!a.refreshRefused || !!a.expiringSoon),
+      );
       setAccounts(eligible.some((a) => a.id === account) ? eligible.filter((a) => a.id === account) : eligible);
     }, () => {});
     return () => { live = false; };
-  }, [account]);
-  return accounts.map((a) => <Button key={a.id} disabled={busy} onClick={() => {
-    setBusy(true);
-    void api.accountRelogin(a.id).then(({ taskId }) => open?.(taskId)).catch((err: Error) => flashNote(err.message)).finally(() => setBusy(false));
-  }} tip={tr("Start automatic sign-in")}>{tr("Sign in again")} · {a.name}</Button>);
+  }, [account, reloadTick]);
+  return (
+    <>
+      {accounts.map((a) => (
+        <Button key={a.id} onClick={() => setAgain(a)} tip={tr("Sign in again")}>
+          {tr("Sign in again")} · {a.name}
+        </Button>
+      ))}
+      {again && (
+        <AddAccount
+          dialog
+          again={again}
+          onDone={(msg) => {
+            setAgain(null);
+            flashNote(msg);
+            setReloadTick((n) => n + 1);
+          }}
+          onCancel={() => setAgain(null)}
+        />
+      )}
+    </>
+  );
 }
 
-export function Chat(props: {
+/** The minute now (Date.now() / 60 000), and a draw when the next one starts. */
+function useMinute(): number {
+  const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
+  useEffect(() => {
+    const t = setTimeout(() => setMinute(Math.floor(Date.now() / 60_000)), (minute + 1) * 60_000 - Date.now() + 50);
+    return () => clearTimeout(t);
+  }, [minute]);
+  return minute;
+}
+
+// A memo component: App.tsx gives it handlers that never change (stable.ts) and values that change only with this
+// chat, so a live update of another chat does not draw it again (desktop-smooth.md, "Task list and sidebar rows").
+export const Chat = memo(function Chat(props: {
   task: Task;
   events: ChatEvent[] | undefined;
   /** The chat's load failed and it has no events yet: the error with Try again instead of placeholders (#1322). */
@@ -1770,8 +1812,13 @@ export function Chat(props: {
   /** The tabbed side panel (RightPanel.tsx) is open: it and Details take turns in the right column. */
   sidePanelOpen?: boolean;
   onToggleSidePanel?: () => void;
-  /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
+  /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Dreamshift) stays. */
   onServerBrowser?: () => void;
+  /** The setup chat with its checklist hidden (or on a phone-width window): a "Setup 3/13" button with a progress ring
+   *  in the top bar brings it back (⇧S), like the phone apps' Setup button (SetupChecklist.tsx). */
+  onShowSetup?: () => void;
+  setupDone?: number;
+  setupTotal?: number;
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
   parent?: { id: string; title: string };
@@ -1788,6 +1835,8 @@ export function Chat(props: {
   embedded?: boolean;
 }) {
   const tr = useT();
+  // Who I am and the people (team.ts) decide what this chat offers: draw again when they change.
+  const { person } = useMe();
   const { task, events, composerRef } = props;
   // The side chat in the side panel (`embedded`) and the main chat can both be on screen: the app's chat keys and
   // events reach the one that has the input now (chatowner.ts).
@@ -1819,7 +1868,7 @@ export function Chat(props: {
   }, [task.id, task.pending, task.provider]);
   const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
   const awayPlace = !!task.place && task.place !== "mac";
-  // The approval to go on elsewhere: every provider with room, in the person's one order (the first is where Taskdesk stopped).
+  // The approval to go on elsewhere: every provider with room, in the person's one order (the first is where Dreamshift stopped).
   const fallbackOffers = useMemo(() => (canSwitchModel ? limitOffers(providers, task.provider, providerOrder, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, providerOrder, awayPlace]);
   // Only paid-per-use offers left: the banner says so.
   const creditOffers = fallbackOffers.length > 0 && fallbackOffers.every(isCreditOffer) ? fallbackOffers : [];
@@ -1838,10 +1887,15 @@ export function Chat(props: {
   // Text that was not sent comes back into the box (keepDraft in App.tsx), in front of what was typed since.
   const openComposerRef = useRef(props.onOpenComposer);
   openComposerRef.current = props.onOpenComposer;
+  const restoreMessageRef = useRef<(raw: string) => void>(() => {});
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent).detail as { taskId: string; text: string };
+      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean };
       if (d?.taskId !== task.id || !d.text) return;
+      if (d.message) {
+        restoreMessageRef.current(d.text);
+        return;
+      }
       setDraft((cur) => (cur.includes(d.text) ? cur : cur.trim() ? `${d.text}\n\n${cur}` : d.text));
       openComposerRef.current(); // the box opens again, so the text is in view
     };
@@ -1890,10 +1944,8 @@ export function Chat(props: {
   const turnFiles = useMemo(() => turnFilesOf(rawItems, items, { live: liveTurn, liveSince: task.turnStartedAt }), [rawItems, items, liveTurn, task.turnStartedAt]);
   // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
   const [seenAtOpen] = useState(() => readSeen(task.id));
-  const markKey = useMemo(() => {
-    const i = newMarkIndex(items, seenAtOpen);
-    return i < 0 ? null : itemKey(items[i]);
-  }, [items, seenAtOpen]);
+  const markIndex = useMemo(() => newMarkIndex(items, seenAtOpen, (e) => !person || authorOf(e as Parameters<typeof authorOf>[0], { owner: task.owner }) === person), [items, seenAtOpen, person, task.owner]);
+  const markKey = markIndex < 0 ? null : itemKey(items[markIndex]);
   const eventsRef = useRef(events);
   eventsRef.current = events;
   useEffect(() => {
@@ -1917,12 +1969,12 @@ export function Chat(props: {
     () => new Set([...Object.values(answers).filter((a) => a.picked.length).map((a) => a.evId), ...Object.values(dones).map((a) => a.evId)]),
     [answers, dones],
   );
-  // The messages a reply can quote: the agent's and the people's, as the chat shows them (no picks, no system lines).
+  // The messages a reply can quote: the agent's and the people's, as the chat shows them (`isQuotable`, quote.ts).
   const quotable = useMemo(
     () =>
       (events ?? []).filter(
         (e): e is Ev<"user"> | Ev<"assistant"> =>
-          !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && !picks.has(e.id) && !e.local)) && !!excerptOfEvent(e),
+          isQuotable(e, picks),
       ),
     [events, picks],
   );
@@ -2052,12 +2104,38 @@ export function Chat(props: {
       window.removeEventListener(QUOTE_SELECTION, onEvent);
     };
   }, []);
-  // Esc in the open reply box drops the quote first; the box stays open (App asks with DROP_QUOTE).
+  // A card's target for the reply box (cardtarget.ts): the chip above the text, Enter sends to the card.
+  const target = useCardTarget(task.id);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(
+    () =>
+      registerDraft(task.id, {
+        get: () => draftRef.current,
+        clear: () => setDraft(""),
+        put: (text: string) => setDraft((d) => (d.trim() ? `${text}\n${d}` : text)),
+        set: (text: string) => setDraft(text),
+        focus: () => {
+          composerRef.current?.focus();
+          if (!composingRef.current) openComposerRef.current();
+          requestAnimationFrame(() => composerRef.current?.focus());
+        },
+      }),
+    [task.id],
+  );
+  // Esc in the open reply box drops the quote first, then a card's target; the box stays open (App asks with DROP_QUOTE).
   const dropQuoteRef = useRef<() => boolean>(() => false);
   dropQuoteRef.current = () => {
-    if (!quote || voiceRef.current.recording) return false;
-    setQuote(null);
-    return true;
+    if (voiceRef.current.recording) return false;
+    if (quote) {
+      setQuote(null);
+      return true;
+    }
+    if (target) {
+      clearCardTarget(task.id);
+      return true;
+    }
+    return false;
   };
   useEffect(() => {
     const on = (e: Event) => {
@@ -2132,7 +2210,7 @@ export function Chat(props: {
       () =>
         (t = window.setTimeout(() => {
           opened.current = true;
-          setCount((c) => Math.max(c, openCount(items.length, newMarkIndex(items, seenAtOpen))));
+          setCount((c) => Math.max(c, openCount(items.length, markIndex)));
         }, 30)),
     );
     return () => {
@@ -2167,10 +2245,13 @@ export function Chat(props: {
   onOlderRef.current = props.onOlder;
   // Every loaded row drawn: the next older page first (App.tsx loadOlder), then more rows once it is in.
   const moreAfterLoad = useRef(false);
+  // The next older page is on its way: the button shimmers (scrolling up asks too), so the chat's top does not look final.
+  const [olderBusy, setOlderBusy] = useState(false);
   const showEarlier = useCallback(() => {
     if (drawnRef.current >= itemsLenRef.current && olderRef.current > 0 && onOlderRef.current) {
       moreAfterLoad.current = true;
-      onOlderRef.current().catch(() => (moreAfterLoad.current = false));
+      setOlderBusy(true);
+      onOlderRef.current().catch(() => (moreAfterLoad.current = false)).finally(() => setOlderBusy(false));
       return;
     }
     setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current));
@@ -2211,21 +2292,46 @@ export function Chat(props: {
   const [rewindAt, setRewindAt] = useState<string | null>(null);
   // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
   const [finding, setFinding] = useState(false);
-  // ⌘F searches the whole chat: a chat loaded in part loads its older pages first.
+  const [findOlderBusy, setFindOlderBusy] = useState(false);
+  const [findOlderFailed, setFindOlderFailed] = useState(false);
+  const hasOlder = older > 0;
+  // ⌘F searches the whole chat: load every older page while open (also if older pages only become known after the
+  // initial page arrives), and settle cleanly on failure so the bar never shimmers forever.
   useEffect(() => {
-    if (finding && older > 0) props.onOlder?.(true).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finding]);
+    if (!finding) {
+      setFindOlderBusy(false);
+      setFindOlderFailed(false);
+      return;
+    }
+    if (!hasOlder || findOlderFailed || !onOlderRef.current) {
+      setFindOlderBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setFindOlderBusy(true);
+    onOlderRef.current(true).then(
+      () => { if (!cancelled) setFindOlderBusy(false); },
+      () => {
+        if (!cancelled) {
+          setFindOlderBusy(false);
+          setFindOlderFailed(true);
+        }
+      },
+    );
+    return () => { cancelled = true; };
+  }, [finding, hasOlder, findOlderFailed, task.id]);
   useEffect(() => {
     const open = () => mine() && setFinding(true);
     window.addEventListener(OPEN_FIND, open);
     return () => window.removeEventListener(OPEN_FIND, open);
   }, []);
   useEffect(() => setFinding(false), [task.id]);
-  // ⌘F searches what is drawn: the whole chat while the find bar is open (chatwindow.ts draws only its newest rows).
+  // ⌘F searches what is drawn: keep drawing every loaded row as older pages arrive while the find bar is open
+  // (chatwindow.ts otherwise holds the window at its newest rows when rows are prepended in front).
   useEffect(() => {
-    if (finding) setCount((c) => Math.max(c, itemsLenRef.current));
-  }, [finding]);
+    if (finding) setCount((c) => Math.max(c, items.length));
+  }, [finding, items.length]);
+  const findLoading = finding && ((!events && !props.loadError) || findOlderBusy || (hasOlder && !findOlderFailed && !!props.onOlder) || drawn < items.length);
   useEffect(() => {
     const on = () => mine() && setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
@@ -2238,11 +2344,7 @@ export function Chat(props: {
     if (props.onFork) return props.onFork(eventId);
     try {
       const r = await api.fork(task.id, eventId);
-      try {
-        localStorage.setItem(`draft:${r.newTaskId}`, r.text);
-      } catch {
-        // storage blocked
-      }
+      keepMessage(r.newTaskId, r.text);
       flashNote(tr("Forked into a new chat"));
       // The new task reaches the list over the socket; open it as soon as it is there.
       let tries = 0;
@@ -2279,6 +2381,7 @@ export function Chat(props: {
   const [titleOpen, setTitleOpen] = useState(false);
   const graph = useChatGraph(task);
   const titleBot = props.onBotDetails && !renaming ? task.bot : null;
+  const titleMark = props.onBack && !task.bot && !task.channel ? rowMark(task, viewOf(task, Date.now()), needsYou(task)) : null;
   const prevDraft = useRef(draft);
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
@@ -2290,28 +2393,12 @@ export function Chat(props: {
       if (!composingRef.current) openComposerRef.current();
       requestAnimationFrame(() => composerRef.current?.focus());
     },
-    onImage: (n) => {
-      const ta = composerRef.current;
-      const at = ta && document.activeElement === ta ? ta.selectionStart : null;
-      let caret = -1;
-      // A pick's comment (the preview's comment field) goes right after its label.
+    onImage: () => {
+      // The image shows as a tile above the text; the text gets no label. A pick's comment (the preview's comment
+      // field) goes at the end of the text.
       const note = pickNote.current;
       pickNote.current = "";
-      setDraft((cur) => {
-        const r = insertRef(cur, at ?? cur.length, n);
-        if (!note) {
-          caret = r.caret;
-          return r.text;
-        }
-        const head = r.text.slice(0, r.caret).replace(/ $/, "");
-        const tail = r.text.slice(r.caret);
-        caret = head.length + 1 + note.length + 1;
-        return `${head} ${note}\n${tail.replace(/^ /, "")}`;
-      });
-      requestAnimationFrame(() => {
-        const el = composerRef.current;
-        if (el && caret >= 0 && document.activeElement === el) el.setSelectionRange(caret, caret);
-      });
+      if (note) setDraft((cur) => (cur.trim() ? `${cur.trimEnd()}\n${note}` : note));
     },
     onImageRemoved: (n) => {
       // The labels after it move down by one: that is no deletion by hand, so the baseline moves with them.
@@ -2325,10 +2412,11 @@ export function Chat(props: {
     const { files: restored, quote: q, body } = splitForRestore(raw);
     const before = restored.length ? files.restore(restored) : 0;
     if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
-    const text = body.replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    const text = stripRefs(body);
     if (text) setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
     onOpenComposer();
   };
+  restoreMessageRef.current = restoreMessage;
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
   const editQueued = async (ev: Extract<ChatEvent, { kind: "user" }>) => {
     if (ev.local) {
@@ -2371,15 +2459,7 @@ export function Chat(props: {
       const d = (e as CustomEvent<PickNoteDetail>).detail;
       if (d?.taskId !== task.id || !d.note.trim()) return;
       const note = d.note.trim();
-      const n = itemsRef.current.filter((it) => it.preview).findIndex((it) => it.pick === d.pick) + 1;
-      if (n <= 0) return void commentPick(d.pick, note);
-      const label = imageRef(n);
-      setDraft((cur) => {
-        const at = cur.indexOf(label);
-        if (at < 0) return cur.trim() ? `${cur.trimEnd()}\n${label} ${note}\n` : `${label} ${note}\n`;
-        const end = at + label.length;
-        return `${cur.slice(0, end).replace(/ $/, "")} ${note}\n${cur.slice(end).replace(/^[ \n]/, "")}`;
-      });
+      commentPick(d.pick, note);
       onOpenComposer();
     };
     window.addEventListener(PICK_NOTE_EVENT, on);
@@ -2499,7 +2579,7 @@ export function Chat(props: {
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
     // service is back, by the person's own send (#1185).
-    if (isViewOnly()) return flashNote(tr("Offline: your reply stays in the box. Send it once Taskdesk is reachable again."));
+    if (isViewOnly()) return flashNote(tr("Offline: your reply stays in the box. Send it once Dreamshift is reachable again."));
     if (voice.recording) {
       const rec = await voice.stop();
       if (rec) dictate(task.id, rec, around(composerRef.current, document.activeElement === composerRef.current));
@@ -2507,12 +2587,27 @@ export function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
+    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box.
+    if (target && draft.trim()) {
+      const text = draft.trim();
+      setDraft("");
+      // A card may point the box somewhere new while it takes the text (a form moves on to its next field): keep that one.
+      const took = await target.send(text);
+      if (took && cardTarget(task.id) === target) clearCardTarget(task.id, target.card);
+      if (!took) {
+        setDraft((d) => (d ? `${text}\n${d}` : text));
+        return;
+      }
+      // "message": the card took nothing, the text goes on below as a plain message (`draft` still holds it here).
+      if (took !== "message") return;
+    }
     const own = slashAction(draft.trim(), slashes);
     if (own) return runSlash(own.slash, own.args);
     // A command for the agent's Claude Code runs only between turns and answers no card.
     const command = isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
-    const typed = withQuote(draft.trim(), quote);
+    // A command typed with a Chinese or Japanese keyboard ("／ｃｏｍｐａｃｔ") goes with its name in ASCII, as Claude Code reads it.
+    const typed = withQuote(command ? commandText(draft.trim()) : draft.trim(), quote);
     // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
     // decides a waiting task closes it instead (App's `decided`), so → (Next task) and the other keys work at once.
     keepComposing();
@@ -2547,7 +2642,7 @@ export function Chat(props: {
     () =>
       live
         ? (events ?? []).filter(
-            (e): e is Ev<"ask"> => e.kind === "ask" && !e.answered && proposalShown(e.proposal, myId()),
+            (e): e is Ev<"ask"> => e.kind === "ask" && !e.answered && !e.closed && !answeredBelow(events ?? []).has(e.id) && proposalShown(e.proposal, myId()),
           )
         : [],
     [events, live],
@@ -2578,7 +2673,7 @@ export function Chat(props: {
     return !!last?.explain;
   }, [events]);
 
-  // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
+  // Slash commands (slash.ts): "/" and a name opens the menu; Dreamshift's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
   const slashQ = composing ? slashQuery(draft) : null;
   const [slashOff, setSlashOff] = useState<string | null>(null);
@@ -2598,7 +2693,7 @@ export function Chat(props: {
       return;
     }
     // /clear drops the session: picked from a part of its name it only fills the box, ↵ again runs it.
-    if (s.run.kind === "clear" && draft.trim() !== `/${s.name}`) {
+    if (s.run.kind === "clear" && draft.trim().toLowerCase() !== `/${s.name}`) {
       setDraft(`/${s.name}`);
       setSlashOff(`/${s.name}`);
       return;
@@ -2622,6 +2717,15 @@ export function Chat(props: {
   // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
+  // When quiet automation runs or tool folds came after that text, render the button at the bottom of the stream so it
+  // stays visible without scrolling back up past earlier runs.
+  const lastShown = shown[shown.length - 1];
+  const replyArchiveInline = !!replyArchiveId && lastShown?.type === "event" && lastShown.ev.id === replyArchiveId;
+  const replyArchiveTip = task.bot && !task.channel
+    ? tr("Send this chat back to Bots; its wake-ups go on · E")
+    : task.workflow?.jobs.length
+      ? tr("Send this chat back to Scheduled; its runs go on · E")
+      : tr("Archive this chat · E");
   const focused = dock.asks[0] ?? null;
   // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
   // the agent only answers): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
@@ -2666,17 +2770,12 @@ export function Chat(props: {
     props.onLetGoComposer?.();
     // Only on a card change: typing into the box must not close it.
   }, [openCardId]);
-  const writeOpen = useRef<string | null>(null);
+  // The card's "Write your answer": opens the reply box and puts the cursor in it, on every click (esc or a decision
+  // can close the box in between).
   const onWrite = useCallback(() => {
-    // Once per card (it opens the reply box when it shows), and again on a click.
     onOpenComposer();
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [onOpenComposer, composerRef]);
-  const onWriteOnce = useCallback(() => {
-    if (!focused || writeOpen.current === focused.id) return;
-    writeOpen.current = focused.id;
-    onWrite();
-  }, [focused, onWrite]);
   const thinkingRunning = useMemo(() => {
     if (!task.busy || !events?.length) return false;
     const since = task.turnStartedAt ?? 0;
@@ -2855,7 +2954,7 @@ export function Chat(props: {
       const origin = ev.item?.type === "user_message" ? ev.item.origin : undefined;
       if (origin?.kind === "automation") {
         const job = origin.jobId ? task.workflow?.jobs.find((j) => j.id === origin.jobId) : undefined;
-        const jobName = job?.prompt?.split("\n")[0]?.slice(0, 48) || (origin.jobId === "inbox" ? tr("Inbox") : origin.jobId === "setup" ? tr("Setup") : undefined);
+        const jobName = automationName(job) || (origin.jobId === "inbox" ? tr("Inbox") : origin.jobId === "setup" ? tr("Setup") : undefined);
         return <AutomationRow key={ev.id} ev={ev} jobName={jobName} onOpenSchedule={task.workflow ? props.onTogglePanel : undefined} />;
       }
       if (origin?.kind === "agent") {
@@ -2874,7 +2973,7 @@ export function Chat(props: {
             <IconButton size="sm" className="msg-act" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box, out of the queue")} label={tr("Edit")}>
               <I.pencil />
             </IconButton>
-            <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
+            {splitQuote(messageBody(ev.text)).body.trim() && <CopyBtn text={splitQuote(messageBody(ev.text)).body.trim()} />}
             <IconButton size="sm" className="msg-act" onClick={() => stable.cancelQueued(ev.id)} tip={tr("Delete: take this message back before the agent reads it")} label={tr("Delete")}>
               <I.close />
             </IconButton>
@@ -2901,7 +3000,8 @@ export function Chat(props: {
         )}
         {ev.local && ev.sendState === "failed" && (
           <div className="msg-actions show msg-unsent" role="status">
-            <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
+            <Badge tone="bad" size="sm" tip={ev.resendsLater ? tr("It did not reach the server (the connection dropped or Dreamshift restarted). It goes out by itself once the connection is back; Retry sends it now.") : tr("It did not reach the server (the connection dropped or Dreamshift restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
+            {ev.resendsLater && <span className="msg-unsent-later">{tr("Sends when you are back online")}</span>}
             {live && (
               <Button variant="ghost" size="sm" onClick={() => stable.onRetryUnsent?.(ev.id)} tip={tr("Send it again")}>
                 {tr("Retry")}
@@ -2938,7 +3038,12 @@ export function Chat(props: {
             </div>
           );
         })()}
-        {!ev.queued && (
+        {!ev.queued && ev.local && ev.sendState === "sending" && (
+          // Its call still runs (and tries again by the request rule, connection.ts): said quietly in the toolbar's place,
+          // only after a moment, so a send that gets through at once shows nothing.
+          <div className="msg-toolbar msg-sending">{tr("Sending…")}</div>
+        )}
+        {!ev.queued && !(ev.local && ev.sendState === "sending") && (
         <div className="msg-toolbar">
           {canReact && !ev.local && <ReactPicker onPick={(e) => stable.react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
           {canQuote(ev) && (
@@ -2946,13 +3051,13 @@ export function Chat(props: {
               <I.reply />
             </IconButton>
           )}
-          <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
+          {splitQuote(messageBody(ev.text)).body.trim() && <CopyBtn text={splitQuote(messageBody(ev.text)).body.trim()} />}
           {live && canRewind(task, ev) && (
             <IconButton size="sm" className="msg-act" onClick={() => setRewindAt(ev.id)} tip={tr("Rewind to before this message (⇧R)")} label={tr("Rewind")}>
               <I.rewind />
             </IconButton>
           )}
-          {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && (
+          {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && !task.channel && (
             <IconButton size="sm" className="msg-act" onClick={() => void stable.fork(ev.id)} tip={tr("Fork: a new chat with the conversation before this message")} label={tr("Fork")}>
               <I.fork />
             </IconButton>
@@ -2968,8 +3073,8 @@ export function Chat(props: {
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock ? stable.runBlock : undefined} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {after}
-          {ev.id === replyArchiveId && (
-            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this chat back to Scheduled; its runs go on · E") : tr("Archive this chat · E")} icon={<I.archive />} kbd="E">
+          {replyArchiveInline && ev.id === replyArchiveId && (
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={replyArchiveTip} icon={<I.archive />} kbd="E">
               {tr(archiveKey(task))}
             </Button>
           )}
@@ -3021,8 +3126,9 @@ export function Chat(props: {
       return null;
   }
   };
-  // The minute: relative times ("2m") under the messages move on once a minute.
-  const minute = Math.floor(Date.now() / 60_000);
+  // The minute: relative times ("2m") under the messages move on once a minute. Chat is a memo component (App's own
+  // clock no longer draws it), so it keeps this clock itself.
+  const minute = useMinute();
   // Every event, task update or minute used to build every row again: on a long chat (1500 events, 30k nodes) that was
   // 80–95 ms of script per update, and the burst after a Send (the message, the task's state, the echo, "Starting…",
   // the first events) froze the window for seconds. An older row that shows the same item under the same settings is
@@ -3032,7 +3138,7 @@ export function Chat(props: {
   const rowsEl = useMemo(
     () =>
       cachedRows(rowCache.current, shown, withMark, {
-        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, replyArchiveInline, dock.asks[0]?.id, dock.proposal?.id, dock.stack?.id, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
         keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
@@ -3103,10 +3209,11 @@ export function Chat(props: {
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
             <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
-            <span className="bot-title-name">{titleBot.name}</span>
+            <span className="bot-title-name fade-text">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
         )}
+        {titleMark && <StatusMark className="row-mark" state={titleMark} label={tr(rowMarkText(task, titleMark))} />}
         <div className="chat-title">
           {titleBot ? null : renaming ? (
             <Input
@@ -3123,7 +3230,7 @@ export function Chat(props: {
                   actions.rename(task, e.currentTarget.value);
                   setRenaming(false);
                 }
-                if (e.key === "Escape") setRenaming(false);
+                if (e.key === "Escape") (escUsed(e), setRenaming(false));
               }}
             />
           ) : (
@@ -3136,7 +3243,7 @@ export function Chat(props: {
               {task.channel === "whatsapp" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
               {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
               {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
+              <span className="title-btn-name fade-text">{task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}</span>
             </Button>
           )}
           {(() => {
@@ -3174,25 +3281,26 @@ export function Chat(props: {
             </Chip>
           )}
           {task.incognito && (
-            <span className="chip incognito" data-tip={tr("Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.")}>
+            <span className="chip incognito" data-tip={tr("Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Dreamshift tools.")}>
               <I.incognito />
               <span className="chip-text">{tr("Incognito")}</span>
             </span>
           )}
         </div>
         <div className="chat-actions">
-          {(() => {
-            const n = (task.subagents ?? []).filter((a) => a.status === "running").length;
-            return n > 0 && !props.panelOpen ? (
-              <Chip
-                className="sub-chip"
-                onClick={props.onTogglePanel}
-                data-tip={tr("Show subagents in the details panel · ⌘\\")}
-              >
-                <span className="td-shimmer-text">{n === 1 ? tr("{n} subagent", { n }) : tr("{n} subagents", { n })}</span>
-              </Chip>
-            ) : null;
-          })()}
+          {props.onShowSetup && props.setupTotal !== undefined && (
+            <Button
+              size="sm"
+              className="setup-head-btn"
+              onClick={props.onShowSetup}
+              tip={tr("Show setup checklist · ⇧S")}
+              aria-label={tr("Show setup checklist")}
+            >
+              <SetupRing done={props.setupDone ?? 0} total={props.setupTotal} />
+              <span className="setup-head-label">{tr("Setup")}</span>
+              <span className="setup-head-count">{props.setupDone ?? 0}/{props.setupTotal}</span>
+            </Button>
+          )}
           {props.onServerBrowser && (
             <IconButton className="phone-only" onClick={props.onServerBrowser} label={tr("Server browser")}>
               <I.server />
@@ -3206,8 +3314,9 @@ export function Chat(props: {
             {laterArchive("")}
           </div>
           {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
-          <div className="panel-toggles">
+          <div className={`panel-toggles${props.onBotDetails ? "" : " normal-details-toggles"}`}>
             <IconButton
+              className="chat-details-toggle"
               on={!!props.panelOpen}
               onClick={props.onTogglePanel}
               tip={tr("Details panel · ⌘\\")}
@@ -3245,7 +3354,7 @@ export function Chat(props: {
                 ? [{ icon: I.people, label: task.ownerOffer ? tr("Cancel handover offer") : tr("Hand over to…"), keys: "⇧L", run: handover }]
                 : []),
               // The side panel (its own header button, ⇧⌘\\), Details, the server browser and, in the developer view, the
-              // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Taskdesk
+              // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Dreamshift
               // does not point people out of the app. An incognito task has no folder on the server: no terminal
               // (server/incognito.ts).
               ...(!task.incognito
@@ -3265,14 +3374,24 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${drawn}:${hasStream}`} onClose={() => setFinding(false)} />}
+      {finding && (
+        <ChatFind
+          scrollRef={scrollRef}
+          version={`${events?.length ?? 0}:${drawn}:${hasStream}`}
+          loading={findLoading}
+          incomplete={findOlderFailed && hasOlder}
+          onRetry={() => setFindOlderFailed(false)}
+          onJump={scroll.onScroll}
+          onClose={() => setFinding(false)}
+        />
+      )}
       <div
         className="chat-scroll"
         ref={scrollRef}
         onScroll={(e) => {
           scroll.onScroll();
-          // A chat loaded in part counts one row more: scrolling up to its top loads the next older page.
-          if (wantsMore(e.currentTarget.scrollTop, drawn, items.length + (older > 0 ? 1 : 0))) showEarlier();
+          // Scrolling up to the top of a chat loaded in part loads the next older page (its own jump to the end does not).
+          if (wantsMore(e.currentTarget.scrollTop, drawn, items.length, older > 0 && !stick.current)) showEarlier();
         }}
       >
         <div className="chat-body-wrap">
@@ -3289,7 +3408,7 @@ export function Chat(props: {
             <>
               {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
-                  <Button size="sm" variant="ghost" onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
+                  <Button size="sm" variant="ghost" busy={olderBusy || findOlderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
                     {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
                   </Button>
                 </div>
@@ -3298,6 +3417,11 @@ export function Chat(props: {
             </>
           )}
           {liveRows}
+          {replyArchiveId && !replyArchiveInline && (
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={props.onArchive} tip={replyArchiveTip} icon={<I.archive />} kbd="E">
+              {tr(archiveKey(task))}
+            </Button>
+          )}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
           {task.id && <SiteLoginRequests taskId={task.id} />}
           {/* What needs the person: the open card, the last thing in the stream; folded to one line once the person
@@ -3346,7 +3470,7 @@ export function Chat(props: {
                 props.onNextMany(idx, note);
               }}
               onTodo={props.onTodo}
-              onWrite={onWriteOnce}
+              onWrite={onWrite}
             />
           )}
           {task.pending === "limit" && task.status === "input" && (
@@ -3359,7 +3483,7 @@ export function Chat(props: {
                   : task.limitRemoved
                   ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
                   : task.limitFailed
-                  ? tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", { provider: task.limitFailed })
+                  ? tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", { provider: task.limitFailed })
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
@@ -3371,7 +3495,7 @@ export function Chat(props: {
                       : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")}
               </span>
               <div className="limit-banner-acts">
-                {task.limitLogin && isMine(task) && isMultiplayer() && <SignInAgain key={task.id} account={task.account} open={props.onOpenTask} />}
+                {task.limitLogin && isMine(task) && isMultiplayer() && <SignInAgain key={task.id} account={task.account} />}
                 {fallbackOffers.map((p, i) => {
                   const bal = isCreditOffer(p) ? creditBalance(p.status) : null;
                   return (
@@ -3407,6 +3531,7 @@ export function Chat(props: {
         </div>
         </div>
         <NewMessagesPill count={scroll.newCount} onClick={scroll.toBottom} />
+        <JumpDownButton atEnd={scroll.atEnd} newCount={scroll.newCount} onClick={scroll.toBottom} />
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
@@ -3427,7 +3552,9 @@ export function Chat(props: {
             placeholder={
               task.status === "archived"
                 ? tr("Reply to reopen this chat")
-                : focused
+                : target
+                  ? tr("Your question or instructions for the card…")
+                  : focused
                   ? wantsText(focused)
                     ? focused.input?.placeholder || tr("Your answer…")
                     : tr("Your answer…")
@@ -3442,7 +3569,12 @@ export function Chat(props: {
               setDraft(e.target.value);
               // "@" at the start of a word opens the folder picker (folderrefs.ts).
               const ne = e.nativeEvent as InputEvent;
-              const at = ne.inputType === "insertText" && ne.data === "@" ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+              const at = ne.inputType === "insertText" ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+              if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+            }}
+            onCompositionEnd={(e) => {
+              // An "＠" a Chinese or Japanese keyboard just committed (textin.ts).
+              const at = atTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
               if (at >= 0) setFolderPick({ from: at, to: at + 1 });
             }}
             onKeyDown={(e) => {
@@ -3452,11 +3584,10 @@ export function Chat(props: {
                 moveQuote(e.key === "ArrowUp" ? -1 : 1);
                 return;
               }
-              if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+              if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey) {
                 const n = slashItems.length;
                 if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
+                  escUsed(e);
                   setSlashOff(draft);
                   return;
                 }
@@ -3476,17 +3607,25 @@ export function Chat(props: {
                   return;
                 }
               }
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void send();
               }
             }}
             top={
               <>
+                {target && (
+                  <div className="msg-quote in-composer card-target">
+                    <div className="quote-main">
+                      <span className="quote-who">
+                        <I.reply /> {target.label}
+                      </span>
+                    </div>
+                    <IconButton size="sm" className="quote-x" onClick={() => (clearCardTarget(task.id), composerRef.current?.focus())} tip={tr("Write a normal message · esc")} label={tr("Write a normal message")}>
+                      <I.close />
+                    </IconButton>
+                  </div>
+                )}
                 {quote && (
                   <QuoteBlock
                     quote={quote}
@@ -3600,7 +3739,7 @@ export function Chat(props: {
                 <I.clip />
               </IconButton>
               <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
-                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this chat") : tr("Reply")}</span>
+                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : target ? target.label : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this chat") : tr("Reply")}</span>
               </Button>
               {/* One click on the mic opens the box and dictates (#24). */}
               {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
@@ -3615,7 +3754,7 @@ export function Chat(props: {
     </div>
     </EmbeddedChat.Provider>
   );
-}
+});
 
 function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void }) {
   const tr = useT();
@@ -3637,7 +3776,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
   return (
     <Dialog aria-label={tr("Hand over chat")} onClose={() => !busy && onClose()}>
       <h2>{tr("Hand over chat")}</h2>
-      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the chat is running, it moves when the turn ends. Scheduled runs pause until they review them.")}</p>
+      <p className="dialog-lede">{tr("Choose a person on this shared Dreamshift. Ownership changes only after they accept. If the chat is running, it moves when the turn ends. Scheduled runs pause until they review them.")}</p>
       {people.length ? (
         <Select
           value={to}
@@ -3647,7 +3786,7 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
           options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))}
         />
       ) : (
-        <p className="muted">{tr("There is no one else on this Taskdesk to hand the chat to.")}</p>
+        <p className="muted">{tr("There is no one else on this Dreamshift to hand the chat to.")}</p>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
@@ -3657,43 +3796,14 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
   );
 }
 
-/** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
-function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="rowmenu head-menu">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <IconButton className={open ? "on" : undefined} label={tr("More actions")} tip={open ? "" : tr("More")}>
-            <I.more />
-          </IconButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="head-menu-list">
-          {items.map((it) => (
-            <DropdownMenuItem key={it.label} disabled={it.off} title={it.hint} onSelect={() => it.run()} aria-keyshortcuts={ariaKeys(it.keys)}>
-              {it.icon && (
-                <span className="head-menu-ico" aria-hidden>
-                  <it.icon />
-                </span>
-              )}
-              <span className="head-menu-label">{it.label}</span>
-              {it.keys && <Kbd hint>{it.keys}</Kbd>}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
-  );
-}
-
 /** What a next step does, under its label: its description, or (older cards without one) the message it sends or the
  *  start of the new task's prompt, so a button never shows only a label. */
 export function stepText(s: { description?: string; kind: string; reply?: string; prompt?: string; label: string }): string {
   if (s.description?.trim()) return s.description.trim();
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
-  return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
+  // clip, not slice: the line under a step never ends in half an emoji.
+  return clipDots(text, 220);
 }
 
 /** The agent's streamed text while it writes: the only part of the app that draws on each delta (streamstore.ts). It
@@ -3701,7 +3811,7 @@ export function stepText(s: { description?: string; kind: string; reply?: string
 function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
   const text = useStream(taskId);
   useEffect(() => stickToEnd(scrollRef.current, () => !!stick.current), [text, scrollRef, stick]);
-  return text ? <Md text={text} className="msg-agent streaming" /> : null;
+  return text ? <StreamMd text={text} className="msg-agent streaming" /> : null;
 }
 
 /** "Start now" on a task that waits for room: it shimmers until the server took it, and a refusal shows as a toast. */

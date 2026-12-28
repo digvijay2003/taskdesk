@@ -4,7 +4,7 @@ import dev.taskdesk.mobile.api.MeshDevice
 import dev.taskdesk.mobile.api.Place
 
 /**
- * Settings › Environments: the server (one per Taskdesk network) and My devices, each machine once. The same rule as the web's
+ * Settings › Environments: the server (one per Dreamshift network) and My devices, each machine once. The same rule as the web's
  * `devicegroups.ts` and the iPhone's `DeviceGroups.swift`; cases: web/devicegroups.cases.json (DeviceGroupsTest).
  * A device that the server found to be the person's computer running tasks carries `place` (server/macplace.ts
  * `placeOfDevice`) and is one row under that place's name.

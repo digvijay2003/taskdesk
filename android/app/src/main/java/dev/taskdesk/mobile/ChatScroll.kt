@@ -22,7 +22,11 @@ object ChatScroll {
     fun newSince(rows: List<Pair<String, Boolean>>, seen: Int?): Int =
         if (seen == null) 0 else rows.drop(maxOf(0, seen)).count { (kind, hidden) -> isNewMessage(kind, hidden) }
 
-    fun pillText(n: Int): String = if (n == 1) tr("1 new message") else tr("{n} new messages", "n" to n)
+    /** The small ↓ at the right above the reply box: while the chat is scrolled up and no "N new messages" pill shows
+     *  (the pill goes to the same place). A way back to the end, where the open card waits. */
+    fun showsJumpDown(atEnd: Boolean, newCount: Int): Boolean = !atEnd && newCount == 0
+
+    fun pillText(n: Int): String = plural("1 new message", "{n} new messages", n)
 
     /** A card that just opened while the chat follows the bottom: where to scroll so it reads from its top when it is
      *  taller than the chat (null: it fits, the bottom stays). */

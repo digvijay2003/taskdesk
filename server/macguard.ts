@@ -1,17 +1,17 @@
 // Mac guard, the server's part: when the person's Mac has its guard on (a setting of the Mac, decided there with
 // Touch ID; macguardmac.ts says so in its hello), every job for it needs a grant: made on the Mac with Touch ID, or
-// signed by the paired iPhone (optional). Taskdesk asks for one when a task needs the Mac (the Mac's dialog, and a
+// signed by the paired iPhone (optional). Dreamshift asks for one when a task needs the Mac (the Mac's dialog, and a
 // push and the sheet on the phone when one is paired), waits up to 90 s, and attaches the grant's id to the jobs. How far a grant reaches is the
 // phone's setting: for a while (15 min … 24 h, 2 h by default) it covers every task and every kind of job, so the
 // person approves once and the Mac works freely until then; "every time" signs one job only. The phone signs the
-// grant text with its Secure Enclave key (Face ID); Taskdesk forwards text and signature to the Mac, which checks
+// grant text with its Secure Enclave key (Face ID); Dreamshift forwards text and signature to the Mac, which checks
 // them itself. The server can neither make nor stretch a grant; it can only ask.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, macHasCap, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macHasCap, macReachable, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -104,7 +104,8 @@ export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 
 const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole chat session', tools: 'tools like Cua Driver' };
 export const macScopeText = (scopes: GuardScope[]) => scopes.map((s) => SCOPE_TEXT[s]).join(', ');
-export const macGrantCanAsk = (person: string | null, g: MacGrant) => macHasCap(person, 'guard-ask', g.mac);
+// `g.mac` is the guard's id, not the channel's node id: same lookup as the push that opens the dialog (guardNotify).
+export const macGrantCanAsk = (person: string | null, g: MacGrant) => macReachable(person, 'guard-ask', g.mac);
 
 const revOf = (g: MacGrant) => g.rev ?? 1;
 /** What the Mac's dialog shows for a request (its revision: a newer one replaces the dialog there). */
@@ -205,7 +206,7 @@ export async function grantForJob(person: string | null, taskId: string, scope: 
   if (now) return spend(now);
   const where = guard.paired ? 'on the computer (Touch ID) or the paired phone' : 'on the computer (Touch ID)';
   if (after?.state === 'denied') throw new Error(`The person denied the use of their computer (${where}). Accept it; do not try another way.`);
-  throw new Error(`Waiting for the approval of the computer ${where} (Computer guard). End your turn with one short line saying so; Taskdesk sends you a message when it is approved, then try again.`);
+  throw new Error(`Waiting for the approval of the computer ${where} (Computer guard). End your turn with one short line saying so; Dreamshift sends you a message when it is approved, then try again.`);
 }
 setGrantProvider(grantForJob);
 /** The Mac refused this grant (it does not have it): over here too, so the next job asks again. */
@@ -345,7 +346,7 @@ export async function pairBegin(person: string | null, commit: unknown): Promise
  *  Mac's answer names the logins key its code covered. */
 export async function pairMac(person: string | null, publicKey: unknown, nonce: unknown): Promise<{ ok: boolean; code?: string; error?: string; loginsKey?: string | null }> {
   if (typeof publicKey !== 'string' || publicKey.length > 200) throw new Error('No key.');
-  if (!isPairNonce(nonce)) throw new Error('No valid pairing nonce: update Taskdesk on the phone.');
+  if (!isPairNonce(nonce)) throw new Error('No valid pairing nonce: update Dreamshift on the phone.');
   console.log(`[mac guard] ${key(person) || 'single'}: pairing step 2: the computer shows the code`);
   const r = await guardCall(person, { t: 'guard-pair', publicKey, nonce }, 320_000, 'guard-pair2');
   console.log(`[mac guard] ${key(person) || 'single'}: pairing ${r.ok ? 'done (the computer trusts this phone)' : `not done: ${String(r.error ?? '').slice(0, 160)}`}`);

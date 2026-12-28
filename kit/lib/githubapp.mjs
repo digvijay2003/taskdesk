@@ -1,8 +1,8 @@
-// Which GitHub App the GitHub sign-in uses (lib/github.mjs): Taskdesk Agents by default, or a person's own app (slug +
+// Which GitHub App the GitHub sign-in uses (lib/github.mjs): Dreamshift Agents by default, or a person's own app (slug +
 // client ID, device flow on, no secret). Pure, no imports: the kit, the service and the web's Settings › Connectors › GitHub check
 // a slug and a client ID with the same rule.
 
-/** Taskdesk's own GitHub App, the default. */
+/** Dreamshift's own GitHub App, the default. */
 export const DEFAULT_APP = Object.freeze({ slug: 'taskdesk-agents', clientId: 'Iv23liCzaDW1KPAl1QFJ' })
 
 /** GitHub's page to install an app and pick its repositories. */

@@ -11,7 +11,7 @@ import { check } from '../hooks/no-ai-attribution.mjs'
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'no-ai-attribution.mjs')
 const bash = command => ({ tool_name: 'Bash', tool_input: { command } })
-const run = call => spawnSync(SCRIPT, [], { input: JSON.stringify(call), encoding: 'utf8' })
+const run = call => spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(call), encoding: 'utf8' })
 const CLAUDE = ['Cla', 'ude'].join('') // keeps this file itself free of the literal phrases
 
 test('blocks AI mentions in commits and PRs', () => {
@@ -74,6 +74,6 @@ test('as a hook: exit 2 with a reason when blocked, 0 otherwise, 0 on bad input'
   assert.match(r.stderr, /Blocked by taskdesk \(no-ai-attribution\)/)
   r = run(bash('git commit -m "Fix the login redirect"'))
   assert.equal(r.status, 0, r.stderr)
-  r = spawnSync(SCRIPT, [], { input: 'not json', encoding: 'utf8' })
+  r = spawnSync(process.execPath, [SCRIPT], { input: 'not json', encoding: 'utf8' })
   assert.equal(r.status, 0)
 })

@@ -5,14 +5,20 @@ import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
+import { agoShort } from './ago.ts';
 import { appPage } from './links.ts';
-import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
+import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput, textTags } from './mdclean.ts';
 import { SHARE_HREF } from './netlinks.ts';
-import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from './filetree.ts';
+import { OPEN_FILE_EVENT, type OpenFileDetail } from './filetree.ts';
+import { chatPathOf } from './chatpath.ts';
+import { splitStreamed } from './streamsplit.ts';
+import { twoTildes } from './strike.ts';
+import { urlEnd } from './mdurl.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
+marked.use(twoTildes, urlEnd, textTags);
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  // A link to a Taskdesk page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
+  // A link to a Dreamshift page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
   // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
   if (node.nodeName.toUpperCase() === 'A' && !appPage(node.getAttribute('href'))) {
     node.setAttribute('target', '_blank');
@@ -102,7 +108,8 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   const copying = navigator.clipboard.writeText(text);
   const copied = () => void copying.then(() => flash(inline, tr('Click to copy')));
   if (inline.classList.contains('code-path')) {
-    // App.tsx asks the server whether the task's folder has this file: it opens it, else it calls `copied`.
+    // App.tsx asks the server to open the file in the local browser (server/openpath.ts); when it cannot, it says so
+    // and calls `copied`.
     const ask = new CustomEvent<OpenFileDetail>(OPEN_FILE_EVENT, { detail: { text, copied }, cancelable: true });
     if (!window.dispatchEvent(ask)) return;
   }
@@ -234,38 +241,40 @@ function cardParts(frag: DocumentFragment) {
 
 /** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
 /** `card`: the markdown of a card, with its card parts (cardparts.ts): link rows, steps, callouts, quotes, facts. */
+/** The sanitized HTML of a message's markdown (with its copy and Run buttons; `card`: its card parts). */
+function mdHtml(text: string, runs: boolean, card: boolean | undefined): string {
+  // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
+  const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
+  for (const pre of frag.querySelectorAll('pre')) {
+    const code = pre.querySelector('code');
+    const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));
+    if (shell && code) colorShell(code);
+    pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${codeRun()}${codeCopy()}</span>` : codeCopy());
+    if (shell) pre.classList.add('shell');
+  }
+  if (card) cardParts(frag);
+  for (const el of frag.querySelectorAll('p, li')) {
+    if (card) toLinkRow(el);
+    if (!el.classList.contains('card-link-line')) toCopyLine(el);
+  }
+  for (const code of frag.querySelectorAll('code')) {
+    if (code.closest('pre') || code.closest('a') || code.closest('.copy-line')) continue;
+    // Looks like a path ("web/App.tsx:120", "~/notes/plan.md", "/tmp/report.pdf"; web/chatpath.ts): a click opens it in
+    // the local browser beside the chat (App.tsx asks the server); it copies too.
+    const path = !!chatPathOf(code.textContent ?? '');
+    if (path) code.classList.add('code-path');
+    code.setAttribute('data-tip', path ? tr('Open in the local browser or copy') : tr('Click to copy'));
+  }
+  const box = document.createElement('div');
+  box.appendChild(frag);
+  return box.innerHTML;
+}
+
 export function Md({ text, className, onRun, card }: { text: string; className?: string; onRun?: (command: string) => void; card?: boolean }) {
   const runs = !!onRun;
   const [lang] = useLang();
   const html = useMemo(
-    () => {
-      // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
-      const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
-      for (const pre of frag.querySelectorAll('pre')) {
-        const code = pre.querySelector('code');
-        const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));
-        if (shell && code) colorShell(code);
-        pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${codeRun()}${codeCopy()}</span>` : codeCopy());
-        if (shell) pre.classList.add('shell');
-      }
-      if (card) cardParts(frag);
-      for (const el of frag.querySelectorAll('p, li')) {
-        if (card) toLinkRow(el);
-        if (!el.classList.contains('card-link-line')) toCopyLine(el);
-      }
-      for (const code of frag.querySelectorAll('code')) {
-        if (code.closest('pre') || code.closest('a') || code.closest('.copy-line')) continue;
-        // Looks like a path ("web/App.tsx:120", "task.id"): a click opens it in the task's Files tab when the folder has
-        // that file (App.tsx asks the server), else it copies.
-        const t = code.textContent ?? '';
-        const path = t.startsWith('/') ? /^\/[^\s]+\.[A-Za-z0-9]{1,10}(:\d+(-\d+)?)?(:\d+)?$/.test(t) : !!chatPath(t, '');
-        if (path) code.classList.add('code-path');
-        code.setAttribute('data-tip', path ? tr('Open in Files or copy') : tr('Click to copy'));
-      }
-      const box = document.createElement('div');
-      box.appendChild(frag);
-      return box.innerHTML;
-    },
+    () => mdHtml(text, runs, card),
     // biome-ignore lint/correctness/useExhaustiveDependencies: lang re-renders the button labels
     [text, runs, lang, card],
   );
@@ -273,13 +282,21 @@ export function Md({ text, className, onRun, card }: { text: string; className?:
   return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-export function ago(ts: number) {
-  const s = Math.max(0, (Date.now() - ts) / 1000);
-  if (s < 60) return tr('now');
-  if (s < 3600) return tr('{n}m', { n: Math.floor(s / 60) });
-  if (s < 86400) return tr('{n}h', { n: Math.floor(s / 3600) });
-  return tr('{n}d', { n: Math.floor(s / 86400) });
+/** The agent's text while it writes (Chat.tsx StreamBubble): drawn on each frame, so only the paragraph being written
+ *  is parsed then; the finished ones before it are parsed once, when a paragraph ends (streamsplit.ts). One box, as Md. */
+export function StreamMd({ text, className }: { text: string; className?: string }) {
+  const [lang] = useLang();
+  const { done, tail } = splitStreamed(text);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lang re-renders the button labels
+  const doneHtml = useMemo(() => (done ? mdHtml(done, false, false) : ''), [done, lang]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lang re-renders the button labels
+  const tailHtml = useMemo(() => (tail ? mdHtml(tail, false, false) : ''), [tail, lang]);
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized in mdHtml
+  return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e)} dangerouslySetInnerHTML={{ __html: doneHtml + tailHtml }} />;
 }
+
+/** A message's compact age ("5m", "3h", "2w"): agoShort of web/ago.ts. */
+export const ago = (ts: number) => agoShort(ts, Date.now());
 
 export function duration(ms: number) {
   const s = Math.floor(ms / 1000);
@@ -294,4 +311,5 @@ export const folderName = (p: string) => p.split('/').filter(Boolean).slice(-1)[
 export { tildify } from './toolitem.ts';
 
 /** Token counts (the panel's Context row, a compaction row): 412k, 1.0M. */
-export const kTok = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)}M` : `${Math.round(x / 1000)}k`);
+export { tokens as kTok } from './stepnote.ts';
+

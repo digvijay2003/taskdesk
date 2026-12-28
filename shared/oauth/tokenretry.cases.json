@@ -1,0 +1,41 @@
+{
+  "_": "The token endpoint retry rule (kit/lib/tokenretry.cjs): run by kit/test/tokenretry.test.mjs, ios ConnMintTests.swift and android ConnMintTest.kt. Change them together.",
+  "failure": [
+    { "name": "Google's own outage", "in": { "status": 500, "error": "internal_failure" }, "kind": "temporary" },
+    { "name": "Microsoft busy", "in": { "status": 503, "error": "temporarily_unavailable" }, "kind": "temporary" },
+    { "name": "RFC server_error", "in": { "status": 500, "error": "server_error" }, "kind": "temporary" },
+    { "name": "a temporary code with a 400", "in": { "status": 400, "error": "temporarily_unavailable" }, "kind": "temporary" },
+    { "name": "codes ignore case", "in": { "status": 500, "error": "Internal_Failure" }, "kind": "temporary" },
+    { "name": "a 502 without a body", "in": { "status": 502 }, "kind": "temporary" },
+    { "name": "a 504", "in": { "status": 504 }, "kind": "temporary" },
+    { "name": "rate limited", "in": { "status": 429 }, "kind": "temporary" },
+    { "name": "request timeout", "in": { "status": 408 }, "kind": "temporary" },
+    { "name": "no answer", "in": { "network": true }, "kind": "temporary" },
+    { "name": "an unknown code with a 5xx", "in": { "status": 500, "error": "backend_error" }, "kind": "temporary" },
+    { "name": "the sign-in ended", "in": { "status": 400, "error": "invalid_grant" }, "kind": "signin" },
+    { "name": "the sign-in ended, even with a 5xx", "in": { "status": 500, "error": "invalid_grant" }, "kind": "signin" },
+    { "name": "a wrong client", "in": { "status": 401, "error": "invalid_client" }, "kind": "refused" },
+    { "name": "a wrong client with a 5xx", "in": { "status": 503, "error": "invalid_client" }, "kind": "refused" },
+    { "name": "a wrong scope", "in": { "status": 400, "error": "invalid_scope" }, "kind": "refused" },
+    { "name": "an unknown code with a 4xx", "in": { "status": 400, "error": "something_else" }, "kind": "refused" },
+    { "name": "a 403 without a body", "in": { "status": 403 }, "kind": "refused" },
+    { "name": "a 200 without a token", "in": { "status": 200 }, "kind": "refused" }
+  ],
+  "wait": [
+    { "name": "the first retry", "tries": 1, "ms": 500 },
+    { "name": "the second retry", "tries": 2, "ms": 2000 },
+    { "name": "three tries at most", "tries": 3, "ms": null },
+    { "name": "Retry-After in seconds", "tries": 1, "retryAfter": "2", "ms": 2000 },
+    { "name": "Retry-After shorter than the wait", "tries": 2, "retryAfter": "1", "ms": 2000 },
+    { "name": "Retry-After too long ends the tries", "tries": 1, "retryAfter": "30", "ms": null },
+    { "name": "Retry-After as a date is ignored", "tries": 1, "retryAfter": "Wed, 21 Oct 2026 07:28:00 GMT", "ms": 500 },
+    { "name": "past the budget", "tries": 1, "elapsedMs": 9800, "ms": null },
+    { "name": "a hung first try is not repeated", "tries": 1, "elapsedMs": 20000, "ms": null },
+    { "name": "inside the budget", "tries": 2, "elapsedMs": 3000, "ms": 2000 }
+  ],
+  "text": [
+    { "kind": "signin", "why": "invalid_grant", "text": "The provider no longer accepts this sign-in (invalid_grant): sign the connector in again (Settings › Connectors)." },
+    { "kind": "temporary", "why": "internal_failure", "text": "The provider had a temporary problem (internal_failure). Try again in a moment." },
+    { "kind": "refused", "why": "invalid_client", "text": "The provider refused the refresh (invalid_client)." }
+  ]
+}

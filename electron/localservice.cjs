@@ -1,6 +1,6 @@
-// The Taskdesk service the desktop app carries (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
+// The Dreamshift service the desktop app carries (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
 // resources as service/ (scripts/desktop-service.mjs: server/, the built web UI, the kit, node_modules and Node itself),
-// so a person who only downloads the app gets Taskdesk with nothing else installed.
+// so a person who only downloads the app gets Dreamshift with nothing else installed.
 //
 // macOS: the service is the launchd job dev.taskdesk.service, as scripts/install.sh makes it (always on, starts at
 // login, restarts after a crash, keeps running while the app is closed; the link to a server, server/macagent.ts, needs
@@ -15,14 +15,15 @@
 // An AppImage is mounted at a new random folder (/tmp/.mount_…) on every start, so nothing that outlives the app may name
 // a path in it. ~/.local/share/taskdesk/service links to the current mount's service (`linkService`, at every start), and
 // the kit writes that path into Claude Code's settings (kit/lib/util.mjs). Paths an older build wrote are moved to the
-// link at start (`repairMounts`).
+// link at start (`repairMounts`, until REPAIR_UNTIL).
 //
-// Data stays where every Taskdesk keeps it: ~/.taskdesk (TASKDESK_DATA), never inside the app.
+// Data stays where every Dreamshift keeps it: ~/.taskdesk (TASKDESK_DATA), never inside the app.
 // The pure parts are tested in localservice.test.cjs.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { newer } = require('./updater.cjs');
+const dreamshiftPaths = require('./dreamshift-paths.cjs');
 
 const LABEL = 'dev.taskdesk.service';
 const DEFAULT_PORT = 5270;
@@ -36,8 +37,31 @@ function bundleOf(resourcesPath, exists = fs.existsSync) {
   return { root, node, bin: path.join(root, 'bin'), index: path.join(root, 'server', 'index.ts') };
 }
 
-/** The path of the AppImage's service that stays the same over restarts and updates (kit/lib/util.mjs reads it too). */
-const serviceLink = (home) => path.join(home, '.local', 'share', 'taskdesk', 'service');
+/** The path of the AppImage's service that stays the same over restarts and updates (kit/lib/util.mjs reads it too):
+ *  in ~/.local/share/dreamshift once that folder moved, before that in ~/.local/share/taskdesk. */
+const serviceLink = (home, fsx = fs) => path.join(dreamshiftPaths.shareDir(home, fsx), 'service');
+
+/**
+ * Moves the person's Taskdesk folders to their Dreamshift names once (~/.taskdesk → ~/.dreamshift and the others, the
+ * old names stay links; electron/dreamshift-paths.cjs, docs/dreamshift-paths.md). Only while no service of this person
+ * runs on them: before the app starts its own service (child or launchd job, after the old job is gone) and on Windows
+ * (no service) right at the start. Never throws: a failed move leaves the old folders in use. Returns the log lines.
+ */
+function moveFolders({ home, log = () => {}, env = process.env, move = dreamshiftPaths.movePerson } = {}) {
+  const lines = [];
+  try {
+    const { results, sessions } = move(home, { env });
+    for (const r of results) {
+      if (r.result === 'kept' && !['conflict', 'mount', 'foreign'].includes(r.state)) continue;
+      lines.push(...dreamshiftPaths.describe(r, home));
+    }
+    for (const l of sessions) lines.push(`Claude Code sessions: ${l}`);
+  } catch (err) {
+    lines.push(`folders not moved: ${err.message}`);
+  }
+  for (const l of lines) log(`dreamshift folders: ${l}`);
+  return lines;
+}
 
 /**
  * Points the stable link at this start's mount. The new link replaces the old one in one step, so a connector that
@@ -45,7 +69,7 @@ const serviceLink = (home) => path.join(home, '.local', 'share', 'taskdesk', 'se
  * leads to `root` now.
  */
 function linkService({ home, root, pid = process.pid, fs: fsx = fs }) {
-  const link = serviceLink(home);
+  const link = serviceLink(home, fsx);
   const st = fsx.lstatSync(link, { throwIfNoEntry: false });
   if (st && !st.isSymbolicLink()) return false;
   if (st && fsx.readlinkSync(link) === root) return true;
@@ -63,20 +87,31 @@ function replaceLink(link, target, { pid = process.pid, fs: fsx = fs } = {}) {
 }
 
 /**
- * The service folder of a Taskdesk AppImage mount, where it is followed by something the kit starts or links to. Only at
+ * The service folder of a Dreamshift AppImage mount, where it is followed by something the kit starts or links to. Only at
  * the start of a value or after a quote or an @ (a shell command, an import in CLAUDE.md), so never inside other text.
  */
 const IN_MOUNT = /(?<=^|['"@])\/(?:[^/'"\n]*[^/'"\n ]\/)*\.mount_[^/'"\n]+\/taskdesk\/resources\/service(?=\/(?:runtime\/bin\/node|kit\/))/gm;
+const PACKAGE_SERVICE = '/opt/Dreamshift/resources/service';
+const IN_OLD_PACKAGE = /(?<=^|['"@])\/opt\/Taskdesk\/resources\/service(?=\/(?:runtime\/bin\/node|kit\/))/gm;
 
 /**
- * Moves what a build from before the stable link wrote (paths in a mount that is gone) to the link: connectors in
+ * Old paths are repaired at start until REPAIR_UNTIL: AppImage mounts of builds before the stable link (since
+ * 2026-12-17) and /opt/Taskdesk of the package before the rename (since 2026-12-26), so everyone who starts an updated
+ * app in that time gets them moved once. A later change removes repairMounts, IN_MOUNT and IN_OLD_PACKAGE; linkService
+ * stays. Someone who first starts a very old build after that has broken hooks until the next `taskdesk apply`.
+ */
+const REPAIR_UNTIL = '2027-03-31';
+const repairWanted = (now = new Date()) => now.getTime() <= Date.parse(`${REPAIR_UNTIL}T23:59:59Z`);
+
+/**
+ * Moves old service folder paths (by default, an AppImage mount that is gone, to the stable link) in connectors in
  * ~/.claude.json, hooks and the status line in ~/.claude/settings.json, the profiles' rules in ~/.claude/CLAUDE.md, the
- * skills' links and ~/.local/bin/taskdesk. Only the folder in those paths changes, so own options and logins stay. Call
+ * skills' links and ~/.local/bin/dreamshift (and its old name taskdesk). Only the folder in those paths changes, so own options and logins stay. Call
  * it before the service starts. A file Claude Code is saving right now is left for the next start. Returns what changed.
  */
-function repairMounts({ home, pid = process.pid, fs: fsx = fs, log = () => {} }) {
-  const link = serviceLink(home);
-  const fix = (s) => (typeof s === 'string' ? s.replace(IN_MOUNT, () => link) : s);
+function repairMounts({ home, from = IN_MOUNT, to, pid = process.pid, fs: fsx = fs, log = () => {} }) {
+  const target = to ?? serviceLink(home, fsx);
+  const fix = (s) => (typeof s === 'string' ? s.replace(from, () => target) : s);
   const changed = [];
   const step = (what, run) => {
     try {
@@ -97,7 +132,7 @@ function repairMounts({ home, pid = process.pid, fs: fsx = fs, log = () => {} })
         fsx.writeFileSync(tmp, next, { mode: before.mode & 0o777 });
         const now = fsx.statSync(file);
         if (now.ino !== before.ino || now.mtimeMs !== before.mtimeMs || now.size !== before.size || fsx.existsSync(`${file}.lock`)) {
-          log(`${what} is being saved: its old AppImage paths are repaired at the next start`);
+          log(`${what} is being saved: its old paths are repaired at the next start`);
           return false;
         }
         fsx.renameSync(tmp, file);
@@ -138,6 +173,7 @@ function repairMounts({ home, pid = process.pid, fs: fsx = fs, log = () => {} })
   let skills = [];
   step('.claude/skills', () => void (skills = fsx.readdirSync(path.join(home, '.claude', 'skills'))));
   for (const s of skills) relink(`.claude/skills/${s}`);
+  relink('.local/bin/dreamshift');
   relink('.local/bin/taskdesk');
   return changed;
 }
@@ -211,7 +247,7 @@ function serviceEnv({ bundle, home, port = DEFAULT_PORT, version, base = {}, pla
   return env;
 }
 
-// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Taskdesk, with
+// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Dreamshift, with
 // its icon, instead of the signer of the bundled node ("Node.js Foundation").
 const APP_ID = 'dev.taskdesk.app';
 
@@ -245,7 +281,7 @@ ${vars}
 
 /**
  * What to do with the plist that is there: 'write' (none, or the app's own from another version or place), 'same'
- * (nothing to do) or 'foreign' (install.sh's: a Mac that runs a Taskdesk checkout keeps it; the app then shows that
+ * (nothing to do) or 'foreign' (install.sh's: a Mac that runs a Dreamshift checkout keeps it; the app then shows that
  * service).
  */
 function plistAction(existing, wanted) {
@@ -335,7 +371,10 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       try {
         if (fresh) {
           await run(['bootout', `${domain}/${LABEL}`]);
-          for (let i = 0; i < 20 && !(await run(['print', `${domain}/${LABEL}`])); i++) await wait(250);
+          let gone = false;
+          for (let i = 0; i < 20 && !(gone = !!(await run(['print', `${domain}/${LABEL}`]))); i++) await wait(250);
+          // The job is gone: the one moment the folders may move (the plist names the old paths, links by then).
+          if (gone) (deps.moveFolders || moveFolders)({ home, log });
         }
         let err = null;
         for (let i = 0; i < LOAD_TRIES; i++) {
@@ -400,7 +439,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       checking = true;
       try {
         if (await deps.canReplace?.(url) && !stopped) {
-          // A second Taskdesk app may have replaced the plist while this app was waiting.
+          // A second Dreamshift app may have replaced the plist while this app was waiting.
           const again = fsx.readFileSync(plist, 'utf8');
           if (plistAction(again, wanted) === 'write') await install();
           else if (plistAction(again, wanted) === 'same') await ensureLoaded();
@@ -425,11 +464,18 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   if (platform === 'linux' && appImage) {
     try {
       if (linkService({ home, root: bundle.root, fs: fsx })) {
-        const changed = repairMounts({ home, fs: fsx, log });
+        const changed = repairWanted(deps.now?.()) ? repairMounts({ home, fs: fsx, log }) : [];
         if (changed.length) log(`moved paths of an old AppImage mount to ${serviceLink(home)}: ${changed.join(', ')}`);
       } else log(`${serviceLink(home)} is not a link: left alone, hooks and connectors break when the app restarts`);
     } catch (err) {
       log(`could not link the service: ${err.message}`);
+    }
+  } else if (platform === 'linux' && bundle.root === PACKAGE_SERVICE && repairWanted(deps.now?.())) {
+    try {
+      const changed = repairMounts({ home, from: IN_OLD_PACKAGE, to: PACKAGE_SERVICE, fs: fsx, log });
+      if (changed.length) log(`moved paths of the old package folder to ${PACKAGE_SERVICE}: ${changed.join(', ')}`);
+    } catch (err) {
+      log(`could not repair old package paths: ${err.message}`);
     }
   }
 
@@ -438,12 +484,14 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   let quitting = false;
   let lastStart = 0;
   const launch = async () => {
-    // Another Taskdesk already answers there (a checkout run by hand, the app's own job from before): use it.
+    // Another Dreamshift already answers there (a checkout run by hand, the app's own job from before): use it.
     if (await deps.fetchOk(url).catch(() => false)) {
       log(`a service already answers at ${url}: using it`);
       return;
     }
     if (child || quitting) return;
+    // No service of ours runs (nothing answered): the folders may move now, before the child opens them.
+    (deps.moveFolders || moveFolders)({ home, log });
     lastStart = Date.now();
     const out = fsx.openSync(logFile, 'a', 0o600);
     try {
@@ -479,4 +527,4 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   };
 }
 
-module.exports = { LABEL, DEFAULT_PORT, bundleOf, serviceLink, linkService, repairMounts, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };
+module.exports = { LABEL, DEFAULT_PORT, bundleOf, serviceLink, moveFolders, linkService, repairMounts, REPAIR_UNTIL, repairWanted, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };

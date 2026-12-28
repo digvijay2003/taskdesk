@@ -1,9 +1,10 @@
-/* The demo's bar (web/demo.tsx): what this is and the way back, on top of the app, out of the way of its controls. */
+/* The demo's bar (web/demo.tsx): what this is and the way back, on top of the app on desktop and docked underneath the
+   app on narrow/phone viewports so it never covers the bottom tabs or chat composer. */
 .demo-bar {
   position: fixed;
   bottom: 12px;
   right: 12px;
-  z-index: var(--z-tooltip);
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -30,4 +31,39 @@
 .demo-bar kbd {
   font: 500 var(--fs-xs) var(--font-sans);
   opacity: 0.8;
+}
+@media (max-width: 700px) {
+  html.demo:not(.practice) body {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  html.demo:not(.practice) #root {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  html.demo:not(.practice) .app.phone,
+  html.demo:not(.practice) .app.phone.with-panel,
+  html.demo:not(.practice) .app.phone.with-preview {
+    height: 100%;
+  }
+  .demo-bar {
+    position: static;
+    flex-shrink: 0;
+    justify-content: space-between;
+    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+    border-radius: 0;
+    border-top: 1px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
+    box-shadow: none;
+  }
+  .demo-bar button {
+    padding: 5px 12px;
+    background: var(--pill-ink);
+    color: var(--pill-bg);
+  }
+  .demo-bar kbd {
+    display: none;
+  }
 }

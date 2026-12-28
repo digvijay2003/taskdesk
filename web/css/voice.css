@@ -51,7 +51,7 @@
 .speech-page .speech-test-out p { margin: 0; }
 .speech-page .speech-test-text { font-size: var(--fs-md); color: var(--ink); white-space: pre-wrap; }
 .speech-page .speech-test-raw, .speech-page .speech-test-meta { font-size: var(--fs-sm); color: var(--ink-muted); }
-.speech-page .speech-test-error { color: var(--danger); font-size: var(--fs-sm); }
+.speech-page .speech-test-error { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--danger); font-size: var(--fs-sm); }
 .speech-page .speech-test-rec { display: flex; align-items: center; gap: 8px; width: min(300px, 55vw); }
 .speech-page .speech-test-rec .voice-wave { height: 22px; }
 .speech-page .speech-test-clock { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink-muted); min-width: 26px; }
@@ -98,7 +98,7 @@
 .voice-wave { flex: 1 1 0; width: 0; min-width: 0; height: 16px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
 .voice-wave i { flex: none; width: 2px; border-radius: 2px; background: var(--ink-muted); transition: height 80ms linear; } /* design-lint: allow round ends of a 2px bar */
 .voice-pill .send.voice-done { width: 30px; height: 30px; flex: none; }
-.voice-error:not(.voice-pill) { font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
+.voice-error:not(.voice-pill) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
 .voice-pill.voice-error { max-width: min(420px, 85vw); background: color-mix(in srgb, var(--danger) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent); }
 .voice-pill.voice-error .voice-pill-text { min-width: 0; flex: 1; color: var(--danger); }
 

@@ -1,4 +1,4 @@
-// Settings › Passwords and keys, the top half: Taskdesk's own vaults (server/pwstore.ts, docs/passwords.md). Each vault has a
+// Settings › Passwords and keys, the top half: Dreamshift's own vaults (server/pwstore.ts, docs/passwords.md). Each vault has a
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
 // Keys on this page: N new vault, I import a file, C set up this computer (or give the linked phone its vaults, or
@@ -9,6 +9,7 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { api, type PwComputer, type PwToSetUp, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets, type PwSplitSuggestion } from "./api.ts";
 import { filterBy, rankBy, terms } from "./search.ts";
+import { firstChar } from "./team.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { I } from "./icons.tsx";
 import { Select, Notice, Segmented, Badge, Button, Dot, IconButton, Highlight, SearchEmpty, SearchField, type DotTone, SkeletonRows } from "./ui.tsx";
@@ -18,12 +19,15 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
-import { isTyping, inOverlay } from "./typing.ts";
-import { cardProblem } from "./pwcard.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { cardExp, cardProblem } from "./pwcard.ts";
 import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
+
+/** "1 older version kept" in the singular, as the phones' "1 earlier version kept in Dreamshift.". */
+const olderVersions = (tr: ReturnType<typeof useT>, n: number) => (n === 1 ? tr("1 older version kept") : tr("{n} older versions kept", { n }));
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
@@ -73,7 +77,7 @@ function Access({ level }: { level: PwLevel }) {
   const tr = useT();
   return (
     <span className="pw-access" data-tip={tr(LEVEL[level].tip)}>
-      <Dot tone={ACCESS[level].tone} /> {tr(ACCESS[level].sentence)}
+      <span className={`pw-access-ico ${ACCESS[level].tone}`} aria-hidden>{LEVEL_ICON[level]()}</span> {tr(ACCESS[level].sentence)}
     </span>
   );
 }
@@ -122,8 +126,13 @@ export function useVaultAction(on: (kind: "new" | "import" | "computer") => void
   }, []);
 }
 
-const counts = (tr: Tr, v: Vault) =>
-  [tr("{n} logins", { n: v.logins }), v.cards ? tr("{n} cards", { n: v.cards }) : "", v.passkeys ? tr("{n} passkeys", { n: v.passkeys }) : "", v.notes ? tr("{n} notes", { n: v.notes }) : ""].filter(Boolean).join(" · ");
+/** "1 login", "3 logins": a vault often holds one card or one passkey. The phones say the same (iOS `PasswordSettings`, Android `counts`). */
+export const LOGINS = ["1 login", "{n} logins"] as const;
+const CARDS = ["1 card", "{n} cards"] as const;
+const PASSKEYS = ["1 passkey", "{n} passkeys"] as const;
+const NOTES = ["1 note", "{n} notes"] as const;
+export const countOf = (tr: Tr, [one, many]: readonly [string, string], n: number | null | undefined) => (n === 1 ? tr(one) : tr(many, { n: n ?? 0 }));
+
 
 /** The back link of a page inside Passwords, the same as Settings' own back to a parent section. */
 export function BackTo({ label, onBack }: { label: string; onBack: () => void }) {
@@ -194,10 +203,10 @@ export function VaultList({ page, onOpen, onAdd }: { page: PwOpenPage; onOpen: (
               {v.from?.error && <span className="pwl-desc bad" title={v.from.error}>{v.from.error}</span>}
             </span>
             <span className="pwl-cells">
-              <PwNum n={v.logins} tip={tr("{n} logins", { n: v.logins })}><I.key /></PwNum>
-              <PwNum n={v.cards} tip={tr("{n} cards", { n: v.cards })}><I.card /></PwNum>
-              <PwNum n={v.passkeys} tip={tr("{n} passkeys", { n: v.passkeys ?? 0 })}><I.passkey /></PwNum>
-              <PwNum n={v.notes} tip={tr("{n} notes", { n: v.notes })}><I.note /></PwNum>
+              <PwNum n={v.logins} tip={countOf(tr, LOGINS, v.logins)}><I.key /></PwNum>
+              <PwNum n={v.cards} tip={countOf(tr, CARDS, v.cards)}><I.card /></PwNum>
+              <PwNum n={v.passkeys} tip={countOf(tr, PASSKEYS, v.passkeys)}><I.passkey /></PwNum>
+              <PwNum n={v.notes} tip={countOf(tr, NOTES, v.notes)}><I.note /></PwNum>
               {v.from?.sync ? (
                 <PwCell tip={v.from.error ? tr("Kept in sync with {name} · the last copy failed", { name: from }) : tr("Kept in sync with {name}", { name: from })} tone={v.from.error ? "bad" : undefined}>
                   {v.from.error ? <I.warn /> : <I.refresh />}
@@ -230,9 +239,9 @@ function keyCell(tr: Tr, c: PwComputer): { icon: ReactNode; tip: string; tone?: 
     const how = c.presence === "hello" ? tr("approves with Windows Hello") : platform === "windows" ? tr("approves with a confirmation (Windows Hello is not set up)") : tr("approves with a confirmation (Linux has no Touch ID)");
     return { icon: c.store === "dpapi" || c.store === "keyring" ? <I.shield /> : <I.file />, tip: `${store}; ${how}` };
   }
-  if (c.bound) return { icon: <I.fingerprint />, tip: tr("Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own") };
-  if (c.canBind) return { icon: <I.fingerprint />, tip: c.onlyHere ? tr("Give your phone the vaults only this computer holds first, then bind the key") : tr("Bind the key to Taskdesk's signed helper, so its Touch ID approvals count on their own") };
-  return { icon: <I.fingerprint />, tip: tr("Its Touch ID approvals count only with the Computer guard on (update Taskdesk there for the signed helper)"), tone: "warn" };
+  if (c.bound) return { icon: <I.fingerprint />, tip: tr("Key bound to Dreamshift's signed helper: its Touch ID approvals count on their own") };
+  if (c.canBind) return { icon: <I.fingerprint />, tip: c.onlyHere ? tr("Give your phone the vaults only this computer holds first, then bind the key") : tr("Bind the key to Dreamshift's signed helper, so its Touch ID approvals count on their own") };
+  return { icon: <I.fingerprint />, tip: tr("Its Touch ID approvals count only with the Computer guard on (update Dreamshift there for the signed helper)"), tone: "warn" };
 }
 const setUpSub = (tr: Tr, platform: Platform) =>
   platform === "windows"
@@ -331,7 +340,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
         icon={<I.phone />}
         kind={tr("Phone")}
         name={tr("Phone")}
-        sub={page.phone ? undefined : tr("Not set up: open Passwords in the phone app")}
+        sub={page.phone ? undefined : tr("Not set up yet: in the phone app, Settings › Passwords and keys › Phone › Set up")}
         store={page.phone ? <PwCell tip={tr("Set up: opens your vaults with Face ID and approves")}><I.fingerprint /></PwCell> : undefined}
       />
       {confirmUi}
@@ -349,11 +358,11 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
                 <>
                   {c.linked && c.toShare > 0 && (
                     <Button size="sm" disabled={busy || !c.online} onClick={() => share(c)} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
-                      {tr("Give phone {n} vaults", { n: c.toShare })}
+                      {c.toShare === 1 ? tr("Give phone 1 vault") : tr("Give phone {n} vaults", { n: c.toShare })}
                     </Button>
                   )}
                   {canBind(c) && (
-                    <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Taskdesk's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
+                    <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Dreamshift's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
                       {tr("Bind key")}
                     </Button>
                   )}
@@ -392,7 +401,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
         />
       ))}
       {!computers.length && !toSetUp.length && (
-        <SetRow label={tr("Computers")} sub={page.anyComputer ? tr("Open Taskdesk on your computer, with Taskdesk up to date there, to set it up here") : tr("Connect a computer to Taskdesk first (⇧D), with Taskdesk up to date there")} />
+        <SetRow label={tr("Computers")} sub={page.anyComputer ? tr("Open Dreamshift on your computer, with Dreamshift up to date there, to set it up here") : tr("Connect a computer to Dreamshift first (⇧D), with Dreamshift up to date there")} />
       )}
       {/* The paired computer as an approver of website logins from a connected password manager (Mac.tsx). */}
       <MacLogins />
@@ -414,7 +423,7 @@ export function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (sl
       .catch((e) => setError((e as Error).message));
   return (
     <div className="pw-form">
-      <Input autoFocus className="plain" placeholder={tr("Vault name, e.g. Work")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => (e.key === "Enter" ? make() : e.key === "Escape" ? onDone() : undefined)} aria-label={tr("Vault name")} />
+      <Input autoFocus className="plain" placeholder={tr("Vault name, e.g. Work")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => (e.key === "Enter" ? make() : e.key === "Escape" ? (escUsed(e), onDone()) : undefined)} aria-label={tr("Vault name")} />
       <LevelPick value={level} onChange={setLevel} phone={phone} />
       {!phone && <div className="muted small">{tr("“Asks you” and “Never for agents” need a device that holds their key: set up a computer on the Devices tab, or the phone app.")}</div>}
       <div className="pw-actions">
@@ -445,7 +454,7 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
   };
   return (
     <div className="pw-form">
-      <Input autoFocus className="plain" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" ? (e.stopPropagation(), onDone()) : undefined)} aria-label={tr("New vault name")} />
+      <Input autoFocus className="plain" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" ? (escUsed(e), onDone()) : undefined)} aria-label={tr("New vault name")} />
       <div className="pw-actions">
         <span className="muted small">{tr("Agents and your phone keep using it under its id {id}.", { id: vault.slug })}</span>
         <span className="mrow-fill" />
@@ -470,7 +479,7 @@ function LevelPick({ value, onChange, phone, min }: { value: PwLevel; onChange: 
       onChange={onChange}
       options={(Object.keys(LEVEL) as PwLevel[]).map((l) => ({
         value: l,
-        label: tr(LEVEL[l].label),
+        label: <span className="seg-ico">{LEVEL_ICON[l]()}<span className="min-w-0 truncate">{tr(LEVEL[l].label)}</span></span>,
         disabled: (l !== "free" && !phone) || (min !== undefined && RANK[l] < RANK[min]),
         tip: tr(min !== undefined && RANK[l] < RANK[min] ? "Less protection: only in the phone app, which holds the key" : LEVEL[l].tip),
       }))}
@@ -553,7 +562,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
           label={tr("Who can use it")}
           status={
             <>
-              <Access level={vault.level} /> · {counts(tr, vault)}
+              <Access level={vault.level} />
             </>
           }
         >
@@ -561,7 +570,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         </SetRow>
         {vault.level === "free" && suggestions.length > 0 && !splitting && (
           <div className="pw-actions">
-            <span className="small muted">{tr("{n} items look like banking, shopping or cards.", { n: suggestions.length })}</span>
+            <span className="small muted">{suggestions.length === 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", { n: suggestions.length })}</span>
             <span className="mrow-fill" />
             <Button size="sm" onClick={() => setSplitting(true)}>
               {tr("Move to a protected vault…")}
@@ -601,7 +610,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
               shown.slice(0, 500).map((i) => (
                 <button /* design-lint: allow a list row that opens its item */ key={i.id} type="button" className={`pw-item${sel === i.id && !edit ? " on" : ""}`} onClick={() => (setSel(i.id), setEdit(null))}>
                   <span className="pw-av" aria-hidden>
-                    {(i.title[0] ?? "?").toUpperCase()}
+                    {(firstChar(i.title) || "?").toUpperCase()}
                   </span>
                   <span className="pw-item-text">
                     <span className="pw-item-title"><Highlight text={i.title} query={q} /></span>
@@ -673,7 +682,7 @@ function ItemDetail({ vault, item, onEdit, onRestore, flash }: { vault: Vault; i
     <div className="pw-card">
       <div className="pw-card-head">
         <span className="pw-av big" aria-hidden>
-          {(item.title[0] ?? "?").toUpperCase()}
+          {(firstChar(item.title) || "?").toUpperCase()}
         </span>
         <div className="pw-card-title">
           <b>{item.title}</b>
@@ -732,7 +741,7 @@ function ItemDetail({ vault, item, onEdit, onRestore, flash }: { vault: Vault; i
         <Access level={vault.level} />
       </PwField>
       {!free && <div className="muted small pw-pad">{tr("Shown only in the phone app ({level})", { level: tr(LEVEL[vault.level].label).toLowerCase() })}</div>}
-      {item.versions > 0 && <div className="muted small pw-pad">{tr("{n} older versions kept", { n: item.versions })}</div>}
+      {item.versions > 0 && <div className="muted small pw-pad">{olderVersions(tr, item.versions)}</div>}
     </div>
   );
 }
@@ -791,7 +800,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [confirmUi, ask] = useConfirm();
   const free = vault.level === "free";
   useEffect(() => {
-    const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && onClose(false);
+    const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && (escUsed(e), onClose(false));
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
@@ -821,8 +830,8 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
     const missing = kind === "card" && cardProblem(v, !!item?.exp && !secrets);
     if (missing) return setError(missing === "number" ? tr("Type the card number too: the card is saved as a whole.") : tr("Type the expiry as MM/YY too: the card is saved as a whole."));
     if (kind === "card" && v.number) {
-      const [m, y] = (v.exp ?? "").split("/");
-      body.card = { number: v.number, name: v.name, expMonth: m, expYear: y, cvc: v.cvc, zip: v.zip };
+      const e = cardExp(v.exp);
+      body.card = { number: v.number, name: v.name, expMonth: e ? e.expMonth : undefined, expYear: e ? e.expYear : undefined, cvc: v.cvc, zip: v.zip };
     }
     api
       .passwordItem(vault.slug, body)
@@ -865,7 +874,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   return (
     <div className="pw-form">
       {!item && (
-        <Segmented label={tr("Kind")} value={kind} onChange={setKind} options={[{ value: "login", label: tr("Login") }, { value: "card", label: tr("Card") }, { value: "note", label: tr("Note") }]} />
+        <Segmented label={tr("Kind")} value={kind} onChange={setKind} options={[{ value: "login", label: <span className="seg-ico"><I.key />{tr("Login")}</span> }, { value: "card", label: <span className="seg-ico"><I.card />{tr("Card")}</span> }, { value: "note", label: <span className="seg-ico"><I.note />{tr("Note")}</span> }]} />
       )}
       {field("title", "Title")}
       {kind === "login" && (
@@ -920,7 +929,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           </Button>
         )}
         {confirmUi}
-        {item && item.versions > 0 && <span className="muted small">{tr("{n} older versions kept", { n: item.versions })}</span>}
+        {item && item.versions > 0 && <span className="muted small">{olderVersions(tr, item.versions)}</span>}
         <span className="mrow-fill" />
         <Button variant="ghost" size="sm" onClick={() => onClose(false)} kbd="Esc">
           {tr("Cancel")}
@@ -1014,8 +1023,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
   // Esc: back to the apps, then closes. Enter in step 2 imports once the file is read.
   const onKey = (e: ReactKeyboardEvent) => {
     if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       if (app) back();
       else onClose();
     } else if (e.key === "Enter" && !app && shown[0] && (e.target as HTMLElement).tagName === "INPUT") {
@@ -1114,7 +1122,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
       </label>
       {preview && (
         <div className="small pw-preview">
-          {other && <div className="pw-note">{tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", { format: preview.label.replace(/ \(.*\)$/, ""), app: tr(app.name) })}</div>}
+          {other && <div className="pw-note">{tr("This file is a {format} export, not {app}. Dreamshift reads it as what it is.", { format: preview.label.replace(/ \(.*\)$/, ""), app: tr(app.name) })}</div>}
           {tr(preview.skipped ? "Found {logins} logins, {cards} cards, {notes} notes, {skipped} skipped." : "Found {logins} logins, {cards} cards, {notes} notes.", { logins: preview.logins, cards: preview.cards, notes: preview.notes, skipped: preview.skipped })}
           {preview.warnings.map((w) => (
             <div key={w} className="muted">
@@ -1195,7 +1203,7 @@ function GuidedSplit({
       .passwordMoveMany(fromSlug, [...picked], target)
       .then((r) => {
         const name = r.vault?.name ?? protectedVaults.find((v) => v.slug === r.to)?.name ?? r.to;
-        flash(tr("Moved {n} items to {name}.", { n: r.moved, name }));
+        flash(r.moved === 1 ? tr("Moved 1 item to {name}.", { name }) : tr("Moved {n} items to {name}.", { n: r.moved, name }));
         onDone(true);
       })
       .catch((e) => setError((e as Error).message))
@@ -1207,8 +1215,7 @@ function GuidedSplit({
       className="pw-form pw-import"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
+          escUsed(e);
           onDone(false);
         }
       }}
@@ -1225,7 +1232,7 @@ function GuidedSplit({
         </div>
       </div>
       <div className="small muted">
-        {tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", { n: suggestions.length, vault: fromName })}
+        {suggestions.length === 1 ? tr("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", { vault: fromName }) : tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", { n: suggestions.length, vault: fromName })}
       </div>
       <div className="pw-split-list" role="list">
         {suggestions.map((s) => (
@@ -1256,8 +1263,8 @@ function GuidedSplit({
               value={newLevel}
               onChange={(v) => setNewLevel(v as "approval" | "never")}
               options={[
-                { value: "approval", label: tr(LEVEL.approval.label), disabled: !phone, tip: tr(LEVEL.approval.tip) },
-                { value: "never", label: tr(LEVEL.never.label), disabled: !phone, tip: tr(LEVEL.never.tip) },
+                { value: "approval", label: <span className="seg-ico">{LEVEL_ICON.approval()}<span className="min-w-0 truncate">{tr(LEVEL.approval.label)}</span></span>, disabled: !phone, tip: tr(LEVEL.approval.tip) },
+                { value: "never", label: <span className="seg-ico">{LEVEL_ICON.never()}<span className="min-w-0 truncate">{tr(LEVEL.never.label)}</span></span>, disabled: !phone, tip: tr(LEVEL.never.tip) },
               ]}
             />
           </>
@@ -1275,7 +1282,7 @@ function GuidedSplit({
           {tr("Keep all here")}
         </Button>
         <Button variant="primary" size="sm" disabled={!canMove} onClick={move}>
-          {busy ? tr("Moving…") : tr("Move {n} items", { n: picked.size })}
+          {busy ? tr("Moving…") : (picked.size === 1 ? tr("Move 1 item") : tr("Move {n} items", { n: picked.size }))}
         </Button>
       </div>
     </div>
@@ -1302,7 +1309,7 @@ export function CopyForm({ page, flash, reload, onDone }: { page: PwOpenPage; fl
       .finally(() => setBusy(false));
   };
   return (
-    <div className="pw-form" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onDone())}>
+    <div className="pw-form" onKeyDown={(e) => e.key === "Escape" && (escUsed(e), onDone())}>
       <p className="muted small pw-lede">{tr("Reads every login of a connected vault that fills at once and stores it in one of your vaults. Kept in sync: copied again every 6 hours. Vaults that ask you each time cannot be read by the server: export them from the app and import the file.")}</p>
       <div className="pw-actions">
         <Select value={from} onChange={setFrom} ariaLabel={tr("From")} options={free.map((c) => ({ value: c.slug, label: `${c.name} (${c.manager})` }))} />

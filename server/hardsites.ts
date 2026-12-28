@@ -6,8 +6,8 @@
 // Before a server has any residential IP: login_fill (loginflow.ts) does not fill these sites in the server browser until the
 // person saw a warning card in the task and chose "Sign in anyway" (their own click, never an agent's: answerProposal
 // in routes/tasks.ts), and an agent's first visit to one puts up a hint card once per task (no wait). Both offer
-// "Set up a residential IP". Once a residential IP exists (set up in the app or by the server's own settings, e.g. Taskdesk Cloud),
-// Taskdesk never warns again: the sites the admin keeps on the residential IP go through it, and a site they took off it is
+// "Set up a residential IP". Once a residential IP exists (set up in the app or by the server's own settings, e.g. Dreamshift Cloud),
+// Dreamshift never warns again: the sites the admin keeps on the residential IP go through it, and a site they took off it is
 // their choice (e.g. a server whose own IP is fine there). The person's own Chrome (browser_mac) is never asked.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -95,7 +95,7 @@ export function proposeRiskyLogin(taskId: string, site: string, host: string, na
     });
   }
   const what = s.why === 'locks' ? `${s.who} often locks an account that signs in from a server browser` : `${s.who} often blocks sign-ins from a server`;
-  return `Not filled: ${what}. Taskdesk put a warning card up for ${name}${open ? ' (it is still open)' : ''}; only ${name} can choose to sign in anyway or set up a residential IP. Do not sign in to ${host} another way. End your turn with one short line; Taskdesk tells you the choice.`;
+  return `Not filled: ${what}. Dreamshift put a warning card up for ${name}${open ? ' (it is still open)' : ''}; only ${name} can choose to sign in anyway or set up a residential IP. Do not sign in to ${host} another way. End your turn with one short line; Dreamshift tells you the choice.`;
 }
 
 const isHint = (e: Card) => e.kind === 'ask' && (e.proposal?.kind === 'hard-site' || e.proposal?.kind === 'risky-login');

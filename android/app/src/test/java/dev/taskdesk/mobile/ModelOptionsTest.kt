@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/modeloptions.cases.json (the test resources include web/), the cases web/modeloptions.test.ts and
- *  ios/TaskdeskTests/ModelOptionsTests.swift run too. */
+ *  ios/DreamshiftTests/ModelOptionsTests.swift run too. */
 class ModelOptionsTest {
     @Serializable data class Current(val set: String, val id: String, val traits: Map<String, JsonPrimitive>? = null, val out: JsonPrimitive)
     @Serializable data class Valid(val set: String, val traits: Map<String, JsonPrimitive>? = null, val out: Map<String, JsonPrimitive>)

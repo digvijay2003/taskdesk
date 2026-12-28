@@ -1,4 +1,4 @@
-# The Taskdesk network's certificate for the server's own sign-in address (server/signinreturn.ts). Headscale keeps
+# The Dreamshift network's certificate for the server's own sign-in address (server/signinreturn.ts). Headscale keeps
 # its Let's Encrypt certificate (key and chain in one file) in /var/lib/headscale/cache, 0600 in a 0700 folder that
 # Headscale's StateDirectoryMode resets on every start, and writes a new file on each renewal: a permission change there
 # would not last. So this copies exactly that one file to /var/lib/taskdesk-signin/cert.pem, headscale:taskdesk 0640
@@ -7,7 +7,7 @@
 # Headscale renews it and once a day by taskdesk-signin-cert.timer. Written by scripts/server/mesh.sh, which puts the
 # network's name into the paths.
 [Unit]
-Description=Taskdesk sign-in address: copy the network's certificate
+Description=Dreamshift sign-in address: copy the network's certificate
 ConditionPathExists=/var/lib/headscale/cache/@HOST@
 
 [Service]

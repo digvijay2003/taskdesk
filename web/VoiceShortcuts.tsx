@@ -18,7 +18,7 @@ type DesktopKeys = {
   learnDictKey?: () => Promise<string | null>;
 };
 /** Read when used: the desktop app puts its calls on the window before the page runs. */
-const app = () => (window as Window & { taskdeskApp?: DesktopKeys }).taskdeskApp;
+const app = () => (window as Window & { dreamshiftApp?: DesktopKeys }).dreamshiftApp;
 
 const TOGGLE_DEFAULT = "Control+Alt+D";
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);

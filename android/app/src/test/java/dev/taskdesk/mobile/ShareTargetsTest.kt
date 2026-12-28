@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/sharetargets.cases.json (the test resources include web/), the cases web/sharetargets.test.ts and
- *  ios/TaskdeskTests/ShareTargetsTests.swift run too. */
+ *  ios/DreamshiftTests/ShareTargetsTests.swift run too. */
 class ShareTargetsTest {
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("sharetargets.cases.json")!!.readText()).jsonObject["cases"]!!.jsonArray
 

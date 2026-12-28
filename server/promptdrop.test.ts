@@ -1,4 +1,4 @@
-// A message Claude Code drops: its UserPromptSubmit hook did not answer in time (Taskdesk's own step-list hook while the
+// A message Claude Code drops: its UserPromptSubmit hook did not answer in time (Dreamshift's own step-list hook while the
 // service restarted, 2026-12-09) or a hook blocked it. Claude Code then sends system/informational with
 // prompt_kept false, a result without a turn and command_lifecycle "completed", and never replays the message. Before,
 // it stayed unread, the session never closed and the task showed Working for hours with nothing running. Now a message
@@ -128,7 +128,7 @@ const inputs = () =>
 test('reads Claude Code\'s drop signals', () => {
   assert.deepEqual(promptBlock({ type: 'system', subtype: 'informational', content: 'x', prompt_submit_outcome: { kind: 'no_verdict', prompt_kept: false } }), { kept: false, noVerdict: true, reason: 'x' });
   assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: 'just a note' }), null);
-  // A service restart: Claude Code blocks the prompt itself; Taskdesk sends it again like a hook that did not answer.
+  // A service restart: Claude Code blocks the prompt itself; Dreamshift sends it again like a hook that did not answer.
   const reconnect = 'The SDK host reconnected before its prompt hook answered, so this prompt was not submitted. Send it again.';
   assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: reconnect, prompt_submit_outcome: { kind: 'blocked', prompt_kept: false } })?.noVerdict, true);
   assert.equal(commandEnded({ type: 'command_lifecycle', command_uuid: 'u1', state: 'completed' }), 'u1');
@@ -172,7 +172,7 @@ test('a message the interrupt of a Send now cancelled goes first in the next tur
   // moved it to `late` with the note, then the interrupt made Claude Code cancel the first one.
   const uuid = inbox.push('look at what Tim wrote', [first.id], false)!;
   inbox.close();
-  const note = '[Taskdesk: Sam stopped your current step to send this now. A command that was running was ended; start it again only if it is still needed. Answer this message first, then go on.]\n\n';
+  const note = '[Dreamshift: Sam stopped your current step to send this now. A command that was running was ended; start it again only if it is still needed. Answer this message first, then go on.]\n\n';
   inbox.late.push({ text: note + 'on Slack', evIds: ['e2'] });
   const run = { inbox, promptBlocked: null, sendNow: true } as unknown as Parameters<typeof promptDropped>[1];
   assert.equal(promptDropped(task.id, run, uuid), true);

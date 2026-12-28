@@ -85,9 +85,11 @@ function zoned(y, mo, d, h, mi, timeZone) {
 /**
  * The reset time in a limit message, as epoch ms, or null.
  * "resets 7:30am (Europe/Berlin)" is the next such time after `now`; "resets Nov 20 at 3am (…)" that date.
+ * Claude Code writes a reset more than 24 h away with a comma, the year only when it is not this year:
+ * "resets Dec 24, 11pm (…)", "resets Jan 2, 2027, 9am (…)".
  */
 export function parseReset(text, now = Date.now()) {
-  const m = String(text ?? '').match(/resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)]+)\))?/i)
+  const m = String(text ?? '').match(/resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?(?:\s+at\s+|,\s*))?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)]+)\))?/i)
   if (!m) return null
   const [, mon, day, year, hh, mm = '0', ampm, tzRaw] = m
   let timeZone = tzRaw?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -167,12 +169,20 @@ export function parseLiveUsage(u) {
   const windows = []
   for (const [key, label, name] of LIVE_WINDOWS) {
     const w = u?.[key]
-    if (!w || typeof w.utilization !== 'number') continue
+    if (!w || !Number.isFinite(w.utilization)) continue
     const r = Date.parse(w.resets_at ?? '')
     windows.push({ key, label, name, used: w.utilization, resetsAt: Number.isFinite(r) ? r : null })
   }
-  const x = u?.extra_usage
-  return { windows, extraOpen: !!x?.is_enabled && !x?.spend_limit_reached }
+  return { windows, extraOpen: extraLeft(u?.extra_usage) }
+}
+
+/** Extra usage still pays: on, not turned off for a reason, and its monthly budget (when it has one) not spent.
+ * The endpoint does not always send spend_limit_reached; used_credits, monthly_limit and utilization say it too. */
+function extraLeft(x) {
+  if (!x?.is_enabled || x.spend_limit_reached || x.disabled_reason) return false
+  if (Number.isFinite(x.utilization) && x.utilization >= 100) return false
+  if (Number.isFinite(x.monthly_limit) && Number.isFinite(x.used_credits) && x.used_credits >= x.monthly_limit) return false
+  return true
 }
 
 /** The block the live usage means: until the latest reset of a full window; null when usable. */
@@ -195,6 +205,8 @@ export function applyLive(email, parsed, now = Date.now()) {
     writeJson(LIMITS_FILE, all)
     return 'blocked'
   }
+  // An empty response or a full window with an unknown reset does not show that usage is available.
+  if (!parsed.extraOpen && (!parsed.windows.length || parsed.windows.some(w => w.used >= 100))) return null
   if (!old || now - Date.parse(old.at) < FRESH_BLOCK_MS) return null
   delete all[email]
   writeJson(LIMITS_FILE, all)

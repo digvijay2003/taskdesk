@@ -1,6 +1,6 @@
-// Cua Driver's macOS permissions (Mac mode): Accessibility and Screen Recording belong to CuaDriver.app, not to Taskdesk,
+// Cua Driver's macOS permissions (Mac mode): Accessibility and Screen Recording belong to CuaDriver.app, not to Dreamshift,
 // so only `cua-driver permissions status --json` knows them (read-only, never prompts). Used by the setup checklist's
-// "Computer use" item and by the first-start screen "Allow Taskdesk on this Mac" (`GET /api/mac-permissions`).
+// "Computer use" item and by the first-start screen "Allow Dreamshift on this Mac" (`GET /api/mac-permissions`).
 import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,7 @@ export function parseCuaStatus(out: string): { accessibility: boolean; screenRec
 }
 
 const bin = () => {
-  for (const d of [path.join(os.homedir(), '.local/bin'), '/usr/local/bin', '/opt/homebrew/bin']) if (existsSync(path.join(d, 'cua-driver'))) return path.join(d, 'cua-driver');
+  for (const p of [path.join(os.homedir(), '.local/bin/cua-driver'), '/usr/local/bin/cua-driver', '/opt/homebrew/bin/cua-driver', '/Applications/CuaDriver.app/Contents/MacOS/cua-driver']) if (existsSync(p)) return p;
   return null;
 };
 
@@ -45,7 +45,9 @@ export async function cuaPermissions(): Promise<CuaPermissions> {
 export function startCuaGrant(): boolean {
   const exe = bin();
   if (!exe || process.platform !== 'darwin') return false;
-  spawn(exe, ['permissions', 'grant'], { detached: true, stdio: 'ignore' }).unref();
+  const child = spawn(exe, ['permissions', 'grant'], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
   cache = null;
   return true;
 }

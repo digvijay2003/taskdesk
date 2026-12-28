@@ -36,13 +36,27 @@ test('one of three commands ran: nothing for the agent, the card stays', () => {
   assert.match(leftNote(evs, evs[0] as never), /1 of 3 commands ran/);
 });
 
-test('a failed run does not count, a rerun does', () => {
-  const evs = [ask(), run(0, 0), run(1, 1), run(2, 0)];
-  assert.equal(afterCardCommand(evs, 'a1', 0, 'Alex').action, 'none');
-  evs.push(run(1, 0));
+test('once every command ran, the agent goes on, also when one failed', () => {
+  const evs = [ask(), run(0, 0), run(1, 1)];
+  assert.equal(afterCardCommand(evs, 'a1', 1, 'Alex').action, 'none', 'one command has not run yet');
+  evs.push(run(2, 0));
   const r = afterCardCommand(evs, 'a1', 0, 'Alex');
   assert.equal(r.action, 'answer');
   assert.ok('text' in r && r.text.includes('all 3 commands'));
+  assert.ok('text' in r && r.text.includes('secret set A`: Alex ran it, exit code 1'));
+  assert.ok('text' in r && /1 of them failed/.test(r.text) && /Continue\.$/.test(r.text));
+});
+
+test('a single failed command answers the card with the error', () => {
+  const evs = [ask({ commands: [{ label: 'Build', command: 'make' }] }), run(0, 2, 'error: no rule')];
+  const r = afterCardCommand(evs, 'a1', 2, 'Alex');
+  assert.equal(r.action, 'answer');
+  assert.ok('text' in r && r.text.includes('exit code 2') && r.text.includes('error: no rule') && r.text.includes('It failed'));
+});
+
+test('all commands succeeded: no failure note', () => {
+  const r = afterCardCommand([ask(), run(0, 0), run(1, 0), run(2, 0)], 'a1', 0, 'Alex');
+  assert.ok(r.action === 'answer' && !r.text.includes('failed'));
 });
 
 test('secret output never goes to the agent', () => {
@@ -155,7 +169,7 @@ test('cardBeforeAnswer: a later message of the person in the same turn closes th
     cardBeforeAnswer([q, said('Three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), user('And why to Alex?', 'u3'), tool('t2'), said('Because …', 's2')], ['u1']),
     false,
   );
-  // A message Taskdesk sends (a decision stack's picks) neither answers nor closes the window.
+  // A message Dreamshift sends (a decision stack's picks) neither answers nor closes the window.
   assert.equal(cardBeforeAnswer([q, user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system'), tool('t1')], ['u1']), true);
   assert.equal(cardBeforeAnswer([q, tool('t1'), said('The answer …', 's1'), user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system')], ['u1']), false);
 });
@@ -196,7 +210,7 @@ test('replacedUnseen: a card the agent replaces before the person wrote anything
   // Three drafts in one turn: the first two go.
   const turn = [user('u1', 1), ask('a1', 2), tool('t1', 3), ask('a2', 4)];
   assert.equal(replacedUnseen(turn, { id: 'a1' }), true);
-  // Taskdesk's own notes and the orchestrator's answers are not the person.
+  // Dreamshift's own notes and the orchestrator's answers are not the person.
   assert.equal(replacedUnseen([...turn, user('s1', 5, 'system'), user('o1', 6, 'orchestrator')], { id: 'a1' }), true);
   // The person wrote after it: it stays folded in the chat.
   assert.equal(replacedUnseen([ask('a1', 2), user('u2', 3), ask('a2', 4)], { id: 'a1' }), false);
@@ -216,6 +230,11 @@ test('leftOutOfCard: links and codes the chat above names but the card leaves ou
   assert.deepEqual(leftOutOfCard(events, { question: 'Approve it', context: 'https://dashboard.stripe.com/confirm?t=abc\n\n`TNRK-RPHG`' }), []);
   assert.deepEqual(leftOutOfCard(events, { question: 'Approve it', links: [{ url: 'https://dashboard.stripe.com/confirm?t=abc' }], context: 'Code: `TNRK-RPHG`' }), []);
   assert.match(leftOutText(['TNRK-RPHG'], 'Tim'), /"TNRK-RPHG".*call ask_user again unchanged/s);
+
+  const wiki = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
+  const wikiEvents = [ev('user', 'find it', 'person'), ev('assistant', `See ${wiki}. Also check HTTPS://example.com/docs.`)];
+  assert.deepEqual(leftOutOfCard(wikiEvents, { question: 'Read it' }), [wiki, 'HTTPS://example.com/docs']);
+  assert.deepEqual(leftOutOfCard(wikiEvents, { question: 'Read it', links: [{ url: wiki }, { url: 'HTTPS://example.com/docs' }] }), []);
 });
 
 test('cardWithoutText: a card in a turn where no agent text reached the person (the 2026-12-13 lost table)', () => {

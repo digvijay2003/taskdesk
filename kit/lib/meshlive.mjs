@@ -1,9 +1,9 @@
-// The Taskdesk network on this computer (docs/mesh.md): a server joined in the desktop app is reached only through the
+// The Dreamshift network on this computer (docs/mesh.md): a server joined in the desktop app is reached only through the
 // app's helper. While the app runs it writes mesh-live.json into its own folder (electron/mesh.cjs writeLive, 0600,
 // gone when the app quits): { url: the proxy http://127.0.0.1:<port>, secret: the proxy's per-start secret, ssh: the
 // loopback SSH forward 127.0.0.1:<port> to the server's sshd, name: the server's name on the network, hostKeys: the
 // server's public SSH host keys, pid: the app }. Any program of this OS user can read it; other users cannot.
-// The kit's commands that talk to the server use it on every platform (the Taskdesk network is the one way to a server):
+// The kit's commands that talk to the server use it on every platform (the Dreamshift network is the one way to a server):
 //   - ssh (export-to, use-server, memory sync): a host whose name is the server's network name, and that the person's
 //     ssh config does not send elsewhere, goes to the forward (HostName/Port as -o overrides, so the person's User,
 //     IdentityFile … still apply), with the server's host keys pinned under that name (never trust on first use);
@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CONFIG_DIR } from './util.mjs'
+import { CONFIG_DIR, writeFileAtomic } from './util.mjs'
 
 /** The desktop app's own folder (Electron's userData: its productName "Taskdesk") on this platform. */
 export function appDir({ platform = process.platform, home = os.homedir(), env = process.env } = {}) {
@@ -45,7 +45,7 @@ export function pidAlive(pid) {
 const HOST_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,3}$/
 
 /**
- * The live network of the running app, checked; null when no app runs a Taskdesk network now: no file, a broken one,
+ * The live network of the running app, checked; null when no app runs a Dreamshift network now: no file, a broken one,
  * or one an app left behind when it crashed (its pid no longer runs: the ports it names may belong to anyone now).
  */
 export function readLive({ file = null, files = file ? [file] : liveFiles(), alive = pidAlive } = {}) {
@@ -99,10 +99,7 @@ export function pinHostKeys(name, keys, file = path.join(CONFIG_DIR, 'mesh-known
   try {
     lines = fs.readFileSync(file, 'utf8').split('\n').filter(l => l && l.split(' ')[0] !== name)
   } catch {}
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.tmp-${process.pid}`
-  fs.writeFileSync(tmp, `${[...lines, ...keys.map(k => `${name} ${k}`)].join('\n')}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, `${[...lines, ...keys.map(k => `${name} ${k}`)].join('\n')}\n`)
   return file
 }
 

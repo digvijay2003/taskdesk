@@ -1,0 +1,12 @@
+# Server Security's broker (docs/server-security.md, "The broker"): the service (unprivileged) leaves one request per
+# file in @DATA@/security/requests/ (server/serversecurity.ts); this starts deploy/taskdesk-security-broker.service,
+# which checks each request as root and removes it. Installed by scripts/install-server.sh.
+[Unit]
+Description=Taskdesk Server Security requests from the app
+
+[Path]
+PathExistsGlob=@DATA@/security/requests/*.json
+Unit=taskdesk-security-broker.service
+
+[Install]
+WantedBy=multi-user.target

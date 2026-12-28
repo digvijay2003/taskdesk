@@ -16,7 +16,7 @@ interface ViewTask {
 
 /**
  * The list a task shows in: the rule of web/view.ts (web, Mac app, the server's push) and of `TaskItem.view` in
- * ios/Taskdesk/API.swift, written again here. Every case of web/view.cases.json runs in ViewRuleTest. Change them together.
+ * ios/Dreamshift/API.swift, written again here. Every case of web/view.cases.json runs in ViewRuleTest. Change them together.
  */
 object ViewRule {
     /** The task waits for the person: an open card, or a stop not yet put away; not while its agent is at work. */
@@ -29,7 +29,9 @@ object ViewRule {
         val remind = t.remindAt
         if (remind != null && remind > now) return View.REMINDERS
         if (needsYou(t)) return View.INPUT
-        if (t.hasWorkflow && !(t.status == "input" && t.pending == "reply")) return View.WORKFLOWS
+        // A Bot that is not ended counts like a schedule even without routines: it wakes by itself (a scan, a message),
+        // and Archive on it is Back to Bots (web/view.ts viewOf, rule 5).
+        if ((t.hasWorkflow || t.isBot) && !(t.status == "input" && t.pending == "reply")) return View.WORKFLOWS
         return View.INPUT
     }
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Design tokens: design/tokens.json is the one source of Taskdesk's colors, sizes, radii, type, layers and motion.
+// Design tokens: design/tokens.json is the one source of Dreamshift's colors, sizes, radii, type, layers and motion.
 //
 //   node scripts/tokens.mjs           write web/tokens.css from design/tokens.json
 //   node scripts/tokens.mjs --check   CI (pnpm design:check): web/tokens.css is up to date, and the phone apps'
-//                                     palettes (ios/Taskdesk/Theme.swift, android/…/ui/Theme.kt) have the same
+//                                     palettes (ios/Dreamshift/Theme.swift, android/…/ui/Theme.kt) have the same
 //                                     values as the web, or a difference the JSON names with its reason
 //   node scripts/tokens.mjs --accept-mobile   record today's phone values as named differences (then write why)
 //
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const TOKENS = 'design/tokens.json'
 export const CSS_OUT = 'web/tokens.css'
-export const SWIFT = 'ios/Taskdesk/Theme.swift'
+export const SWIFT = 'ios/Dreamshift/Theme.swift'
 export const KOTLIN = 'android/app/src/main/java/dev/taskdesk/mobile/ui/Theme.kt'
 
 const line = (vars, indent) => {

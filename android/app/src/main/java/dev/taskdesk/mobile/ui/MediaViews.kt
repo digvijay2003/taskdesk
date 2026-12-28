@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaPlayer
 import android.util.LruCache
 import android.widget.MediaController
@@ -77,7 +78,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Reads the agents' images and videos and the voice recordings from the Taskdesk (`/media`, with the phone's token),
+ * Reads the agents' images and videos and the voice recordings from the Dreamshift (`/media`, with the phone's token),
  * images kept in memory, videos and recordings in the app's cache folder.
  */
 class MediaLoader(private val api: Api?, private val cacheDir: File) {
@@ -87,11 +88,11 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
         images.get(path)?.let { return it }
         val f = file("path", path) ?: return null
         return withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, bounds)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
-            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            uprightPicture(ImageDecoder.createSource(f), f::inputStream) { width, height ->
+                var sample = 1
+                while (maxOf(width, height) / sample > maxSide) sample *= 2
+                sample
+            }?.asImageBitmap()
         }?.also { images.put(path, it) }
     }
 
@@ -123,12 +124,26 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
             runCatching {
                 Api.http.newCall(a.mediaRequest(query, value)).execute().use { r ->
                     if (!r.isSuccessful) return@use null
-                    val tmp = File(dir, "$name.part")
-                    r.body?.byteStream()?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                    tmp.renameTo(f)
-                    f
+                    val body = r.body ?: return@use null
+                    saveDownload(f) { out -> body.byteStream().use { it.copyTo(out) } }
                 }
             }.getOrNull()
+        }
+    }
+
+    companion object {
+        /** Writes a download to `target` through a temp file of its own, so two loads of the same media at once never
+         *  write into one file (#5619), and moves it into place only once it is whole. A failed or empty download
+         *  leaves nothing behind. Null when nothing landed. */
+        fun saveDownload(target: File, write: (java.io.OutputStream) -> Unit): File? {
+            val tmp = File.createTempFile("${target.nameWithoutExtension}.", ".part", target.parentFile)
+            try {
+                tmp.outputStream().use(write)
+                if (tmp.length() == 0L) return null
+                return if (tmp.renameTo(target) || (target.exists() && target.length() > 0)) target else null
+            } finally {
+                tmp.delete()
+            }
         }
     }
 }
@@ -291,7 +306,7 @@ private fun VideoPage(path: String) {
     }
 }
 
-/** A voice message's recording: play / pause, read from the Taskdesk on the first tap. */
+/** A voice message's recording: play / pause, read from the Dreamshift on the first tap. */
 @Composable
 fun VoicePlay(id: String, seconds: Double?) {
     val p = LocalPalette.current

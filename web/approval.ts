@@ -1,24 +1,30 @@
 // Approval cards (server/approval.ts): a passkey OK on a page of another site. The passkey belongs to that page's
 // origin, so the page opens in a window of its own on this device: in the desktop app a small Chrome app window when
-// Chrome is there, else the default browser (electron/approval.cjs), in a browser a popup. When the card is answered (Taskdesk saw the approval, or the person
+// Chrome is there, else the default browser (electron/approval.cjs), in a browser a popup. When the card is answered (Dreamshift saw the approval, or the person
 // tapped Approved), the window closes again.
 import { useEffect, useState } from "react";
 import type { ChatEvent } from "./api.ts";
-import { uiLocale } from "./i18n.ts";
+import { uiLocale, whenAt } from "./i18n.ts";
 
 type Approval = { url: string; label?: string; check?: string; done?: number; expires?: number; expired?: number };
 type DesktopApp = { openApproval?: (url: string) => Promise<boolean>; closeApproval?: (url: string) => Promise<boolean> };
 
-const desktop = () => (window as Window & { taskdeskApp?: DesktopApp }).taskdeskApp;
+const desktop = () => (window as Window & { dreamshiftApp?: DesktopApp }).dreamshiftApp;
 const popups = new Map<string, Window | null>();
 
 export const approvalOf = (ev: ChatEvent): Approval | undefined => (ev.kind === "ask" ? (ev as { approval?: Approval }).approval : undefined);
 
-/** Whether the site's request ended: Taskdesk saw it (`expired`), or its time passed before the server's next round. */
+/** Whether the site's request ended: Dreamshift saw it (`expired`), or its time passed before the server's next round. */
 export const approvalGone = (a: Approval, now: number) => !a.done && (!!a.expired || (!!a.expires && a.expires <= now));
 
-/** A time of day on this device, e.g. "09:00". */
-export const clock = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" });
+/** Whether `ms` falls on the same local calendar day as `now`. */
+export const isSameDay = (ms: number, now = Date.now()) => new Date(ms).toDateString() === new Date(now).toDateString();
+
+/** A time on this device: "09:00" today, else with its day ("tomorrow 9:00", "Wed 14:00", "Mon, 21 Dec, 09:00"). A request
+ *  may stay valid for up to a week (server/approval.ts), and an old card's request ran out days ago: "valid until 09:00"
+ *  for tomorrow morning read as already over. */
+export const clock = (ms: number, now = Date.now()) =>
+  isSameDay(ms, now) ? new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) : whenAt(ms, now);
 
 /** Draws the card again every minute while `on`, so a request that runs out shows as expired without a server round. */
 export function useMinuteTick(on: boolean) {
@@ -47,7 +53,7 @@ export function openApproval(url: string) {
     void app.openApproval(url);
     return;
   }
-  // A popup keeps Taskdesk open behind it; a blocked popup falls back to a tab.
+  // A popup keeps Dreamshift open behind it; a blocked popup falls back to a tab.
   const w = window.open(url, "taskdesk-approval", popupFeatures(window.screen as Screen & { availLeft?: number; availTop?: number })) ?? window.open(url, "_blank");
   popups.set(url, w);
 }

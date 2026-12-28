@@ -1,13 +1,13 @@
 // Dictation in the reply box and the new-task box: the mic records, the text comes into the box to edit (voicetext.ts),
 // and Send while recording or transcribing sends the text once it is ready. Older voice messages show as a voice bubble
 // ("Transcribing…", then the text). See web/voice.ts, web/voicetext.ts and server/voice.ts.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { api, type VoiceMeta } from "./api.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton, Dot } from "./ui/parts.tsx";
-import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
+import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type MicProblem, type Recording } from "./voice.ts";
 import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, retryFailed, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import * as recorder from "./recorder.ts";
 import { getLang, translate, useT } from "./i18n.ts";
@@ -27,8 +27,10 @@ type DesktopApple = {
   appleSpeechLiveChunk?: (id: number, pcm: ArrayBuffer) => void;
   appleSpeechLiveStop?: (id?: number) => Promise<boolean>;
   onAppleSpeechLive?: (cb: (d: { id: number; text: string }) => void) => () => void;
+  askPermission?: (kind: string) => Promise<boolean>;
+  permissions?: () => Promise<{ microphone?: boolean | null } | null>;
 };
-const desktopApple = () => (window as Window & { taskdeskApp?: DesktopApple }).taskdeskApp;
+const desktopApple = () => (window as Window & { dreamshiftApp?: DesktopApple }).dreamshiftApp;
 const appleOn = () => {
   const d = desktopApple();
   return d?.appleSpeech ? d.appleSpeech().then((x) => !!x?.on, () => false) : Promise.resolve(false);
@@ -107,6 +109,8 @@ export type Voice = {
    *  own recognition when it runs on this computer (web/livetext.ts). */
   live: string;
   error: string | null;
+  errorProblem: MicProblem | null;
+  clearError: () => void;
   start: () => Promise<void>;
   /** Stops and gives the recording; null when nothing was said (nothing to send). The person's own action only. */
   stop: () => Promise<Recording | null>;
@@ -167,6 +171,8 @@ export function useVoice(box: string, onToggleStop: (r: Recording | null) => voi
   });
   const elsewhere = useSyncExternalStore(recorder.subscribe, () => recorder.busyElsewhere(box));
   const error = useSyncExternalStore(recorder.subscribe, () => recorder.errorOf(box));
+  const errorProblem = useSyncExternalStore(recorder.subscribe, () => recorder.errorProblemOf(box));
+  const clearVoiceError = useCallback(() => recorder.clearError(box), [box]);
   const stopRef = useRef(onToggleStop);
   stopRef.current = onToggleStop;
   const optsRef = useRef(opts);
@@ -188,7 +194,7 @@ export function useVoice(box: string, onToggleStop: (r: Recording | null) => voi
     else void start();
   }, [box, start]);
   // No cleanup that stops it: a recording outlives its box (recorder.ts).
-  return { box, available, setup: speechNow === "setup", recording: !!rec, elsewhere, started: rec?.started ?? 0, levels: rec?.levels ?? NO_LEVELS, live: rec?.live ?? "", error, start, stop, cancel, toggle };
+  return { box, available, setup: speechNow === "setup", recording: !!rec, elsewhere, started: rec?.started ?? 0, levels: rec?.levels ?? NO_LEVELS, live: rec?.live ?? "", error, errorProblem, clearError: clearVoiceError, start, stop, cancel, toggle };
 }
 
 export { isVoiceRetryKey, isVoiceCancelKey } from "./voice.ts";
@@ -234,10 +240,29 @@ export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => voi
 }
 
 /** The mic's problem as a visible line under the box ("No microphone found …", #1180, #1343): every box with a
- *  `VoiceMic` shows it, not only the mic's tooltip. */
+ *  `VoiceMic` shows it, not only the mic's tooltip. When blocked in the desktop app, offers an Open Settings button
+ *  that opens the exact Privacy pane (with the guided floating panel on macOS). */
 export function VoiceError({ voice }: { voice: Voice }) {
+  const tr = useT();
+  const app = desktopApple();
+  const blocked = voice.errorProblem === "blocked" && !!app?.askPermission;
+  useEffect(() => {
+    if (!blocked || !app?.permissions) return;
+    const check = () => void app.permissions?.().then((p) => { if (p?.microphone) voice.clearError(); }, () => {});
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [blocked, app, voice.clearError]);
   if (!voice.error || voice.recording) return null;
-  return <div className="voice-error" role="alert">{voice.error}</div>;
+  return (
+    <div className="voice-error" role="alert">
+      <span>{voice.error}</span>
+      {blocked && (
+        <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => void app?.askPermission?.("microphone")}>
+          {tr("Open Settings")}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /** The pill in the box's bottom row while recording, in place of the send button: × deletes the recording, the time,
@@ -265,17 +290,20 @@ export function VoiceBar({ voice }: { voice: Voice }) {
 /** Seconds since `started`, four times a second. */
 function useSeconds(started: number): number {
   const [now, setNow] = useState(Date.now());
+  // Ticks only while a recording runs (`started` 0: none), not four times a second for ever.
   useEffect(() => {
+    if (!started) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
-  }, []);
+  }, [started]);
   return Math.max(0, (now - started) / 1000);
 }
 
 /** The recording in progress while no box shows it (its reply box closed, another task, a page, Settings): at the
  *  top over everything, so it is never out of sight. The name opens its box again (`onOpen`), x deletes it, the check
  *  stops it and its text goes into its box. App renders it once. */
-export function RecordingPill({ onOpen }: { onOpen: (box: string) => void }) {
+export const RecordingPill = memo(function RecordingPill({ onOpen }: { onOpen: (box: string) => void }) {
   const tr = useT();
   const rec = useSyncExternalStore(recorder.subscribe, () => recorder.getSnapshot().rec);
   const pill = useSyncExternalStore(recorder.subscribe, recorder.needsPill);
@@ -297,7 +325,7 @@ export function RecordingPill({ onOpen }: { onOpen: (box: string) => void }) {
       </button>
     </div>
   );
-}
+});
 
 /** The live waveform of a recording (the reply box's recording bar, Settings › Voice › Test). */
 export function Bars({ levels }: { levels: number[] }) {
@@ -559,7 +587,7 @@ type DesktopHold = { dictateStop?: () => void; dictateCancel?: () => void };
 export function HoldBar({ started, levels }: { started: number; levels: number[] }) {
   const tr = useT();
   const s = useSeconds(started);
-  const app = (window as Window & { taskdeskApp?: DesktopHold }).taskdeskApp;
+  const app = (window as Window & { dreamshiftApp?: DesktopHold }).dreamshiftApp;
   return (
     <div className="voice-bar voice-pill" role="status" aria-label={tr("Dictating")}>
       <IconButton size="sm" className="voice-bin" onMouseDown={(e) => e.preventDefault()} onClick={() => app?.dictateCancel?.()} tip={tr("Delete the recording · esc")} label={tr("Delete the recording")}>

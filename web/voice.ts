@@ -1,4 +1,4 @@
-// Voice messages on the web and in the Mac app: record in the page, send at once, Taskdesk transcribes afterwards
+// Voice messages on the web and in the Mac app: record in the page, send at once, Dreamshift transcribes afterwards
 // (server/voice.ts). The recording becomes a 16 kHz mono 16-bit WAV, the format the speech to text takes.
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
@@ -239,7 +239,7 @@ export function micErrorText(err: unknown, t: (s: string) => string, os: string,
   if (p === 'other') return t('The microphone did not start. Check that it is connected and try again.');
   if (!app) return t("The microphone is blocked. Allow it for this page in your browser's site settings.");
   if (os === 'windows') return t('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
-  if (os === 'mac') return t('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  if (os === 'mac') return t('The microphone is blocked. Allow Dreamshift in System Settings › Privacy & Security › Microphone.');
   return t("The microphone is blocked. Check your system's privacy and sound settings.");
 }
 

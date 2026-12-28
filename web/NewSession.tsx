@@ -3,7 +3,8 @@ import { Camera } from "./Camera.tsx";
 import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
-import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { clipDots } from '../shared/text/clip.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
@@ -16,7 +17,7 @@ import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceL
 import { around, dictate, joinSaid, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
-import { PlacePicker, placeName, usePlaces } from './Places.tsx';
+import { PlacePicker, placeIcon, placeName, usePlaces } from './Places.tsx';
 import { myId } from './team.ts';
 import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
@@ -25,7 +26,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { chipClass } from "./ui/classes.ts";
@@ -33,6 +34,7 @@ import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import type { BotTemplate } from "./Bots.tsx";
 import type { BuildExtra } from "./HireBot.tsx";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
+import { escUsed } from "./typing.ts";
 
 const InlineHireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 
@@ -47,7 +49,7 @@ const incognitoOk = (provider: string) => providerCan(provider, 'incognito');
 
 type Folder = { path: string; recent: boolean };
 
-/** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
+/** Folder "auto": Dreamshift picks the folder from the task, or makes a new one. */
 /** Event: put the cursor into the New task text field. */
 export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
 /** Event: open the Repeat picker on the New task screen (⌘K, the Scheduled page's New scheduled task). */
@@ -109,8 +111,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             const r = rows[active];
             if (r) onPick(r.path);
           } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -139,6 +140,8 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             </div>
           );
         })}
+        {/* A search typed before the folders are in: more matches are on their way, not "that is all". */}
+        {loading && !!q.trim() && <SkeletonRows rows={2} leading="icon" label={tr('Loading…')} />}
       </div>
     </div>
   );
@@ -240,7 +243,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const incognito = incognitoOn && canIncognito;
   const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
   const [localError, setLocalError] = useState<string | null>(null);
-  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
+  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Dreamshift is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
   useEffect(() => {
     setViewOnlyState(isViewOnly());
@@ -308,7 +311,6 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     textRef.current?.focus();
   };
 
-  // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out, as in the reply box.
   const prevPrompt = useRef(prompt);
   const files = useAttachments({
     // A drop puts the cursor in the box, so the person can type at once.
@@ -316,20 +318,8 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       window.focus();
       textRef.current?.focus();
     },
-    onImage: (n) => {
-      const ta = textRef.current;
-      const at = ta && document.activeElement === ta ? ta.selectionStart : null;
-      let caret = -1;
-      setPrompt((cur) => {
-        const r = insertRef(cur, at ?? cur.length, n);
-        caret = r.caret;
-        return r.text;
-      });
-      requestAnimationFrame(() => {
-        const el = textRef.current;
-        if (el && caret >= 0 && document.activeElement === el) el.setSelectionRange(caret, caret);
-      });
-    },
+    // The image shows as a tile; the text gets no label.
+    onImage: () => {},
     onImageRemoved: (n) => {
       // The labels after it move down by one: no deletion by hand, so the baseline moves with them.
       prevPrompt.current = dropRef(prevPrompt.current, n);
@@ -396,7 +386,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
-      title: cutLine(firstLine, 80) || tr('New chat'),
+      title: clipDots(firstLine, 80) || tr('New chat'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
@@ -418,7 +408,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     if (isAutoPick(useModel) && autoMode) Object.assign(modelFields, { routeMode: autoMode });
-    const about = cutLine(firstLine, 120);
+    const about = clipDots(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     files.clear();
@@ -432,7 +422,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onStart({
         ...start,
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
-        // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
+        // With Dreamshift transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
           const rec = await take.rec;
           if (rec) return api.create({ ...body, prompt: await compose(text), voice: rec, voiceText: true });
@@ -505,7 +495,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onKeyDown={(e) => {
         if (mode === 'bot') return;
         if (e.key === 'Escape') {
-          e.stopPropagation();
+          escUsed(e);
           if (picker) closePicker();
           else onCancel();
         } else if (modKey(e) && e.key.toLowerCase() === 'o') {
@@ -533,51 +523,41 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{mode === 'bot' ? tr('New bot') : incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
           {canBot && (
             <div className="ns-mode-bar">
-              <div
-                className="ns-mode-switch"
-                role="tablist"
-                aria-label={tr('Create type')}
-                data-mode={mode}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    switchMode(mode === 'task' ? 'bot' : 'task');
-                  }
-                }}
-              >
-                <span className="ns-mode-thumb" aria-hidden="true" />
-                {/* design-lint: allow animated pill tab button inside NewSession mode switch (css/new-session.css) */}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'task'}
-                  className={`ns-mode-tab${mode === 'task' ? ' on' : ''}`}
-                  onClick={() => switchMode('task')}
-                >
-                  <I.message />
-                  <span>{tr('New task')}</span>
-                </button>
-                {/* design-lint: allow animated pill tab button inside NewSession mode switch (css/new-session.css) */}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'bot'}
-                  className={`ns-mode-tab${mode === 'bot' ? ' on' : ''}`}
-                  onClick={() => switchMode('bot')}
-                  onPointerEnter={followBotPointer}
-                  onPointerMove={followBotPointer}
-                  onPointerLeave={stopBotPointer}
-                  onPointerCancel={stopBotPointer}
-                >
-                  <BotFace face="g:smile" size={19} mascot rowHover />
-                  <span>{tr('New bot')}</span>
-                </button>
-              </div>
+              <Segmented
+                tabs
+                className="ns-mode-seg"
+                label={tr('Create type')}
+                value={mode}
+                onChange={switchMode}
+                options={[
+                  {
+                    value: 'task' as const,
+                    label: (
+                      <>
+                        <I.message />
+                        {tr('New task')}
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'bot' as const,
+                    onPointerEnter: followBotPointer,
+                    onPointerMove: followBotPointer,
+                    onPointerLeave: stopBotPointer,
+                    onPointerCancel: stopBotPointer,
+                    label: (
+                      <>
+                        <BotFace face="g:smile" size={28} mascot rowHover />
+                        {tr('New bot')}
+                      </>
+                    ),
+                  },
+                ]}
+              />
             </div>
           )}
           {mode === 'bot' && botBuilder ? (
@@ -668,7 +648,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                   onBlur={() => setNewProject(null)}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Escape') setNewProject(null);
+                    if (e.key === 'Escape') (escUsed(e), setNewProject(null));
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       const n = newProject.trim();
@@ -704,11 +684,16 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                 setPrompt(e.target.value);
                 // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
                 const ne = e.nativeEvent as InputEvent;
-                const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                const at = ne.inputType === 'insertText' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+              }}
+              onCompositionEnd={(e) => {
+                // An "＠" a Chinese or Japanese keyboard just committed (textin.ts).
+                const at = atTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
                 if (at >= 0) setFolderPick({ from: at, to: at + 1 });
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void submit();
                 }
@@ -807,7 +792,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                       returnFocus={false}
                       trigger={
                         <Button variant="ghost" size="sm" className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`} tip={tr('Where the agent runs · ⇧⌘P')}>
-                          <I.server />
+                          {placeIcon(places.find((p) => p.id === (placeId || 'mac')))}
                           <span className="pill-text">{placeName(places, placeId)}</span>
                           <span className="caret" />
                         </Button>

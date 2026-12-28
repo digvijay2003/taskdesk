@@ -17,6 +17,15 @@ class LiveTest {
         assertTrue(s.running); assertTrue(s.agent); assertEquals("a", s.active)
         assertEquals("https://x.example/", s.tabs.single().label)
         assertEquals(true, s.fileChooser?.multiple)
+        assertNull(s.dialog)
+
+        val d = (Live.parse("""{"t":"state","running":true,"tabs":[],"active":null,"url":"","title":"","agent":false,"paused":false,"manualPause":false,
+            "dialog":{"id":"q1","type":"prompt","message":"Your name?","origin":"a.example","defaultPrompt":"Bob"}}""") as LiveMsg.State).state.dialog!!
+        assertEquals("q1", d.id); assertEquals("prompt", d.type); assertEquals("Your name?", d.text); assertEquals("Bob", d.defaultPrompt)
+        assertEquals(mapOf("t" to "dialog", "id" to "q1", "accept" to true, "text" to "Ada"), Live.dialogAnswer(d, true, "Ada"))
+        assertEquals(mapOf("t" to "dialog", "id" to "q1", "accept" to false), Live.dialogAnswer(d, false, "Ada"))
+        val leave = LivePageDialog(id = "q2", type = "beforeunload", message = "a page's own text")
+        assertEquals(mapOf("t" to "dialog", "id" to "q2", "accept" to true), Live.dialogAnswer(leave, true, "x"))
 
         val focus = Live.parse("""{"t":"focus","editable":true,"kind":"email"}""") as LiveMsg.Focus
         assertTrue(focus.editable); assertEquals("email", focus.kind); assertFalse(focus.frame)

@@ -1,4 +1,4 @@
-// shadcn's RadioGroup on Taskdesk's tokens: one pick of a list (arrow keys move and pick), 16 px circles.
+// shadcn's RadioGroup on Dreamshift's tokens: one pick of a list (arrow keys move and pick), 16 px circles.
 import type { ComponentProps } from "react";
 import { RadioGroup as RadioPrimitive } from "radix-ui";
 import { cn } from "../../lib/utils.ts";

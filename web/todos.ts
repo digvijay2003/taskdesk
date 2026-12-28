@@ -7,6 +7,7 @@
 // `remind`: minutes before the due time; the reminder at the due time itself always fires (0 need not be listed).
 
 import { clip } from './imagerefs.ts';
+import { otherYear } from './dayyear.ts';
 
 export const DAY_TIME = '09:00';
 const MIN = 60_000;
@@ -131,7 +132,7 @@ export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text:
   if (sameDay(d, today)) return { text: tr('Today{time}', { time }), tone: 'today' };
   if (days === 1) return { text: tr('Tomorrow{time}', { time }), tone: 'soon' };
   if (days < 7) return { text: `${tr(WD[d.getDay()])}${time}`, tone: days <= 3 ? 'soon' : 'later' };
-  const year = d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : '';
+  const year = otherYear(at, now) ? ` ${d.getFullYear()}` : '';
   return { text: `${tr('{day} {month}', { day: d.getDate(), month: tr(MO[d.getMonth()]) })}${year}${time}`, tone: 'later' };
 }
 
@@ -154,6 +155,10 @@ export function byDue<T extends { due?: string | null; at: number }>(a: T, b: T)
   if (b.due) return 1;
   return b.at - a.at;
 }
+
+/** The group filter after the groups loaded: a group that is gone (removed here or on another device) shows All (#4844). */
+export const cleanTodoFilter = (filter: string, groups: { id: string }[]) =>
+  filter === 'all' || filter === 'none' || groups.some((g) => g.id === filter) ? filter : 'all';
 
 /** How the list groups open to-dos (this device, `todos:by`): by due date (the default) or by priority. */
 export type TodoGrouping = 'due' | 'priority';

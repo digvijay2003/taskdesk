@@ -70,6 +70,11 @@ export function fromCron(cron: string): Repeat {
   return base;
 }
 
+export function changedCron(picked: Repeat, original: string): string | null {
+  const cron = toCron(picked);
+  return cron === original || cron === toCron(fromCron(original)) ? null : cron;
+}
+
 /** "9:00", "14:30": the time as people say it (24 h, no leading zero). */
 const timeWords = (time: string) => {
   const t = hm(time);
@@ -103,7 +108,7 @@ export function cronWords(cron: string, t: Tr = plain): string {
   const r = fromCron(c);
   if (r.kind !== "cron") return repeatWords(r, t);
   const f = c.split(" ");
-  if (f.length === 5 && /^\d+$/.test(f[0]) && f.slice(1).every((x) => x === "*")) return t("Every hour at :{min}", { min: two(Number(f[0])) });
+  if (f.length === 5 && /^\d+$/.test(f[0]) && Number(f[0]) <= 59 && f.slice(1).every((x) => x === "*")) return t("Every hour at :{min}", { min: two(Number(f[0])) });
   return t("Custom: {cron}", { cron: c });
 }
 

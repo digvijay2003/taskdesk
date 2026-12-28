@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What N background tabs cost in a Chrome started like the server browser's (server/browser.ts args(): a real window
 // on Xvfb with background throttling off), against the same Chrome with throttling on, and with the tabs frozen over
-// CDP (Page.setWebLifecycleState), and with Taskdesk's own freezer (mode freezer: server/cdpmux.ts + server/tabfreeze.ts
+// CDP (Page.setWebLifecycleState), and with Dreamshift's own freezer (mode freezer: server/cdpmux.ts + server/tabfreeze.ts
 // over Chrome's debugging pipe, as the service runs it). Pages: a heavy local page (timers, animation, rAF), a light local page, and a few
 // public sites. Prints Chrome's CPU (% of one core, all its processes) and RSS/PSS per mode.
 // Usage: node scripts/load/chrome-tabs.mjs [tabs=40] [seconds=30] [real=1]   (MODES=taskdesk,throttled,frozen,freezer)

@@ -1,4 +1,4 @@
-// shadcn's Input on Taskdesk's tokens: a 32 px field with a soft ring on focus. `bare` for the borderless fields
+// shadcn's Input on Dreamshift's tokens: a 32 px field with a soft ring on focus. `bare` for the borderless fields
 // (search boxes, the palette, inline titles) that keep only the text.
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.ts";

@@ -1,18 +1,19 @@
 // Approval cards: a passkey OK on a page of another site (a production guard, a release gate).
 //
-// The passkey is bound to that page's origin, so Taskdesk cannot do the WebAuthn step itself. The card has one button
+// The passkey is bound to that page's origin, so Dreamshift cannot do the WebAuthn step itself. The card has one button
 // that opens the page on the device the person uses: a popup window on the web, a small Chrome app window from the
 // Mac app (Electron has no iCloud Keychain passkeys), a Safari sheet in the iPhone app (SFSafariViewController). The
-// card closes by itself: Taskdesk asks the agent's `check` address every few seconds while the card is open, and once
+// card closes by itself: Dreamshift asks the agent's `check` address every few seconds while the card is open, and once
 // it answers 2xx the card is answered and the agent goes on. Without `check` the person taps "Approved", or the agent
 // watches the state itself and closes the card (close_question).
 //
 // The site's request has a life of its own (a production guard's shell request lasts an hour): a card tapped later
 // would open a page with nothing to approve. So a card knows when its request ends (`expires`, from the agent) and a
-// `check` that answers 410 Gone says it ended too; Taskdesk then marks the card expired (`expired`), the clients say
+// `check` that answers 410 Gone says it ended too; Dreamshift then marks the card expired (`expired`), the clients say
 // so instead of offering a dead page, and the card's "New request" option asks the agent for a fresh one. That option
 // is on every approval card, also without `expires` or `check`: the person sees a page with nothing to approve and
 // taps it.
+import { createRequire } from 'node:module';
 import type { ChatEvent } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -23,17 +24,17 @@ export type Approval = {
   label?: string;
   /** An https address that answers 2xx once the approval is given (e.g. the guard's proof of this request). */
   check?: string;
-  /** When Taskdesk saw `check` answer 2xx. */
+  /** When Dreamshift saw `check` answer 2xx. */
   done?: number;
   /** When the site's request ends (ms): from then on the page has nothing to approve. */
   expires?: number;
-  /** When Taskdesk saw the request end (`expires` passed, or `check` answered 410 Gone). */
+  /** When Dreamshift saw the request end (`expires` passed, or `check` answered 410 Gone). */
   expired?: number;
 };
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 
-/** Taskdesk asks `check` every POLL_MS this long after the card came up, then every SLOW_MS while the card is open. */
+/** Dreamshift asks `check` every POLL_MS this long after the card came up, then every SLOW_MS while the card is open. */
 export const WATCH_MS = 3 * 3_600_000;
 export const POLL_MS = 5_000;
 export const SLOW_MS = 60_000;
@@ -42,14 +43,8 @@ export const RENEW_LABEL = 'New request';
 /** The longest `expires` an agent may give (a week): anything later is a mistake, not a request. */
 const MAX_LIFE_MS = 7 * 86_400_000;
 
-/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6). */
-function isLocalHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/\.$/, '');
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  if (h === "0.0.0.0" || /^127(\.\d{1,3}){3}$/.test(h)) return true;
-  const ip6 = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
-  return ip6 === '::1' || ip6 === '::' || ip6 === '::ffff:0:0' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip6);
-}
+/** Whether a URL hostname names this machine: the desktop app's rule (electron/approval.cjs), one copy for both. */
+const { isLocalHost } = createRequire(import.meta.url)('../electron/approval.cjs') as { isLocalHost: (hostname: string) => boolean };
 
 /** An https URL that is not this machine; null otherwise. */
 export function httpsUrl(raw: unknown): string | null {
@@ -104,9 +99,9 @@ export const renewOption = (who: string) => ({
   reply: `${who} opened the approval page, but the request is gone (it expired or the page shows nothing to approve). Make a new request on the site, then put the card up again with the new link (and its check and expires).`,
 });
 
-/** What the agent reads when Taskdesk saw the approval. */
+/** What the agent reads when Dreamshift saw the approval. */
 export const approvedNote = (ask: Pick<AskEv, 'question'> & { approval?: Approval }, who: string) =>
-  `[Taskdesk] ${who} approved "${ask.approval?.label ?? ask.question}" with the passkey: ${ask.approval?.check} answered OK. The card is closed. Continue.`;
+  `[Dreamshift] ${who} approved "${ask.approval?.label ?? ask.question}" with the passkey: ${ask.approval?.check} answered OK. The card is closed. Continue.`;
 
 type Open = AskEv & { approval: Approval };
 
@@ -122,7 +117,7 @@ function waiting(events: ChatEvent[]): Open[] {
 /** When each card's `check` was last asked: after WATCH_MS only every SLOW_MS. */
 const lastAsked = new Map<string, number>();
 
-/** The open approval cards whose `check` Taskdesk asks now: every round for WATCH_MS, then every SLOW_MS while open. */
+/** The open approval cards whose `check` Dreamshift asks now: every round for WATCH_MS, then every SLOW_MS while open. */
 export function watched(events: ChatEvent[], now = Date.now(), last: Map<string, number> = lastAsked): (AskEv & { approval: Approval & { check: string } })[] {
   return waiting(events).filter((e): e is AskEv & { approval: Approval & { check: string } } => {
     if (!e.approval.check) return false;
@@ -191,11 +186,13 @@ export async function checkApprovals(d: ApprovalDeps, now = Date.now(), last: Ma
         checkOnce(ask.approval.check, d.fetcher)
           .then((answer) => {
             if (answer === 'no') return;
-            // The person or the agent may have answered it while the request ran.
-            const cur = d.events(t.id).find((e) => e.id === ask.id);
-            if (!cur || cur.kind !== 'ask' || cur.answered || cur.closed) return;
-            if (answer === 'yes') d.approved(t.id, ask);
-            else d.expired(t.id, ask);
+            // The person or the agent may have answered it, rewound it or started deciding it while the request ran.
+            if (!waiting(d.events(t.id)).some((e) => e.id === ask.id)) return;
+            if (answer === 'yes') {
+              const task = d.tasks().find((task) => task.id === t.id);
+              if (!task || task.status === 'archived') return;
+              d.approved(t.id, ask);
+            } else d.expired(t.id, ask);
           })
           .finally(() => inFlight.delete(ask.id)),
       );

@@ -1,4 +1,5 @@
-// The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
+// The server browser (server mode), the Chrome extension bridge, and the Dreamshift Chrome profile on the Mac.
+import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { json, meshName, readBody, requestHost, route } from './router.ts';
 import { linkedServer, meshHeaders } from '../linkedserver.ts';
@@ -12,7 +13,7 @@ import { serverUpdate } from '../serverupdate.ts';
 import { can, isAdmin } from '../authz.ts';
 import { homeIpStatus, markHomeIpReady, parseUpstream, removeUpstream, saveUpstream, setAlways, testUpstream } from '../homeip.ts';
 import { userName } from '../settings.ts';
-import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus, openChromeStoreOnMac, pairedComputers } from '../macchannel.ts';
+import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus, macStatusOf, openChromeStoreOnMac, pairedComputers } from '../macchannel.ts';
 import { viaPhoneListener } from './webhooks.ts';
 import { framable } from '../framecheck.ts';
 
@@ -34,6 +35,8 @@ export function register(router: Router) {
       if (method === 'POST' && parts[2] === 'routes' && parts.length === 3) {
         const body = await readBody(req);
         const exit = typeof body.exit === 'string' && body.exit && body.exit !== 'default' ? body.exit.toLowerCase() : null;
+        // The table is the whole server's: anyone (and their agent) may move a site to careful, every other move is an admin's own.
+        if (exit !== 'careful' && (!isAdmin(ctx) || byAgent(ctx))) return json(res, 403, { error: 'Only an admin of this server moves a site to another exit or back, by their own hand in Settings › Agent browser. A site with a bot check may go to careful.' });
         try {
           return json(res, 200, await setBrowserRoute(ctx, String(body.site ?? ''), exit));
         } catch (e) {
@@ -71,8 +74,8 @@ export function register(router: Router) {
                 await applyBrowserNetwork();
               }
               void send(w.task, w.kind === 'risky-login'
-                ? `[Taskdesk: a residential IP is set up now, so ${w.host} goes through a residential internet address and agents act at a person's pace there. Call login_fill again now.]`
-                : `[Taskdesk: a residential IP is set up now: ${w.host} and similar sites go through a residential internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
+                ? `[Dreamshift: a residential IP is set up now, so ${w.host} goes through a residential internet address and agents act at a person's pace there. Call login_fill again now.]`
+                : `[Dreamshift: a residential IP is set up now: ${w.host} and similar sites go through a residential internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
             }
             return json(res, 200, { ...homeIpStatus(true), ip, added: added.length });
           }
@@ -121,7 +124,7 @@ export function register(router: Router) {
     // Built-in Chrome extension bridge (server mode): status, one-click install to the paired computer, remote reload,
     // token rotation, and preconfigured ZIP download for manual setup.
     if (parts[1] === 'chromebridge' && isServer()) {
-      const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+      const agent = byAgent(ctx);
       // A request without a Host (an agent's in-process call) still gets the server's public name, not wss:///.
       const host = requestHost(req) || publicHosts()[0] || '';
       // From the phone app (Connect, Developer install, Update & reload there): the address the computer's Chrome
@@ -144,7 +147,7 @@ export function register(router: Router) {
         const s = store();
         // The default paired computer, where the phone app's Open on my computer opens the Web Store page (null: none).
         const pc = pairedComputers(ctx.person).find((c) => c.primary) ?? null;
-        const computer = pc ? { name: pc.name, platform: pc.platform, online: pc.online } : null;
+        const computer = pc ? { name: pc.label, platform: pc.platform, online: pc.online } : null;
         return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, computer, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl(s.channel), storeVersion: storeVersion(s.id), storeChannel: s.channel });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
@@ -194,13 +197,16 @@ export function register(router: Router) {
         const s = store();
         if (!s.id) return json(res, 409, { error: 'This server names no Chrome Web Store item for the extension. Use Developer install on your computer.' });
         const body = await readBody(req);
-        const r = await openChromeStoreOnMac(ctx.person, s.id, typeof body.mac === 'string' && body.mac ? body.mac : undefined);
+        const macId = typeof body.mac === 'string' && body.mac ? body.mac : undefined;
+        const r = await openChromeStoreOnMac(ctx.person, s.id, macId);
         if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'Could not open the Chrome Web Store on your computer.' });
         let meta: { openedChrome?: boolean; hasChrome?: boolean } = {};
         try {
           meta = JSON.parse(r.output) as typeof meta;
         } catch {}
-        return json(res, 200, { ok: true, computer: r.mac ?? null, openedChrome: !!meta.openedChrome, hasChrome: !!meta.hasChrome });
+        const st = macStatusOf(ctx.person, macId);
+        const computer = ('label' in st ? st.label : null) ?? r.mac ?? null;
+        return json(res, 200, { ok: true, computer, openedChrome: !!meta.openedChrome, hasChrome: !!meta.hasChrome });
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Agent browser › Your Chrome.' });
@@ -243,18 +249,18 @@ export function register(router: Router) {
         return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }
     }
-    // The same Taskdesk Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
+    // The same Dreamshift Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
     // computer channel (macchannel.ts macBrowserOnMac, macagent.ts macBrowserOp). The person only, never an agent.
     // Changing the server or SSH address stays on the computer itself.
     if (parts[1] === 'macbrowser' && isServer()) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can use the Dreamshift Chrome, in Settings › Agent browser.' });
       const call = async (op: MacBrowserOp, args: { site?: string; on?: boolean } = {}) => {
         const r = await macBrowserOnMac(ctx.person, op, args);
         if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'The computer could not do it.' });
         try {
           return json(res, 200, JSON.parse(r.output));
         } catch {
-          return json(res, 502, { error: 'The computer answered something else. Update Taskdesk on your computer.' });
+          return json(res, 502, { error: 'The computer answered something else. Update Dreamshift on your computer.' });
         }
       };
       if (method === 'GET' && parts.length === 2) return call('status');
@@ -266,13 +272,13 @@ export function register(router: Router) {
         if (parts[2] === 'send') return call('send', { site: String(body.site ?? '') });
         return call('share', { on: body.on === true });
       }
-      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Taskdesk on your computer: Settings › Agent browser.' });
+      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Dreamshift on your computer: Settings › Agent browser.' });
     }
-    // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
+    // The Dreamshift Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
     // The person only, never an agent, as on a server above: it holds the person's sign-ins, and an agent that set
     // the server and pressed Send would carry a site's login cookies to an address it chose (macbrowseragent.test.ts).
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can use the Dreamshift Chrome, in Settings › Agent browser.' });
       // appServer: the desktop app shows a server, so the address may stay empty (sendTarget).
       const mbStatus = async () => ({ ...(await macBrowserStatus()), appServer: !!linkedServer() });
       try {
@@ -297,7 +303,7 @@ export function register(router: Router) {
         if (method === 'GET' && parts[2] === 'preview') return json(res, 200, await previewLogin(url.searchParams.get('site') ?? ''));
         if (method === 'POST' && parts[2] === 'send') {
           const body = await readBody(req);
-          // The server set here, else the one the desktop app shows (its Taskdesk network proxy with its secret too).
+          // The server set here, else the one the desktop app shows (its Dreamshift network proxy with its secret too).
           const target = sendTarget(macBrowserConf(), linkedServer(), meshHeaders);
           return json(res, 200, await sendToServer(String(body.site ?? ''), typeof body.profile === 'string' && body.profile ? body.profile : 'default', fetch, target));
         }

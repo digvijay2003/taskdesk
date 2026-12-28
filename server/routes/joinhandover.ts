@@ -14,10 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
-import { isServer } from '../mode.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
+import { cloudAccountUrl, isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
-import { actingPerson, ctxPerson } from '../authz.ts';
+import { actingPerson, ctxPerson, isAdmin } from '../authz.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask } from '../store.ts';
 import { activity } from '../activity.ts';
 import { adoptSettings, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
@@ -36,7 +36,7 @@ import { startMovedSignIns } from '../movedsignin.ts';
 
 /** The person's own app, never an agent; on a shared server a person of it. */
 function whoOf(ctx: Ctx): { person: string | null } | { status: number; error: string } {
-  if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, error: 'The move from your computer is the desktop app\'s own step at the join; an agent cannot do it.' };
+  if (byAgent(ctx)) return { status: 403, error: 'The move from your computer is the desktop app\'s own step at the join; an agent cannot do it.' };
   if (!isMultiplayer()) return { person: null };
   const p = actingPerson(ctx);
   return p ? { person: p.id } : { status: 403, error: 'You are not a person of this server.' };
@@ -167,8 +167,9 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
   const failed: string[] = [];
   // A server whose own tour is done already (the person set it up there before): its name and tour stay.
   const fresh = getSettings(person).onboardedAt === null;
+  const firstCloudTour = fresh && !!cloudAccountUrl();
   // A join from the desktop app's first screen, before its tour ran: the server's own tour runs (name, use, model).
-  const toured = tourDoneThere(b);
+  const toured = !firstCloudTour && tourDoneThere(b);
   if (b.name && fresh && setOwnName(b.name, person)) {
     moved.push(`your name (${b.name})`);
     broadcast({ type: 'me', ...(person ? { person } : {}) });
@@ -179,11 +180,12 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     adoptSettings({ ...b.settings, ...features }, person);
     moved.push('your settings');
   }
-  const tour = mergedTour(loadTour(person), b.tour);
-  // The computer's answer to "How will you use Taskdesk?" is the Developer switch here too (when none is set yet).
-  const dev = tourDeveloper(tour);
+  const serverTour = loadTour(person);
+  const movedTour = mergedTour(serverTour, b.tour);
+  // The computer's answer to "How will you use Dreamshift?" is the Developer switch here too (when none is set yet).
+  const dev = tourDeveloper(movedTour);
   if (dev !== undefined && typeof getSettings(person).features.developer !== 'boolean') saveSettings({ features: { ...getSettings(person).features, developer: dev } }, person);
-  if (fresh && toured) saveSettings({ onboardedAt: Date.now() }, person);
+  if (fresh && toured) saveSettings({ onboardedAt: Date.now(), brandRevealed: true }, person);
   saveStored(person, mergedItems(loadStored(person), b.items));
   moved.push(toured ? 'the welcome tour and the setup checklist' : 'the setup checklist');
   const input = kitImport(b);
@@ -226,14 +228,14 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     const githubReady = !!(await githubLoginSettled(p, 2000));
     const sec = isServer() ? serverSecurity() : { installed: false };
     const events = b.task.events;
-    // The sign-ins the server still needs: Taskdesk starts them itself and puts one card into the session.
+    // The sign-ins the server still needs: Dreamshift starts them itself and puts one card into the session.
     const email = b.logins.claude && b.logins.claude !== 'signed in' ? b.logins.claude : null;
     const claudeEmail = !claudeReady && isMultiplayer() && email ? email : null;
     const github = !githubReady && !!p && (!!b.logins.github || !loadStored(person).declined?.github);
     const card = !!(claudeEmail || github);
     const t = await startMovedSetup(ctx, {
       title: b.task.title,
-      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: sec.installed && !securityDone(sec), signInCard: card }),
+      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: isAdmin(ctx) && sec.installed && !securityDone(sec), signInCard: card }),
       copy: (id) => {
         for (const ev of events) {
           if (ev.kind === 'user') addEvent(id, { kind: 'user', text: ev.text, by: 'person', mode: 'continue', ...(person ? { person } : {}) });
@@ -249,7 +251,9 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     // In the background: the move answers at once; the card follows within seconds.
     if (card) void startMovedSignIns(ctx, { taskId: t.id, from: b.from, claudeEmail, github }).catch(() => undefined);
   }
-  saveTour(person, { ...tour, ...(task ? { task } : {}) });
+  // The hosted server has its own welcome and sign-ins. Keep the transferred preferences and setup chat, but
+  // let the new server's tour run with its own progress instead of counting the computer's tour as finished here.
+  saveTour(person, { ...(firstCloudTour ? serverTour : movedTour), ...(task ? { task } : {}) });
   const result: MoveResult = { task, moved, signIn, failed };
   const f = resultFile(person);
   fs.mkdirSync(path.dirname(f), { recursive: true });

@@ -1,0 +1,90 @@
+/* The connector catalog on the Connectors page (web/ConnectorCatalog.tsx; docs/connectors-catalog.md): the
+   search, one filter row (category chips, then Source and Sign-in menus), the
+   result rows (icon, name, its about; stars; Connect or "Connected"), and the detail sheet with its connect form.
+   Calm like the Settings lists: one idea per row, quiet secondary text, tokens only. */
+.cc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.cc-head { display: flex; align-items: center; gap: 8px; }
+.cc-head .mgroup-head { flex: 1; }
+.cc-paste { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-paste > input { flex: 1; min-width: 220px; }
+.cc-paste .cc-note { flex-basis: 100%; padding-left: 0; }
+
+/* An entry's icon (the letter tile is in connector-logo.css). */
+.cc-logo { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; color: #fff; font-size: var(--fs-sm); font-weight: 650; } /* design-lint: allow white letter on the grey tile, both themes */
+.cc-logo.img { background: #fff; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); } /* design-lint: allow icons sit on white so dark marks stay visible in the dark theme */
+.cc-logo.img img { width: 18px; height: 18px; object-fit: contain; }
+.cc-logo.big { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+.cc-logo.big.img img { width: 22px; height: 22px; }
+
+/* The search. */
+.cc-search { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); color: var(--ink-faint); }
+.cc-search input { border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); flex: 1; min-width: 0; outline: none; }
+
+/* One filter row: category chips with counts, then the Source and Sign-in menus at its end. It wraps when the page is
+   wide and scrolls sideways when it is narrow. */
+.cc-filters { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cc-fcats { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 1px; }
+/* Wide: one wrapping row, Source and Sign-in at its end. */
+.cc-filters.wide { flex-wrap: wrap; align-items: center; gap: 6px; padding: 1px; }
+.cc-filters.wide .cc-fcats { display: contents; }
+.cc-filters.wide .cc-fmenus { margin-left: auto; }
+/* Narrow: the categories scroll sideways (faded at the edge so it shows), Source and Sign-in stay in sight. */
+.cc-filters.narrow .cc-fcats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); } /* design-lint: allow a mask's alpha, not a colour */
+.cc-filters .cc-fchip, .cc-filters .cc-fmenu { flex: none; gap: 6px; }
+.cc-filters .cc-fchip svg { width: 16px; height: 16px; }
+.cc-filters .cc-fmenu svg { width: 12px; height: 12px; color: var(--ink-faint); }
+.cc-fmenus { display: flex; gap: 6px; flex: none; padding: 1px 0; }
+.cc-filters-sk { height: 26px; width: 100%; border-radius: var(--radius-full); }
+.cc-fmenu-list { min-width: 240px; }
+.cc-fmenu-list .cc-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cc-loading { font-size: var(--fs-xs); color: var(--ink-faint); padding: 0 12px; }
+
+/* Result groups: Popular (Results with a search), then Official MCP Registry; the same quiet header. */
+.cc-group { font-size: var(--fs-xs); color: var(--ink-faint); padding: 8px 12px 2px; }
+.cc-more { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+
+/* A result row: icon, name, its about under it; at most one quiet meta (stars), then Connect or "Connected". The
+   whole left part opens the detail sheet. */
+.cc-row .mrow-main { flex-wrap: nowrap; gap: 12px; }
+.cc-row .cc-open { flex: 1; min-width: 0; height: auto; justify-content: flex-start; gap: 12px; padding: 2px 4px; margin: -2px -4px; text-align: left; font-weight: 400; white-space: normal; }
+/* Beats `.mgroup .btn.ghost:not(.danger):not(.icon)` (a framed ghost button in settings groups): this one is the row itself. */
+.cc-list .mgroup .cc-row .btn.ghost.cc-open { box-shadow: none; background: none; }
+.cc-list .mgroup .cc-row .btn.ghost.cc-open:focus-visible { box-shadow: 0 0 0 1px var(--ink-faint), 0 0 0 4px color-mix(in srgb, var(--ink-faint) 25%, transparent); }
+.cc-row .cc-open:hover .cc-text b { text-decoration: underline; text-underline-offset: 2px; }
+.cc-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.cc-text b { font-size: var(--fs-sm); font-weight: 550; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-text .cc-sub { font-size: var(--fs-xs); color: var(--ink-muted); white-space: normal; overflow-wrap: anywhere; }
+.cc-stars { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex: none; min-width: 56px; font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-stars svg { width: 12px; height: 12px; }
+.cc-row .cc-connect, .cc-row .cc-on { flex: none; }
+.cc-row .cc-on { display: inline-flex; justify-content: center; }
+
+/* How a Connect went, under its row. */
+.cc-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0 4px 40px; font-size: var(--fs-xs); }
+.cc-note > span { flex: 1; min-width: 0; }
+.cc-note.ok { color: var(--add); }
+.cc-note.bad { color: var(--danger); }
+.cc-note .cc-cmd, .cc-copyrow .cc-cmd { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--code-bg); color: var(--code-ink); padding: 2px 6px; border-radius: var(--radius-xs); overflow-wrap: anywhere; }
+
+/* The detail sheet and its connect form. */
+.cc-sheet { width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 10px; }
+.cc-sheet-head { display: flex; align-items: center; gap: 12px; }
+.cc-sheet-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-sheet-title .cc-sub { font-size: var(--fs-xs); color: var(--ink-muted); }
+.cc-sheet-title h2 { margin: 0; }
+.cc-about { margin: 0; color: var(--ink-muted); font-size: var(--fs-sm); }
+.cc-sheet .cc-source-note { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.cc-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--fs-sm); }
+.cc-kv dt { color: var(--ink-faint); }
+.cc-kv dd { margin: 0; overflow-wrap: anywhere; }
+.cc-form { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cc-field { display: flex; flex-direction: column; gap: 4px; }
+.cc-field .seg { margin: 0; }
+.cc-field .cc-flabel { font-size: var(--fs-sm); font-weight: 500; }
+.cc-field.bad input { box-shadow: 0 0 0 1px var(--danger); }
+.cc-help { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.cc-keylink { display: inline-flex; align-items: center; gap: 3px; color: var(--info); }
+.cc-keylink svg { width: 12px; height: 12px; }
+.cc-copyrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cc-error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

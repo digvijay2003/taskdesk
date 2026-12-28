@@ -4,4 +4,4 @@
 .pw-check { display: inline-flex; align-items: center; gap: 6px; }
 .mpicker > .pick { position: static; width: 100%; }
 /* The picked section is marked by its background (↑ ↓ move the pick and the focus together): no ring on it too. */
-.settings-item.sel:focus-visible { box-shadow: none; }
+.settings-item.sel:focus-visible { box-shadow: var(--shadow-sel); }

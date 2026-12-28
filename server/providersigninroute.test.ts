@@ -1,7 +1,8 @@
 // The phone apps follow a provider's sign-in (routes/accounts.ts, providersignin.ts): only a sign-in POST …/login started
 // answers, only to whoever started it, never to an agent; a code for any other id types nothing anywhere and starts
 // no new sign-in.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+import { until } from './testuntil.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -94,4 +95,48 @@ test('clearDuplicateAccountLogin only removes an Antigravity token when its emai
   assert.equal(fs.existsSync(tokFile), true);
   assert.equal(await clearDuplicateAccountLogin(agy, null, 'DUP@example.org'), true);
   assert.equal(fs.existsSync(tokFile), false);
+});
+
+test('clearDuplicateAccountLogin logs out a duplicate local Codex account', { skip: process.platform === 'win32' || process.env.TASKDESK_MODE === 'server' }, async () => {
+  const { addProvider, clearDuplicateAccountLogin, codexBin, resetCodexBin } = await import('./providers.ts');
+  const bin = path.join(dir, '.local', 'bin', 'codex');
+  const loggedOut = path.join(dir, 'codex-logged-out');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, `#!${process.execPath}
+if (process.argv[2] === 'logout') require('node:fs').writeFileSync(${JSON.stringify(loggedOut)}, process.env.CODEX_HOME ?? '');
+else require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => {
+  const { id } = JSON.parse(l);
+  if (id === 1) console.log(JSON.stringify({ id: 1, result: {} }));
+  if (id === 2) console.log(JSON.stringify({ id: 2, result: { account: { email: 'dup@example.org' } } }));
+});
+`, { mode: 0o755 });
+  addProvider({ kind: 'codex' });
+  const p = addProvider({ kind: 'codex' });
+  assert.equal(p.id, 'codex-2');
+  const exists = mock.method(fs, 'existsSync', (f: fs.PathLike) => String(f) === bin);
+  try { resetCodexBin(); assert.equal(codexBin(), bin); } finally { exists.mock.restore(); }
+  try {
+    assert.equal(await clearDuplicateAccountLogin(p, null, 'other@example.org'), false);
+    assert.equal(fs.existsSync(loggedOut), false);
+    assert.equal(await clearDuplicateAccountLogin(p, null, 'DUP@example.org'), true);
+    assert.match(fs.readFileSync(loggedOut, 'utf8'), /\.codex-accounts[\\/]codex-2$/);
+  } finally {
+    resetCodexBin();
+  }
+});
+
+// A single computer only: on a server, keys go into the server's env file (the route answers 501).
+test('a key typed in for an AI provider is a sign-in in the sign-in log, without the key', { skip: process.env.TASKDESK_MODE === 'server' && 'single computer only' }, async () => {
+  const { readAuthEvents } = await import('./authevents.ts');
+  const before = Date.now() - 1;
+  const added = await callApi(LOCAL_CTX, 'POST', '/api/providers', { kind: 'codex', email: 'keyed@example.org' });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const id = (added.body as { id: string }).id;
+  const set = await callApi(LOCAL_CTX, 'POST', `/api/providers/${id}/key`, { value: 'sk-test-not-a-real-key' });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const rows = () => readAuthEvents(before, Date.now() + 1, null).filter((r) => r.kind === 'signed_in');
+  // Written once the status check after the sign-in is back (a duplicate account's sign-in is undone, not logged).
+  await until('the signed_in row', () => rows().length > 0, 10_000);
+  assert.deepEqual(rows().map((r) => [r.provider, r.account, r.detail?.how]), [['codex', id, 'key']]);
+  assert.ok(!JSON.stringify(rows()).includes('sk-test'), 'never the key');
 });

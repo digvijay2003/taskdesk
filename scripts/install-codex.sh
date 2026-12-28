@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Codex CLI for the OpenAI Codex engine on a shared server: the binary that Taskdesk's own lockfile pins
+# The Codex CLI for the OpenAI Codex engine on a shared server: the binary that Dreamshift's own lockfile pins
 # (@openai/codex, a dependency of @openai/codex-sdk; pnpm's minimumReleaseAge applies, CLAUDE.md "Supply chain"),
 # copied root-owned to /usr/local/bin/codex, so every person runs the same version as themselves through the run-as
 # wrapper (deploy/taskdesk-as, mode codex) and Codex's own updater cannot replace it. Each person's ChatGPT sign-in

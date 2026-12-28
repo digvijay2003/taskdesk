@@ -6,10 +6,13 @@
 // MIN_DAYS (3) days.
 //
 // Checked, as commands (not as text inside grep or echo):
-//   npx -y|--yes PKG, npx PKG@latest            → PKG@x.y.z (a tool already in node_modules runs as before)
+//   npx -y|--yes PKG, npx PKG@latest, npx PKG not installed → PKG@x.y.z (a tool already in node_modules runs as before;
+//   without a terminal npx assumes --yes)
+//   npx -p|--package PKG …                      → each PKG@x.y.z
 //   npm i -g / npm install --global / pnpm add -g / yarn global add / bun add -g   → name@x.y.z
 //   npm i PKG / yarn add PKG / bun add PKG (adds to a project without a release-age guard) → name@x.y.z
 //   uvx PKG, uv tool install PKG, pipx install|run PKG, pip install PKG / uv pip install PKG → PKG@x.y.z or PKG==x.y.z
+//   (uvx/uv tool: --from PKG and every --with PKG too)
 //   curl|wget … | sh|bash|zsh|python                                                   → download, read, then run
 // Not checked: installs from a lockfile (pnpm/npm ci, `pnpm install`, `pip install -r`), `pnpm add` (pnpm's own
 // minimumReleaseAge guards it), local paths and git URLs, apt (the distribution's signed archive).
@@ -23,11 +26,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BEFORE } from './merge-needs-green.mjs'
 
 export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 
 // Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo(?:\s+-\S+)*|command|exec|nohup|env|\w+=\S*|timeout\s+\S+)\s+)*`
+const AT = String.raw`(?<=(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*${BEFORE})`
 
 /** The words after a matched command up to the next shell separator (the & of a redirection, 2>&1 or &>, is none). */
 function argsAfter(cmd, index) {
@@ -66,6 +70,42 @@ const pySplit = p => {
   return m ? { name: m[1], version: m[2] } : { name: p.replace(/[<>=!~@\[].*$/, ''), version: null }
 }
 
+/** The folder npm treats as the project for `dir` (npm's local prefix): the nearest one with a package.json or a
+ * node_modules folder, else `dir` itself. */
+function npmPrefix(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, 'package.json')) || fs.existsSync(path.join(d, 'node_modules'))) return d
+    if (path.dirname(d) === d) return dir
+  }
+}
+/** Whether npx runs `name` from what is installed instead of fetching it: a bin or a package of that name in the
+ * project's node_modules or in npm's global folder (next to node, or the configured prefix). */
+export function npxInstalled(name, cwd = process.cwd(), env = process.env) {
+  const prefixes = [path.dirname(path.dirname(process.execPath)), env.npm_config_prefix, env.NPM_CONFIG_PREFIX].filter(Boolean)
+  const places = [path.join(npmPrefix(path.resolve(cwd)), 'node_modules')]
+  for (const p of prefixes) places.push(path.join(p, 'lib', 'node_modules'), path.join(p, 'node_modules'))
+  return places.some(nm => fs.existsSync(path.join(nm, '.bin', name)) || fs.existsSync(path.join(nm, name, 'package.json'))) ||
+    prefixes.some(p => !name.includes('/') && fs.existsSync(path.join(p, 'bin', name)))
+}
+
+/** The values of an option, as `--opt value` or `--opt=value` (names: its spellings), each split at commas if `commas`. */
+function optionValues(words, names, commas = false) {
+  const out = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i].replace(/^['"]|['"]$/g, '')
+    let v = null
+    if (names.includes(w)) v = words[++i]
+    else {
+      const n = names.find(n => n.startsWith('--') && w.startsWith(`${n}=`))
+      if (n) v = w.slice(n.length + 1)
+    }
+    if (v == null) continue
+    v = v.replace(/^['"]|['"]$/g, '')
+    out.push(...(commas ? v.split(',') : [v]).map(x => x.trim()).filter(Boolean))
+  }
+  return out
+}
+
 /** What one tool call would install without a pin, plus the pinned ones whose age to check. */
 export function check(call) {
   if (call?.tool_name !== 'Bash') return { loose: [], pinned: [] }
@@ -84,15 +124,33 @@ export function check(call) {
       }
     }
   }
-  // npx: only when it may download (-y/--yes, or @latest/@range asked for).
+  // npx: when it may download. -y/--yes or a version asked for always; a bare `npx PKG` too unless PKG is already
+  // installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
   for (const m of cmd.matchAll(new RegExp(AT + String.raw`npx\s+`, 'g'))) {
     const words = argsAfter(cmd, m.index + m[0].length)
     const yes = words.some(w => w === '-y' || w === '--yes')
+    // -p/--package PKG: npx fetches each named package; the first word after them is then the command, not a package.
+    // Only npx's own: after the command name, -p belongs to the tool (tsc -p tsconfig.json).
+    let cmdAt = 0
+    const bare = i => words[i].replace(/^['"]|['"]$/g, '')
+    while (cmdAt < words.length && bare(cmdAt).startsWith('-')) cmdAt += PKG_OPTS_WITH_VALUE.has(bare(cmdAt)) ? 2 : 1
+    const named = optionValues(words.slice(0, cmdAt), ['-p', '--package'])
+    if (named.length) {
+      for (const p of named) {
+        if (local(p)) continue
+        const v = npmVersion(p)
+        if (exact(v)) pinned.push({ eco: 'npm', name: npmName(p), version: v })
+        else loose.push(`npx --package ${p}`)
+      }
+      continue
+    }
     const first = packages(words)[0]
+    // --no (before the package; after it the word is the tool's): npx refuses to fetch.
+    const no = words.slice(0, Math.max(0, words.findIndex(w => w.replace(/^['"]|['"]$/g, '') === first))).some(w => w === '--no' || w === '--no-install')
     if (!first || local(first)) continue
     const v = npmVersion(first)
     if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
-    else if (yes || v) loose.push(`npx ${first}`)
+    else if (yes || v || (!no && !npxInstalled(first, call?.cwd))) loose.push(`npx ${first}`)
   }
   npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
   npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
@@ -116,8 +174,9 @@ export function check(call) {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
       const words = argsAfter(cmd, m.index + m[0].length)
       if (words.includes('-r') || words.includes('--requirement') || words.includes('-e') || words.includes('--editable')) continue
-      const from = words.indexOf('--from')
-      const list = from >= 0 && words[from + 1] ? [words[from + 1]] : firstOnly ? packages(words).slice(0, 1) : packages(words)
+      // --from PKG names the package the command comes from; --with PKG (repeatable, comma lists) adds more.
+      const from = optionValues(words, ['--from'])
+      const list = [...(from.length ? from : firstOnly ? packages(words).slice(0, 1) : packages(words)), ...optionValues(words, ['--with'], true)]
       for (const p of list) {
         if (local(p) || p === '.') continue
         const s = pySplit(p.replace(/^['"]|['"]$/g, ''))
@@ -165,7 +224,7 @@ export async function tooYoung(pinned, now = Date.now(), lookup = publishedAt) {
   return young
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   let call = {}
   try {

@@ -1,11 +1,11 @@
-// Startup migrations of the data in DATA_DIR. Today one: turning a single-user Taskdesk into a multiplayer one
+// Startup migrations of the data in DATA_DIR. Today one: turning a single-user Dreamshift into a multiplayer one
 // (people.json exists). It backs up tasks.json and the events once, gives every task without an owner to the
 // first admin and copies settings.json to that admin's people/<id>/settings.json. Without people.json nothing
 // happens. Safe to run on every start: each step only does what is still missing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
-import { DATA_DIR, migrateTasks } from './store.ts';
+import { DATA_DIR, migrateTasks, type Task, type Undo } from './store.ts';
 import { setAside } from './setaside.ts';
 
 const STATE_FILE = () => path.join(DATA_DIR, 'migrations.json');
@@ -18,7 +18,7 @@ function readState(): State {
     return v as State;
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(STATE_FILE(), e);
+    setAside(STATE_FILE(), e);
     return {};
   }
 }
@@ -86,4 +86,25 @@ export async function runMigrations(): Promise<MigrationResult> {
   }
   if (result.owned || result.settings) console.error(`migrate: ${result.owned} tasks now belong to ${admin.id}${result.settings ? ', settings copied' : ''}`);
   return result;
+}
+
+type OldUndoFields = { endedJobs?: Undo['jobs'] | null; endedRemindThen?: Undo['remind'] | null; archivedSideReminder?: Undo['sideReminder'] };
+
+/** Tasks written before the Undo record: their three separate fields (`endedJobs`, `endedRemindThen`,
+ *  `archivedSideReminder`) move into `undo` once, written at once. Remove after 2027-06-30. */
+export function migrateUndoFields(): number {
+  return migrateTasks((task) => {
+    const t = task as Task & OldUndoFields;
+    if (!('endedJobs' in t) && !('endedRemindThen' in t) && !('archivedSideReminder' in t)) return false;
+    const undo: Undo = { ...t.undo };
+    if (t.endedJobs?.length) undo.jobs = t.endedJobs;
+    if (t.endedRemindThen) undo.remind = t.endedRemindThen;
+    if (t.archivedSideReminder) undo.sideReminder = t.archivedSideReminder;
+    delete t.endedJobs;
+    delete t.endedRemindThen;
+    delete t.archivedSideReminder;
+    if (Object.keys(undo).length) t.undo = undo;
+    else delete t.undo;
+    return true;
+  });
 }

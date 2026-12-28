@@ -3,7 +3,7 @@
 //   status [--item stable|beta]            the store's state of an item: live version, submitted version and its review
 //   send --items stable,beta --taskdesk-version <X.Y.Z[-beta.N]> [--sha <commit>] [--release <tag>] [--dry-run]
 //                                          builds each item's package (build-chrome-extension.mjs, store version from
-//                                          Taskdesk's), then does what release-lib chromeStoreSteps says: upload and
+//                                          Dreamshift's), then does what release-lib chromeStoreSteps says: upload and
 //                                          submit (live once approved). Tags the commit chrome-<item>-v<store version>
 //                                          (what the next promotion compares with) and puts the file on the release.
 //   attach --release <tag>                 only the file on the release (a promotion that sends no item a package):
@@ -23,14 +23,14 @@ const argv = process.argv.slice(2)
 const cmd = argv[0]
 const opt = (name) => { const i = argv.indexOf(`--${name}`); return i > 0 ? argv[i + 1] : undefined }
 const dryRun = argv.includes('--dry-run')
-const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 const summary = (text) => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`) }
 const say = (text) => { console.log(text); summary(text) }
 
 const API = 'https://chromewebstore.googleapis.com'
 /** The store id of an item (`stable` or `beta`) from server/chromestore.ts; '' when it has none. */
 export const itemIdOf = (item, text = readFileSync(join(root, 'server/chromestore.ts'), 'utf8')) =>
-  new RegExp(`${item === 'beta' ? 'CHROME_BETA_ID' : 'CHROME_STORE_ID'} = '([a-p]{32})'`).exec(text)?.[1] ?? ''
+  new RegExp(`${item === 'beta' ? 'CHROME_BETA_ID' : 'CHROME_STORE_ID'}(?:\\s*:\\s*string)?\\s*=\\s*'([a-p]{32})'`).exec(text)?.[1] ?? ''
 function itemPath(item) {
   const publisher = (process.env.CWS_PUBLISHER_ID || '').trim()
   const id = itemIdOf(item)
@@ -81,11 +81,11 @@ const gh = (args, input) => execFileSync('gh', args, { encoding: 'utf8', input, 
 
 const sha256Of = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
-/** Builds the package of an item for a Taskdesk version: { file, name, sha256 }. */
-function build(item, taskdeskVersion) {
+/** Builds the package of an item for a Dreamshift version: { file, name, sha256 }. */
+function build(item, dreamshiftVersion) {
   const out = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'chrome-'))
-  execFileSync(process.execPath, [join(root, 'scripts/build-chrome-extension.mjs'), '--out', out, '--taskdesk-version', taskdeskVersion, '--channel', item], { stdio: 'inherit' })
-  const name = `chrome-extension-${item === 'beta' ? 'beta-' : ''}${taskdeskVersion}.zip`
+  execFileSync(process.execPath, [join(root, 'scripts/build-chrome-extension.mjs'), '--out', out, '--taskdesk-version', dreamshiftVersion, '--channel', item], { stdio: 'inherit' })
+  const name = `chrome-extension-${item === 'beta' ? 'beta-' : ''}${dreamshiftVersion}.zip`
   return { file: join(out, name), name, sha256: sha256Of(join(out, name)) }
 }
 
@@ -100,9 +100,9 @@ async function attach() {
   say(`The file ${pkg.name} is on the release ${release}.`)
 }
 
-async function sendItem(item, taskdeskVersion, sha) {
-  const version = chromeStoreVersion(taskdeskVersion)
-  const { file, name, sha256 } = build(item, taskdeskVersion)
+async function sendItem(item, dreamshiftVersion, sha) {
+  const version = chromeStoreVersion(dreamshiftVersion)
+  const { file, name, sha256 } = build(item, dreamshiftVersion)
   const before = await fetchState(item)
   say(`${item} item before: ${stateText(before)}`)
   if (before.takenDown) throw new Error(`The ${item} item is taken down in the Chrome Web Store: nothing is sent.`)
@@ -143,11 +143,11 @@ async function sendItem(item, taskdeskVersion, sha) {
 
 async function send() {
   const items = (opt('items') ?? '').split(',').filter(Boolean)
-  const taskdeskVersion = versionOfRelease(opt('taskdesk-version') ?? '')
+  const dreamshiftVersion = versionOfRelease(opt('taskdesk-version') ?? '')
   const sha = opt('sha')
   if (!items.length || items.some((i) => i !== 'stable' && i !== 'beta')) throw new Error('--items stable,beta (one or both)')
-  chromeStoreVersion(taskdeskVersion)
-  for (const item of items) await sendItem(item, taskdeskVersion, sha)
+  chromeStoreVersion(dreamshiftVersion)
+  for (const item of items) await sendItem(item, dreamshiftVersion, sha)
   if (dryRun) { say('Dry run: nothing sent.'); return }
   if (opt('release')) await attach()
 }

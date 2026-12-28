@@ -1,5 +1,5 @@
-// Taskdesk key helper: watches the dictation key everywhere and pastes dictated text into the front app.
-// Started by the Taskdesk app; talks over stdin/stdout, one line per message.
+// Dreamshift key helper: watches the dictation key everywhere and pastes dictated text into the front app.
+// Started by the Dreamshift app; talks over stdin/stdout, one line per message.
 //   out: ready | noperm | down | up | other | esc | pasted | noaccess | focus text | focus none | focus unknown | learned <spec> | learn-timeout
 //   in:  paste | focus (is a text box focused in the front app?) | keys <spec,spec,…> | learn | ask (the Input Monitoring prompt, only when the person asks for it)
 // A spec names a key: "fn" (any keyboard that reports fn/🌐 to macOS), "key:<keycode>" (a modifier or F13–F20)
@@ -124,7 +124,7 @@ func startHID() {
 // Logitech HID++ 2.0 (Bolt / Unifying receivers and Bluetooth): the fn key of Logitech keyboards never leaves the
 // keyboard, but the 🎤 Dictation key (control 0x0103) can be "diverted": the keyboard then reports press and release
 // to the computer instead of acting itself. Logi Options+ often diverts it already; then we only listen. If nobody
-// diverted it, we divert it while Taskdesk runs and give it back on exit. Runs on its own thread (requests block).
+// diverted it, we divert it while Dreamshift runs and give it back on exit. Runs on its own thread (requests block).
 final class HIDPP {
   static let reprogControls: [UInt8] = [0x1B, 0x04]
   static let cid: UInt16 = 0x0103
@@ -339,7 +339,7 @@ for sig in [SIGTERM, SIGINT] {
   signalSources.append(s)
 }
 // Only Input Monitoring is looked at here. Accessibility is checked only when the person dictates (paste, focus):
-// AXIsProcessTrusted() alone adds Taskdesk to the Accessibility list, switched off, without a prompt (#1426).
+// AXIsProcessTrusted() alone adds Dreamshift to the Accessibility list, switched off, without a prompt (#1426).
 say("perm listen=\(CGPreflightListenEventAccess())")
 // Nothing here asks macOS for a permission by itself: the keyboard (HID) and the event tap open only once Input
 // Monitoring is on, so a fresh start shows no anonymous "receive keystrokes" prompt. The prompt comes only when the

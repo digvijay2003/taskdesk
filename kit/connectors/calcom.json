@@ -1,0 +1,58 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/calcom",
+  "title": "Cal.com",
+  "description": "Bookings and event types",
+  "version": "0.0.6",
+  "websiteUrl": "https://cal.com",
+  "repository": {
+    "url": "https://github.com/calcom/cal-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/calcom.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@calcom/cal-mcp",
+      "version": "0.0.6",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CAL_API_KEY",
+          "value": "{CAL_API_KEY}",
+          "isSecret": true,
+          "isRequired": true,
+          "variables": {
+            "CAL_API_KEY": {
+              "description": "cal.com → Settings → Developer → API Keys.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "key-guide",
+      "reason": "Cal.com's own package with an API key and the page to make one; the registry only has a relay",
+      "category": "work",
+      "serviceDomain": "cal.com",
+      "keys": {
+        "CAL_API_KEY": {
+          "label": "API key",
+          "url": "https://app.cal.com/settings/developer/api-keys"
+        }
+      }
+    }
+  }
+}

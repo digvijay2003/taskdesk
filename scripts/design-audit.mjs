@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // design-audit: the running app checked against the design system, page by page (docs/design-system.md).
 //
-// It starts a throwaway Taskdesk (its own data folder and port, never the service's sockets, with a few demo tasks
+// It starts a throwaway Dreamshift (its own data folder and port, never the service's sockets, with a few demo tasks
 // whose cards are open: DEMO_TASKS) on the built web UI
 // (`pnpm build` first), opens every page and state (STATES) in five views (desktop and phone width, light and dark, and a 760 px window) in headless Chrome
 // (scripts/headless.mjs) and reports per page and view:
@@ -278,8 +278,8 @@ export function seedDemoTasks(data, now = Date.now()) {
 
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 
-/** A throwaway Taskdesk on the built UI. Returns { url, stop }. */
-export async function startTaskdesk() {
+/** A throwaway Dreamshift on the built UI. Returns { url, stop }. */
+export async function startDreamshift() {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('No built UI: run pnpm build first.')
   const port = await freePort()
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-audit-'))
@@ -300,7 +300,7 @@ export async function startTaskdesk() {
   const call = (p, body) => fetch(url + p, { method: body ? 'POST' : 'GET', headers: { 'x-taskdesk': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
   for (let i = 0; ; i++) {
     try { if ((await call('/api/settings')).ok) break } catch {}
-    if (i > 80 || proc.exitCode !== null) throw new Error('Taskdesk did not start:\n' + log.slice(-2000))
+    if (i > 80 || proc.exitCode !== null) throw new Error('Dreamshift did not start:\n' + log.slice(-2000))
     await new Promise(r => setTimeout(r, 250))
   }
   // A person who finished the tour (demo name only), so pages open without the welcome screens.
@@ -320,7 +320,7 @@ export async function startTaskdesk() {
 export async function runAudit({ only = null, shots = null } = {}) {
   const axe = fs.readFileSync(path.join(ROOT, 'node_modules/axe-core/axe.min.js'), 'utf8')
   const names = tokenNames()
-  const td = await startTaskdesk()
+  const td = await startDreamshift()
   const { browser, close } = await launch()
   const findings = [], files = []
   try {

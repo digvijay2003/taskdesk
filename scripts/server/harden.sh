@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Base hardening for a Taskdesk server (optional; install-server.sh runs it with WITH_HARDEN=1). Run as root:
+# Base hardening for a Dreamshift server (optional; install-server.sh runs it with WITH_HARDEN=1). Run as root:
 #
 #   sudo ./scripts/server/harden.sh                 # packages, updates, journald, sysctl, swap, SSH keys only, firewall
-#   sudo ./scripts/server/harden.sh --lockdown      # close public SSH (once SSH over the Taskdesk network works)
+#   sudo ./scripts/server/harden.sh --lockdown      # close public SSH (once SSH over the Dreamshift network works)
 #   sudo ./scripts/server/harden.sh --undo-lockdown # open public SSH again
 #   sudo ./scripts/server/harden.sh --dry-run       # show what would change, change nothing
 #
 # Safe to run again. What it does:
 # - unattended-upgrades for security and normal updates (also the apt repos install-server.sh adds), never an automatic
 #   reboot: agents work overnight. scripts/server/auto-reboot.sh reboots in a quiet window instead.
-# - needrestart restarts other services by itself and asks nothing (install-server.sh keeps it away from Taskdesk).
+# - needrestart restarts other services by itself and asks nothing (install-server.sh keeps it away from Dreamshift).
 # - journald capped (JOURNAL_MAX, default 2G), no mDNS/LLMNR listeners, more inotify watches and open files (big repos,
 #   many worktrees, many watchers), a swapfile (SWAP_GB, default: half the RAM, at most 16; 0 = none).
 # - sshd: keys only, no passwords; root keeps its key login (PermitRootLogin prohibit-password) when root has an
 #   authorized key (cloud providers put yours there), else no root login. With no key at all SSH stays as it is,
 #   passwords included, with a warning.
-# - ufw: deny everything inbound except public SSH (22, fail2ban, until --lockdown) and, with the Taskdesk network set
+# - ufw: deny everything inbound except public SSH (22, fail2ban, until --lockdown) and, with the Dreamshift network set
 #   up (docs/mesh.md), 443/tcp and 3478/udp (Headscale and its relay), 41642/udp (the server's node) and the sign-in
 #   port mesh.sh chose (TASKDESK_SIGNIN_PORT, 8444/tcp). Docker bypasses ufw for published ports: limits.sh makes Docker
-#   publish on 127.0.0.1 by default. Rules someone made for a system Tailscale (tailscale0, 41641/udp; Taskdesk does not
+#   publish on 127.0.0.1 by default. Rules someone made for a system Tailscale (tailscale0, 41641/udp; Dreamshift does not
 #   use it any more, TAS-298) are never added nor deleted: they stay as they are.
 #
-# --lockdown checks first that SSH works over the Taskdesk network (mesh node up, TCP 22 served to 127.0.0.1:22, sshd
+# --lockdown checks first that SSH works over the Dreamshift network (mesh node up, TCP 22 served to 127.0.0.1:22, sshd
 # listening, and at least one authorized key), and refuses when this shell came in over a public address (FORCE=1
 # overrides). If you lock yourself out anyway: your provider's console or rescue system, then `ufw allow 22/tcp`.
 #
@@ -65,12 +65,60 @@ has_ssh_keys() {
   done </etc/passwd
   return 1
 }
-# The Taskdesk network is the only private way in (TAS-298): set up when bootstrap.sh wrote mesh into
+# The Dreamshift network is the only private way in (TAS-298): set up when bootstrap.sh wrote mesh into
 # /etc/taskdesk/network or mesh.sh put TASKDESK_MESH_CONTROL into the env file. A system tailscaled this machine runs
 # for anything else changes nothing here.
 mesh_up() { [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ] || grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; }
 mesh_way_in() { mesh_up; }
-locked_down() { [ -f "$LOCKED" ]; }
+locked_down() { [ -f "$LOCKED" ] || [ "${ALREADY_LOCKED:-0}" = 1 ]; }
+# Public 22/tcp was already closed before harden.sh ran (ufw active, incoming denied by default, no public 22 allow)
+# and a private SSH way in works (the Dreamshift network's SSH forward, or an existing private ufw allow rule covering 22):
+# keep 22/tcp closed on apply instead of reopening it to the internet.
+ssh_already_locked_down() {
+  have ufw && sshd_listening && has_ssh_keys || return 1
+  local pub_if="" state=""
+  have ip && pub_if="$(ip route show default 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit }}' || true)"
+  state="$(LC_ALL=C ufw status verbose 2>/dev/null | awk -v pub_if="$pub_if" '
+    /^Status:[ \t]*active([ \t]|$)/ { active = 1 }
+    /^Default:.*(deny|reject) \(incoming\)/ { deny_in = 1 }
+    {
+      line = $0
+      sub(/[ \t]+#.*$/, "", line)
+      if (match(line, /[ \t][ \t]+ALLOW( IN)?[ \t][ \t]+/)) {
+        to = substr(line, 1, RSTART - 1)
+        from = substr(line, RSTART + RLENGTH)
+        gsub(/[ \t]*\(v6\)/, "", to)
+        gsub(/[ \t]*\(v6\)/, "", from)
+        gsub(/^[ \t]+|[ \t]+$/, "", to)
+        gsub(/^[ \t]+|[ \t]+$/, "", from)
+        iface = 0
+        target = to
+        if (match(to, / on [^ \t]+$/)) {
+          ifname = substr(to, RSTART + 4)
+          iface = (ifname != "" && ifname != pub_if)
+          target = substr(to, 1, RSTART - 1)
+          gsub(/^[ \t]+|[ \t]+$/, "", target)
+        }
+        covers = 0
+        if (target == "Anywhere" || target == "Anywhere/tcp" || target == "OpenSSH" || target == "22" || target == "22/tcp") covers = 1
+        else if (target ~ /^[0-9]+:[0-9]+(\/tcp)?$/) {
+          split(target, p, /[:\/]/)
+          if (22 >= p[1] + 0 && 22 <= p[2] + 0) covers = 1
+        }
+        if (covers) {
+          if (!iface && from == "Anywhere") pub = 1
+          else priv = 1
+        }
+      }
+    }
+    END {
+      if (!active || !deny_in || pub) exit 1
+      print (priv ? "rule" : "closed")
+    }
+  ')" || return 1
+  [ "$state" = rule ] && return 0
+  mesh_way_in && [ -n "$(mesh_node_ip4 || true)" ] && mesh_ssh_served
+}
 
 # ---- ufw ------------------------------------------------------------------------------------------------------------
 firewall() {
@@ -81,14 +129,14 @@ firewall() {
   run ufw --force default deny routed >/dev/null
   open=""
   if mesh_up; then
-    run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null
-    run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null
-    run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null
-    open="443/tcp, 3478/udp and 41642/udp (the Taskdesk network)"
+    run ufw allow 443/tcp comment 'Dreamshift network (Headscale)' >/dev/null
+    run ufw allow 3478/udp comment 'Dreamshift network (STUN)' >/dev/null
+    run ufw allow 41642/udp comment 'Dreamshift network (direct connections)' >/dev/null
+    open="443/tcp, 3478/udp and 41642/udp (the Dreamshift network)"
     # The server's own sign-in address (mesh.sh step 5, server/signinreturn.ts), when it has one.
     signin="$(sed -n 's/^TASKDESK_SIGNIN_PORT=//p' /etc/taskdesk/env 2>/dev/null | tail -1 || true)"
     if printf '%s' "$signin" | grep -Eq '^[0-9]{4,5}$'; then
-      run ufw allow "$signin/tcp" comment 'Taskdesk sign-ins (connector sign-ins come back here)' >/dev/null
+      run ufw allow "$signin/tcp" comment 'Dreamshift sign-ins (connector sign-ins come back here)' >/dev/null
       open="$open, $signin/tcp (sign-ins)"
     fi
   fi
@@ -101,6 +149,7 @@ firewall() {
   fi
   run ufw logging low >/dev/null
   run ufw --force enable >/dev/null
+  ufw_clear_shadow_reject
   locked_down || open="22/tcp${open:+, $open}"
   ok "ufw: deny inbound, allow ${open:-nothing}"
 
@@ -116,7 +165,7 @@ bantime = 1h
 findtime = 10m
 maxretry = 5
 banaction = ufw
-# never ban the Taskdesk network's addresses
+# never ban the Dreamshift network's addresses
 ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48
 
 [sshd]
@@ -140,31 +189,36 @@ if [ "$MODE" = undo ]; then
 fi
 
 if [ "$MODE" = lockdown ]; then
-  step "Lockdown: SSH only over the Taskdesk network"
-  mesh_way_in || die "the Taskdesk network is not set up: run sudo scripts/server/mesh-first.sh first (docs/mesh.md)"
+  step "Lockdown: SSH only over the Dreamshift network"
+  mesh_way_in || die "the Dreamshift network is not set up: run sudo scripts/server/mesh-first.sh first (docs/mesh.md)"
   mip="$(mesh_node_ip4 || true)"
-  [ -n "$mip" ] || die "the Taskdesk network node is not up: run sudo scripts/server/mesh.sh first"
-  mesh_ssh_served || die "SSH is not forwarded on the Taskdesk network yet: run sudo scripts/server/mesh.sh first"
+  [ -n "$mip" ] || die "the Dreamshift network node is not up: run sudo scripts/server/mesh.sh first"
+  mesh_ssh_served || die "SSH is not forwarded on the Dreamshift network yet: run sudo scripts/server/mesh.sh first"
   sshd_listening || die "sshd is not listening on port 22: you would have no way in"
-  has_ssh_keys || die "no account has ~/.ssh/authorized_keys: key-only SSH over the Taskdesk network would lock you out"
-  ok "Taskdesk network up ($mip); SSH forwarded to 127.0.0.1:22; sshd listening"
+  has_ssh_keys || die "no account has ~/.ssh/authorized_keys: key-only SSH over the Dreamshift network would lock you out"
+  ok "Dreamshift network up ($mip); SSH forwarded to 127.0.0.1:22; sshd listening"
   if [ -n "${SSH_CONNECTION:-}" ]; then
     from="${SSH_CONNECTION%% *}"
     case "$from" in
-      127.0.0.1 | ::1 | 100.* | fd7a:115c:a1e0:*) ok "this shell came in over the Taskdesk network ($from)" ;;
-      *) [ "${FORCE:-0}" = 1 ] || die "this shell came in over a public address ($from). Connect over the Taskdesk network first (Settings › Environments › Taskdesk network), check it works, then run again (or FORCE=1)." ;;
+      127.0.0.1 | ::1 | 100.* | fd7a:115c:a1e0:*) ok "this shell came in over the Dreamshift network ($from)" ;;
+      *) [ "${FORCE:-0}" = 1 ] || die "this shell came in over a public address ($from). Connect over the Dreamshift network first (Settings › Environments › Add › Add computer), check it works, then run again (or FORCE=1)." ;;
     esac
   fi
   run install -d -m 0700 "$STATE"
   run touch "$LOCKED"
   firewall
   echo
-  echo "  Check from another device: SSH over the Taskdesk network works; ssh to the public address times out."
+  echo "  Check from another device: SSH over the Dreamshift network works; ssh to the public address times out."
   echo "  If you get locked out: use your provider's console and run \`ufw allow 22/tcp\`."
   exit 0
 fi
 
 # ---- apply ----------------------------------------------------------------------------------------------------------
+if ! locked_down && ssh_already_locked_down; then
+  ALREADY_LOCKED=1
+  run install -d -m 0700 "$STATE"
+  run touch "$LOCKED"
+fi
 step "Packages and automatic updates"
 if [ -n "${TZ_NAME:-}" ]; then run timedatectl set-timezone "$TZ_NAME"; ok "time zone $TZ_NAME"; fi
 run "$APT_UPDATE"
@@ -183,7 +237,7 @@ Unattended-Upgrade::Origins-Pattern {
   "origin=${distro_id},archive=${distro_codename}-security";
   "origin=${distro_id},archive=${distro_codename}-updates";
   "origin=Docker";
-  "origin=Tailscale"; // the tailscale package: the Taskdesk network node's engine
+  "origin=Tailscale"; // the tailscale package: the Dreamshift network node's engine
   "origin=GitHub CLI";
   "origin=. nodistro,label=.";
   "origin=Google LLC";
@@ -196,7 +250,7 @@ ok "unattended-upgrades on, no automatic reboot"
 if [ -d /etc/needrestart ] || dry; then
   write_file /etc/needrestart/conf.d/90-taskdesk-quiet.conf <<'EOF'
 # Written by Taskdesk's scripts/server/harden.sh: restart services by itself, never ask, no kernel/microcode banners.
-# 50-taskdesk.conf (install-server.sh) keeps Taskdesk, its gateways and its agents out of these restarts.
+# 50-taskdesk.conf (install-server.sh) keeps Dreamshift, its gateways and its agents out of these restarts.
 $nrconf{restart} = 'a';
 $nrconf{kernelhints} = 0;
 $nrconf{ucodehints} = 0;
@@ -317,9 +371,9 @@ echo
 if locked_down; then
   ok "done"
 elif mesh_way_in; then
-  echo "  Next, once a computer is connected and SSH over the Taskdesk network works (Settings › Environments › Taskdesk network):"
+  echo "  Next, once a computer is connected and SSH over the Dreamshift network works (Settings › Environments › Advanced):"
   echo "    sudo $0 --lockdown"
 else
-  echo "  Next: the Taskdesk network (sudo $HERE/mesh-first.sh); once SSH over it works:"
+  echo "  Next: the Dreamshift network (sudo $HERE/mesh-first.sh); once SSH over it works:"
   echo "    sudo $0 --lockdown"
 fi

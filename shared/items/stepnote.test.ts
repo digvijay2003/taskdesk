@@ -28,7 +28,7 @@ test('stepnote.cases.json: the item of each row, and the line in English and Ger
 test('every key has German on the web, iOS and Android, with the same placeholders', () => {
   const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
+  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
   for (const [where, dict] of dicts)
     for (const k of [...STEP_NOTE_KEYS, ...KIND_WORDS.orchestrator]) {
       assert.ok(k in dict, `${where}: ${k}`);
@@ -58,6 +58,9 @@ test('fuzz: never throws, a known key, vars are strings, the command cut without
   }
   assert.equal(tokens(999), '1k');
   assert.equal(tokens(1_000_000), '1.0M');
+  assert.equal(tokens(999_499), '999k');
+  assert.equal(tokens(999_500), '1.0M');
+  assert.equal(tokens(999_999), '1.0M');
 });
 
 test('orchestrator notes and commands join the step group; the setup session leaves the notes out', () => {

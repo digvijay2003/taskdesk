@@ -4,37 +4,55 @@ import dev.taskdesk.mobile.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import dev.taskdesk.mobile.R
 import dev.taskdesk.mobile.Wide
 
 /** The task open beside the list on a wide screen: its row in the list is shaded (the iPhone's list selection). */
@@ -55,21 +73,65 @@ fun WideFrame(
     rail: @Composable () -> Unit,
     showList: Boolean,
     list: @Composable () -> Unit,
+    bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val p = LocalPalette.current
     val width = Wide.listWidth(LocalConfiguration.current.screenWidthDp)
-    Row(Modifier.fillMaxSize().background(p.bg)) {
-        if (on) {
-            rail()
-            AnimatedVisibility(showList, enter = expandHorizontally(), exit = shrinkHorizontally()) {
-                Row {
-                    Box(Modifier.width(width.dp).fillMaxHeight()) { list() }
-                    VerticalDivider(color = p.line)
+    Scaffold(
+        containerColor = p.bg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = { bottomBar?.invoke() },
+    ) { pad ->
+        Row(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).background(p.bg)) {
+            if (on) {
+                rail()
+                AnimatedVisibility(showList, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+                    Row {
+                        Box(Modifier.width(width.dp).fillMaxHeight()) { list() }
+                        VerticalDivider(color = p.line)
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), content = content)
+        }
+    }
+}
+
+/** Persistent bottom strip while "Try the demo" is active, so the person can leave the demo from any screen in one tap. */
+@Composable
+fun LeaveDemoBar(onLeave: () -> Unit) {
+    val p = LocalPalette.current
+    val dark = isAppDark()
+    val barBg = if (dark) p.surfaceStrong else p.ink
+    val barInk = if (dark) p.ink else p.onInk
+    val btnInk = if (dark) p.onInk else p.ink
+    Surface(color = barBg, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(thickness = 0.5.dp, color = barInk.copy(alpha = 0.14f))
+            Row(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.brand_dreamshift),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.5.dp)),
+                )
+                Text(tr("Demo"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = barInk)
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = onLeave,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = barInk, contentColor = btnInk),
+                    modifier = Modifier.height(30.dp),
+                ) {
+                    Text(tr("Leave the demo"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxHeight(), content = content)
     }
 }
 

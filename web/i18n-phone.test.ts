@@ -1,4 +1,4 @@
-// The phone apps' German (ios/Taskdesk/I18n.swift, android/…/I18n.kt): complete, placeholders kept, and the same
+// The phone apps' German (ios/Dreamshift/I18n.swift, android/…/I18n.kt): complete, placeholders kept, and the same
 // German as the web for the same English (web/i18n/de.ts), so one word reads the same on every device.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -73,4 +73,26 @@ test('the scan finds text in a fallback and in a done: argument', () => {
   assert.deepEqual(hits('ios', 'let s = name ?? tr("A computer")'), []);
   assert.deepEqual(hits('ios', 'let s = name ?? ""'), []);
   assert.deepEqual(hits('android', 'val id = x ?: "default"'), []);
+});
+
+// The iPhone's permission prompts (camera, microphone, Face ID, …) are iOS's own dialogs: their English is
+// INFOPLIST_KEY_NS…UsageDescription in ios/project.yml, their German, Spanish and French each target's
+// <lang>.lproj/InfoPlist.strings, which iOS shows in the phone's language.
+test('ios: every permission prompt has German, Spanish and French', async () => {
+  const { readFileSync } = await import('node:fs');
+  const yml = readFileSync(new URL('../ios/project.yml', import.meta.url), 'utf8');
+  const targets = yml.slice(yml.indexOf('\ntargets:')).split(/\n  (?=\w+:\n)/).slice(1);
+  let seen = 0;
+  for (const block of targets) {
+    const name = block.slice(0, block.indexOf(':'));
+    const keys = [...block.matchAll(/INFOPLIST_KEY_(NS\w+UsageDescription): (.+)/g)].map((m) => m[1]);
+    if (!keys.length) continue;
+    for (const lang of ['de', 'es', 'fr']) {
+      const file = new URL(`../ios/${name}/${lang}.lproj/InfoPlist.strings`, import.meta.url);
+      const have = Object.fromEntries([...readFileSync(file, 'utf8').matchAll(/^"(\w+)" = "((?:[^"\\]|\\.)+)";$/gm)].map((m) => [m[1], m[2]]));
+      assert.deepEqual(Object.keys(have).sort(), [...new Set(keys)].sort(), `${name} ${lang}`);
+      seen += keys.length;
+    }
+  }
+  assert.ok(seen >= 3 * 7, `found the prompts (${seen})`);
 });

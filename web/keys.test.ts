@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { altGrText, ariaKeys, isMacLike, isPanelKey, keyText, modKey, onlyModKey } from "./keys.ts";
+import { altGrText, ariaKeys, isMacLike, isPanelKey, keyText, modKey, numberKey, onlyModKey } from "./keys.ts";
 import { eventInit, parseStep } from "./keymap.ts";
 
 test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
@@ -32,6 +32,15 @@ test("modKey: ⌘ on the Mac, Ctrl elsewhere", () => {
   assert.equal(modKey({ metaKey: false, ctrlKey: true }, true), false);
   assert.equal(modKey({ metaKey: false, ctrlKey: true }, false), true);
   assert.equal(modKey({ metaKey: true, ctrlKey: false }, false), false);
+});
+
+test("numberKey: the digit typed, or the key's position on a layout that types digits with Shift", () => {
+  assert.equal(numberKey({ key: "1", code: "Digit1" }), 1);
+  assert.equal(numberKey({ key: "&", code: "Digit1" }), 1, "AZERTY");
+  assert.equal(numberKey({ key: "ç", code: "Digit9" }), 9, "AZERTY");
+  assert.equal(numberKey({ key: "4", code: "Numpad4" }), 4);
+  assert.equal(numberKey({ key: "à", code: "Digit0" }), null);
+  assert.equal(numberKey({ key: "a", code: "KeyQ" }), null);
 });
 
 test("isMacLike: Mac, iPhone and iPad have ⌘; Windows, Linux and Android do not", () => {
@@ -110,4 +119,12 @@ test("onlyModKey: a rebound find key's synthetic ⌘F still counts", () => {
     const init = eventInit(parseStep("⌘F")!, mac);
     assert.equal(onlyModKey({ metaKey: !!init.metaKey, ctrlKey: !!init.ctrlKey }, mac), true);
   }
+});
+
+test("keyText: a word after a lone modifier and a space is the sentence going on, not the key", () => {
+  assert.equal(keyText("Open your first to ninth chat or Bot (hold ⌘ to see numbers)", false), "Open your first to ninth chat or Bot (hold Ctrl to see numbers)");
+  assert.equal(keyText("(⌘ gedrückt halten für Nummern)", false), "(Ctrl gedrückt halten für Nummern)");
+  // The palette's spaced hints stay keys.
+  assert.equal(keyText("⌥ ⌘ L", false), "Ctrl+Alt+L");
+  assert.equal(keyText("⇧ D", false), "Shift+D");
 });

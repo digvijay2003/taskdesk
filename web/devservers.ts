@@ -2,6 +2,7 @@
 // pane can start or restart it in one click. Pure, tested in devservers.test.ts.
 
 import { PREVIEW_OK } from "./links.ts";
+import { clipDots } from "../shared/text/clip.ts";
 import { previewUrlHere, routeLink } from "./netlinks.ts";
 
 export type DevServer = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean };
@@ -14,7 +15,7 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 /** The dev server a preview address belongs to: the same address (origin), else the same port on this server's own name
  *  or a local address. Only configured ones (a server whose config is gone cannot be started again). */
 export function devServerFor(pageUrl: string, servers: DevServer[]): DevServer | null {
-  // A dev server on the Taskdesk network shows through its share link (server/devservers.ts): the same share id, in
+  // A dev server on the Dreamshift network shows through its share link (server/devservers.ts): the same share id, in
   // any of its forms (the deep link, `/s/<id>/`, `<id>.share.localhost`), is the same server.
   let host = '';
   try {
@@ -82,7 +83,8 @@ export function devStartTarget(returnedUrl: string | null | undefined, currentUr
 export function shareErrorDetail(body: string | null | undefined): string {
   const text = (body ?? '').replace(/\s+/g, ' ').trim();
   if (!text || text.length > 500 || /^<!doctype\b|^<html\b/i.test(text)) return '';
-  return text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text;
+  // clip, not slice: the cut never leaves half an emoji before the "…".
+  return clipDots(text, 240);
 }
 
 /** Whether a plain-text proxy error explicitly says nothing is listening on the target port. */

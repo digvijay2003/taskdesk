@@ -5,7 +5,7 @@
 // On the Mac the session is the person's own Claude Code: their ~/.claude (instructions, settings, skills, hooks,
 // memory, MCP servers such as the Cua Driver), their Chrome with Claude in Chrome, their files, Keychain and logins.
 // From the server it gets the task's Claude account (a token in the spawn message, never on disk there), the
-// Taskdesk tools, and its folder: the same path below the home folder as on the server.
+// Dreamshift tools, and its folder: the same path below the home folder as on the server.
 //
 // Only the task's owner can put it there: an agent's use_place shows them a card first (routes/tasks.ts).
 import { execFile } from 'node:child_process';
@@ -16,12 +16,10 @@ import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sd
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { personHome } from './authz.ts';
-import { uploadMayGo, writeUnique } from './routes/media.ts';
+import { writeUnique } from './routes/media.ts';
 import { runAs } from './runas.ts';
-import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
+import { type Place, type PlaceStatus, httpsOrigin, sendUploadsTo, setMacPlaces, sq } from './places.ts';
 import { execOnMac, macCanSpawn, macStatusOf, sameComputer, spawnOnMac } from './macchannel.ts';
-import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
-import { taskVoiceFiles } from './voice.ts';
 import { type Provider, engineOf } from './providers.ts';
 import { notReadyOn } from './agentready.ts';
 
@@ -44,9 +42,9 @@ export function macAgentProblem(p: Provider, person: string | null): string | nu
   return notReadyOn(engineOf(p), p.agent, p.name, st.paired ? st.label : 'your computer', st.info);
 }
 
-/** The place a device of the Taskdesk network is, when it is the person's own computer that runs tasks (the same machine
+/** The place a device of the Dreamshift network is, when it is the person's own computer that runs tasks (the same machine
  *  under its network name), else null. Clients show such a computer once, as that place (docs/mesh.md "Devices").
- *  The same node first: a computer that pairs over the Taskdesk network is paired under its node id, the id the
+ *  The same node first: a computer that pairs over the Dreamshift network is paired under its node id, the id the
  *  network lists it by; its paired name (the computer's own host name) and its network name may differ. */
 export function placeOfDevice(person: string | null, deviceName: string, deviceId?: string): string | null {
   const place = macPlace(person);
@@ -60,7 +58,7 @@ export function placeOfDevice(person: string | null, deviceName: string, deviceI
 export function macPlaceStatus(p: Place, person: string | null): PlaceStatus {
   const st = macStatusOf(person);
   const now = Date.now();
-  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Taskdesk on it (it connects by itself while the computer is awake).`, checkedAt: now };
+  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Dreamshift on it (it connects by itself while the computer is awake).`, checkedAt: now };
   const i = st.info;
   return { ok: true, memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, load: i?.load, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, git: true, checkedAt: i?.statsAt ?? 0 };
 }
@@ -175,31 +173,17 @@ export async function fetchMacFiles(person: string | null, files: string[], task
   );
 }
 
-/**
- * Files dropped into a message for a task on the Mac: the session there cannot read the server's uploads folder, so
- * each one the message names is copied to the Mac's ~/tmp/taskdesk-uploads and the message points there. A file that
- * cannot be copied keeps its path (the agent then says it cannot read it).
- */
-export async function sendUploadsToMac(person: string | null, taskId: string, message: string, writers: readonly (string | null | undefined)[] = [person]): Promise<string> {
-  const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile() && uploadMayGo(p, writers);
-  const files = [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)];
-  const home = macStatusOf(person).info?.home;
-  if (!files.length || !home) return message;
-  let out = message;
-  for (const from of files) {
-    const name = uploadCopyName(path.resolve(from));
-    const to = path.posix.join(home, 'tmp', 'taskdesk-uploads', name);
-    if (await copyToMac(person, taskId, from, to)) out = out.split(from).join(to);
-    else console.error(`[${taskId}@my-mac] could not copy an upload to the Mac`);
-  }
-  return out;
+/** sendUploadsTo (places.ts) the person's computer, through the Mac channel. */
+export function sendUploadsToMac(person: string | null, taskId: string, message: string, writers: readonly (string | null | undefined)[] = [person]): Promise<string> {
+  return sendUploadsTo('my-mac', taskId, message, writers, async () => macStatusOf(person).info?.home, async (script, from) => {
+    if (!(await copyToMac(person, taskId, script, from))) throw new Error('the copy to the Mac failed');
+  });
 }
 
-/** One file from the server to a path on the Mac (its folder made, only the person can read it). */
-function copyToMac(person: string | null, taskId: string, from: string, to: string): Promise<boolean> {
+/** Runs `script` on the Mac with the file `from` on its stdin; true when it exited 0 within two minutes. */
+function copyToMac(person: string | null, taskId: string, script: string, from: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const p = spawnOnMac(person, { argv: [], script: `umask 077; mkdir -p ${sq(path.posix.dirname(to))} && cat > ${sq(to)}`, cwd: '~', taskId, label: `copy ${path.posix.basename(to)} to the Mac` });
+    const p = spawnOnMac(person, { argv: [], script, cwd: '~', taskId, label: `copy ${path.basename(from)} to the Mac` });
     p.stdout.resume();
     p.stderr.resume();
     p.on('error', () => {});

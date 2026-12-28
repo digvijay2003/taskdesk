@@ -16,6 +16,8 @@ const {
   checkPortOwnership,
   createShare,
   deleteShare,
+  devShareId,
+  endShareConnections,
   forwardHeaders,
   getShare,
   listShares,
@@ -23,8 +25,10 @@ const {
   parseShareDeepLink,
   parseShareHost,
   parseSharePath,
+  pauseShare,
   proxyShare,
   resetShareCache,
+  sendShareNotFound,
   servePhoneShare,
   shareDeepLink,
   shareIdOf,
@@ -50,7 +54,7 @@ test('the shares live in the test data folder, never in the default ~/.taskdesk'
   assert.ok(fs.existsSync(path.join(dataDir, 'mesh-shares.json')));
 });
 
-test('port validation rejects privileged and blocked Taskdesk ports', () => {
+test('port validation rejects privileged and blocked Dreamshift ports', () => {
   assert.equal(validSharePort(5173, [5270, 5272]), true);
   assert.equal(validSharePort(80, [5270]), false);
   assert.equal(validSharePort(5270, [5270, 5272]), false);
@@ -83,6 +87,8 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
 
   assert.equal(shareOriginUrl(id, '127.0.0.1:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'localhost:23456', null), `http://${id}.share.localhost:23456`);
+  assert.equal(shareOriginUrl(id, 'taskdesk.localhost:5270', null), `http://${id}.share.localhost:5270`);
+  assert.equal(shareOriginUrl(id, 'dreamshift.localhost:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'taskdesk.mesh.internal', 'taskdesk.mesh.internal'), `http://${id}.share.taskdesk.mesh.internal`);
   assert.equal(shareOriginUrl(id, 'box.example.com', null), null);
 
@@ -90,7 +96,7 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
   assert.equal(parseShareDeepLink('taskdesk://join?control=https://example.com'), null);
   assert.equal(sharePath(id), `/s/${id}/`);
 
-  // Share origins are never allowed as Taskdesk's own Origin for /ws or /api.
+  // Share origins are never allowed as Dreamshift's own Origin for /ws or /api.
   assert.equal(originAllowed(`http://${id}.share.localhost:5270`, [], null), false);
   assert.equal(originAllowed(`http://${id}.share.taskdesk.mesh.internal`, ['taskdesk.mesh.internal'], 'taskdesk.mesh.internal'), false);
 });
@@ -136,7 +142,7 @@ test('multiplayer port ownership parses /proc/net/tcp and blocks ports owned by 
   assert.equal(checkPortOwnership(5173, 'alice', false, { ownerUid: null, uids: [0] }), 'ok');
 });
 
-test('forwardHeaders strips Taskdesk credentials, forwarded headers, and hop-by-hop headers', () => {
+test('forwardHeaders strips Dreamshift credentials, forwarded headers, and hop-by-hop headers', () => {
   const h = forwardHeaders(
     {
       authorization: 'Bearer secret',
@@ -165,6 +171,88 @@ test('forwardHeaders strips Taskdesk credentials, forwarded headers, and hop-by-
   assert.equal(h['x-custom-hop'], undefined);
   assert.equal(h.accept, 'text/html');
   assert.equal(h.host, '127.0.0.1:5173');
+});
+
+test('forwardHeaders passes on only the app\'s own cookies, never Dreamshift\'s or the bearer token', () => {
+  const inHeaders = { authorization: 'Bearer secret', cookie: 'sess=1; X-Taskdesk-Net=s3cret; tds_0123456789abcdef=x' };
+  assert.equal(forwardHeaders(inHeaders, 5173).cookie, undefined);
+  assert.equal(forwardHeaders(inHeaders, 5173, { cookies: true }).cookie, 'sess=1');
+  assert.equal(forwardHeaders(inHeaders, 5173, { upgrade: true, cookies: true }).cookie, 'sess=1');
+  assert.equal(forwardHeaders(inHeaders, 5173, { cookies: true }).authorization, undefined);
+  assert.equal(forwardHeaders({ cookie: 'X-Taskdesk-Net=s3cret' }, 5173, { cookies: true }).cookie, undefined);
+});
+
+test('a share app gets its own cookies back on its origin, host-only; the same-origin fallback drops cookies and other origin-wide headers', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.setHeader('set-cookie', ['sess=new; Path=/; Domain=share.localhost; HttpOnly', 'wide=1; domain=.localhost']);
+    res.setHeader('clear-site-data', '"*"');
+    res.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('alt-svc', 'h3=":443"');
+    res.writeHead(200, { 'content-type': 'text/plain' }).end(`cookie=${req.headers.cookie ?? 'none'} auth=${req.headers.authorization ?? 'none'}`);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = createShare({ port: (upstream.address() as { port: number }).port, owner: 'td-alice' });
+  const front = http.createServer((req, res) => {
+    const u = new URL(req.url || '/', 'http://127.0.0.1');
+    if (parseShareHost(req.headers.host || '', null) === share.id) return proxyShare(req, res, share, u.pathname, u.search);
+    proxyShare(req, res, share, parseSharePath(u.pathname)!.rest, u.search, { prefix: true, sandbox: true });
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const fport = (front.address() as { port: number }).port;
+  const get = (p: string, host: string) =>
+    new Promise<{ body: string; setCookie?: string[]; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+      const headers = { host, cookie: 'sess=abc; X-Taskdesk-Net=s3cret', authorization: 'Bearer secret' };
+      http
+        .get({ host: '127.0.0.1', port: fport, path: p, headers }, (res) => {
+          let b = '';
+          res.on('data', (d) => (b += d));
+          res.on('end', () => resolve({ body: b, setCookie: res.headers['set-cookie'], headers: res.headers }));
+        })
+        .on('error', reject);
+    });
+  try {
+    const own = await get('/', `${share.id}.share.localhost:${fport}`);
+    assert.equal(own.body, 'cookie=sess=abc auth=none');
+    // Without Domain the browser keeps them for this share's origin alone: never Dreamshift's, never another share's.
+    assert.deepEqual(own.setCookie, ['sess=new; Path=/; HttpOnly', 'wide=1']);
+    const fallback = await get(`/s/${share.id}/`, `127.0.0.1:${fport}`);
+    assert.equal(fallback.body, 'cookie=none auth=none');
+    assert.equal(fallback.setCookie, undefined);
+    // Nor anything else that would act on Dreamshift's whole origin: its stored data, HSTS, another way to reach it.
+    for (const h of ['clear-site-data', 'strict-transport-security', 'alt-svc']) assert.equal(fallback.headers[h], undefined, h);
+    // The app's own origin keeps them: they act on that share alone there.
+    assert.equal(own.headers['clear-site-data'], '"*"');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('servePhoneShare passes the app\'s own cookies on to the app, and still never the bearer token', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' }).end(`cookie=${req.headers.cookie ?? 'none'} auth=${req.headers.authorization ?? 'none'}`);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const share = createShare({ port, owner: 'td-alice', people: [] });
+  const front = http.createServer((req, res) => servePhoneShare(req, res, new URL(req.url ?? '/', 'http://x'), 'td-alice', false));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const fport = (front.address() as { port: number }).port;
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port: fport, path: `/s/${share.id}/app`, headers: { cookie: 'sess=abc', authorization: 'Bearer secret' } }, (res) => {
+          let b = '';
+          res.on('data', (d) => (b += d));
+          res.on('end', () => resolve(b));
+        })
+        .on('error', reject);
+    });
+    assert.equal(body, 'cookie=sess=abc auth=none');
+  } finally {
+    front.close();
+    upstream.close();
+  }
 });
 
 test('proxyShare forwards on isolated origin without prefix and sandboxes same-origin fallback', async () => {
@@ -218,7 +306,7 @@ test('proxyShare forwards on isolated origin without prefix and sandboxes same-o
     });
     assert.equal(rIso.status, 200);
     assert.equal(rIso.body, 'hello /api/tasks?x=1');
-    assert.equal(seen.auth, undefined, 'Taskdesk authorization header must not leak upstream');
+    assert.equal(seen.auth, undefined, 'Dreamshift authorization header must not leak upstream');
     assert.equal(rIso.headers['content-security-policy'], undefined);
 
     const rIsoRedir = await reqWithHost('/redir', { host: `${share.id}.share.localhost:${frontPort}` });
@@ -242,11 +330,41 @@ test('proxyShare forwards on isolated origin without prefix and sandboxes same-o
   }
 });
 
+test('proxyShare: a redirect to the app\'s own loopback address stays in the share, every other address is left alone', async () => {
+  let location = '';
+  const upstream = http.createServer((_req, res) => void res.writeHead(307, { location }).end());
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const share = createShare({ port, label: 'FastAPI', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, '/items', '', { prefix: req.url === '/prefixed' }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const through = async (to: string, page = '/') => {
+    location = to;
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}${page}`, { redirect: 'manual' });
+    return res.headers.get('location');
+  };
+  try {
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await through(`http://${host}:${port}/items/?q=1#top`), '/items/?q=1#top');
+    assert.equal(await through(`http://127.0.0.1:${port}/items/`, '/prefixed'), `/s/${share.id}/items/`);
+    for (const other of ['https://login.example.com/start', `http://127.0.0.1:${port + 1}/`, `http://127.0.0.1:${port}//example.com/`, 'next?x=1']) {
+      assert.equal(await through(other), other);
+    }
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('deep link: taskdesk://netshare/<id>, the older taskdesk://share/<id> still reads, the share extension\'s does not', () => {
   const id = '0123456789abcdef';
   assert.equal(shareDeepLink(id), `taskdesk://netshare/${id}`);
   assert.equal(parseShareDeepLink(`taskdesk://share/${id}`), id);
   assert.equal(parseShareDeepLink('taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC'), null);
+  // The new name's links are the same links (web/deeplink.ts); made links stay taskdesk:// for now.
+  assert.equal(parseShareDeepLink(`dreamshift://netshare/${id}`), id);
+  assert.equal(parseShareDeepLink(`DreamShift://share/${id}`), id);
+  assert.equal(parseShareDeepLink('dreamshift://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC'), null);
+  assert.ok(shareDeepLink(id).startsWith('taskdesk://netshare/'));
 });
 
 test('servePhoneShare: the page at its root for the people who may open it, 404 and 403 otherwise', async () => {
@@ -307,6 +425,71 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
   }
 });
 
+test('an open stream through a share ends when the share is deleted or its person is removed', async () => {
+  const streams: http.ServerResponse[] = [];
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hello\n\n');
+    streams.push(res);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(req.headers['x-share'] as string)!, '/', '', { prefix: false, person: req.headers['x-person'] as string }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  // Opens a stream and waits for its first event; `ended` resolves once the stream ends, `next` with its next event.
+  const open = (share: string, person: string) =>
+    new Promise<{ ended: Promise<void>; next: () => Promise<void> }>((ready) =>
+      http.get({ host: '127.0.0.1', port: (front.address() as { port: number }).port, headers: { 'x-share': share, 'x-person': person } }, (res) => {
+        const ended = new Promise<void>((done) => res.on('close', done));
+        res.on('error', () => {});
+        res.once('data', () => ready({ ended, next: () => new Promise<void>((got) => res.once('data', () => got())) }));
+      }),
+    );
+  try {
+    // Two shares of the same port need two owners (one person's second share of a port is the same share).
+    const a = createShare({ port, label: 'A', owner: 'alice', people: ['bob'] });
+    const b = createShare({ port, label: 'B', owner: 'carol', people: ['alice', 'bob'] });
+    assert.notEqual(a.id, b.id);
+    const aliceOnA = (await open(a.id, 'alice')).ended;
+    const bobOnB = (await open(b.id, 'bob')).ended;
+    const aliceOnB = await open(b.id, 'alice');
+    assert.equal(deleteShare(a.id, 'alice', true), 'deleted');
+    await aliceOnA;
+    endShareConnections({ person: 'bob' });
+    await bobOnB;
+    // Another person on a share that stays keeps their stream: its next event still arrives.
+    const more = aliceOnB.next();
+    for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
+    await more;
+    endShareConnections({ id: b.id });
+    await aliceOnB.ended;
+  } finally {
+    front.closeAllConnections();
+    front.close();
+    upstream.closeAllConnections();
+    upstream.close();
+  }
+});
+
+test('a share answers although the service is busy for a moment while it connects', async () => {
+  const { proxyShare } = await import('./meshshare.ts');
+  const upstream = http.createServer((_req, res) => res.end('app page'));
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = { id: 'abcdefabcdefabcdefabcdefabcdefab', port: (upstream.address() as { port: number }).port, label: 'Dev', owner: 'alice', people: [], createdAt: 1 };
+  const front = http.createServer((req, res) => {
+    proxyShare(req, res, share, '/');
+    for (const end = performance.now() + 400; performance.now() < end; );
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(`${res.status} ${await res.text()}`, '200 app page');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('shareUpstreamError distinguishes closed ports, timeouts, and invalid HTTP responses', () => {
   const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5412'), { code: 'ECONNREFUSED' });
   assert.deepEqual(shareUpstreamError(5412, refused), {
@@ -356,6 +539,34 @@ test('proxyShare reports malformed HTTP responses as upstream errors instead of 
   }
 });
 
+test('proxyShare: the time limit is for the app\'s first answer, a stream that goes quiet later stays open', async (t) => {
+  const request = http.request;
+  // The real request with 250 ms instead of 30 s.
+  t.mock.method(http, 'request', (opts: http.RequestOptions, cb: (res: http.IncomingMessage) => void) => request({ ...opts, timeout: 250 }, cb));
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/silent') return;
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: 1\n\n');
+    setTimeout(() => res.end('data: 2\n\n'), 1000);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = createShare({ port: (upstream.address() as { port: number }).port, label: 'Events', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, req.url || '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(front.address() as { port: number }).port}`;
+  try {
+    const silent = await fetch(`${base}/silent`);
+    assert.equal(silent.status, 504);
+    assert.equal(silent.headers.get('x-taskdesk-share-error'), 'timeout');
+    const events = await fetch(`${base}/events`);
+    assert.equal(events.status, 200);
+    assert.equal(await events.text(), 'data: 1\n\ndata: 2\n\n');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('proxyShare reports closed ports with x-taskdesk-share-error: not_listening', async () => {
   const tmp = net.createServer();
   await new Promise<void>((r) => tmp.listen(0, '127.0.0.1', r));
@@ -372,4 +583,80 @@ test('proxyShare reports closed ports with x-taskdesk-share-error: not_listening
   } finally {
     front.close();
   }
+});
+
+test('proxyShare reaches a server that listens only on ::1 (Vite, recent Node)', async () => {
+  const upstream = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => res.end(req.method === 'POST' && req.url === '/v6' && body === 'hi' ? 'got it' : 'wrong request'));
+  });
+  await new Promise<void>((r) => upstream.listen(0, '::1', r));
+  const share = createShare({ port: (upstream.address() as { port: number }).port, label: 'Vite', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, req.url || '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/v6`, { method: 'POST', body: 'hi' });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), 'got it');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('paused shares refuse proxying even when another server listens on the port, and resume on createShare', async () => {
+  const upstream = http.createServer((_req, res) => res.writeHead(200).end('other-app'));
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const upPort = (upstream.address() as { port: number }).port;
+  const id = devShareId('alice', 'task1', 'web');
+  const share = createShare({ id, port: upPort, label: 'web', owner: 'alice', task: 'task1', devServer: 'web' });
+  assert.equal(share.id, id);
+  assert.equal(pauseShare(id), true);
+  assert.equal(getShare(id)?.paused, true);
+
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(id)!, '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const frontPort = (front.address() as { port: number }).port;
+    const pausedRes = await fetch(`http://127.0.0.1:${frontPort}/`);
+    assert.equal(pausedRes.status, 502);
+    assert.equal(pausedRes.headers.get('x-taskdesk-share-error'), 'not_listening');
+
+    // Restarting clears paused and updates port in place under the same ID.
+    const resumed = createShare({ id, port: upPort, label: 'web', owner: 'alice', task: 'task1', devServer: 'web' });
+    assert.equal(resumed.id, id);
+    assert.equal(resumed.paused, undefined);
+    const liveRes = await fetch(`http://127.0.0.1:${frontPort}/`);
+    assert.equal(liveRes.status, 200);
+    assert.equal(await liveRes.text(), 'other-app');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('sendShareNotFound tags 404 with x-taskdesk-share-error: not_found and returns HTML for browsers', async () => {
+  const srv = http.createServer((req, res) => sendShareNotFound(req, res));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const port = (srv.address() as { port: number }).port;
+    const plain = await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: 'text/plain' } });
+    assert.equal(plain.status, 404);
+    assert.equal(plain.headers.get('x-taskdesk-share-error'), 'not_found');
+    assert.equal(await plain.text(), 'Share link not found.');
+
+    const html = await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: 'text/html,application/xhtml+xml' } });
+    assert.equal(html.status, 404);
+    assert.equal(html.headers.get('x-taskdesk-share-error'), 'not_found');
+    assert.match(html.headers.get('content-type') ?? '', /text\/html/);
+    assert.match(await html.text(), /data-dreamshift-share-error="not_found"/);
+  } finally {
+    srv.close();
+  }
+});
+
+test('createShare keeps a long label whole at 120 characters', () => {
+  const share = createShare({ port: 5173, label: `${'l'.repeat(119)}\u{1F600}tail`, owner: 'alice' });
+  assert.equal(share.label, 'l'.repeat(119));
 });

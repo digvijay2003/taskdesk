@@ -1,4 +1,4 @@
-// Voice messages, as in WhatsApp: the person records and sends at once; Taskdesk transcribes afterwards.
+// Voice messages, as in WhatsApp: the person records and sends at once; Dreamshift transcribes afterwards.
 // The app uploads the WAV (POST /api/voice) and sends the reply or the new task with its id at once. The chat shows a
 // voice bubble ("Transcribing…") until the text is ready; the agent reads the message only then (runner.ts `send`).
 // The audio stays in <data>/voice, so a restart of the service transcribes a pending message again.
@@ -10,8 +10,7 @@ import { cleanup, transcribe, type BoxDraft } from './dictate.ts';
 import { applySnippets } from './dictformat.ts';
 import { speechPrefs } from './speech/prefs.ts';
 import { uploadPaths } from './uploadpaths.ts';
-import { ATTACHED } from '../web/imagerefs.ts';
-import { pickedHeadAt } from '../web/picker.ts';
+import { clip, joinTranscript } from '../web/imagerefs.ts';
 
 const DIR = path.join(DATA_DIR, 'voice');
 
@@ -160,7 +159,7 @@ export function voiceResult(id: string): Promise<VoiceResult> {
           r = text ? { state: 'done', text } : { state: 'empty', text: '' };
           break;
         } catch (e) {
-          r = { state: 'failed', text: '', error: ctrl.signal.aborted ? why() : (e as Error).message.slice(0, 200) };
+          r = { state: 'failed', text: '', error: ctrl.signal.aborted ? why() : clip((e as Error).message, 200) };
           if (ctrl.signal.aborted) break;
           if (attempt < 2) await Promise.race([new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1))), cancelled.catch(() => {})]);
         }
@@ -205,7 +204,7 @@ export function retryVoice(id: string): boolean {
 export function retriedForAgent(typed: string, r: VoiceResult, id: string, told: boolean): string {
   if (r.state !== 'done') return '';
   if (!told) return voiceForAgent(typed, r, id);
-  return `[Taskdesk: the voice message whose transcription failed was transcribed again. It says:]\n\n${r.text.trim()}\n\n[Transcribed automatically; a word may be misheard.]`;
+  return `[Dreamshift: the voice message whose transcription failed was transcribed again. It says:]\n\n${r.text.trim()}\n\n[Transcribed automatically; a word may be misheard.]`;
 }
 
 type Run = (wav: Buffer, lang: string, person: string | null, signal: AbortSignal, draft?: BoxDraft | null) => Promise<string>;
@@ -226,34 +225,23 @@ export function voiceMeta(v: VoiceRef, r?: VoiceResult): VoiceMeta {
   return { id: v.id, seconds: v.seconds, state: r.state, ...(r.text ? { text: r.text } : {}), ...(r.error ? { error: r.error } : {}), ...as };
 }
 
-/** Where the blocks the composer appends to the typed text start (picked elements, then the file list), else -1. */
-function tailAt(typed: string): number {
-  const at = [pickedHeadAt(typed)?.at ?? -1, typed.indexOf(ATTACHED)].filter((i) => i >= 0);
-  return at.length ? Math.min(...at) : -1;
-}
-
-/** Typed text and transcript as one message (what the chat shows and the agent reads). The transcript goes before the
- *  picked elements and the file list, so every client's parser (splitPicks, splitAttachments and their iPhone and
- *  Android ports) still reads them, and the spoken words show as text, not as file names. */
-export function joinVoice(typed: string, said: string): string {
-  const i = tailAt(typed);
-  if (i < 0) return [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
-  return [typed.slice(0, i).trim(), said.trim(), typed.slice(i).trim()].filter(Boolean).join('\n\n');
-}
+/** Typed text and transcript as one message (what the chat shows and the agent reads): the transcript goes before the
+ *  picked elements and the file list (web/imagerefs.ts joinTranscript, the same rule as the app's dictated sends). */
+export const joinVoice = joinTranscript;
 
 /** What the agent reads for a voice message. `asText`: dictated text the person sent before it was ready. */
 export function voiceForAgent(typed: string, r: VoiceResult, id: string, asText = false): string {
-  if (r.state === 'done' && asText) return `${joinVoice(typed, r.text)}\n\n[Taskdesk: dictated and sent before the person read it; a word may be misheard.]`;
-  if (r.state === 'done') return `${joinVoice(typed, r.text)}\n\n[Taskdesk: this came as a voice message, transcribed automatically; a word may be misheard.]`;
+  if (r.state === 'done' && asText) return `${joinVoice(typed, r.text)}\n\n[Dreamshift: dictated and sent before the person read it; a word may be misheard.]`;
+  if (r.state === 'done') return `${joinVoice(typed, r.text)}\n\n[Dreamshift: this came as a voice message, transcribed automatically; a word may be misheard.]`;
   // Ended by the task's Stop: the agent reads none of it (runner.ts `send` and `resumeVoice` deliver nothing then).
   if (r.state === 'failed' && r.error === STOPPED) return '';
-  if (r.state === 'failed' && r.error === CANCELLED) return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Taskdesk: a voice message came with this, but its transcription was cancelled. The audio is ${voiceFile(id)} (16 kHz WAV).]`;
-  if (r.state === 'failed') return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Taskdesk: a voice message came with this, but its transcription failed (${r.error || 'unknown error'}). The audio is ${voiceFile(id)} (16 kHz WAV).]`;
+  if (r.state === 'failed' && r.error === CANCELLED) return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Dreamshift: a voice message came with this, but its transcription was cancelled. The audio is ${voiceFile(id)} (16 kHz WAV).]`;
+  if (r.state === 'failed') return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Dreamshift: a voice message came with this, but its transcription failed (${r.error || 'unknown error'}). The audio is ${voiceFile(id)} (16 kHz WAV).]`;
   return typed.trim();
 }
 
 // One task's messages reach the agent in the order they were sent: a message waits for the voice messages before it,
-// and for a first message Taskdesk still holds back (`hold`: the folder or place of a new task is being chosen).
+// and for a first message Dreamshift still holds back (`hold`: the folder or place of a new task is being chosen).
 const gates = new Map<string, Promise<void>>();
 
 /** Call when a message to the task is sent. Returns what to await before the agent reads it, and (voice) the result.

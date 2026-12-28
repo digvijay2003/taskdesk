@@ -1,12 +1,14 @@
 // A Bot's work list in the details panel (web/worklist.ts, docs/bots.md "Work list"): what it does now, what waits,
 // and what runs on a schedule, with a summary and a selectable list. The Bot keeps the list itself through the api
 // tool; its owner and team change it here. Keys: ⇧E adds work (opens the panel on Backlog), ⌘K "Bot work: …" opens a list.
+import { escUsed } from './typing.ts';
 import { useEffect, useRef, useState } from 'react';
 import { history, quiet, record, undoable, type UndoStep } from './undo.ts';
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { I } from './icons.tsx';
 import { ago } from './md.tsx';
-import { cronText, nextRunText, schedTitle } from './Panel.tsx';
+import { cronText, nextRunText } from './Panel.tsx';
+import { jobLabel } from '../shared/items/originsummary.ts';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
@@ -78,7 +80,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
   const [open, setOpen] = useState(false);
   if (gone) return null;
   const mine = isMine(task);
-  const title = j.title || schedTitle(j.prompt);
+  const title = jobLabel(j);
   return (
     <Card className={`work-routine ${j.paused ? 'paused' : ''} ${open ? 'open' : ''}`} data-testid="work-routine">
       <div className="work-rhead">
@@ -167,7 +169,7 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            e.stopPropagation();
+            escUsed(e);
             ref.current?.blur();
           }
         }}
@@ -279,7 +281,7 @@ export function WorkPanel({ task }: { task: Task }) {
               setExpanded(true);
             }}>
               <I.clock />
-              <span className="bot-work-title">{next.title || schedTitle(next.prompt)}</span>
+              <span className="bot-work-title">{jobLabel(next)}</span>
               <span>{nextRunText(next.nextRunAt)}</span>
             </Button>
           )}

@@ -1,0 +1,3 @@
+/* The connection bar while the service restarts (web/restartnotice.ts, ReconnectBanner in App.tsx): its title shimmers
+   like everything that waits, as bold as the bar's normal title. */
+.netbar.calm .netbar-title { font-weight: 600; }

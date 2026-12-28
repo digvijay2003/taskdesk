@@ -1,4 +1,4 @@
-// "Asks you" for a kit connector (vaultmcp.ts): the task's session reaches it through Taskdesk's approval endpoint.
+// "Asks you" for a kit connector (vaultmcp.ts): the task's session reaches it through Dreamshift's approval endpoint.
 // Its tool list is free; each call waits for the approval on the phone (read or write by the tool's readOnlyHint) and
 // then goes to the person's gateway with the approval's headers, the key staying in the kit. A Bot reaches its team's.
 import { test, after } from 'node:test';

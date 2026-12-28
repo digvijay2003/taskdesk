@@ -1,8 +1,6 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.AccountUsage
-import dev.taskdesk.mobile.api.KitConnector
-import dev.taskdesk.mobile.api.LoginCatalogItem
 import dev.taskdesk.mobile.api.LoginBroken
 import dev.taskdesk.mobile.api.LoginConnector
 import dev.taskdesk.mobile.api.LoginSecret
@@ -38,6 +36,8 @@ object ConnectorRules {
         /** Level: opens the choice of the levels it can have. */
         class Level(val name: String, now: String) : Action(tr("Level: {level}", "level" to tr(levelText(now))))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
+        /** Rename: another account name (linear → linear-work), the same for every connector (web: Rename…, N). */
+        class Rename(val name: String) : Action(tr("Rename…"))
         /** Remove it from the server, after a confirmation (web: the second click). */
         class Remove(val name: String) : Action(tr("Remove"))
     }
@@ -61,7 +61,7 @@ object ConnectorRules {
     fun isBad(c: LoginConnector, page: LoginsPage): Boolean =
         !c.ok || page.broken.any { it.id == "connector:${c.name}" } || keysOf(c).any { stored(it, page)?.check?.ok == false }
 
-    /** Taskdesk's own key to the connectors: listed, never replaced from the phone. */
+    /** Dreamshift's own key to the connectors: listed, never replaced from the phone. */
     fun isGateway(s: LoginSecret): Boolean = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
 
     /** The one button that fixes a broken item, right in "Needs you". */
@@ -88,41 +88,19 @@ object ConnectorRules {
         return (rank[to] ?: 0) > (rank[from] ?: 0)
     }
 
-    /** Check, Level and Remove, in every connector's menu (a phone-held account has no check and is removed in its own
+    /** Check, Level, Rename and Remove, in every connector's menu (a phone-held account has no check and is removed in its own
      *  section: it lives on the phone). */
     fun moreActions(c: LoginConnector): List<Action> =
         (if (c.group != "protected") listOf<Action>(Action.Check(c.name)) else emptyList()) +
             (if (c.levelChoices.size > 1) listOf<Action>(Action.Level(c.name, c.levelNow)) else emptyList()) +
+            (if (c.canRename) listOf<Action>(Action.Rename(c.name)) else emptyList()) +
             (if (c.group != "protected") listOf<Action>(Action.Remove(c.name)) else emptyList())
 
-    /** Connect a service, as the web's Connect (web/Logins.tsx `connect`): a browser login or a service without sign-in
-     *  is added at once; a key, an own OAuth app or an account needs more than a tap, so a Taskdesk task does it. */
-    fun connectsAtOnce(e: LoginCatalogItem): Boolean = (e.how == "login" || e.how == "none") && e.add.isNotBlank()
-
-    /** A pasted connector address: Search adds it at once (the web's search box). */
-    fun isUrl(text: String): Boolean = Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(text.trim())
-
-    /** The name the kit gave a service just added: its id, else the one new name. */
-    fun addedName(id: String, before: List<String>, after: List<String>): String? =
-        if (id in after) id else after.firstOrNull { it !in before }
-
-    /** What a connector still needs right after Add (web/Logins.tsx `afterAdd`). */
-    sealed class Next {
-        /** A key: the key field opens for it. */
-        data class Key(val name: String) : Next()
-        /** Something the phone cannot give (a program on the server): named in the note. */
-        data class Waits(val what: List<String>) : Next()
-        /** A browser login not signed in yet: the sign-in opens. */
-        object SignIn : Next()
-        object Connected : Next()
-    }
-
-    fun afterAdd(kc: KitConnector?): Next {
-        kc?.waitsFor?.firstOrNull { Regex("^[A-Z][A-Z0-9_]*$").matches(it) }?.let { return Next.Key(it) }
-        if (!kc?.waitsFor.isNullOrEmpty()) return Next.Waits(kc!!.waitsFor)
-        if (kc?.kind == "login" && kc.signedIn != true) return Next.SignIn
-        return Next.Connected
-    }
+    /** The service part of its name (linear-work → linear), and the name an account name gives it (web/Logins.tsx). */
+    fun serviceOf(c: LoginConnector): String =
+        c.account?.takeIf { it.isNotEmpty() && c.name.endsWith("-$it") }?.let { c.name.dropLast(it.length + 1) } ?: c.name
+    fun renamed(c: LoginConnector, draft: String): String =
+        CatalogRules.accountName(draft).let { if (it.isEmpty()) serviceOf(c) else "${serviceOf(c)}-$it" }
 
     /** The note after a check, in the web's words: the key checks' results, else what the connector's start says. */
     fun checkNote(c: LoginConnector, keyResults: List<String>): String {
@@ -249,23 +227,10 @@ object ConnectorRules {
         return Cell(odd, tr("Key: {level}", "level" to tr(levelText(odd))))
     }
 
-    /** Connect a service: how it signs in, as an icon (web/ConnectorCatalog.tsx SHORT_HOW, HOW_TEXT, HOW_ICON). */
-    fun how(how: String): Cell? {
-        val (icon, short, text) = when (how) {
-            "login" -> Triple("globe", "Sign-in", "Sign in in a small window") // i18n-ignore: translated below
-            "key" -> Triple("key", "API key", "A Taskdesk task gets the API key for you") // i18n-ignore: translated below
-            "app" -> Triple("apps", "Own app", "A Taskdesk task sets up the sign-in for you") // i18n-ignore: translated below
-            "account" -> Triple("account", "Account", "A Taskdesk task signs in the account with you") // i18n-ignore: translated below
-            "none" -> Triple("ban", "No sign-in", "No sign-in needed") // i18n-ignore: translated below
-            else -> return null
-        }
-        return Cell(icon, tr(short) + " · " + tr(text))
-    }
-
     /** Why a level is not open to a connector today (web/Logins.tsx levelOff), one line in its level menu. */
     fun levelOff(c: LoginConnector, l: String): String = when (l) {
         "free" -> tr("Its sign-in stays on your phone, so a chat always asks you there first.")
-        "approval" -> c.levelWhy ?: tr("“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.")
+        "approval" -> c.levelWhy ?: tr("“Asks you” needs Dreamshift on a shared server: the approval goes to your phone.")
         else -> ""
     }
 
@@ -302,7 +267,7 @@ object AccountRules {
     /** "Use this account": every account but the one in use and one whose login Claude refused. */
     fun canUse(a: AccountUsage): Boolean = a.active != true && !rejected(a)
 
-    /** "Sign in again" (Taskdesk's automatic re-login): a known account whose login Claude refused. */
+    /** "Sign in again" (Dreamshift's automatic re-login): a known account whose login Claude refused. */
     fun canRelogin(a: AccountUsage): Boolean = a.id != null && rejected(a)
 
 
@@ -315,7 +280,7 @@ object AccountRules {
         if (noModel) tr("No AI model is connected yet. Connect one, then reply to go on.") to tr("Connect a model")
         else if (login) tr("Claude login expired.") to tr("Sign in again")
         else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
-        else if (failed != null) tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
+        else if (failed != null) tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
         else tr("The Claude account hit its usage limit. Switch the account and the chat goes on.") to tr("Switch account")
 }
 
@@ -334,7 +299,7 @@ object PeopleRules {
         return teammate(t, v, people)
     }
 
-    /** The owner of a teammate's task (null for my own tasks and in single-user Taskdesk). */
+    /** The owner of a teammate's task (null for my own tasks and in single-user Dreamshift). */
     fun teammate(t: TaskItem, v: Viewer, people: Map<String, PersonItem>): PersonItem? {
         val o = t.owner ?: return null
         if (!v.multiplayer || o == v.person) return null

@@ -1,4 +1,4 @@
-// What mesh.sh says and does when Let's Encrypt gave no certificate for the Taskdesk network's name (scripts/server/lib.sh:
+// What mesh.sh says and does when Let's Encrypt gave no certificate for the Dreamshift network's name (scripts/server/lib.sh:
 // le_kind, le_problem, le_fallback; #1198). Its limit of 5 certificates per name in 7 days (reached by reinstalls on one
 // IP, as the default <ip>.sslip.io name stays the same) is named, with another name and the date Let's Encrypt gives;
 // connection errors and unclear failures point to the firewall; too many failed tries report the retry delay.

@@ -11,7 +11,7 @@ const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 export const envXml = env =>
   `<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${esc(k)}</key><string>${esc(v)}</string>`).join('')}</dict>`
 
-// AssociatedBundleIdentifiers: macOS names these node jobs Taskdesk in Login Items (not "Node.js Foundation").
+// AssociatedBundleIdentifiers: macOS names these node jobs Dreamshift in Login Items (not "Node.js Foundation").
 const plistXml = (label, args, extra, log) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -38,7 +38,7 @@ export function agentCurrent(label, args, extra, log) {
 
 /**
  * Writes the plist for `taskdesk <args>` and loads it; returns null or the launchctl error.
- * `ifChanged` (Taskdesk's update): an agent that is loaded with the same plist keeps running. `afterPid`: this
+ * `ifChanged` (Dreamshift's update): an agent that is loaded with the same plist keeps running. `afterPid`: this
  * agent is the one running us (the sync job), so it is reloaded only once that process has ended.
  */
 export function installAgent(label, args, extra, log, { ifChanged = false, afterPid } = {}) {
@@ -72,11 +72,14 @@ export function restartAgent(label) {
 
 /** Stops the agent and deletes its plist. */
 export function removeAgent(label) {
-  tryRun('launchctl', ['bootout', `gui/${process.getuid()}/${label}`])
+  const uid = process.getuid?.()
+  if (uid !== undefined) tryRun('launchctl', ['bootout', `gui/${uid}/${label}`])
   fs.rmSync(PLIST(label), { force: true })
 }
 
 export function agentStatus(label) {
-  const r = tryRun('launchctl', ['print', `gui/${process.getuid()}/${label}`])
+  // launchd exists on a Mac; Windows has no process.getuid (and no launchctl).
+  const uid = process.getuid?.()
+  const r = uid === undefined ? { ok: false } : tryRun('launchctl', ['print', `gui/${uid}/${label}`])
   return r.ok ? 'loaded' : 'not loaded'
 }

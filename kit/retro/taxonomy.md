@@ -13,7 +13,7 @@ category:
 - correction: the agent's result was wrong, incomplete or not verified; the person had to send it back.
 - status-nudge: the person asks "status?", "continue", "weiter", "why stopped": the agent stalled or stopped too early.
 - new-request: the person adds new scope or a follow-up. Not a failure.
-- taskdesk-bug: a Taskdesk/kit failure (restart cut work, lost or duplicate card, broken tool, gateway/connector down).
+- taskdesk-bug: a Dreamshift/kit failure (restart cut work, lost or duplicate card, broken tool, gateway/connector down).
 - other
 
 Fields per episode (JSON line): {"i": <line index in chunk>, "task", "category", "avoidable": "yes"|"partly"|"no",

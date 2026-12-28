@@ -22,7 +22,7 @@ test('a list past the cap is pooled before other work', () => {
 });
 
 test('Codex, Antigravity, ACP agents and the loop: the prompt names their own tools, never a Claude Code one', () => {
-  for (const [engine, plan] of [['OpenAI Codex', 'update_plan'], ['Google Antigravity', 'update_steps'], ['Some ACP agent', 'its plan tool'], ["Taskdesk's own agent", 'TodoWrite']]) {
+  for (const [engine, plan] of [['OpenAI Codex', 'update_plan'], ['Google Antigravity', 'update_steps'], ['Some ACP agent', 'its plan tool'], ["Dreamshift's own agent", 'TodoWrite']]) {
     const prompt = agentAppend('Sam', {}, engineWords(engine, plan)) + otherEngineNote(engine);
     assert.ok(prompt.includes(`a ${engine} session`));
     assert.ok(prompt.includes(`\`${plan}\``));

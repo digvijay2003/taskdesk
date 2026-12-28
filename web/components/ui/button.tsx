@@ -1,4 +1,4 @@
-// shadcn's Button (ui.shadcn.com/docs/components/button) on Taskdesk's tokens. Variants: default (the primary action),
+// shadcn's Button (ui.shadcn.com/docs/components/button) on Dreamshift's tokens. Variants: default (the primary action),
 // outline, secondary, ghost, destructive (solid red), destructive-ghost (red text, the app's "danger"), link; sizes
 // sm 32 px, default 36 px, lg 40 px and the icon squares (30 px, sm 24 px). Pages use it through <Button>/<IconButton> of web/ui.tsx.
 import type { ComponentProps } from "react";

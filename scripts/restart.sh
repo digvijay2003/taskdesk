@@ -16,7 +16,7 @@ if ! grep -qF "<string>$ROOT/server/index.ts</string>" "$HOME/Library/LaunchAgen
   # The service runs its own copy (~/.taskdesk/app, merged code only), not this checkout: a restart would not load
   # your change. Same as on a server.
   cat >&2 <<'EOF2'
-The service runs Taskdesk's own copy (~/.taskdesk/app), not this checkout.
+The service runs Dreamshift's own copy (~/.taskdesk/app), not this checkout.
   Try a change:  env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
   Go live:       merge the PR; the Mac updates within 5 minutes (now: ./scripts/update-mac.sh)
   Develop live:  TASKDESK_INSTALL_HERE=1 ./scripts/install.sh (the service then runs this checkout)

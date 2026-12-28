@@ -12,9 +12,10 @@
 // where they are. Token values never leave this file's callers: not in logs, not in responses, not in the state file.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { setAside } from './setaside.ts';
+import { homeData } from './datahome.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ServerAccount = { label: string; id: string; email: string; org: string; plan: string; token: string };
 /** What survives a restart (no tokens): the active account, limits until their reset, rejected tokens (account id to SHA-256 hash of the rejected token). */
@@ -141,7 +142,7 @@ export function tidy(accounts: ServerAccount[], s: ServerState, now = Date.now()
 
 // ---- The state file (no tokens) ----
 
-const stateFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'server-accounts.json');
+const stateFile = () => path.join(process.env.TASKDESK_DATA ?? homeData(), 'server-accounts.json');
 
 export function loadState(): ServerState {
   try {
@@ -307,7 +308,7 @@ export const accountName = (a: { label: string; email: string }) => (a.email.inc
 export const regUsable = (a: RegAccount, now = Date.now()) => !((a.limited ?? 0) > now) && !a.rejected && !a.problem && !overCap(a, now);
 
 // ---- Usage caps: an account is not used past a share of its window, so some of it is always left ----
-/** Per window: the most (%) Taskdesk uses; null or missing = up to the limit. */
+/** Per window: the most (%) Dreamshift uses; null or missing = up to the limit. */
 export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 const CAP_WINDOWS = ['fiveHour', 'sevenDay'] as const;
 
@@ -348,7 +349,7 @@ export function findAccount(reg: Registry, key: string): RegAccount | undefined 
 
 /** The accounts a person's tasks try, in order: their order first (names they may use), then every other account they
  * may use, their own first. The order only sets the priority; it never leaves out an account. (It did: an order with
- * two limited accounts gave "no Claude account Taskdesk can use" while two more had room, and the ⇧A dialog showed
+ * two limited accounts gave "no Claude account Dreamshift can use" while two more had room, and the ⇧A dialog showed
  * them as 3 and 4.) */
 export function orderFor(reg: Registry, person: string, order: string[]): RegAccount[] {
   return orderedAccounts(reg.accounts, person, order, (key) => findAccount(reg, key));
@@ -409,8 +410,11 @@ export function regClearProblem(reg: Registry, id: string): boolean {
 
 // ---- Checking an account: a one-token request that reads the unified rate-limit headers ----
 // `claude setup-token` tokens have no profile scope, so the usage endpoint refuses them. Every API response carries
-// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (0..1) and resets (epoch s), and a
+// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (a share) and resets (epoch s), and a
 // refusal says why (organization, token, billing). A probe costs one output token of the smallest model.
+
+/** Claude's share of a window as a percentage. Past the limit it is over 1 (1.01): a full window, not 1 %. */
+export const sharePct = (u: number) => Math.min(100, Math.round(u * 1000) / 10);
 
 /** The usage in a response's anthropic-ratelimit-unified-* headers; null when it has none. */
 export function parseUnified(get: (name: string) => string | null, now = Date.now()): { usage: RegUsage | null; status: string | null; resetsAt: number | null } {
@@ -423,7 +427,7 @@ export function parseUnified(get: (name: string) => string | null, now = Date.no
   const win = (k: '5h' | '7d'): RegWindow | null => {
     const u = num(h(`${k}-utilization`));
     if (u === null) return null;
-    return { pct: Math.round((u <= 1 ? u * 100 : u) * 10) / 10, resetsAt: reset(h(`${k}-reset`)) };
+    return { pct: sharePct(u), resetsAt: reset(h(`${k}-reset`)) };
   };
   const fiveHour = win('5h');
   const sevenDay = win('7d');
@@ -527,7 +531,8 @@ export function checkResult(status: number, get: (name: string) => string | null
   } catch {
     // not JSON
   }
-  message = message.replace(/\s+/g, ' ').trim().slice(0, 200);
+  // clip, not slice: the provider's words may hold an emoji at the limit, and half a pair is invalid text.
+  message = clip(message.replace(/\s+/g, ' ').trim(), 200);
   // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
   const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
   if (status >= 200 && status < 300) return u.status === 'rejected' && !extraPays ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
@@ -650,7 +655,7 @@ export function cleanRegistry(raw: unknown): Registry {
   return removed.length ? { accounts, removed } : { accounts };
 }
 
-const dataDir = () => process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+const dataDir = () => process.env.TASKDESK_DATA ?? homeData();
 const registryFile = () => path.join(dataDir(), 'accounts.json');
 
 export function loadRegistry(): Registry {
@@ -658,7 +663,7 @@ export function loadRegistry(): Registry {
     return cleanRegistry(JSON.parse(fs.readFileSync(registryFile(), 'utf8')));
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(registryFile(), e);
+    setAside(registryFile(), e);
     return { accounts: [] };
   }
 }
@@ -695,7 +700,7 @@ export function writePersonOrder(person: string, order: string[]) {
     s = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
   } catch (e) {
     // Only a missing file is the first setting of this person; a file that does not read is kept aside.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    setAside(file, e);
   }
   s.accountOrder = order;
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- One frame of assets/windows-install.gif (scripts/windows-setup/install-gif.py draws every frame with headless Chrome:
+     install-frame.html?i=<frame>&n=<frames>). Dreamshift look: Paper background, the app icon with a breathing corona
+     glow, the Source Serif 4 wordmark and a sunrise bar. Fonts are the files of this repository, no network. -->
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Source Serif 4'; font-weight: 200 900; src: url('../../web/fonts/source-serif-4.woff2') format('woff2'); }
+  @font-face { font-family: 'Geist'; font-weight: 400; src: url('../../android/app/src/main/res/font/geist_regular.ttf'); }
+  html, body { margin: 0; width: 420px; height: 260px; overflow: hidden; background: #FAFAF8; }
+  .win { position: relative; width: 418px; height: 258px; border: 1px solid #E7E4DE; overflow: hidden;
+    background: radial-gradient(ellipse 260px 150px at 50% 36%, #FFF1DC 0%, #FAFAF8 100%); }
+  .glow { position: absolute; left: 50%; top: 80px; width: 200px; height: 200px; margin: -100px 0 0 -100px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,194,77,.55) 0%, rgba(245,110,30,.22) 38%, rgba(245,110,30,0) 70%); }
+  .icon { position: absolute; left: 50%; top: 80px; width: 104px; height: 104px; margin: -52px 0 0 -52px;
+    filter: drop-shadow(0 6px 10px rgba(74,17,9,.28)); }
+  h1 { position: absolute; left: 0; right: 0; top: 148px; margin: 0; text-align: center; font: 600 23px/1 'Source Serif 4', serif;
+    letter-spacing: -0.025em; color: #1C1917; }
+  p { position: absolute; left: 0; right: 0; top: 181px; margin: 0; text-align: center; font: 400 13px/1 'Geist', sans-serif; color: #6B665F; }
+  .track { position: absolute; left: 150px; width: 120px; top: 214px; height: 3px; border-radius: 3px; background: #ECE8E1; overflow: hidden; }
+  .bar { position: absolute; top: 0; height: 3px; width: 44px; border-radius: 3px; background: linear-gradient(90deg, #FFC24D, #F56E1E); }
+</style>
+<div class="win">
+  <div class="glow" id="glow"></div>
+  <img class="icon" src="../../assets/Dreamshift.png">
+  <h1>Installing Dreamshift</h1>
+  <p>It opens by itself in a moment.</p>
+  <div class="track"><div class="bar" id="bar"></div></div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const t = (+q.get('i') || 0) / (+q.get('n') || 60); // 0..1 over one loop
+  const s = 0.5 - 0.5 * Math.cos(t * 2 * Math.PI); // breathing, seamless
+  const glow = document.getElementById('glow');
+  glow.style.opacity = 0.55 + 0.45 * s;
+  glow.style.transform = `scale(${0.9 + 0.2 * s})`;
+  // the bar slides in from the left, out to the right (ease in-out), seamless at the loop
+  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  document.getElementById('bar').style.left = (-44 + 164 * t) + 'px';
+</script>

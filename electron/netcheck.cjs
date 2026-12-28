@@ -1,4 +1,4 @@
-// Is this computer offline, or only the Taskdesk server? A browser's "online" flag (and Electron's net.isOnline) only
+// Is this computer offline, or only the Dreamshift server? A browser's "online" flag (and Electron's net.isOnline) only
 // says that some network interface is up: a Wi-Fi without internet, a hotel sign-in page or a broken DNS all count as
 // online. So when the server does not answer, the desktop app looks for itself, the way operating systems do:
 //   network  an interface is up (net.isOnline)
@@ -7,8 +7,8 @@
 //   internet an HTTP request to a connectivity check page returns its empty 204 (a sign-in page answers with something
 //            else, which is how macOS, Windows, Android and ChromeOS find captive portals)
 //   ping     ICMP to 1.1.1.1 (by IP, so it works without DNS; some networks block it, so it only decides with the rest)
-//   server   the Taskdesk server answers, and if not, exactly why: its name does not resolve, no route (timeout),
-//            refused, certificate, an HTTP error, the Taskdesk network's helper or its route, or a firewall of this
+//   server   the Dreamshift server answers, and if not, exactly why: its name does not resolve, no route (timeout),
+//            refused, certificate, an HTTP error, the Dreamshift network's helper or its route, or a firewall of this
 //            network in the way (a company Wi-Fi's Fortinet that opens TLS: `blocked`)
 // It runs only while the server does not answer (web/App.tsx asks through preload's netCheck, main.cjs for its offline
 // page), at most every few seconds, and sends nothing but these requests. Tests: netcheck.test.cjs.
@@ -53,16 +53,16 @@ const SERVER = {
   name: ['The server’s name does not resolve', 'Check the server address.'],
   // No answer at all can be this network as well as the server: a company or hotel firewall drops what it does not know.
   timeout: ['The server does not answer', 'There is no route to it: this network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.'],
-  refused: ['The server refuses the connection', 'The machine is up, but Taskdesk is not running on it.'],
+  refused: ['The server refuses the connection', 'The machine is up, but Dreamshift is not running on it.'],
   tls: ['Secure connection to the server failed', 'Its certificate is not valid for this address.'],
   http: ['The server has a problem', 'It answered with an error; it is probably restarting after an update.'],
-  mesh: ['The Taskdesk network is not running', 'The app’s network helper did not start. Quit and open Taskdesk again.'],
-  // The server is on the Taskdesk network: the helper runs, but finds no way to the server.
-  meshroute: ['The server does not answer over the Taskdesk network', 'The app’s network helper runs, but finds no way to the server. This network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.'],
+  mesh: ['The Dreamshift network is not running', 'The app’s network helper did not start. Quit and open Dreamshift again.'],
+  // The server is on the Dreamshift network: the helper runs, but finds no way to the server.
+  meshroute: ['The server does not answer over the Dreamshift network', 'The app’s network helper runs, but finds no way to the server. This network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.'],
   // A firewall of this network answers in the server's place: its own certificate instead of the server's (Fortinet,
   // Palo Alto, Zscaler …). The server itself is probably fine.
   blocked: ['This network blocks the server', 'A firewall on this network ({vendor}) stands between you and the server. The server itself is probably fine: turn on your VPN or use another network (a hotspot).'],
-  unknown: ['Can’t reach the Taskdesk server', 'Your internet works, but the server does not answer.'],
+  unknown: ['Can’t reach the Dreamshift server', 'Your internet works, but the server does not answer.'],
 };
 
 /** The texts for a verdict, with the server's reason when only the server fails, in the person's language. Pure. */
@@ -169,7 +169,7 @@ function checkFirewall(target, tls = require('node:tls')) {
 }
 
 /**
- * Ask the server, and when it fails say exactly why. `mesh`: the server is on the Taskdesk network (the app's own
+ * Ask the server, and when it fails say exactly why. `mesh`: the server is on the Dreamshift network (the app's own
  * helper), `control` its control URL (where the helper's traffic goes). When the server does not answer, a firewall of
  * this network that answers in its place is named (`blocked`, `firewall`). Answers {ok, reason?, status?, firewall?}.
  */
@@ -200,7 +200,7 @@ async function probeOnly({ url, headers, mesh, ensureMesh, fetchFn }) {
     return { ok: true };
   } catch (err) {
     let reason = reasonOfError(err);
-    // On the Taskdesk network no answer means the helper found no way to the server.
+    // On the Dreamshift network no answer means the helper found no way to the server.
     if (mesh && ['name', 'timeout', 'unknown'].includes(reason)) reason = 'meshroute';
     return { ok: false, reason };
   }
@@ -214,8 +214,8 @@ function timeout(promise, ms, value) {
 /**
  * How the DNS check asks (#1307). On macOS a query straight to the DNS server is local network traffic whenever that
  * server sits on the local network (the router, a link-local IPv6 address, which is the rule at home): macOS then shows
- * its "find devices on local networks" alert for Taskdesk, right when the server does not answer (after a join, while
- * the Taskdesk network still comes up). Only the system resolver (getaddrinfo → mDNSResponder) is exempt, so there the
+ * its "find devices on local networks" alert for Dreamshift, right when the server does not answer (after a join, while
+ * the Dreamshift network still comes up). Only the system resolver (getaddrinfo → mDNSResponder) is exempt, so there the
  * check asks it ('system'): a cached answer can pass while offline, but the 204 check and ping still tell offline
  * apart, and it is the same path every other request of the app takes. Elsewhere nothing asks, so the check keeps
  * asking the servers themselves ('direct'). Pure.
@@ -291,7 +291,7 @@ function checkPing(execFile = require('node:child_process').execFile, platform =
 
 /**
  * Run every check at once (about 3 s at most). `server`: a function that resolves true when the server answers.
- * `mesh`: the server is on the Taskdesk network. A server check that runs out of time (on that network the helper's
+ * `mesh`: the server is on the Dreamshift network. A server check that runs out of time (on that network the helper's
  * start counts too) is then `meshroute`, never `timeout`, whose text blames this network's route in general.
  */
 async function runChecks({ online, server, mesh = false, dnsCheck = checkDns, internetCheck = checkInternet, pingCheck = checkPing } = {}) {

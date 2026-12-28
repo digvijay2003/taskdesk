@@ -1,4 +1,4 @@
-// Import from your computer, for a Windows PC (server/computerimport.ts). The Windows desktop app carries no Taskdesk
+// Import from your computer, for a Windows PC (server/computerimport.ts). The Windows desktop app carries no Dreamshift
 // command line, so the PC itself only reads files with PowerShell (SCAN_PS, COLLECT_PS): Claude Code's ~/.claude.json
 // and Claude's desktop app config (their `mcpServers`), CLAUDE.md, and Claude Code's memory folders. This module turns
 // what it read into the kit's shape, on the server:
@@ -90,7 +90,7 @@ export function connectorsFromClaude(servers, { values = false, takenKeys = [] }
     args.forEach((x, i) => {
       const prev = args[i - 1] ?? ''
       const kv = /^(--?[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*)=(.+)$/.exec(x)
-      if (/^--?[A-Za-z0-9_-]+$/.test(prev) && KEYISH.test(prev) && !x.startsWith('-')) out.push(addKey(conn, prev.replace(/^-+/, ''), x))
+      if (/^--?[A-Za-z0-9_-]+$/.test(prev) && KEYISH.test(prev) && !x.startsWith('-') && !PLACEHOLDER.test(x)) out.push(addKey(conn, prev.replace(/^-+/, ''), x))
       else if (kv && KEYISH.test(kv[1]) && !PLACEHOLDER.test(kv[2])) out.push(`${kv[1]}=${addKey(conn, kv[1].replace(/^-+/, ''), kv[2])}`)
       else if (keyArg(x)) out.push(addKey(conn, `ARG${i}`, x))
       else out.push(x)

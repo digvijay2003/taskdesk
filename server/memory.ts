@@ -1,10 +1,10 @@
-// Taskdesk memory (docs/memory.md): one memory per person that every engine shares. The store and its rules are in the
+// Dreamshift memory (docs/memory.md): one memory per person that every engine shares. The store and its rules are in the
 // kit (kit/lib/memstore.mjs), because it lives in the person's home and only the person may read it: on a shared server
 // every operation runs as them (`taskdesk memory <op> --json` through the wrapper), elsewhere in this process.
 //   - Claude Code uses the store natively: its sessions get autoMemoryDirectory = the store (claudeMemorySettings).
 //   - Codex, Antigravity and Claude Code on another place get the index at the start of each turn (memoryNote) and the
 //     taskdesk tools memory_search, memory_read, memory_save, memory_forget (tools.ts).
-//   - Claude Code's own memory folders are imported at start and every 6 hours, and Claude Code outside Taskdesk is
+//   - Claude Code's own memory folders are imported at start and every 6 hours, and Claude Code outside Dreamshift is
 //     pointed at the store too (adoptClaude), so one store holds everything.
 // The person picks the mode in Settings › Memory (settings.memory): taskdesk (default), native, off.
 import os from 'node:os';
@@ -18,7 +18,7 @@ import { getSettings, type MemoryMode } from './settings.ts';
 /** Whose memory: a person on a shared server (null: the one user of this computer). */
 export type MemoryWho = { person: string | null };
 
-/** TASKDESK_MEMORY=off|native turns Taskdesk's memory off or to native for everyone of this service. */
+/** TASKDESK_MEMORY=off|native turns Dreamshift's memory off or to native for everyone of this service. */
 export function memoryMode(person: string | null, env: NodeJS.ProcessEnv = process.env): MemoryMode {
   const forced = env.TASKDESK_MEMORY;
   if (forced === 'off' || forced === 'native') return forced;

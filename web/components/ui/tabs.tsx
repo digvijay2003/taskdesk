@@ -1,4 +1,4 @@
-// shadcn's Tabs on Taskdesk's tokens. Segmented with `tabs` (web/ui/parts.tsx) uses the list and triggers; a page
+// shadcn's Tabs on Dreamshift's tokens. Segmented with `tabs` (web/ui/parts.tsx) uses the list and triggers; a page
 // that shows the panels too uses TabsContent.
 import type { ComponentProps } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";

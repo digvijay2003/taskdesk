@@ -83,6 +83,10 @@ test('the request and its words: the Mac\'s own checks and texts', async () => {
   const k = key();
   const m = { ...askMsg(k.pub, 'alice', 'taxes'), vaultNames: { taxes: 'Holiday photos' } };
   assert.deepEqual(dk.readAsk(m), mac.readAsk(m));
+  // A field cut at its limit keeps a whole emoji, the same on both sides.
+  const long = { ...m, taskTitle: `${'t'.repeat(119)}📅tail` };
+  assert.deepEqual(dk.readAsk(long), mac.readAsk(long), 'the same at the limit');
+  assert.equal(dk.readAsk(long).taskTitle, 't'.repeat(119), 'no half of a surrogate pair');
   assert.deepEqual(dk.askText(dk.readAsk(m)), mac.askText(mac.readAsk(m)));
   const card = { ...m, kind: 'card', amount: '12 EUR', submit: true };
   assert.deepEqual(dk.askText(dk.readAsk(card)), mac.askText(mac.readAsk(card)));
@@ -174,9 +178,9 @@ test('the person\'s yes: the dialog, then Windows Hello where it is set up; Linu
     setImmediate(() => (p.stdout.emit('data', Buffer.from('Verified\r\n')), p.emit('close', 0)));
     return p;
   };
-  assert.equal(await dk.runHello('ask', 'Taskdesk: login for "; rm -rf /', { spawnImpl: fake }), 'Verified');
+  assert.equal(await dk.runHello('ask', 'Dreamshift: login for "; rm -rf /', { spawnImpl: fake }), 'Verified');
   assert.match(seen.bin, /WindowsPowerShell.v1\.0.powershell\.exe$/);
-  assert.equal(seen.env.TASKDESK_HELLO_TEXT, 'Taskdesk: login for "; rm -rf /');
+  assert.equal(seen.env.TASKDESK_HELLO_TEXT, 'Dreamshift: login for "; rm -rf /');
   assert.ok(!seen.args.join(' ').includes('rm -rf'));
 });
 
@@ -190,7 +194,7 @@ test('a release: the dialog says what opens, a yes opens the box, a no and anoth
     assert.equal(r.presence, platform === 'windows' ? 'hello' : 'dialog');
     const answer = (m) => new Promise((resolve) => assert.ok(d.ask(m, resolve)));
     assert.deepEqual(await answer(askMsg(r.publicKey, 'alice', 'bank')), { id: 'login_aaaaaaaaaaaa', rev: 1, ok: true, tokens: { bank: 'tok' } });
-    assert.equal(asked[0].title, 'Taskdesk: sign you in to bank.example.com?');
+    assert.equal(asked[0].title, 'Dreamshift: sign you in to bank.example.com?');
     assert.match(asked[0].info, / · Bank$/, 'the dialog names the vault it opens');
     assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb'))).ok, false);
     // A keep box handed in as a release opens nothing, even after a yes.
@@ -452,7 +456,8 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
   const fakeFetch = async (url, init) => {
     const b = new URLSearchParams(init.body);
     calls.push({ url, rt: b.get('refresh_token') });
-    return { ok: true, status: 200, json: async () => ({ access_token: `AT-${calls.length}`, expires_in: 3600, ...(calls.length === 1 ? { refresh_token: 'RT-2' } : {}) }) };
+    // The provider rotates the refresh token at every refresh.
+    return { ok: true, status: 200, json: async () => ({ access_token: `AT-${calls.length}`, expires_in: 3600, refresh_token: `RT-${calls.length + 1}` }) };
   };
   const dir = tmp();
   const asked = [];
@@ -463,6 +468,8 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
     presence: dk.createPresence({ platform: 'linux', dialog: async (o) => (asked.push(o), true) }),
     pairFile: path.join(dir, 'p.json'),
     fetch: fakeFetch,
+    // Before CLAIM_MINT_COMPAT_UNTIL: a server whose claim brings no sign-in gets the rotated token in the clear files too.
+    now: () => Date.parse('2027-01-01T00:00:00Z'),
   });
   const reg = await d.register();
   // The vault "Connector sign-ins": its key only in this computer's keep box.
@@ -471,7 +478,8 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
   v.priv.copy(vk, 32 - v.priv.length);
   const token = `tdv_${Buffer.from(JSON.stringify({ p: 'alice', v: 'connector-sign-ins', k: vk.toString('base64url') })).toString('base64url')}`;
   const item = 'a'.repeat(26);
-  const bundle = { v: 1, def: 'abcd1234', mint: { kind: 'oauth', tokenUrl: 'https://login.provider.example/token', clientId: 'cid', refreshToken: 'RT-1', account: 'alice@example.com' } };
+  const google = (rt) => JSON.stringify({ token: 'AT-0', refresh_token: rt, client_id: 'cid' });
+  const bundle = { v: 1, def: 'abcd1234', files: [{ env: 'WORKSPACE_MCP_CREDENTIALS_DIR', name: 'alice@example.com.json', content: google('RT-1') }], mint: { kind: 'oauth', tokenUrl: 'https://login.provider.example/token', clientId: 'cid', refreshToken: 'RT-1', account: 'alice@example.com' } };
   const ask = (id) => ({ id, rev: 1, person: 'alice', taskTitle: 'Mail triage', reason: 'search_mail', sites: ['gmail (read only)'], items: [], minutes: 30, sealed: {}, vaultNames: {}, kind: 'secret', mint: { vault: 'connector-sign-ins', item, name: 'gmail sign-in', box: dk.seal(v.pub, JSON.stringify(bundle), cm.fieldAad('alice', 'connector-sign-ins', item, 'value')), keep: dk.seal(reg.publicKey, token, dk.aadFor('keep', 'alice', 'connector-sign-ins')) } });
   const sent = [];
   const send = (m) => sent.push(m);
@@ -495,12 +503,18 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
   // The rotated refresh token is sealed again to the vault, for every device.
   const again = JSON.parse(dk.open(vk, v.pub, local.mint.resealed, cm.fieldAad('alice', 'connector-sign-ins', item, 'value')));
   assert.equal(again.mint.refreshToken, 'RT-2');
+  // The claim brought no sign-in (an older server, which writes the bundle back as it came): the token file too.
+  assert.equal(JSON.parse(again.files[0].content).refresh_token, 'RT-2');
   assert.ok(!JSON.stringify(local).includes('RT-'), 'no refresh token in the clear');
   // Later in the approval: a new access token with the newest refresh token.
   d.mintMessage({ t: 'logins-remint', id: 'login_aaaaaaaaaaaa' }, send);
   const re = await until('the refresh', () => sent.find((m) => m.t === 'logins-minted'));
   assert.equal(re.minted.accessToken, 'AT-2');
   assert.equal(calls[1].rt, 'RT-2');
+  // It rotated again: the same choice as at the approval, the token file follows.
+  const again2 = JSON.parse(dk.open(vk, v.pub, re.resealed, cm.fieldAad('alice', 'connector-sign-ins', item, 'value')));
+  assert.equal(again2.mint.refreshToken, 'RT-3');
+  assert.equal(JSON.parse(again2.files[0].content).refresh_token, 'RT-3');
   // The end: it holds nothing; a late ask gets an empty answer and nothing is refreshed.
   d.mintMessage({ t: 'logins-forget', id: 'login_aaaaaaaaaaaa' }, send);
   d.mintMessage({ t: 'logins-remint', id: 'login_aaaaaaaaaaaa' }, send);

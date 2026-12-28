@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** The pure parts of the phone's server setup (PhoneSetupRules, Checklist, Onboarding; docs/phone-setup.md). */
 class PhoneSetupTest {
@@ -51,6 +52,15 @@ class PhoneSetupTest {
         "log":["one","two","three"],"fix":null,"error":""}""",
     )
 
+    @Test fun aRentRefusedAtThePlanStepIsAFailedRent() {
+        fun m(s: String) = Json.parseToJsonElement(s) as JsonObject
+        assertTrue(PhoneSetupRules.rentFailed(m("""{"step":"failed","error":"x"}""")))
+        assertTrue(PhoneSetupRules.rentFailed(m("""{"step":"plan","error":"Hetzner: Primary IP limit reached."}""")))
+        assertFalse(PhoneSetupRules.rentFailed(m("""{"step":"plan","error":""}""")))
+        assertFalse(PhoneSetupRules.rentFailed(m("""{"step":"creating","creating":true}""")))
+        assertFalse(PhoneSetupRules.rentFailed(m("""{"step":"plan","error":"x","creating":true}""")))
+    }
+
     @Test fun progressAndCopy() {
         assertEquals(1f / 3f, PhoneSetupRules.progress(failed), 0.0001f)
         assertEquals(0f, PhoneSetupRules.progress(obj("""{"steps":[]}""")), 0f)
@@ -58,7 +68,7 @@ class PhoneSetupTest {
         assertFalse(PhoneSetupRules.offersCopy(obj("""{"phase":"running","fix":null}""")))
         assertTrue(PhoneSetupRules.offersCopy(obj("""{"phase":"running","fix":{"name":"Hetzner","text":"Open them","ports":"443/tcp"}}""")))
         val text = PhoneSetupRules.agentCopy(failed, tail = 2)
-        assertTrue(text, text.startsWith("Taskdesk server setup (phone app): failed"))
+        assertTrue(text, text.startsWith("Dreamshift server setup (phone app): failed"))
         assertTrue(text, text.contains("Failed step: Install (10 to 15 minutes) (apt failed)"))
         assertTrue(text, text.contains("Server: 192.0.2.10 Hetzner"))
         assertTrue(text, text.endsWith("Log:\ntwo\nthree"))
@@ -72,8 +82,12 @@ class PhoneSetupTest {
         assertTrue(Checklist.open("running"))
         assertFalse(Checklist.open("done"))
         assertTrue(Checklist.muted("declined"))
+        // The top bar's ring and "3/13" count as the web does: not-applicable and turned-down items left out.
+        assertEquals(1 to 3, Checklist.progress(listOf("done", "todo", "skipped", "declined", "na")))
         assertTrue(Checklist.muted("skipped"))
         assertFalse(Checklist.muted("todo"))
+        assertFalse(Checklist.shown("na"))
+        assertTrue(Checklist.shown("skipped"))
         assertEquals(listOf("hello", "use", "model", "github", "intro"), Onboarding.STEPS)
         // The tour's steps as the wizard's screens: use is part of P1.
         assertEquals("hello", Onboarding.screenOf("use"))
@@ -81,5 +95,13 @@ class PhoneSetupTest {
         assertEquals("intro", Onboarding.screenOf("intro"))
         assertEquals(null, Onboarding.screenOf("install"))
         assertEquals(null, Onboarding.screenOf(null))
+    }
+
+    @Test fun theBridgeAnswersUnderTheNewAndTheOldName() {
+        // DreamshiftAndroid is the name; TaskdeskAndroid stays until 2027-06-30 for a page that still calls it.
+        assertEquals(listOf("DreamshiftAndroid", "TaskdeskAndroid"), SETUP_BRIDGES)
+        // The bundled page posts to one of them.
+        val bundle = listOf(File("src/main/assets/phonesetup.bundle.js"), File("app/src/main/assets/phonesetup.bundle.js")).first { it.isFile }.readText()
+        assertTrue(SETUP_BRIDGES.any { "root.$it" in bundle })
     }
 }

@@ -1,18 +1,21 @@
 // A task's way to its person's protected connectors (vault.ts): /vaultmcp/<task>/<connector> on the 127.0.0.1 port,
-// with the task's token like /mcp/<task>. Taskdesk passes it to the session in place of the connector (runner.ts).
+// with the task's token like /mcp/<task>. Dreamshift passes it to the session in place of the connector (runner.ts).
 //
 // initialize, ping and tools/list go straight to the person's gateway (it answers them without any access). A tool
 // call needs an approval of this task for this connector: read-only tools a read approval, the others one with
-// writing. Without one, Taskdesk asks the person (vault.ts request: a push, the sheet when the app opens) and waits
+// writing. Without one, Dreamshift asks the person (vault.ts request: a push, the sheet when the app opens) and waits
 // up to 45 s; then the call goes to the gateway with the approval's access token, and is logged for the phone.
-// A kit connector at "Asks you" (vault.ts `kitAccountsOf`) is served the same way; its approval's token is Taskdesk's
+// A kit connector at "Asks you" (vault.ts `kitAccountsOf`) is served the same way; its approval's token is Dreamshift's
 // own, and the gateway runs the call with the key or sign-in the kit keeps. Its sign-in sealed to the person's devices
-// (connseal.ts): the approval opened it on one of them, and Taskdesk hands it to the gateway once per approval
+// (connseal.ts): the approval opened it on one of them, and Dreamshift hands it to the gateway once per approval
 // (POST /u/<person>/grant, loopback, never in a header or a file); a gateway that restarted since asks for it again.
 import { getPerson, isMultiplayer } from './people.ts';
 import { getTask } from './store.ts';
 import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
+import { clipDots } from '../shared/text/clip.ts';
+import { checkHelperHeaders } from './mcpproxy.ts';
+import { gatewayOwned } from './gatewayroute.ts';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
 import './connseal.ts';
 import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
@@ -88,13 +91,16 @@ export function findTaskVault(task: Pick<Task, 'owner' | 'bot'> | undefined, ref
   return all.find((v) => v.name === r) ?? all.find((v) => v.connector === r) ?? all.find((v) => !!v.account.email && v.account.email === r);
 }
 
-async function gatewayKey(personId: string, connector: string): Promise<string> {
+async function gatewayKey(personId: string, connector: string, port?: number): Promise<string> {
+  // The key goes only to the person's own gateway (root's systemd socket or their Linux user), never to another user
+  // who took the port while it restarted (gatewayroute.ts gatewayOwned).
+  if (port !== undefined && !gatewayOwned(port, getPerson(personId)?.linuxUser)) throw new Error('The connector gateway does not answer.');
   const hit = keys.get(personId);
   if (hit && Date.now() - hit.at < 600_000) return hit.key;
   const person = getPerson(personId);
   if (!person) throw new Error('No such person.');
   const out = await kitText(person, ['headers', connector, '--gateway']);
-  const auth = (JSON.parse(out) as { Authorization?: string }).Authorization;
+  const auth = checkHelperHeaders(connector, JSON.parse(out)).Authorization;
   if (!auth) throw new Error('No gateway key for this person.');
   keys.set(personId, { key: auth, at: Date.now() });
   return auth;
@@ -108,14 +114,14 @@ const CRED_MISSING = -32050;
 const MINT_NEEDED = -32051;
 
 async function handCred(personId: string, port: number, connector: string, grant: { id: string; token: string; until: number; cred: Cred }) {
-  const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/grant`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: await gatewayKey(personId, connector) }, body: JSON.stringify({ id: grant.id, token: grant.token, name: connector, cred: grant.cred, until: grant.until }), signal: AbortSignal.timeout(15_000) });
+  const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/grant`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: await gatewayKey(personId, connector, port) }, body: JSON.stringify({ id: grant.id, token: grant.token, name: connector, cred: grant.cred, until: grant.until }), signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`The gateway did not take the sign-in (${r.status}).`);
   handed.add(`${port}/${grant.id}`);
 }
 
 /** The gateway drops an approval's credential and the approval's own server now, not at its planned end. */
 function dropAt(person: string, port: number, account: string, grantId: string) {
-  void gatewayKey(person, account.replace(/^kit_/, ''))
+  void gatewayKey(person, account.replace(/^kit_/, ''), port)
     .then((authorization) => fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(person)}/grant`, { method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: JSON.stringify({ id: grantId, drop: true }), signal: AbortSignal.timeout(10_000) }))
     .catch(() => {});
 }
@@ -159,7 +165,7 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
   if (grant?.cred && code === MINT_NEEDED) {
     const g = getGrant(grant.id);
     const { remintFor } = await import('./connseal.ts');
-    if (!g || !(await remintFor(g))) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `${connector}: the access ran out and the device that approved it did not refresh it. Call the tool again: Taskdesk asks for a new approval.` } } as Msg;
+    if (!g || !(await remintFor(g))) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `${connector}: the access ran out and the device that approved it did not refresh it. Call the tool again: Dreamshift asks for a new approval.` } } as Msg;
     const now = accessOf(grant.id);
     if (!now?.cred) return first;
     const next = { ...grant, cred: now.cred };
@@ -170,7 +176,7 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
 }
 
 async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
-  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector) };
+  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector, port) };
   if (grant) {
     headers['x-taskdesk-grant'] = grant.id;
     headers['x-taskdesk-grant-token'] = grant.token;
@@ -221,13 +227,12 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
 }
 
 /** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
-const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export function callSummary(tool: string, args: unknown): string {
   const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
     .filter(([k]) => !/^user_google_email$|^account$/.test(k))
     .slice(0, 3)
     // Short enough for a Touch ID sheet or a notification: a list says how many, a long value is cut.
-    .map(([k, v]) => `${k}: ${Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? cut(v, 40) : cut(JSON.stringify(v) ?? '', 40)}`);
+    .map(([k, v]) => `${k}: ${Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? clipDots(v, 40) : clipDots(JSON.stringify(v) ?? '', 40)}`);
   return `${tool}${parts.length ? ` (${parts.join(', ')})` : ''}`;
 }
 
@@ -267,7 +272,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector}. Accept it; do not try another way to reach ${account.kind === 'connector' ? 'it' : account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
-      if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on their phone or computer (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
+      if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on their phone or computer (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Dreamshift sends you a message when they decide, then call the tool again.`);
       g = after;
     }
     const access = accessOf(g.id);

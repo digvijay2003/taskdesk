@@ -1,0 +1,33 @@
+name: Google Play public
+
+# Whether the Android app is really public on Google Play, seen from outside (scripts/play-public.mjs): the store page
+# answers 200 once Google approved a public release (open testing or production), 404 before. Red when that differs
+# from PLAY_PUBLIC in web/phoneapp.ts, with the way to flip it (and the website's Google Play badges). "Live on Google
+# Play" means this check is green with PLAY_PUBLIC true, never a Play Console status (docs/RELEASING.md).
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-public-${{ github.run_id }}
+
+jobs:
+  check:
+    if: contains(fromJSON('["taskdeskdev/taskdesk","dreamshiftdev/dreamshift"]'), github.repository)
+    name: Store page vs PLAY_PUBLIC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Check
+        run: |
+          set -o pipefail
+          node scripts/play-public.mjs | tee -a "$GITHUB_STEP_SUMMARY"

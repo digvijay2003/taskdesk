@@ -10,3 +10,7 @@
 .pick-pop:has(> .mp) { overflow: visible; background: none; box-shadow: none; }
 .pick-pop > .pick { position: static; width: 460px; max-width: 100%; transform: none; box-shadow: none; }
 .pick-pop > .pick.place-pick { width: 340px; }
+/* A place's kind icon (Places.tsx placeIcon), red while it is not reachable. */
+.place-ico { display: inline-flex; flex: none; color: var(--ink-muted); }
+.place-ico > svg { width: 16px; height: 16px; }
+.place-ico.bad, .place-ico.bad > svg { color: var(--danger); }

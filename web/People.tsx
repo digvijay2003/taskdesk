@@ -2,7 +2,7 @@
 // and removing them.
 //
 // Add person (the button next to the title) opens one row at the top of the list: name, Member or Admin, and Add. People
-// join by code over the server's Taskdesk network (TAS-298): a server without the network cannot add anyone yet and
+// join by code over the server's Dreamshift network (TAS-298): a server without the network cannot add anyone yet and
 // says so. The service cannot create Linux users (it never gets root), so the click leaves
 // a request that a root unit carries out in seconds, without a restart (server/addperson.ts,
 // scripts/server/people-request.sh). The new person shows at once, with the step root is at (Creating account, Setting
@@ -13,6 +13,10 @@
 // Each person's row: their role as a badge and, for the others, a ⋯ menu (New invite link while invited, Make admin /
 // Make member, Remove from server…). Remove asks once more inside the row. The server enforces the same rules
 // (routes/peopleadmin.ts): an admin's own click, never their own row, never the last admin.
+//
+// A server for one person (no people.json; the answer has `solo`): the person alone, no Add person, and how an admin
+// makes it a team server: the commands the server gives, as copy lines (soloGuide, the same text on the phones).
+import { escUsed } from "./typing.ts";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type PeopleAdmin } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
@@ -22,8 +26,19 @@ import { Badge, Button, Notice, Select, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Shimmer } from "./components/ui/shimmer.tsx";
 import { serverText, useT } from "./i18n.ts";
+import { Md } from "./md.tsx";
 
 type Person = PeopleAdmin["people"][number];
+
+/** The guide of a server for one person, as markdown: each command a copy line of its own (copyline.ts). The phones
+ *  build the same text (PeopleView.swift, SettingsSections.kt). */
+export function soloGuide(commands: string[], tr: (s: string) => string): string {
+  return [
+    tr("Only you use this server. To work on it as a team, an admin runs these once on the server over SSH:"),
+    ...commands.map((c) => `\`${c}\``),
+    tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `dreamshift export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here."),
+  ].join("\n\n");
+}
 const STEP_LABEL = { account: "Creating account…", gateway: "Setting up connectors…", invite: "Making invite link…" } as const;
 
 export function PeoplePage({ flash }: { flash: (text: string) => void }) {
@@ -89,6 +104,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
   }, [anyInvite]);
 
   const st = data?.status;
+  const solo = data?.solo ?? null;
   const mesh = !!data?.mesh;
   const installed = !!data && st?.installed !== false;
   const canAdd = installed && mesh && name.trim() !== "" && !sending;
@@ -194,19 +210,22 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
   return (
     <>
       <SetTitle title={tr("Team")} sub={tr("Everyone who can sign in to this server. Each person has their own chats, keys and connectors.")}>
-        <Button variant="primary" size="sm" onClick={() => (adding ? closeAdd() : setAdding(true))} disabled={!installed || !mesh} aria-expanded={adding}>
-          {tr("Add person")}
-        </Button>
+        {!solo && (
+          <Button variant="primary" size="sm" onClick={() => (adding ? closeAdd() : setAdding(true))} disabled={!installed || !mesh} aria-expanded={adding}>
+            {tr("Add person")}
+          </Button>
+        )}
       </SetTitle>
       {error && <Notice tone="danger" inline className="mrow">{error}</Notice>}
-      {data && st?.installed === false && (
+      {solo && <Md className="team-solo" text={soloGuide(solo.commands, tr)} />}
+      {data && !solo && st?.installed === false && (
         <Notice tone="warn" inline className="mrow">
           {tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")}
         </Notice>
       )}
-      {data && st?.installed !== false && !mesh && (
+      {data && !solo && st?.installed !== false && !mesh && (
         <Notice tone="warn" inline className="mrow">
-          {tr("Set up the Taskdesk network on this server first: people join it with a code.")}
+          {tr("Set up the Dreamshift network on this server first: people join it with a code.")}
         </Notice>
       )}
       {failed && (
@@ -223,7 +242,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
       )}
       <SetGroup title={tr("People on this server")}>
         {adding && (
-          <div className="mrow set-row person-add" role="group" aria-label={tr("Add person")} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), closeAdd())}>
+          <div className="mrow set-row person-add" role="group" aria-label={tr("Add person")} onKeyDown={(e) => e.key === "Escape" && (escUsed(e), closeAdd())}>
             <Input className="set-input person-add-name" value={name} onChange={(e) => setName(e.target.value)} disabled={sending} spellCheck={false} maxLength={40} placeholder={tr("Name")} aria-label={tr("Name")} autoFocus onKeyDown={(e) => e.key === "Enter" && canAdd && void add()} />
             <Select value={admin ? "admin" : "member"} options={[{ value: "member", label: tr("Member") }, { value: "admin", label: tr("Admin") }]} onChange={(v) => setAdmin(v === "admin")} ariaLabel={tr("Role")} tip={tr("An admin may add people, manage accounts and see other people's chats")} disabled={sending} />
             <Button variant="primary" size="sm" disabled={!canAdd} busy={sending} onClick={() => void add()}>
@@ -236,14 +255,14 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
           const self = p.id === data.me;
           return (
             <Fragment key={p.id}>
-              <SetRow label={<span className="row-person"><Avatar person={p.id} size={20} /> {p.name}</span>}>
+              <SetRow label={<span className="row-person"><Avatar person={solo ? null : p.id} name={solo ? p.name : undefined} size={20} /> {p.name}</span>}>
                 <span className="person-acts">
                   {acts(p)}
                   {self || p.setup ? <span className="person-acts-gap" aria-hidden /> : <RowMenu menu label={p.name} items={menu(p)} />}
                 </span>
               </SetRow>
               {confirming === p.id && (
-                <div ref={confirmRef} className="mrow set-row person-confirm" role="group" aria-label={tr("Remove {name} from this server", { name: p.name })} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setConfirming(null))}>
+                <div ref={confirmRef} className="mrow set-row person-confirm" role="group" aria-label={tr("Remove {name} from this server", { name: p.name })} onKeyDown={(e) => e.key === "Escape" && (escUsed(e), setConfirming(null))}>
                   <span className="mrow-fill">{tr("{name} can no longer sign in; their chats and files stay on the server.", { name: p.name })}</span>
                   <Button size="sm" variant="ghost" onClick={() => setConfirming(null)} disabled={acting}>
                     {tr("Cancel")}

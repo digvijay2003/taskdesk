@@ -51,4 +51,10 @@ class CardPartsTest {
             assertEquals(c.s("name"), expected, CardParts.linkRowUrls(c.s("text")!!).sorted())
         }
     }
+
+    @Test fun dictationAppendsToAField() {
+        assertEquals("hello", CardParts.appendSaid("", " hello "))
+        assertEquals("hello", CardParts.appendSaid("   ", "hello"))
+        assertEquals("one two", CardParts.appendSaid("one  ", " two"))
+    }
 }

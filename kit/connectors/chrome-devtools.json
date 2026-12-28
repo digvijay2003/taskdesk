@@ -1,0 +1,50 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/chrome-devtools",
+  "title": "Chrome DevTools",
+  "description": "Controls the person's running Chrome (their tabs and sign-ins)",
+  "version": "1.14.0",
+  "websiteUrl": "https://developer.chrome.com/docs/devtools",
+  "repository": {
+    "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "chrome-devtools-mcp",
+      "version": "1.14.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "--autoConnect"
+        },
+        {
+          "type": "positional",
+          "value": "--backgroundNewPages"
+        },
+        {
+          "type": "positional",
+          "value": "--no-usage-statistics"
+        },
+        {
+          "type": "positional",
+          "value": "--no-performance-crux"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "this-computer",
+      "reason": "Attaches to the person's running Chrome (--autoConnect) instead of a fresh browser like io.github.ChromeDevTools/chrome-devtools-mcp; never moves to a gateway",
+      "category": "web",
+      "thisMachine": true,
+      "note": "Needs Chrome 144+ with chrome://inspect/#remote-debugging turned on once. Chrome asks \"Allow\" when a session connects."
+    }
+  }
+}

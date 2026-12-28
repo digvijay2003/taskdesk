@@ -1,5 +1,5 @@
 // ⇧B. Server mode: the live view of the server browser (click, type, paste, address bar, tabs, "Fit" for the phone).
-// Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
+// Mac mode: the Dreamshift Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { agoText } from './ago.ts';
@@ -9,9 +9,9 @@ import { AreaSelect, type Rect } from './AreaSelect.tsx';
 import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from './Artifact.tsx';
 import type { Picked as PagePick } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
-import { tabForUrl } from './tabpick.ts';
+import { browserTabsReady, tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
-import { isTyping } from './typing.ts';
+import { isTyping, escUsed } from './typing.ts';
 import { recordCant } from './undo.ts';
 import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -19,11 +19,14 @@ import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
+import { PageDialogBox } from './PageDialog.tsx';
+import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
+import { clipEnd } from "../shared/text/clip.ts";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
-type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null };
+type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null; dialog?: PageDialog | null };
 const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Sends files for the page's file chooser in pieces under the socket's 1 MB limit, then picks them. */
@@ -82,6 +85,8 @@ export function ServerBrowser({
   const fileInput = useRef<HTMLInputElement>(null);
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
+  /** The page asks (PageDialogBox): its keys are the box's, never the page's or the view's. */
+  const askingRef = useRef(false);
   /** A picture of the shown tab arrived (else a spinner: never an empty pane). */
   const [framed, setFramed] = useState(false);
   const framedRef = useRef(false);
@@ -130,6 +135,7 @@ export function ServerBrowser({
   // Fit by default: the page fills the picture area (the window, the docked pane; on a phone the mobile site).
   const [fit, setFit] = useState(true);
   const ws = useRef<WebSocket | null>(null);
+  const tabsFrom = useRef<WebSocket | null>(null);
   const img = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
@@ -173,7 +179,7 @@ export function ServerBrowser({
     setAgentCur((prev) => {
       const sx = typeof a.x === 'number' ? r.left - sr.left + (a.x / page.current.w) * r.width : prev?.sx ?? sr.width / 2;
       const sy = typeof a.y === 'number' ? r.top - sr.top + (a.y / page.current.h) * r.height : prev?.sy ?? sr.height / 2;
-      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
+      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? clipEnd(prev.text + (a.text ?? ''), 30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
     });
     if (agentTimer.current) clearTimeout(agentTimer.current);
     agentTimer.current = setTimeout(() => setAgentCur(null), 4000);
@@ -395,6 +401,7 @@ export function ServerBrowser({
             const before = stateRef.current?.tabs ?? [];
             const now = new Set((m as State).tabs.map((x) => x.id));
             for (const gone of before) if (!now.has(gone.id) && /^https?:/.test(gone.url)) closedTabs.current = [gone.url, ...closedTabs.current].slice(0, 25);
+            tabsFrom.current = s;
             stateRef.current = m as State;
             setState(m as State);
             setAddress(m.url === 'about:blank' ? '' : m.url);
@@ -539,23 +546,21 @@ export function ServerBrowser({
     [send],
   );
   // The address to open (a card's sign-in page, ⇧B on a task): once the tab list is known.
-  const pendingUrl = useRef<string | null | undefined>(startUrl ?? (manual ? null : undefined));
+  const pendingUrl = useRef<{ url: string | null; task: string | null } | undefined>(manual ? { url: null, task: taskId } : undefined);
   useEffect(() => {
-    if (!startUrl) return;
-    // Already connected (preloaded): open it now; else once the tab list is known.
-    if (stateRef.current) openUrl(startUrl);
-    else pendingUrl.current = startUrl;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (startUrl) pendingUrl.current = { url: startUrl, task: taskRef.current };
+    else if (pendingUrl.current?.url) pendingUrl.current = undefined;
   }, [startUrl, openSeq]);
   // Another task opened in the app: its last tab.
   const shownFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!state) return;
+    if (pendingUrl.current && pendingUrl.current.task !== taskId) pendingUrl.current = undefined;
+    if (!state || !browserTabsReady(ws.current, tabsFrom.current)) return;
     const mine = tabsOf(state, taskId);
     const key = `${taskId}|${manual}`; // ⇧B on a task is a new step too (opens a tab for it)
     const firstTime = shownFor.current !== key;
     if (pendingUrl.current !== undefined) {
-      const u = pendingUrl.current;
+      const u = pendingUrl.current.url;
       pendingUrl.current = undefined;
       shownFor.current = key;
       openUrl(u);
@@ -565,7 +570,7 @@ export function ServerBrowser({
       else if (!mine.length && manual && taskId && openedFor.current !== taskId) openUrl(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, taskId, manual]);
+  }, [state, taskId, manual, startUrl, openSeq]);
 
   // Re-fit when the picture area changes size: the window, the phone rotating or a banner opening.
   useEffect(() => {
@@ -591,17 +596,18 @@ export function ServerBrowser({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current) return; // hidden (preloaded): the app's keys are the app's
+      if (askingRef.current) return; // the page's question has the keys (Esc there is Stay, not closing the view)
       const t = e.target as HTMLElement | null;
       const inStage = !!t && (t === stage.current || t === kbd.current);
       // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
       // and Escape closes the pane only when the focus is in it.
       if (e.key === 'Escape' && stepViewRef.current) {
-        e.preventDefault();
+        escUsed(e);
         setStepView(null);
         return;
       }
       if (e.key === 'Escape' && dlOpenRef.current) {
-        e.preventDefault();
+        escUsed(e);
         setDlOpen(false);
         return;
       }
@@ -614,7 +620,7 @@ export function ServerBrowser({
           return;
         }
         if (e.key === 'Escape' && t !== addr.current && (!docked || (!!t && !!pane.current?.contains(t)))) {
-          e.preventDefault();
+          escUsed(e);
           onClose();
         }
         return;
@@ -771,7 +777,7 @@ export function ServerBrowser({
   togglePickRef.current = togglePick;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (parkedRef.current) return;
+      if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
@@ -838,8 +844,7 @@ export function ServerBrowser({
         send({ t: 'pick', what: 'off' });
         setPicking(false);
       } else if (e.key === 'Escape' && pickingRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
+        escUsed(e);
         togglePickRef.current(false);
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && inPane && notesRef.current.length && !(e.target as HTMLElement).closest('.bp-pickbox')) {
         e.preventDefault();
@@ -877,6 +882,8 @@ export function ServerBrowser({
   const toggleFilesRef = useRef(toggleFiles);
   toggleFilesRef.current = toggleFiles;
   const mySteps = steps.filter((st) => !taskId || st.task === taskId).slice(-20);
+  const pageAsks = !parked && state?.dialog ? state.dialog : null;
+  askingRef.current = !!pageAsks;
   return (
     <aside
       ref={pane}
@@ -1040,6 +1047,8 @@ export function ServerBrowser({
         onContextMenu={(e) => e.preventDefault()}
       >
         {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
+        {/* The page waits for an answer ("Leave site?", alert, confirm, prompt): the app's confirm box asks. */}
+        <PageDialogBox dialog={pageAsks} onAnswer={(id, accept, text) => send({ t: 'dialog', id, accept, ...(text !== undefined ? { text } : {}) })} />
         {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
         <div className="bp-overlay top">
           {state?.fileChooser && (
@@ -1318,7 +1327,7 @@ export function ServerBrowser({
       </div>
       <div className="bp-status">
         {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
-        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
+        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Dreamshift.')}</span>
       </div>
       {marking && <AreaSelect target={stage.current} onDone={shootArea} onCancel={() => setMarking(false)} />}
     </aside>
@@ -1348,6 +1357,8 @@ function LockIcon({ open }: { open: boolean }) {
 }
 type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
+/** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
+const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
 const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
 function bytes(n: number): string {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -1441,8 +1452,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onCancel();
           } else if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -1479,7 +1489,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
   );
 }
 
-/** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
+/** Mac: the Dreamshift Chrome profile, "Send login to server" and sharing it with the server's agents. */
 export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
   const tr = useT();
   const [st, setSt] = useState<MacBrowserStatus | null>(null);
@@ -1534,7 +1544,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -1551,7 +1561,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         </div>
         <div className="row">
           <Button size="sm" disabled={busy || !st} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
-            {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
+            {tr(st?.running ? 'Show the Dreamshift Chrome' : 'Open the Dreamshift Chrome')}
           </Button>
           {st ? <span className="hint">{tr(st.running ? 'Running' : 'Not running')}</span> : <Skeleton className="set-skel-val" />}
         </div>
@@ -1563,7 +1573,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 <Input id="mb-site" list="td-sites" value={site} placeholder="stripe.com" onChange={(e) => setSite(e.target.value.trim())} />
                 <datalist id="td-sites">
                   {sites.map((s) => (
-                    <option key={s.site} value={s.site}>{tr('{n} cookies', { n: s.cookies })}</option>
+                    <option key={s.site} value={s.site}>{cookiesText(s.cookies)}</option>
                   ))}
                 </datalist>
               </div>
@@ -1571,7 +1581,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
             {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
-                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Taskdesk Chrome.')} {tr('Values are never shown or logged.')}
+                {names.length ? `${cookiesText(names.length)}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Dreamshift Chrome.')} {tr('Values are never shown or logged.')}
               </div>
             )}
             <div className="row">
@@ -1581,17 +1591,19 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
+                    onDone(r.cookies === 1
+                      ? tr(r.check?.signedOut ? 'Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.' : 'Sent 1 cookie for {site} to the server.', { site: r.site })
+                      : tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
                   })
                 }
               >
-                {tr('Send login to server')}{names?.length ? ` (${tr('{n} cookies', { n: names.length })})` : ''}
+                {tr('Send login to server')}{names?.length ? ` (${cookiesText(names.length)})` : ''}
               </Button>
             </div>
           </>
         )}
         <h2>{tr('Share with the server’s agents')}</h2>
-        <p className="hint">{tr('Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
+        <p className="hint">{tr('Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
         <div className="fields">
           <div className="field">
             <Label htmlFor="mb-ssh">{tr('SSH to the server as')}</Label>
@@ -1602,7 +1614,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         <div className="row">
           <Button
             variant={st?.share.on ? 'primary' : 'outline'} size="sm"
-            disabled={!ssh}
+            disabled={!ssh || !st}
             onClick={() => {
               const on = !st?.share.on;
               setSt((x) => (x ? { ...x, share: { ...x.share, on, error: null } } : x));
@@ -1611,7 +1623,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           >
             {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
           </Button>
-          <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
+          {/* Not "Off" before the state is read: sharing may well be on. */}
+          {!st ? <Skeleton className="set-skel-val" /> : <span className="hint">{st.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st.share.error ?? tr('Off')}</span>}
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">

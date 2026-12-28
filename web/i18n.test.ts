@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
 import { PARTS } from './i18n/de/index.ts';
@@ -59,6 +62,12 @@ test('a context after ## picks the German but shows the plain English', () => {
   assert.equal(translate('de', 'Unknown##ctx'), 'Unknown');
 });
 
+test('a key that starts with a Markdown ## heading keeps its headings', () => {
+  const rules = '## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes';
+  assert.equal(translate('en', rules), rules);
+  assert.equal(translate('en', 'Intro\n## Archive'), 'Intro\n## Archive');
+});
+
 test('langOf: only en, de, es and fr', () => {
   assert.equal(langOf('de'), 'de');
   assert.equal(langOf('es'), 'es');
@@ -108,4 +117,16 @@ test('every key passed to t() has German and French', () => {
   const missingFr = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in FR)).map((k) => `${k.file}: ${k.key}`);
   assert.deepEqual(missingFr, []);
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
+});
+
+test('a key picked with ?:, || or ?? counts with each of its texts, so each needs German too', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'td-i18n-scan-'));
+  const file = join(dir, 'Pick.tsx');
+  writeFileSync(file, 'export const f = (n: number, s?: string) => [tr(n === 1 ? "1 job" : "{n} jobs", { n }), t(s || "Untitled"), t(s ?? ""), translate("de", n ? ("Yes") : "No")];\n');
+  try {
+    const keys = (keysUsed([relative(fileURLToPath(new URL('..', import.meta.url)), file)]) as { key: string }[]).map((k) => k.key);
+    assert.deepEqual(keys, ['1 job', '{n} jobs', 'Untitled', 'Yes', 'No']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

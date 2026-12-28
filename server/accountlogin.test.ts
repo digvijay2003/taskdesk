@@ -12,6 +12,9 @@ fs.writeFileSync(fake, '#!/bin/sh\n', { mode: 0o755 });
 process.env.TASKDESK_CLAUDE = fake;
 // The command is for a computer (a server signs in another way); CI also runs the suite in server mode.
 delete process.env.TASKDESK_MODE;
+// A home without the link install.sh makes (~/.local/bin/dreamshift): a checkout run from source (#7147).
+process.env.HOME = dir;
+const kitCmd = path.resolve(import.meta.dirname, '..', 'kit', 'bin', 'dreamshift');
 const { accountLoginCommand } = await import('./accounts.ts');
 
 test('console and SSO run Claude Code\'s own sign-in with their flag, by the installed binary', () => {
@@ -20,11 +23,15 @@ test('console and SSO run Claude Code\'s own sign-in with their flag, by the ins
   assert.equal(accountLoginCommand('Ann@Example.com', 'sso'), `'${fake}' auth login --sso --email 'ann@example.com'`);
 });
 
-test('the subscription sign-in stays taskdesk account add', () => {
-  assert.match(accountLoginCommand('', 'subscription'), /taskdesk'? account add$/);
-  assert.match(accountLoginCommand('ann@example.com'), /taskdesk'? account add --email 'ann@example.com'$/);
+test('the subscription sign-in stays the kit\'s account add (dreamshift, or the taskdesk link of an older install)', () => {
+  assert.match(accountLoginCommand('', 'subscription'), /(?:taskdesk|dreamshift)'? account add$/);
+  assert.match(accountLoginCommand('ann@example.com'), /(?:taskdesk|dreamshift)'? account add --email 'ann@example.com'$/);
   // The kit's sign-in runs the same Claude Code the resolver found (also one only on the PATH: nvm, volta, bun).
   assert.ok(accountLoginCommand('', 'subscription').startsWith(`TASKDESK_CLAUDE='${fake}' `));
+});
+
+test('without the link install.sh makes, the subscription sign-in runs the kit by its full path, not a bare command (#7147)', () => {
+  assert.equal(accountLoginCommand('', 'subscription'), `TASKDESK_CLAUDE='${fake}' '${kitCmd}' account add`);
 });
 
 test('an unknown method or a bad email is refused', () => {

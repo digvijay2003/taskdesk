@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The provider logos of the phone apps, made from the web's (web/Logo.tsx, tints from web/styles.css `.logo-<kind>`):
-// iOS asset-catalog SVGs (template images, tinted in code) plus ios/Taskdesk/Logos.swift, Android vector drawables plus
+// iOS asset-catalog SVGs (template images, tinted in code) plus ios/Dreamshift/Logos.swift, Android vector drawables plus
 // android/…/ui/Logos.kt. Run `node scripts/phone-logos.mjs` after a change to Logo.tsx; `--check` fails when the
 // generated files are out of date (scripts/phone-logos.test.mjs runs it in `pnpm test`).
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -84,13 +84,13 @@ export function files(tsx, css) {
   const tints = tintsOf(css);
   const out = {};
   for (const l of logos) {
-    const set = `ios/Taskdesk/Assets.xcassets/logo-${l.key}.imageset`;
+    const set = `ios/Dreamshift/Assets.xcassets/logo-${l.key}.imageset`;
     out[`${set}/Contents.json`] = contents(l.key);
     out[`${set}/logo-${l.key}.svg`] = svg(l);
     out[`android/app/src/main/res/drawable/${res(l.key)}.xml`] = vector(l);
   }
   const hex = (h) => h.slice(1).toUpperCase();
-  out['ios/Taskdesk/Logos.swift'] = `// Made by scripts/phone-logos.mjs from web/Logo.tsx and the tints in web/styles.css: do not edit.
+  out['ios/Dreamshift/Logos.swift'] = `// Made by scripts/phone-logos.mjs from web/Logo.tsx and the tints in web/styles.css: do not edit.
 import SwiftUI
 
 /// The provider logos (asset catalog \`logo-<key>\`, template images) and their brand tints, as on the web.

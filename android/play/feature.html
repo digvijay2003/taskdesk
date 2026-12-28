@@ -1,22 +1,58 @@
 <!doctype html>
-<!-- The Play Store feature graphic (1024 × 500). How to render it: android/play/README.md. -->
+<!-- The Play Store feature graphic (1024 × 500). Rendered by: python3 store/compose.py android/play/screenshots/01-ask.png android/play/feature-graphic.png feature -->
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <style>
-@font-face { font-family: "Geist"; src: url("https://taskdesk.dev/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
-html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
-body { background: #1c1917; color: #fafaf8; font-family: "Geist", sans-serif; display: flex; align-items: center; }
-.left { padding-left: 72px; width: 520px; }
-.brand { display: flex; align-items: center; gap: 18px; font-size: 44px; font-weight: 600; letter-spacing: -0.02em; }
-.brand img { width: 72px; height: 72px; border-radius: 16px; }
-h1 { font-size: 34px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; margin: 34px 0 14px; }
-p { color: #a8a29e; font-size: 20px; line-height: 1.45; margin: 0; }
-.phone { position: absolute; right: 64px; top: 40px; width: 300px; height: 520px; border-radius: 34px; overflow: hidden;
-  border: 8px solid #34302c; background: #fafaf8; }
-.phone img { width: 100%; display: block; }
+  @font-face {
+    font-family: "Source Serif 4";
+    src: url("../../web/fonts/source-serif-4.woff2") format("woff2");
+    font-weight: 400 700;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../store/fonts/geist.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1024px; height: 500px; overflow: hidden; }
+  body {
+    font-family: "Geist", -apple-system, sans-serif;
+    background:
+      radial-gradient(960px 420px at 56% calc(100% + 420px - 108px), #090b12 calc(100% - 2px), transparent 100%),
+      radial-gradient(962px 422px at 56% calc(100% + 420px - 108px), #ffe89e calc(100% - 2.5px), transparent 100%),
+      radial-gradient(980px 448px at 56% calc(100% + 420px - 108px), rgba(255,164,54,.55) 90%, rgba(255,164,54,0) 100%),
+      radial-gradient(1100px 590px at 56% calc(100% + 420px - 108px), rgba(245,110,30,.32) 76%, rgba(245,110,30,0) 100%),
+      radial-gradient(60% 50% at 24% 0%, rgba(255,194,77,.08), transparent 70%),
+      #090b12;
+    color: #fafaf8;
+    position: relative;
+    -webkit-font-smoothing: antialiased;
+  }
+  .pill { position: absolute; left: 64px; top: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,194,77,.24); font-size: 13.5px; font-weight: 500; color: rgba(250,250,248,.88); }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #f56e1e; box-shadow: 0 0 10px rgba(245,110,30,.9); }
+  .brand { position: absolute; left: 64px; top: 98px; display: flex; align-items: center; gap: 14px; font-family: "Source Serif 4", Georgia, serif;
+    font-size: 34px; font-weight: 600; letter-spacing: -.025em; }
+  .brand img { width: 46px; height: 46px; border-radius: 11px; box-shadow: 0 8px 24px rgba(0,0,0,.5), 0 0 24px rgba(245,110,30,.28); }
+  .h { position: absolute; left: 64px; top: 174px; font-family: "Source Serif 4", Georgia, serif; font-size: 58px; font-weight: 600; line-height: 1.04; letter-spacing: -.025em; }
+  .h em { font-style: normal; color: #f56e1e; display: block; }
+  .s { position: absolute; left: 64px; top: 314px; font-size: 21px; color: rgba(250,250,248,.74); line-height: 1.35; width: 460px; letter-spacing: -.01em; }
+  .ph-wrap { position: absolute; right: 68px; top: 48px; width: 332px; }
+  .ph { position: relative; width: 100%; padding: 3px; border-radius: 48px;
+    background: linear-gradient(148deg, #5b5e68 0%, #2a2c34 25%, #14161c 55%, #4d5059 100%);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.16) inset, 0 -8px 46px rgba(245,110,30,.24), 0 24px 60px rgba(0,0,0,.72); }
+  .ph-in { padding: 9px; background: #050608; border-radius: 45px; }
+  .ph-in img { display: block; width: 100%; border-radius: 36px; }
 </style>
-<div class="left">
-  <div class="brand"><img src="../app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="">Taskdesk</div>
-  <h1>Your agents do the work.<br>You decide from your phone.</h1>
-  <p>Questions, approvals and the server browser, wherever you are.</p>
-</div>
-<div class="phone"><img src="screenshots/03-browser-card.png" alt=""></div>
+</head>
+<body>
+  <div class="pill"><span class="dot"></span>Open Source · Self-Hosted</div>
+  <div class="brand"><img src="../../web/public/brand/dreamshift-icon-square.png" alt="">Dreamshift</div>
+  <div class="h">Your agents ask.<em>You decide.</em></div>
+  <div class="s">The open-source AI workspace on your own server.</div>
+  <div class="ph-wrap"><div class="ph"><div class="ph-in"><img src="screenshots/01-ask.png" alt=""></div></div></div>
+</body>
+</html>

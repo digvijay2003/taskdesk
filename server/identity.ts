@@ -1,10 +1,10 @@
-// Who sent a request. Single-user Taskdesk (no people.json): always the local person. Multiplayer: the person of the
-// Taskdesk network login (`<id>@taskdesk.invalid`, mesh.ts) that the mesh node's `serve` put into the
+// Who sent a request. Single-user Dreamshift (no people.json): always the local person. Multiplayer: the person of the
+// Dreamshift network login (`<id>@taskdesk.invalid`, mesh.ts) that the mesh node's `serve` put into the
 // Tailscale-User-Login header, else nobody ('forbidden'). Any other login there counts as nobody.
 // Server mode, single-user or not: a request through serve that started on this machine itself is nobody too
 // (localRefused): serve names the node's owner for those, which would let any local Unix user act as that person.
 //
-// The mesh node is a userspace tailscaled (the Taskdesk network's own engine, not the Tailscale service); only its
+// The mesh node is a userspace tailscaled (the Dreamshift network's own engine, not the Tailscale service); only its
 // `serve` may set that header, so it is trusted only on requests that came in over the unix socket serve forwards to
 // (0600, owned by the service user: other local users cannot connect and forge it). On any other listener (a
 // 127.0.0.1 TCP port is open to every local user) a multiplayer request is refused.
@@ -26,7 +26,7 @@ export function viaUnixSocket(req: http.IncomingMessage): boolean {
   return typeof server?.address?.() === 'string';
 }
 
-/** The value of exactly one Tailscale-User-Login header, or null (missing, sent twice, empty, or not a Taskdesk network
+/** The value of exactly one Tailscale-User-Login header, or null (missing, sent twice, empty, or not a Dreamshift network
  * login `<id>@taskdesk.invalid`). */
 function loginHeader(req: http.IncomingMessage): string | null {
   let value: string | null = null;
@@ -86,7 +86,7 @@ export function forwardedHost(req: http.IncomingMessage): string | undefined {
 export function fromThisMachine(req: http.IncomingMessage, addrs = localAddrs()): boolean {
   if (!viaUnixSocket(req)) return false;
   // An agent connected to the socket itself (on a single-user server agents run as the service's own user): it did not
-  // come through the Taskdesk network's serve, so its X-Forwarded-For is its own words (localcaller.ts unixCallerOf).
+  // come through the Dreamshift network's serve, so its X-Forwarded-For is its own words (localcaller.ts unixCallerOf).
   if (agentPeer(req.socket)) return true;
   const raw = req.headers['x-forwarded-for'];
   // The last entry is the one serve added (a client's own X-Forwarded-For comes before it).
@@ -106,7 +106,7 @@ export function tcpFromThisMachine(req: http.IncomingMessage, addrs = localAddrs
 /**
  * Single-user (a computer, a one-person server): the API's 127.0.0.1 port is open to every process of this machine,
  * the agents' own `curl` included. A request there is the person only when its process is the person's own
- * (localcaller.ts: the desktop app, a browser, their own terminal); one started by Taskdesk or carrying a task's
+ * (localcaller.ts: the desktop app, a browser, their own terminal); one started by Dreamshift or carrying a task's
  * TASKDESK_TASK acts as an agent, like the `api` tool (`via` = its task, else LOCAL_AGENT), so every "only the person"
  * rule holds for it too. Multiplayer is unchanged (only the serve socket names a person there), unix sockets too
  * (serve, the admin socket). TASKDESK_LOCAL_CALLERS=off: the old rule, for an emergency. docs/local-callers.md.

@@ -9,10 +9,16 @@ const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
 
 test('gh pr merge is found with its target and repo', () => {
   assert.deepEqual(mergeTarget(bash('gh pr merge 194 --squash --delete-branch')), { target: '194', repo: null })
-  assert.deepEqual(mergeTarget(bash('cd x && gh pr merge --squash -R taskdeskdev/taskdesk 12')), { target: '12', repo: 'taskdeskdev/taskdesk' })
+  assert.deepEqual(mergeTarget(bash('cd x && gh pr merge --squash -R dreamshiftdev/dreamshift 12')), { target: '12', repo: 'dreamshiftdev/dreamshift' })
   assert.deepEqual(mergeTarget(bash('gh pr merge --squash')), { target: '', repo: null })
   assert.deepEqual(mergeTarget(bash('gh pr merge -t "a title" 7')), { target: '7', repo: null })
   assert.deepEqual(mergeTarget({ tool_name: 'mcp__github-acme__merge_pull_request', tool_input: { owner: 'o', repo: 'r', pullNumber: 5 } }), { target: '5', repo: 'o/r' })
+})
+
+test('a redirection or comment is not the PR', () => {
+  for (const tail of ['2>&1', '2>&1 | tail -3', '> merge.log', '2>/dev/null', '>> "a log.txt"', '# ship it'])
+    assert.deepEqual(mergeTarget(bash(`gh pr merge --squash ${tail}`)), { target: '', repo: null }, tail)
+  assert.deepEqual(mergeTarget(bash('gh pr merge > merge.log 7')), { target: '7', repo: null })
 })
 
 test('other commands are not merges', () => {
@@ -59,6 +65,25 @@ test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', ()
   assert.equal(levelBlock(bash('git push origin my-branch'), '1'), null)
   assert.equal(levelBlock(bash('grep -n deploy docs/bots.md'), '1'), null)
   assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
+})
+
+test('levelBlock: below level 2 a Bot may not merge by GraphQL or hand a PR to the merge queue either', () => {
+  const blocked = [
+    `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }'`,
+    `gh api graphql -F id=PR_x -f query='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { clientMutationId } }'`,
+    'gh api graphql -f query=@enable.graphql # enablePullRequestAutoMerge',
+    'gh pr edit 12 --add-label queue',
+    'gh pr edit 12 --add-label=bug,queue:hotfix',
+    'gh issue edit 12 --add-label "queue"',
+    'gh pr create --fill --label queue',
+    'gh api repos/o/r/issues/12/labels -f "labels[]=queue"',
+    'node scripts/merge-queue/merge-queue.mjs enqueue 12',
+  ]
+  for (const c of blocked) assert.match(levelBlock(bash(c), '1') ?? '', /level 2/, c)
+  assert.match(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { method: 'update', owner: 'o', repo: 'r', issue_number: 12, labels: ['queue'] } }, '0') ?? '', /level 2/)
+  for (const c of [...blocked]) assert.equal(levelBlock(bash(c), '2'), null, c)
+  for (const c of ['gh pr edit 12 --add-label bug', 'gh api graphql -f query="{ viewer { login } }"', 'node scripts/merge-queue/merge-queue.mjs wait 12', 'gh pr list --label queue:blocked --state open']) assert.equal(levelBlock(bash(c), '1'), null, c)
+  assert.equal(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { labels: ['bug'] } }, '1'), null)
 })
 
 const PR = { base: 'master', head: 'fix-x', fork: false, trunk: 'master' }
@@ -144,6 +169,15 @@ test('merges by a full path, \\gh, -R before merge or the REST merge call are fo
   for (const c of ['/usr/bin/gh pr merge 5', '\\gh pr merge 5', 'gh pr -R o/r merge 5', 'gh api -X PUT repos/o/r/pulls/5/merge', 'curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge']) {
     assert.ok(levelBlock({ tool_name: 'Bash', tool_input: { command: c } }, '1'), c)
   }
+})
+
+test('a merge behind a token from $(…), env -u, if or { is found too', () => {
+  for (const c of ['GH_TOKEN=$(gh auth token) gh pr merge 5', 'GH_TOKEN="$(cat "$HOME/.token")" gh pr merge 5', 'env -u GH_TOKEN gh pr merge 5', 'if ! gh pr merge 5; then exit 1; fi', 'x || { gh pr merge 5; }', '(cd x && gh pr merge 5)']) {
+    assert.deepEqual(mergeTarget(bash(c)), { target: '5', repo: null }, c)
+  }
+  assert.deepEqual(mergeTarget(bash('OUT=$(gh pr merge 5 --repo o/r)')), { target: '5', repo: 'o/r' })
+  assert.ok(cancelBlock(bash('GH_TOKEN=$(gh auth token) gh run cancel 123')))
+  assert.equal(mergeTarget(bash('TITLE="gh pr merge 5" gh pr view 5')), null)
 })
 
 test('the GitHub plugin and the claude.ai connector merge and cancel like a GitHub server of its own', () => {

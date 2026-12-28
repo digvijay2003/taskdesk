@@ -2,6 +2,7 @@
 // Automatic tries them. "Your order": drag a chip (a mouse at once, a finger after a long press) and the others slide
 // aside, the numbers follow live (the grip shows on every chip); or focus a chip and move it with ⌥↑ ⌥↓ (or ⌥← ⌥→). The chips stand in a vertical list, all as wide as the widest. "Most room left": the live order, not
 // draggable. Plain pointer events; prefers-reduced-motion turns the sliding off. Rules in suborder.ts (tested).
+import { escUsed } from "./typing.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { logoKey, type ProviderStatus, type SwitchMode } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -29,7 +30,7 @@ const LONG_PRESS = 350;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (el: HTMLElement): Box => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 
-export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; /** Each provider's switch mode: "auto" (Taskdesk moves a task there by itself) or "ask" (only after you approve). */ modeOf?: (id: string) => SwitchMode; onMode?: (id: string, mode: SwitchMode) => void; onOrder: (ids: string[]) => void }) {
+export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; /** Each provider's switch mode: "auto" (Dreamshift moves a task there by itself) or "ask" (only after you approve). */ modeOf?: (id: string) => SwitchMode; onMode?: (id: string, mode: SwitchMode) => void; onOrder: (ids: string[]) => void }) {
   const tr = useT();
   const list = useRef<HTMLOListElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -127,7 +128,7 @@ export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, on
     const onMove = (ev: globalThis.PointerEvent) => handlers.current.move(ev);
     const onUp = (ev: globalThis.PointerEvent) => ev.pointerId === pointer && handlers.current.end(true);
     const onCancel = (ev: globalThis.PointerEvent) => ev.pointerId === pointer && handlers.current.end(false);
-    const onKey = (ev: globalThis.KeyboardEvent) => ev.key === "Escape" && (ev.preventDefault(), ev.stopPropagation(), handlers.current.end(false));
+    const onKey = (ev: globalThis.KeyboardEvent) => ev.key === "Escape" && (escUsed(ev), handlers.current.end(false));
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
@@ -210,7 +211,7 @@ export function SubChips({ ids, names, auto, providers, room, modeOf, onMode, on
                 variant={modeOf(id) === "ask" ? "outline" : "ghost"}
                 className="msub-mode"
                 aria-pressed={modeOf(id) === "ask"}
-                tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead.")}
+                tip={modeOf(id) === "ask" ? tr("Asks first before it is used. Click to let Dreamshift switch to it automatically.") : tr("Dreamshift switches to it automatically. Click to ask first instead.")}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => onMode(id, modeOf(id) === "ask" ? "auto" : "ask")}
               >

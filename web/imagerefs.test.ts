@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { clip, dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -32,6 +32,30 @@ test('fileLine and parseFileLine round-trip, plain lines stay plain', () => {
   assert.deepEqual(parseFileLine('  - /u/my file (1).png  '), { path: '/u/my file (1).png' });
 });
 
+test('a fork puts the message into the new chat\'s reply box: text as draft, files as tiles', () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { setItem: (k: string, v: string) => store.set(k, v) };
+  R.keepMessage('f', `Build it like [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/plan.png', 1)}\n${fileLine('/up/notes.pdf')}`);
+  assert.equal(store.get('draft:f'), 'Build it like [image\u00A0#1]');
+  assert.deepEqual(JSON.parse(store.get('files:f')!).map((f: { image: boolean; upload: { path: string } }) => [f.upload.path, f.image]), [['/up/plan.png', true], ['/up/notes.pdf', false]]);
+});
+
+test('a queued message matches the typed text though uploads added picked elements and files after Send', () => {
+  const typed = 'Make it blue [image #1]';
+  const withFiles = `${typed}\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withFiles).trim(), typed);
+  const withPicks = `${typed}\n\nElements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withPicks).trim(), typed);
+});
+
+test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
+  const store = new Map<string, string>([['draft:u', 'typed since']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
+  assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
+  assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
 test('refParts splits text around labels', () => {
   assert.deepEqual(refParts('see [image #1] and [image #12].'), ['see ', { n: 1 }, ' and ', { n: 12 }, '.']);
   assert.deepEqual(refParts('plain'), ['plain']);
@@ -58,6 +82,8 @@ test('dropSpot lands on a word edge, never inside a word or a label', () => {
   assert.equal(dropSpot(t, 11), 9); // inside the label: its start
   assert.equal(dropSpot(t, 17), 19); // inside the label: its end
   assert.equal(dropSpot('a\nbc', 3), 2); // a line break is an edge too
+  // The nearer word edge can itself lie inside a label (the label's own space ended the scan): step out of it.
+  assert.equal(dropSpot('x[image #1]yyyy', 11), 11);
 });
 
 test('moveRef moves a label to another place and keeps the spaces tidy', () => {
@@ -72,6 +98,8 @@ test('moveRef moves a label to another place and keeps the spaces tidy', () => {
   assert.equal(moveRef(t, 8, t.indexOf(' the'))?.text, 'Look at and fix [image #1] the button');
   // Before it in the text.
   assert.equal(moveRef(t, 8, 4)?.text, 'Look [image #1] at and fix the button');
+  // Into a word that runs between two labels: it never lands inside one of them.
+  assert.equal(moveRef('wordé[image #2]éé[image #1]😀\n', 17, 16)?.text, 'wordé[image #2] [image #1] éé😀\n');
 });
 
 test('moveRef: no change for a drop onto itself or right next to it, or without a label', () => {
@@ -144,7 +172,10 @@ test('promptFirstLine strips [image #n] chips and skips image-only lines', () =>
   assert.equal(promptFirstLine('[image #1]'), '');
 });
 
-test('clip never cuts an emoji in half', () => {
-  assert.equal(clip('ab\u{1F600}c', 3), 'ab');
-  assert.equal(clip('ab\u{1F600}c', 4), 'ab\u{1F600}');
+test('stripRefs takes the image labels out of a text and tidies it', () => {
+  assert.equal(stripRefs('The gap in [image #1] is too wide.'), 'The gap in is too wide.');
+  assert.equal(stripRefs('Look here:\n[image #2]\nMake it like this [image #3].'), 'Look here:\nMake it like this.');
+  assert.equal(stripRefs('[image #1] [image #2]'), '');
+  assert.equal(stripRefs('No images here.'), 'No images here.');
 });
+

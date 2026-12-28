@@ -67,7 +67,7 @@ test("room on the computer: the person's own task limit (macTasks) and no limit"
   const m = { paired: true, online: true, canSpawn: true, memAvailableMb: 20_000, tasks: 3 };
   assert.equal(macRoom({ ...m, maxTasks: 6 }), null, '3 of 6: room');
   assert.match(macRoom({ ...m, tasks: 6, maxTasks: 6 })!, /6 of 6 chats already work/);
-  assert.match(macRoom({ ...m, tasks: 1, maxTasks: 1 })!, /1 of 1 chats/);
+  assert.equal(macRoom({ ...m, tasks: 1, maxTasks: 1 }), "1 of 1 chat already works on your computer");
   assert.equal(macRoom({ ...m, tasks: 24, maxTasks: 25 }), null, 'higher limit: 24 of 25 is room');
   assert.match(macRoom({ ...m, tasks: 25, maxTasks: 25 })!, /25 of 25 chats already work/);
   // No task-count limit (null): any number of tasks has room, while CPU and memory guardrails still apply.
@@ -170,6 +170,11 @@ test('browser words: English and German, the first prompt and the new message', 
   assert.match(serverNeed(task({ sessionId: 's', prompt: 'Sign in to Stripe' }), clean, true, 'now fix the test')!, /server browser/);
   // A session that drove the server browser stays.
   assert.match(serverNeed(task({ sessionId: 's' }), clean, true, 'go on', { ...NO_WORK, browser: true })!, /works in the server browser/);
+});
+
+test('browser words: logging into and signing into count as browser work too', () => {
+  for (const words of ['Fix logging into Stripe', 'Debug signing into the portal'])
+    assert.match(serverNeed(task({ prompt: words }), clean, true)!, /server browser/, words);
 });
 
 test('a folder that holds repositories (like ~/Source) may go; its touched checkouts must be pushed', () => {

@@ -36,7 +36,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 1Password on this phone (ios/Taskdesk/OnePassword.swift, docs/logins.md "One item per approval"): the official
+ * 1Password on this phone (ios/Dreamshift/OnePassword.swift, docs/logins.md "One item per approval"): the official
  * 1Password SDK and server/vaultops.cjs (the code the Mac runs too) in a hidden WebView. The files are bundled under
  * assets/OnePasswordSDK by scripts/onepassword-sdk-ios.sh (pinned, checked against pnpm-lock.yaml).
  *
@@ -116,7 +116,7 @@ object OnePassword {
         }
     }
 
-    private const val GONE = "\"__taskdesk_page_gone__\""
+    private const val GONE = "\"__dreamshift_page_gone__\""
 
     private fun reset() {
         loading?.cancel()
@@ -129,7 +129,7 @@ object OnePassword {
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private suspend fun start(ctx: Context) {
         loading?.let { return it.await() }
-        if (!bundled(ctx)) throw IllegalStateException(tr("This build has no 1Password SDK. Update Taskdesk."))
+        if (!bundled(ctx)) throw IllegalStateException(tr("This build has no 1Password SDK. Update Dreamshift."))
         val d = CompletableDeferred<Unit>()
         loading = d
         val w = WebView(ctx)
@@ -262,7 +262,7 @@ object OnePassword {
     const ops = load('vaultops.cjs');
     const clients = new Map();
     const digest = async (s) => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
-    const make = (token) => sdk.createClient({ auth: token, integrationName: 'Taskdesk Android', integrationVersion: '1' });
+    const make = (token) => sdk.createClient({ auth: token, integrationName: 'Dreamshift Android', integrationVersion: '1' });
     const clientFor = async (token, name) => {
       const k = await digest((name || '') + '\n' + token);
       const had = clients.get(k);

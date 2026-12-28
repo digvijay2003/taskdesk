@@ -13,13 +13,15 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { taskdeskTools, closeQuestionTool } = await import('./tools.ts');
+const { dreamshiftTools, closeQuestionTool, callApi } = await import('./tools.ts');
+const { LOCAL_CTX } = await import('./ctx.ts');
+const { serverTextIn } = await import('../web/i18n/server.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 register(new Router());
 
 const out = () => ({ ask: null, done: null });
-const tools = (id: string) => Object.fromEntries([...taskdeskTools(id, out), closeQuestionTool(id, 'Bob', out)].map((t) => [t.name, t.handler]));
+const tools = (id: string) => Object.fromEntries([...dreamshiftTools(id, out), closeQuestionTool(id, 'Bob', out)].map((t) => [t.name, t.handler]));
 const acts = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' ? [[e.act, e.text, e.ref?.id ?? null] as const] : []));
 const task = (title: string) => {
   const t = store.createTask({ prompt: title, cwd: dir, model: 'opus', title });
@@ -195,4 +197,25 @@ test('a title cut at its limit never ends in half an emoji (the iPhone cannot re
   await tools(fresh.id).set_title({ title: long });
   assert.equal(store.getTask(fresh.id)!.title, 'a'.repeat(89), 'set_title: the emoji goes whole');
   assert.doesNotMatch(store.getTask(fresh.id)!.title, /[\ud800-\udbff]$/);
+});
+
+test('a blank title is refused: the chat keeps its name and can still be named', async () => {
+  const fresh = store.createTask({ prompt: 'Fix the cart', cwd: dir, model: 'opus' });
+  const was = store.getTask(fresh.id)!.title;
+  assert.match((await tools(fresh.id).set_title({ title: '  ' })).content[0].text, /empty/);
+  assert.equal(store.getTask(fresh.id)!.title, was, 'set_title: the automatic name stays');
+  await tools(fresh.id).set_title({ title: 'Cart checkout fix' });
+  assert.equal(store.getTask(fresh.id)!.title, 'Cart checkout fix', 'a real name still works afterwards');
+  const b = task('Cart bug');
+  await tools(task('Landing page').id).task_action({ taskId: b.id, action: 'rename', title: '  ' });
+  assert.equal(store.getTask(b.id)!.title, 'Cart bug', 'rename: the name stays');
+});
+
+test('clearing the conversation leaves the row the app says, in German too', async () => {
+  const t = task('Long chat');
+  store.updateTask(t.id, { sessionId: 's-1' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/clear`, {})).status, 200);
+  const row = acts(t.id).find((r) => r[0] === 'clear');
+  assert.equal(row?.[1], 'Conversation cleared: the next message starts a new chat');
+  assert.equal(serverTextIn('de', row![1]), 'Unterhaltung geleert: die nächste Nachricht startet einen neuen Chat');
 });

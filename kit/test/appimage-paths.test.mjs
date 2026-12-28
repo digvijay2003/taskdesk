@@ -40,7 +40,7 @@ function fakeHome(t) {
   }
   const env = { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, TASKDESK_KIT_SECRETS: 'file' }
   const apply = root => {
-    const r = spawnSync(path.join(root, 'runtime', 'bin', 'node'), [path.join(root, 'kit', 'bin', 'taskdesk'), 'apply'], { env, encoding: 'utf8' })
+    const r = spawnSync(path.join(root, 'runtime', 'bin', 'node'), [path.join(root, 'kit', 'bin', 'dreamshift'), 'apply'], { env, encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr || r.stdout)
   }
   const registered = () => JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers.local
@@ -54,7 +54,7 @@ test('a connector registered from an AppImage still starts after the app was mou
   apply(one)
   const before = registered()
   assert.equal(before.command, path.join(serviceLink(home), 'runtime', 'bin', 'node'))
-  assert.deepEqual(before.args, [path.join(serviceLink(home), 'kit', 'bin', 'taskdesk'), 'run', 'local'])
+  assert.deepEqual(before.args, [path.join(serviceLink(home), 'kit', 'bin', 'dreamshift'), 'run', 'local'])
 
   // The app quits (its mount goes) and starts again from a new one. Nothing registers the connector again.
   fs.rmSync(path.join(home, '.mount_TaskdeAAAAAA'), { recursive: true })
@@ -69,9 +69,9 @@ test('a kit the link does not lead to keeps its own path', { skip }, t => {
   linkService({ home, root: mount('TaskdeAAAAAA') })
   const other = mount('checkout')
   apply(other)
-  assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'taskdesk'))
+  assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'dreamshift'))
   fs.unlinkSync(serviceLink(home))
   fs.symlinkSync(path.join(home, 'gone'), serviceLink(home))
   apply(other)
-  assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'taskdesk'), 'a link that leads nowhere')
+  assert.equal(registered().args[0], path.join(other, 'kit', 'bin', 'dreamshift'), 'a link that leads nowhere')
 })

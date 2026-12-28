@@ -140,6 +140,16 @@ test('a voice message with no Stop reaches the agent once it is transcribed', as
   assert.equal(stoppedRows(id), 0);
 });
 
+test('a message typed behind a voice message, then Stop: it stays Queued for the next turn (#4213)', async () => {
+  const { id, sending } = voiceToIdle('please delete the build folder');
+  const typed = send(id, 'and use the staging database', 'continue', 'person');
+  await until('the typed message is in the chat', () => store.getEvents(id).some((e) => e.kind === 'user' && e.text === 'and use the staging database'));
+  stop(id);
+  await Promise.all([sending, typed]);
+  assert.deepEqual(store.getTask(id)!.unread?.map((u) => u.text), ['and use the staging database']);
+  assert.deepEqual(reads(), [], 'nothing reached the agent at the Stop');
+});
+
 test('exit', () => {
   setTimeout(() => process.exit(0), 100);
 });

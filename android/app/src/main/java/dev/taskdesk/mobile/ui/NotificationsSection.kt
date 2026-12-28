@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.taskdesk.mobile.SettingsTree
-import dev.taskdesk.mobile.TaskdeskApp
+import dev.taskdesk.mobile.DreamshiftApp
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.SharedSound
 import dev.taskdesk.mobile.push.NeedsYouSound
@@ -99,7 +101,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
                     sharedSounds = sharedSounds + added
                     NeedsYouSound.set(ctx, true, added.id, added.name)
                     NeedsYouSound.preview(ctx, added.id)
-                    soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.", "name" to added.name)
+                    soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Dreamshift can pick it now.", "name" to added.name)
                 }
             } catch (e: Exception) {
                 soundNote = e.message ?: tr("Could not add this sound.")
@@ -109,13 +111,13 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         }
     }
 
-    // Back from Android's settings: read the permission again, and tell Taskdesk when it changed.
+    // Back from Android's settings: read the permission again, and tell Dreamshift when it changed.
     LifecycleResumeEffect(Unit) {
         val now = Push.osAllowed(ctx)
         if (now != osAllowed) { osAllowed = now; Push.register(ctx) }
         onPauseOrDispose {}
     }
-    val built = TaskdeskApp.pushBuilt
+    val built = DreamshiftApp.pushBuilt
     val on = enabled && osAllowed
     val sharedNames = remember(sharedSounds) { sharedSounds.associate { it.id to it.name } }
     val pickedShared = remember(sharedSounds, soundPick) { sharedSounds.firstOrNull { it.id == soundPick } }
@@ -129,7 +131,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         val status = when {
             !built -> tr("Not in this build")
             !osAllowed -> tr("Off in Android settings")
-            enabled && configured == false -> tr("Taskdesk cannot reach this phone")
+            enabled && configured == false -> tr("Dreamshift cannot reach this phone")
             else -> null
         }
         status?.let { s -> Text(tr("Status: {status}", "status" to s), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -145,9 +147,9 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         HelpText(
             testResult?.let { tr(it) } ?: when {
                 !built -> tr("This build of the app has no push notifications (it was built without a Firebase project). Everything else works: open the app to see what needs you.")
-                enabled && configured == false -> tr("Taskdesk has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you.")
+                enabled && configured == false -> tr("Dreamshift has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you.")
                 on -> tr("A tap opens the chat or the request. This device only.")
-                else -> tr("Off: Taskdesk sends this phone no notifications. Requests for your computer and protected accounts still wait in the app.")
+                else -> tr("Off: Dreamshift sends this phone no notifications. Requests for your computer and protected accounts still wait in the app.")
             },
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
@@ -222,7 +224,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
             )
             Head(tr(SettingsTree.Notifications.REACHES))
             NotifyKinds.all.forEach { k ->
-                Toggle(tr(k.title), tr(k.detail), k.id !in off, true) { v -> Push.setKind(ctx, k.id, v) }
+                Toggle(tr(k.title), tr(k.detail), k.id !in off, true, icon = { KindMark(k.id) }) { v -> Push.setKind(ctx, k.id, v) }
             }
             HelpText(tr("What you turn off still waits in the app. This device only."), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
@@ -282,15 +284,33 @@ private fun readAudioUri(ctx: Context, uri: Uri): Pair<String, ByteArray> {
 }
 
 @Composable
-private fun Toggle(title: String, sub: String?, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun Toggle(title: String, sub: String?, on: Boolean, enabled: Boolean, icon: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The icon the same thing has in a list (a chat row's mark), before the name.
+        if (icon != null) Box(Modifier.padding(end = 12.dp)) { icon() }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.ink)
             if (sub != null) HelpText(sub)
         }
         Switch(checked = on, onCheckedChange = onChange, enabled = enabled, colors = tdSwitchColors())
     }
+}
+
+/** Each kind of notification with the mark its chats carry in the list (web Settings.tsx KIND_MARK, the iPhone's). */
+@Composable
+private fun KindMark(id: String) {
+    val kind = when (id) {
+        "question" -> StatusKind.ASKS
+        "approval" -> StatusKind.APPROVE
+        "done" -> StatusKind.DONE
+        "problem" -> StatusKind.FAILED
+        "reminder" -> StatusKind.LATER
+        "todo" -> StatusKind.TODO
+        else -> null
+    }
+    if (kind != null) StatusMark(kind, size = IconSize.inline)
+    else Icon(LineIcons.Plug, null, Modifier.size(IconSize.inline), tint = LocalPalette.current.inkMuted)
 }
 
 /** Android's own notification page for this app (the person turns the permission back on there). */

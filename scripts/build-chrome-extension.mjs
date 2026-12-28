@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Builds the Chrome Web Store package of the Taskdesk extension: dist/chrome-extension-<taskdesk version>.zip with every
+// Builds the Chrome Web Store package of the Dreamshift extension: dist/chrome-extension-<taskdesk version>.zip with every
 // file of chrome-extension/extension/ at the zip's root, and an empty config.js (the store version connects with a
-// connect code from Taskdesk, never with a built-in server or token).
+// connect code from Dreamshift, never with a built-in server or token).
 // Usage: pnpm chrome-extension:build [--out <dir>] [--taskdesk-version <X.Y.Z[-beta.N]>] [--channel stable|beta]
-// One version across Taskdesk: the extension carries Taskdesk's version (default: the root package.json's). People see
+// One version across Dreamshift: the extension carries Dreamshift's version (default: the root package.json's). People see
 // it as is (`version_name`, "0.5.1-beta.2"); the store's own number (`version`, four numbers that only grow) comes from
 // it: X.Y.Z-beta.N -> X.Y.Z.N, a release X.Y.Z -> X.Y.Z.999, so a release is above all its betas (chromeStoreVersion in release-lib.mjs).
-// --channel beta builds the package of the beta store item ("Taskdesk Beta", CHROME_BETA_ID in server/chromestore.ts):
+// --channel beta builds the package of the beta store item ("Dreamshift Beta", CHROME_BETA_ID in server/chromestore.ts):
 // the same files under another name, as chrome-extension-beta-<taskdesk version>.zip.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const src = path.join(root, 'chrome-extension', 'extension');
 const outIdx = process.argv.indexOf('--out');
 const outDir = outIdx > 0 ? path.resolve(process.argv[outIdx + 1]) : path.join(root, 'dist');
 const tdIdx = process.argv.indexOf('--taskdesk-version');
-const taskdeskVersion = tdIdx > 0 ? (process.argv[tdIdx + 1] ?? '') : JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const dreamshiftVersion = tdIdx > 0 ? (process.argv[tdIdx + 1] ?? '') : JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 const chIdx = process.argv.indexOf('--channel');
 const channel = chIdx > 0 ? process.argv[chIdx + 1] : 'stable';
@@ -34,15 +34,15 @@ const walk = (dir, rel) => {
   }
 };
 walk(src, '');
-files['config.js'] = Buffer.from('// The store version keeps no server or token here: connect it from Taskdesk (Settings › Agent browser › Your Chrome › Connect).\nexport const CONFIG = {}\n');
+files['config.js'] = Buffer.from('// The store version keeps no server or token here: connect it from Dreamshift (Settings › Agent browser › Your Chrome › Connect).\nexport const CONFIG = {}\n');
 
 const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
-manifest.version = storeVersionOf(taskdeskVersion);
-manifest.version_name = taskdeskVersion;
+manifest.version = storeVersionOf(dreamshiftVersion);
+manifest.version_name = dreamshiftVersion;
 if (channel === 'beta') {
   manifest.name = `${manifest.name} Beta`;
-  manifest.description = 'Beta of Taskdesk for Chrome: the next version first. Lets your Taskdesk agents use Chrome tabs in the background.';
-  manifest.action = { ...manifest.action, default_title: `${manifest.action?.default_title ?? 'Taskdesk'} Beta` };
+  manifest.description = 'Beta of Dreamshift for Chrome: the next version first. Lets your Dreamshift agents use Chrome tabs in the background.';
+  manifest.action = { ...manifest.action, default_title: `${manifest.action?.default_title ?? 'Dreamshift'} Beta` };
 }
 files['manifest.json'] = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
 if (manifest.host_permissions?.length) throw new Error('The store version asks for no host permissions.');
@@ -80,6 +80,6 @@ end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 const zip = Buffer.concat([...parts, cd, end]);
 
 fs.mkdirSync(outDir, { recursive: true });
-const out = path.join(outDir, `chrome-extension-${channel === 'beta' ? 'beta-' : ''}${taskdeskVersion}.zip`);
+const out = path.join(outDir, `chrome-extension-${channel === 'beta' ? 'beta-' : ''}${dreamshiftVersion}.zip`);
 fs.writeFileSync(out, zip);
 console.log(`${path.relative(root, out)}  ${Object.keys(files).length} files, ${zip.length} bytes, sha256 ${crypto.createHash('sha256').update(zip).digest('hex').slice(0, 16)}`);

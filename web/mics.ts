@@ -20,9 +20,9 @@ export function saveOrder(order: string[], storage: Pick<Storage, "setItem"> = l
   storage.setItem(KEY, JSON.stringify(order));
 }
 
-/** The real inputs, without the system's aliases (default, communications) and unnamed ones. */
+/** The named inputs with usable device IDs, excluding system aliases. */
 export function realInputs(devices: readonly Mic[]): Mic[] {
-  return devices.filter((d) => d.kind === "audioinput" && d.label && d.deviceId !== "default" && d.deviceId !== "communications");
+  return devices.filter((d) => d.kind === "audioinput" && d.label && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
 }
 
 /** The list to show: the saved order (the system default always in it), then microphones seen for the first time. */

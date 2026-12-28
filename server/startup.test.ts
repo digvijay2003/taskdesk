@@ -61,7 +61,7 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
     cwd: here,
-    // A server of the Taskdesk network: the phone listener starts (on 127.0.0.1 behind the node) and makes the tokens.
+    // A server of the Dreamshift network: the phone listener starts (on 127.0.0.1 behind the node) and makes the tokens.
     env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MOBILE_PORT: String(port + 1), TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -108,7 +108,7 @@ test('a busy port ends the start with one line and exit code 1, no stack trace',
   try {
     const code = await new Promise<number | null>((r) => child.once('exit', r));
     assert.equal(code, 1, err);
-    assert.match(err, new RegExp(`Port ${port} is in use \\(another Taskdesk running\\?\\)\\. Set TASKDESK_PORT to another port\\.`));
+    assert.match(err, new RegExp(`Port ${port} is in use \\(another Dreamshift running\\?\\)\\. Set TASKDESK_PORT to another port\\.`));
     assert.doesNotMatch(err, /EADDRINUSE|\n\s+at /, err);
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM');

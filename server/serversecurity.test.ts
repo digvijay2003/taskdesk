@@ -37,7 +37,7 @@ test('parseSecurity: missing = not installed; odd values left out; seconds becom
   assert.equal(p.updates, true);
   assert.equal(p.revertAt, 1700000600000);
   assert.deepEqual(p.ports, [{ proto: 'tcp', port: 22, addr: '0.0.0.0', exposure: 'open', what: 'sshd' }]);  assert.equal(p.network, 'mesh');
-  assert.equal(s.parseSecurity(JSON.stringify({ network: 'tailscale' })).network, undefined, 'only the Taskdesk network');
+  assert.equal(s.parseSecurity(JSON.stringify({ network: 'tailscale' })).network, undefined, 'only the Dreamshift network');
 });
 
 test('securityRequest and securityDone', () => {
@@ -53,7 +53,9 @@ test('securityRequest and securityDone', () => {
 });
 
 test('the route: admins only, never without the root side, the request is one word in the data folder', async () => {
-  assert.deepEqual((await callApi(ctx('ann'), 'GET', '/api/server-security')).body, { installed: false });
+  const first = (await callApi(ctx('ann'), 'GET', '/api/server-security')).body as { installed: boolean; guard: { settings: { mode: string } } };
+  assert.equal(first.installed, false);
+  assert.equal(first.guard.settings.mode, 'off', 'Server Security is off until the person turns it on');
   assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'apply' })).status, 409, 'not installed: nothing to start it');
   fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', action: 'check', network: 'mesh', firewall: false }));
   assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security', { action: 'apply' })).status, 403);
@@ -74,7 +76,13 @@ test('the route: admins only, never without the root side, the request is one wo
   assert.equal(close.status, 202, JSON.stringify(close.body));
   assert.ok(!fs.existsSync(path.join(data, 'security', 'request')), 'nothing asked of root yet');
   assert.match(String((await callApi(agent, 'POST', '/api/server-security', { action: 'undo' })).body && ((await callApi(agent, 'POST', '/api/server-security', { action: 'undo' })).body as { note: string }).note), /still open/);
-  assert.equal((await callApi({ ...agentOf('ann'), via: { taskId: 'x' } } as never, 'POST', '/api/server-security', { action: 'undo' })).status, 403);
+  // The agent's api tool call carries the task id as `via` (and no agent actor in single-user mode): still a card, not a 403.
+  const viaCall = await callApi({ person: 'ann', actor: { kind: 'system' as const }, via: t.id } as never, 'POST', '/api/server-security', { action: 'apply', closeSsh: true });
+  assert.equal(viaCall.status, 202, JSON.stringify(viaCall.body));
+  // An agent of no known task has no chat for a card: still 403.
+  for (const via of ['local-agent', 'no-such-task']) {
+    assert.equal((await callApi({ person: 'ann', actor: { kind: 'system' as const }, via } as never, 'POST', '/api/server-security', { action: 'undo' })).status, 403, via);
+  }
   const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && (e as { proposal?: { kind: string } }).proposal?.kind === 'security') as { id: string; options: { reply: string }[] };
   assert.ok(card);
   // The agent cannot answer its own card; the person's click asks root.

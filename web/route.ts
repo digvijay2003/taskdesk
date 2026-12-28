@@ -32,6 +32,13 @@ export type Route =
   | { page: "project"; id: string }
   | { page: "design" };
 
+/** The pages that list tasks or to-dos, drawn in place of the chat. The chat stays selected behind them. */
+export const LIST_PAGES = new Set<string>(["todos", "later", "workflows", "inbox", "project"]);
+
+/** Whether the selected chat is on screen: only then may a one-key shortcut act on it. On a page that covers it, or with
+ *  New chat open (`creating`), E and X would archive or stop a chat the person cannot see. */
+export const chatOnScreen = (page: Route["page"], creating = false): boolean => !creating && !LIST_PAGES.has(page);
+
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
 const RENAMED: Record<string, string> = {
@@ -44,7 +51,7 @@ const RENAMED: Record<string, string> = {
   "home-ip": "residential-ip",
   "browser-sites": "residential-ip",
 };
-const section = (s: string) => RENAMED[s] ?? s;
+const section = (s: string) => (Object.hasOwn(RENAMED, s) ? RENAMED[s] : s);
 const word = /^[A-Za-z0-9_-]+$/;
 
 export function parseRoute(hash: string): Route {
@@ -109,7 +116,7 @@ export function routeHash(r: Route): string {
   }
 }
 
-/** A link to one of Taskdesk's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
+/** A link to one of Dreamshift's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
  *  open): its section, else null. Such a link opens Settings beside the chat, never a page in the local browser. */
 export function settingsSection(url: string | undefined): string | null {
   if (!url?.startsWith("#/settings")) return null;

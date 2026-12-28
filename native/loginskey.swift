@@ -1,10 +1,10 @@
-// Taskdesk logins key: this Mac's key for website logins on request (docs/logins.md, "On the Mac"). A P-256 key made
+// Dreamshift logins key: this Mac's key for website logins on request (docs/logins.md, "On the Mac"). A P-256 key made
 // in the Secure Enclave with an access control that needs Touch ID (or the Mac's password) for every use; it cannot
 // be exported. The key file holds only the Enclave's wrapped blob (useless on any other Mac) and the public key.
 // Started by the service (server/loginsmac.ts).
 //
 // Bound to the signed helper (docs/logins.md, "Bound to the signed helper"): the released helper is a small app bundle,
-// TaskdeskLogins.app, signed with Taskdesk's Developer ID and a provisioning profile that grants it one keychain access
+// TaskdeskLogins.app, signed with Dreamshift's Developer ID and a provisioning profile that grants it one keychain access
 // group (`keychain-access-groups`, scripts/mac-sign.mjs). With that entitlement the Enclave's blob lives in the data
 // protection keychain in that group, not in the key file, so no other program on this Mac can load the key, even one
 // running as the same user: an agent can only start this signed helper, which shows its dialog and needs the finger.
@@ -23,7 +23,7 @@
 //                                      server/sealed.ts: ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the
 //                                      AAD names the purpose, person and vault) and prints
 //                                      {"ok":true,"tokens":{vault: token}}, else {"ok":false}. Purpose "release" (the
-//                                      default): an approval hands the token to Taskdesk. "keep": this computer's own
+//                                      default): an approval hands the token to Dreamshift. "keep": this computer's own
 //                                      copy of a vault, opened only to seal it to the linked phone right here
 //                                      (server/loginsmac.ts shareHere); a box of one purpose never opens as the other.
 //                                      With `keep: {vault: box}` (a sealed connector's sign-in) the same Touch ID also
@@ -105,7 +105,7 @@ func readKey() -> Key? {
   guard let k = readFile() else { return nil }
   if k.v == 1, let b = k.blob, let blob = Data(base64Encoded: b) { return Key(publicKey: k.publicKey, blob: blob, bound: false) }
   guard k.v == 2, k.bound == true else { return nil }
-  guard let group = accessGroup else { fail("This computer's logins key is bound to Taskdesk's signed helper, and this helper is not that one. Update Taskdesk (scripts/install.sh fetches the signed helper).") }
+  guard let group = accessGroup else { fail("This computer's logins key is bound to Dreamshift's signed helper, and this helper is not that one. Update Dreamshift (scripts/install.sh fetches the signed helper).") }
   var q = blobQuery(group)
   q[kSecReturnData as String] = true
   q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -135,7 +135,7 @@ func makeKey() -> Key {
     var add = base
     add[kSecValueData as String] = k.dataRepresentation
     add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    add[kSecAttrLabel as String] = "Taskdesk: this computer's logins key (Secure Enclave)"
+    add[kSecAttrLabel as String] = "Dreamshift: this computer's logins key (Secure Enclave)"
     let st = SecItemAdd(add as CFDictionary, nil)
     guard st == errSecSuccess else { fail("The keychain refused the logins key (\(st)).") }
     writeFile(KeyFile(v: 2, publicKey: pub, blob: nil, bound: true))
@@ -148,7 +148,7 @@ func makeKey() -> Key {
 /// Leaves the application name to the system and keeps the request details in its authentication prompt.
 func touchReason(_ title: String, _ info: String, fallback: String) -> String {
   var head = title.trimmingCharacters(in: .whitespacesAndNewlines)
-  if head.hasPrefix("Taskdesk: ") { head = String(head.dropFirst("Taskdesk: ".count)) }
+  if head.hasPrefix("Dreamshift: ") { head = String(head.dropFirst("Dreamshift: ".count)) }
   if head.hasSuffix("?") { head = String(head.dropLast()) }
   if let first = head.first { head = first.lowercased() + String(head.dropFirst()) }
   if head.hasPrefix("login for ") { head = "approve " + head }
@@ -202,9 +202,9 @@ case "open":
   guard input.count < 200_000, let req = try? JSONDecoder().decode(Req.self, from: input), !req.sealed.isEmpty || !(req.keep ?? [:]).isEmpty else { fail("Bad request.") }
   let purpose = req.purpose ?? "release"
   guard purpose == "release" || purpose == "keep" else { fail("Bad purpose.") }
-  guard let k = readKey() else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords and keys › Your devices › Computers).") }
+  guard let k = readKey() else { fail("This computer has no logins key: set it up in Dreamshift (Settings › Passwords and keys › Your devices › Computers).") }
   let blob = k.blob
-  let fallback = purpose == "keep" ? "give your linked phone these Taskdesk vaults" : "approve this request for a Taskdesk agent"
+  let fallback = purpose == "keep" ? "give your linked phone these Dreamshift vaults" : "approve this request for a Dreamshift agent"
   guard let ctx = approve(req.title, req.info, fallback: fallback, cancelTitle: purpose == "keep" ? "Cancel" : denyTitle) else { emit(["ok": false]); exit(0) }
   guard let priv = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: ctx) else { fail("The Secure Enclave key did not open.") }
   func openAll(_ boxes: [String: Sealed], _ purpose: String) -> [String: String] {
@@ -233,7 +233,7 @@ case "confirm":
   struct Ask: Decodable { var title: String; var info: String }
   let input = FileHandle.standardInput.readDataToEndOfFile()
   guard input.count < 200_000, let ask = try? JSONDecoder().decode(Ask.self, from: input) else { fail("Bad request.") }
-  emit(["ok": approve(ask.title, ask.info, fallback: "approve this for a Taskdesk agent") != nil])
+  emit(["ok": approve(ask.title, ask.info, fallback: "approve this for a Dreamshift agent") != nil])
 
 case "token-put", "token-get", "token-del":
   struct T: Decodable { var name: String; var token: String? }
@@ -253,7 +253,7 @@ case "token-put", "token-get", "token-del":
       guard let token = t.token, !token.isEmpty, token.count < 10_000 else { fail("No token.") }
       var add = base
       add[kSecValueData as String] = Data(token.utf8)
-      add[kSecAttrLabel as String] = "Taskdesk: 1Password token for \(t.name)"
+      add[kSecAttrLabel as String] = "Dreamshift: 1Password token for \(t.name)"
       let st = SecItemAdd(add as CFDictionary, nil)
       guard st == errSecSuccess else { fail("The Keychain refused the token (\(st)).") }
     }

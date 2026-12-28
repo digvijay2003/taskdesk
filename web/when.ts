@@ -1,10 +1,10 @@
-import { NUMBERS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
+import { NUMBERS, NUMBER_WORDS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
+import { dateText } from './dayyear.ts';
 
 // Free-text times for Remind (H), like Superhuman: "2 days", "in 3 hours", "tomorrow morning", "fri 3pm",
 // "next week", "weekend", "dec 24", "24.12. 9". Pure, tested in when.test.ts.
 
 export const DAY = 24 * 3600_000;
-const HOUR = 3600_000;
 
 export const at = (base: Date, h: number, m = 0) => {
   const d = new Date(base);
@@ -16,15 +16,6 @@ export const at = (base: Date, h: number, m = 0) => {
 const addDays = (base: Date, n: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
 /** The start of the next such weekday (0 = Sunday), never today; callers set the time. */
 export const nextWeekday = (now: Date, wd: number) => addDays(now, ((wd - now.getDay() + 7) % 7) || 7);
-/** The Saturday or Sunday of the weekend the person is in, when its h:m is still ahead; weekdays mean the coming
- * Saturday; a weekend fully behind (Sunday after its time) means the one after that. */
-const nextWeekend = (now: Date, h: number, m: number) => {
-  const g = now.getDay();
-  const sat = addDays(now, g === 0 ? -1 : 6 - g);
-  const sunday = addDays(sat, 1);
-  for (const d of [sat, sunday]) if (at(d, h, m).getTime() > now.getTime()) return d;
-  return addDays(sat, 7);
-};
 /** Tomorrow at h:m. */
 export const tomorrowAt = (now: Date, h: number, m = 0) => at(addDays(now, 1), h, m);
 export function parseWhen(text: string, nowMs = Date.now()): number | null {
@@ -44,7 +35,8 @@ export const whenText = (ms: number, nowMs = Date.now(), tr: Tr = plain, locale?
   if (sameDay(d, now)) return tr('today {time}', { time: timeStr });
   if (sameDay(d, addDays(now, 1))) return tr('tomorrow {time}', { time: timeStr });
   if (ms >= nowMs && ms - nowMs < 6 * DAY) return `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)} ${timeStr}`;
-  return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d);
+  // Another year's day names its year: "Fri, Dec 17, 2027", never "Fri, Dec 17" (a day just behind).
+  return dateText(ms, nowMs, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }, locale);
 };
 
 // ── Autocomplete (like Superhuman): "2d" → "In 2 days"; "2" → in 2 hours, 2 days, 2 weeks, … and 2 PM / 2 AM;
@@ -70,6 +62,9 @@ function vocabulary(now: Date): string[] {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hourLabel = (h: number, ap: 'am' | 'pm') => `${h} ${ap.toUpperCase()}`;
 
+// A number, in digits or in the reader's words (NUMBER_WORDS), and maybe the start of a unit.
+const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${NUMBER_WORDS}) ?(\p{L}*)$`, 'u');
+
 /** What the person may mean, best first; empty when nothing fits. */
 export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggestion[] {
   const s = text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -84,11 +79,14 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
   const exact = resolveReminder(intent, nowMs);
 
   // 1. A number and maybe the start of a unit: "2", "2d", "2 da", "in 3 w", "a w".
-  const rel = s.match(/^(?:in )?(\d+(?:[.,]\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten) ?([a-z]*)$/);
+  const rel = s.match(relStart);
   if (rel) {
     const n = NUMBERS[rel[1]] ?? Number(rel[1].replace(',', '.'));
     const prefix = rel[2];
-    const word = rel[1] === 'an' ? 'a' : rel[1].replace(',', '.');
+    // The row is English until it is translated (#6128): "a" stays, any other number word becomes its digits.
+    const word = rel[1] === 'a' || rel[1] === 'an' ? 'a' : Object.hasOwn(NUMBERS, rel[1]) ? String(n) : rel[1].replace(',', '.');
+    // Two digits after a dot are a time first: "17.30" is 17:30, then 17.3 hours.
+    if (/[.,]\d\d$/.test(s) && exact !== null) add(labelFor(s, exact, now), exact);
     // A unit typed in full or as its short form comes first: "2 m" → minutes, then months.
     const units = [...REL_UNITS].sort((a, b) => Number(b.aliases.some(alias => alias === prefix)) - Number(a.aliases.some(alias => alias === prefix)));
     for (const u of units) {
@@ -119,7 +117,7 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
         const hour = Number(m[2]);
         const shown = candidate.part && candidate.time?.[0];
         const half = (shown === 24 && hour === 12) || shown === hour + 24 ? 'am' : shown === hour + 12 ? 'pm' : null;
-        add(half ? `${name} ${hourLabel(hour, half)}` : label, resolveReminder(candidate, nowMs));
+        add(half ? `${name} ${hourLabel(hour === 0 ? 12 : hour, half)}` : label, resolveReminder(candidate, nowMs));
       }
     }
     if (intent?.kind === 'wall' && intent.ambiguousHour) addClockReadings(cap(m[1]), intent);
@@ -132,6 +130,12 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
 
   // 4. The exact reading (when no phrase above has the same time).
   if (exact !== null) add(labelFor(s, exact, now), exact);
+  // "today 4:30" and "tomorrow 3:30" can mean the afternoon too, as "today 4" does.
+  if (intent?.kind === 'wall' && intent.maybePm && intent.time) {
+    const [h, m] = intent.time;
+    const typed = new RegExp(`\\b${h}[:.]${String(m).padStart(2, '0')}\\b(?!\\.)`);
+    add(cap(s.replace(typed, '$& PM')), resolveReminder({ ...intent, time: [h + 12, m] }, nowMs));
+  }
 
   return out.slice(0, max);
 
@@ -172,15 +176,4 @@ function labelFor(s: string, at: number, now: Date) {
 // server (resolves the time when the person picks it) and the app (shows it). Null when it is not a future time.
 export function remindAtOf(text: string, nowMs = Date.now(), context?: ReminderContext): number | null {
   return resolveReminder(readReminder(text), nowMs, context);
-}
-
-/** Four quick reminder picks (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00), as the remind route accepts them. */
-export function cardPresets(nowMs = Date.now()): { label: string; at: number }[] {
-  const now = new Date(nowMs);
-  return [
-    { label: 'In 1 h', at: nowMs + HOUR }, // i18n-ignore: translated where shown
-    { label: 'In 3 h', at: nowMs + 3 * HOUR }, // i18n-ignore: translated where shown
-    { label: 'Tomorrow 9:00', at: tomorrowAt(now, 9).getTime() }, // i18n-ignore: translated where shown
-    { label: 'Monday 9:00', at: at(nextWeekday(now, 1), 9).getTime() }, // i18n-ignore: translated where shown
-  ];
 }

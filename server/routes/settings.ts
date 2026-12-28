@@ -10,7 +10,8 @@ import { chatStepsMode, chatStepsOf } from '../../web/turnfold.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { KEYMAP, actionById, changeable, clashes, keysOf, normKeys, withKeys } from '../../web/keymap.ts';
+import { KEYMAP, type KeyAction, actionById, changeable, clashes, keysOf, normKeys, reassignKeys, withKeys } from '../../web/keymap.ts';
+import { clip } from '../../web/imagerefs.ts';
 import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
@@ -25,6 +26,9 @@ import { isMultiplayer } from '../people.ts';
 import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
 import { readInbox } from '../inbox.ts';
+import { isServer } from '../mode.ts';
+import { macStatus } from '../macchannel.ts';
+import { cuaPath } from '../installer.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 import { AGENT_KEY_ACTIONS } from '../../web/stayput.ts';
 
@@ -61,7 +65,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
   if (typeof body.useMac === 'string') {
     // The person's own click: an agent may move work to the computer only while "without asking" is on, so it may not
     // turn this on for later turns either.
-    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person decides when their computer is used for chats.' } };
+    if (byAgent(ctx)) return { status: 403, body: { error: 'Only the person decides when their computer is used for chats.' } };
     if (!['off', 'busy', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy or prefer' } };
     return { status: 200, body: saveSettings({ useMac: useMacOf(body.useMac) }) };
   }
@@ -76,9 +80,61 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
   return null;
 }
 
-/** Settings › Sessions: the person's own switches the phone apps read and write through one lean route
- *  (GET/POST /api/settings/personal, mobile.ts allows it); the web saves the same keys through POST /api/settings. */
-const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
+/** The person's own settings both routes change, one key per body: the phone apps through POST /api/settings/personal
+ *  (mobile.ts allows only that path), the web through POST /api/settings. One entry per key, so a check, an error text
+ *  or an agent rule is written once. `fits`: the shape POST /api/settings takes as this key (anything else goes on to
+ *  its other branches); `apply`: the whole check and the save, the answer is the saved settings or the error. */
+type Saved = { status: number; body: unknown };
+const saved = (s: Settings): Saved => ({ status: 200, body: s });
+const refused = (error: string, status = 400): Saved => ({ status, body: { error } });
+type PersonalSetting = { fits: (v: unknown) => boolean; apply: (v: unknown, ctx: Parameters<typeof ctxPerson>[0]) => Saved };
+const isBool = (v: unknown) => typeof v === 'boolean';
+const isText = (v: unknown) => typeof v === 'string';
+const given = (v: unknown) => v !== undefined;
+/** Settings › Sessions and the sidebar's switches (smart order, Show Bots, Only my chats, follow-ups in the same chat,
+ *  runs decide what needs you, compact at 1M). */
+const toggle = (key: 'smartOrder' | 'bots' | 'onlyMine' | 'sameTask' | 'quietFyi' | 'fullContext'): PersonalSetting => ({
+  fits: isBool,
+  apply: (v) => (typeof v === 'boolean' ? saved(saveSettings({ [key]: v })) : refused(`${key} must be true or false`)),
+});
+const PERSONAL: Record<string, PersonalSetting> = {
+  smartOrder: toggle('smartOrder'), bots: toggle('bots'), onlyMine: toggle('onlyMine'), sameTask: toggle('sameTask'), quietFyi: toggle('quietFyi'), fullContext: toggle('fullContext'),
+  // The default folder of new tasks (folderpick.ts); their agents may change it.
+  defaultFolder: { fits: given, apply: (v, ctx) => saveDefaultFolder(ctx, v) },
+  // Which memory the agents use (memory.ts); their agents may change it. Claude Code outside Dreamshift follows at once.
+  memory: {
+    fits: isText,
+    apply: (v, ctx) => {
+      if (typeof v !== 'string' || !['taskdesk', 'native', 'off'].includes(v)) return refused('memory must be taskdesk, native or off');
+      const s = saveSettings({ memory: memoryModeOf(v) });
+      void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
+      return saved(s);
+    },
+  },
+  // Which side products show (web/features.ts): one or more switches, merged into the saved ones.
+  features: {
+    fits: (v) => !!v && typeof v === 'object',
+    apply: (v) => (!v || typeof v !== 'object' || Array.isArray(v) ? refused('features must be an object like {"inbox": true}') : saved(saveSettings({ features: featuresOf({ ...getSettings().features, ...(v as object) }) }))),
+  },
+  // The To-dos page's style, simple checklist or advanced (web/issues.ts `todoStyle`).
+  todoStyle: { fits: isText, apply: (v) => (TODO_STYLES.includes(v as never) ? saved(saveSettings({ todoStyle: todoStyleOf(v) })) : refused('todoStyle must be simple or advanced')) },
+  // How long done to-dos stay on the To-dos board (Display › Done; web/issues.ts `doneWindow`).
+  doneWindow: { fits: isText, apply: (v) => (DONE_WINDOWS.some((w) => w.id === v) ? saved(saveSettings({ doneWindow: doneWindowOf(v) })) : refused('doneWindow must be 1d, 7d, 14d or all')) },
+  // What agents may do with the person's to-dos (auto, ask (default), off): only the person, never an agent (an agent
+  // could otherwise give itself the right).
+  agentTodos: {
+    fits: given,
+    apply: (v, ctx) => {
+      if (byAgent(ctx)) return refused('Only the person changes what agents may do with their to-dos.', 403);
+      return AGENT_TODOS.includes(v as never) ? saved(saveSettings({ agentTodos: agentTodosOf(v) })) : refused('agentTodos must be auto, ask or off');
+    },
+  },
+};
+const personalSetting = (key: string): PersonalSetting | undefined => (Object.hasOwn(PERSONAL, key) ? PERSONAL[key] : undefined);
+/** Each person's own name and the rebrand reveal: the person, never an agent (on a shared server a name is how people
+ *  see each other). Both routes answer with the same text. */
+const NAME_PERSON_ONLY = 'Only the person changes their name.';
+const REVEAL_PERSON_ONLY = 'Only the person completes the rebrand reveal.';
 function personalView(person: string | null) {
   const s = getSettings();
   return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, agentTodos: s.agentTodos, defaultFolder: s.defaultFolder,
@@ -91,10 +147,23 @@ function personalView(person: string | null) {
     // Settings › Memory (how agents remember) and the feature switches on the phone: the person's own switches
     // (a missing feature is automatic), and what turns Developer and the Inbox on by themselves (web/features.ts; the
     // phone reads the assistant's and the passwords' use from /api/chat, /api/whatsapp and /api/passwords, like the web).
-    memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person),
+    memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person), cuaUsed: cuaUsed(person),
     // Settings › App › Agents may use the clipboard: read here, changed only through POST /api/settings/clipboard
     // (routes/clipboard.ts), which refuses agents.
     clipboard: s.clipboard };
+}
+
+/** Cua Driver is already there for agents (Settings › Your computer › Computer use shows "On by itself: in use"):
+ *  agents may use one that is there unless the person said no (`computerUseOn`), so the switch never shows off then.
+ *  On a server: a computer of the person reports it (info.cua from a Mac, cap `cua` from the Windows app); here: its
+ *  files are in place (`cuaPath`, no run of it: running it before a yes makes macOS ask for its permissions). */
+function cuaUsed(person: string | null): boolean {
+  try {
+    if (isServer()) return macStatus(person).macs.some((m) => !!m.info?.cua || !!m.info?.caps.includes('cua'));
+    return !!cuaPath();
+  } catch {
+    return false;
+  }
 }
 
 /** The Inbox is in use (Settings › App › Advanced shows it on by itself): a conversation or a connected channel. */
@@ -143,7 +212,7 @@ export function register(router: Router) {
           removeProjectFile(ctx.person, id, body.remove);
         } else {
           // Only a label (the files live by hash in project-files/, never under this name): its last part, no folders.
-          const name = typeof body.name === 'string' ? (body.name.split(/[\\/]/).pop() ?? '').trim().slice(0, 120) : '';
+          const name = typeof body.name === 'string' ? clip((body.name.split(/[\\/]/).pop() ?? '').trim(), 120) : '';
           if (!name || /[\x00-\x1f\x7f]/.test(name) || typeof body.text !== 'string' || !body.text.trim()
             || body.text.includes('\0') || Buffer.byteLength(body.text) > PROJECT_FILE_BYTES) {
             return json(res, 400, { error: 'Choose a non-empty text file under 24 KB.' });
@@ -185,7 +254,7 @@ export function register(router: Router) {
     // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
     // (as in POST /api/settings): on a shared server a name is how people see each other.
     if (parts[1] === 'settings' && parts[2] === 'name' && parts.length === 3 && method === 'POST') {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes their name.' });
+      if (byAgent(ctx)) return json(res, 403, { error: NAME_PERSON_ONLY });
       if (isMultiplayer() && !actingPerson(ctx)) return json(res, 403, { error: 'You are not a person of this server.' });
       const body = await readBody(req);
       if (typeof body.name !== 'string' || !setOwnName(body.name)) return json(res, 400, { error: NAME_RULE });
@@ -197,6 +266,15 @@ export function register(router: Router) {
       const body = await readBody(req);
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ namesInAppLanguage: body.on }).namesInAppLanguage });
+    }
+    // v0.6.0 rebrand reveal completion (web, desktop, iOS, Android; mobile.ts allows it): each person's own, never an agent.
+    if (parts[1] === 'settings' && parts[2] === 'brand-revealed' && parts.length === 3 && method === 'POST') {
+      if (byAgent(ctx)) return json(res, 403, { error: REVEAL_PERSON_ONLY });
+      const body = await readBody(req);
+      if (typeof body.revealed !== 'boolean') return json(res, 400, { error: 'revealed must be true or false' });
+      const saved = saveSettings({ brandRevealed: body.revealed });
+      broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+      return json(res, 200, { brandRevealed: saved.brandRevealed });
     }
     // The person's favorite models (the model picker's stars): the whole list in their order. The person and their own
     // agents may set it.
@@ -210,32 +288,63 @@ export function register(router: Router) {
     // The person's own keys (Settings › Keybindings, web/keymap.ts): each person's own; their agents may change them
     // (an agent asked "put the palette on ⌘J" does it here), but only for view and navigation actions (AGENT_KEY_ACTIONS):
     // a key on a person-only action would let the person's own keypress run it for the agent. GET: every action with its default and its keys now.
-    // POST {id, keys}: keys a key text ("⇧⌘J", "G X"), "" for no key, null for the default again; {reset: true}: all defaults.
+    // POST {id, keys, take?}: keys a key text ("⇧⌘J", "G X"), "" for no key, null for the default again; keys other actions
+    // use come back as `ask` (nothing saved) until `take` names them; {changes: {id: keys}} (the person's web Settings);
+    // {reset: true}: all defaults.
     if (parts[1] === 'keybindings' && parts.length === 2 && (method === 'GET' || method === 'POST')) {
+      let ask: { id: string; keys: string; taken: string[]; reset?: true; note: string } | undefined;
       if (method === 'POST') {
         const body = await readBody(req);
         let map = getSettings().keybindings;
         if (body.reset === true) map = {};
-        else {
+        else if (body.changes !== undefined) {
+          // Several keys at once, as the web's Settings › Keybindings saves them after it asked (and its Undo): set as
+          // sent, no ask. Only the person: an agent changes one key at a time above.
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes several keys at once; send {id, keys}' });
+          if (!body.changes || typeof body.changes !== 'object' || Array.isArray(body.changes)) return json(res, 400, { error: 'changes: {action id: keys, "" for no key, null for the default}' });
+          for (const [id, keys] of Object.entries(body.changes as Record<string, unknown>)) {
+            const a = actionById(id);
+            if (!a || !changeable(a)) return json(res, 400, { error: `changes: ${id} is no action that takes keys` });
+            if (keys !== null && (typeof keys !== 'string' || (keys !== '' && !normKeys(keys)))) return json(res, 400, { error: `changes: "${String(keys)}" for ${id} is no key` });
+            map = withKeys(a, keys, map);
+          }
+        } else {
           const a = typeof body.id === 'string' ? actionById(body.id) : undefined;
           if (!a) return json(res, 400, { error: 'id: one of the ids GET /api/keybindings lists' });
-          if ((ctx.actor.kind === 'agent' || ctx.via) && !AGENT_KEY_ACTIONS.has(a.id)) return json(res, 403, { error: `Only the person binds keys for ${a.id}, in Settings › Keybindings` });
+          if (byAgent(ctx) && !AGENT_KEY_ACTIONS.has(a.id)) return json(res, 403, { error: `Only the person binds keys for ${a.id}, in Settings › Keybindings` });
           if (!changeable(a)) return json(res, 400, { error: `${a.id} cannot get other keys (${a.fixed ?? 'no key'})` });
           if (body.keys !== null && typeof body.keys !== 'string') return json(res, 400, { error: 'keys: a key text like "⇧⌘J" or "G X", "" for no key, or null for the default' });
           if (typeof body.keys === 'string' && body.keys !== '' && !normKeys(body.keys)) return json(res, 400, { error: `keys: "${body.keys}" is no key. Write it the Mac's way: ⌃ ⌥ ⇧ ⌘ then one key (A–Z, 0–9, a symbol, ↵ esc Tab ⌫ ↑ ↓ ← → Space); two steps with a space ("G X")` });
-          map = withKeys(a, body.keys as string | null, map);
+          // Ask before taking a key over, like Settings › Keybindings on the web: when other actions use these keys
+          // where this one works, nothing is saved and the answer carries `ask`; the caller asks the person and sends
+          // again with `take` (their ids): those actions then keep another key of theirs, or none.
+          const keys = body.keys as string | null;
+          if (body.take !== undefined && (!Array.isArray(body.take) || body.take.some((x: unknown) => typeof x !== 'string'))) return json(res, 400, { error: 'take: the ids of the actions that may lose these keys (from ask.taken)' });
+          const agreed = ((body.take ?? []) as string[]).map(actionById).filter((b): b is KeyAction => !!b);
+          const r = reassignKeys(a, keys, map, agreed);
+          if (r.ask) {
+            const shown = normKeys(r.ask.keys) ?? r.ask.keys;
+            ask = {
+              id: a.id,
+              keys: shown,
+              taken: r.ask.taken.map((b) => b.id),
+              ...(r.ask.reset ? { reset: true as const } : {}),
+              note: `Not changed: ${shown} is used by ${r.ask.taken.map((b) => b.label).join(', ')}. Ask before taking it over, then send again with ${r.ask.reset ? 'keys: null and take' : 'take'}: ${JSON.stringify(r.ask.taken.map((b) => b.id))} (they keep another key of theirs, or none).`,
+            };
+          } else map = r.next ?? map;
         }
-        saveSettings({ keybindings: map });
+        if (!ask) saveSettings({ keybindings: map });
       }
       const map = getSettings().keybindings;
       return json(res, 200, {
+        ...(ask ? { ask } : {}),
         keybindings: map,
         actions: KEYMAP.map((a) => ({ id: a.id, group: a.group, label: a.label, ...(a.note ? { note: a.note } : {}), default: a.keys, keys: keysOf(a, map), changed: Object.prototype.hasOwnProperty.call(map, a.id), ...(changeable(a) ? {} : { fixed: a.fixed ?? 'no key' }), clashes: keysOf(a, map).flatMap((k) => clashes(a, k, map).map((b) => b.id)) })),
       });
     }
     // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
     if (parts[1] === 'github-star' && parts.length === 2) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can do this.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can do this.' });
       const me = actingPerson(ctx);
       if (isMultiplayer() && !me) return json(res, 403, { error: 'Only the person can do this.' });
       if (method === 'GET') {
@@ -267,93 +376,40 @@ export function register(router: Router) {
         const keys = Object.keys(body);
         if (keys.length !== 1) return json(res, 400, { error: 'Send one setting at a time.' });
         const key = keys[0];
-        if (key === 'defaultFolder') {
-          const r = saveDefaultFolder(ctx, body.defaultFolder);
-          return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
-        }
-        if ((PLACEMENT_KEYS as readonly string[]).includes(key)) {
-          const r = savePlacement(body, ctx);
-          if (!r) return json(res, 400, { error: `${key} has the wrong type` });
-          return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
-        }
-        // Settings › Memory: the same check and follow-up as POST /api/settings {memory}.
-        if (key === 'memory') {
-          if (typeof body.memory !== 'string' || !['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
-          saveSettings({ memory: memoryModeOf(body.memory) });
-          void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
-          return json(res, 200, personalView(ctx.person));
-        }
-        // the feature switches: one or more of the person's own switches, merged like POST /api/settings {features}.
-        if (key === 'features') {
-          if (!body.features || typeof body.features !== 'object' || Array.isArray(body.features)) return json(res, 400, { error: 'features must be an object like {"inbox": true}' });
-          saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) });
-          return json(res, 200, personalView(ctx.person));
-        }
-        if (key === 'todoStyle') {
-          if (!TODO_STYLES.includes(body.todoStyle)) return json(res, 400, { error: 'todoStyle must be simple or advanced' });
-          saveSettings({ todoStyle: todoStyleOf(body.todoStyle) });
-          return json(res, 200, personalView(ctx.person));
-        }
-        if (key === 'doneWindow') {
-          if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
-          saveSettings({ doneWindow: doneWindowOf(body.doneWindow) });
-          return json(res, 200, personalView(ctx.person));
-        }
-        if (key === 'agentTodos') {
-          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
-          if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
-          saveSettings({ agentTodos: agentTodosOf(body.agentTodos) });
-          return json(res, 200, personalView(ctx.person));
-        }
-        if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
-        if (typeof body[key] !== 'boolean') return json(res, 400, { error: `${key} must be true or false` });
-        saveSettings({ [key]: body[key] } as Partial<Settings>);
-        return json(res, 200, personalView(ctx.person));
+        const setting = personalSetting(key);
+        const r = setting ? setting.apply(body[key], ctx) : (PLACEMENT_KEYS as readonly string[]).includes(key) ? (savePlacement(body, ctx) ?? refused(`${key} has the wrong type`)) : refused(`${key} is not a setting the phone changes.`);
+        return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
       }
     }
     if (parts[1] === 'settings') {
       const timeZoneReport = parts.length === 3 && parts[2] === 'time-zone';
       if (parts.length > 2 && !timeZoneReport) return false;
       if (timeZoneReport && method !== 'POST') return false;
-      if (method === 'GET') return json(res, 200, getSettings());
+      if (method === 'GET') return json(res, 200, { ...getSettings(), cuaUsed: cuaUsed(ctx.person) });
       if (method === 'POST') {
         const body = await readBody(req);
-        // The phone listener allows only the dedicated route. Older web clients report through /api/settings.
-        if (timeZoneReport || (body.timeZone !== undefined && Object.keys(body).length === 1)) {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person\'s app sets their time zone.' });
+        // Every app (web, iPhone, Android) reports the person's time zone through the dedicated route.
+        if (timeZoneReport) {
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person\'s app sets their time zone.' });
           const tz = zoneOrNull(body?.timeZone);
           if (!tz) return json(res, 400, { error: 'timeZone must be a time zone name like America/Los_Angeles' });
           if (Object.keys(body).length !== 1) return json(res, 400, { error: 'Send only timeZone' });
-          let saved = getSettings();
-          if (saved.timeZone !== tz) {
-            saved = saveSettings({ timeZone: tz });
+          if (getSettings().timeZone !== tz) {
+            saveSettings({ timeZone: tz });
             replanJobs(ctx.person);
           }
-          return json(res, 200, timeZoneReport ? { timeZone: tz } : saved);
+          return json(res, 200, { timeZone: tz });
         }
         // Multiplayer: name and keep awake stay the admin's. The end of the welcome tour is each person's own (their
         // settings file, the request runs in their scope), so it does not come back on every load.
         // The tour's end sends the name together with `onboarded`: the name is then ignored, so the end still counts.
-        // "Only my tasks" is each person's own too.
-        if (typeof body.onlyMine === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ onlyMine: body.onlyMine }));
-        // The default folder of new tasks (folderpick.ts): each person's own; their agents may change it. Kept as `~/…`.
-        if (body.defaultFolder !== undefined && Object.keys(body).length === 1) {
-          const r = saveDefaultFolder(ctx, body.defaultFolder);
+        // The person's own settings the phone changes too (PERSONAL above): one entry for both routes.
+        const only = Object.keys(body).length === 1 ? Object.keys(body)[0] : undefined;
+        const setting = only === undefined ? undefined : personalSetting(only);
+        if (only !== undefined && setting?.fits(body[only])) {
+          const r = setting.apply(body[only], ctx);
           return json(res, r.status, r.body);
         }
-        // "Follow-ups in the same task" is each person's own too.
-        if (typeof body.sameTask === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sameTask: body.sameTask }));
-        // "Runs decide what needs you" (quietFyi) is each person's own too.
-        if (typeof body.quietFyi === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ quietFyi: body.quietFyi }));
-        // What agents may do with the person's to-dos (agentTodos: auto, ask (default), off) is each person's own; only
-        // the person changes it, never an agent (an agent could otherwise give itself the right).
-        if (body.agentTodos !== undefined && Object.keys(body).length === 1) {
-          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
-          if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
-          return json(res, 200, saveSettings({ agentTodos: agentTodosOf(body.agentTodos) }));
-        }
-        // Smart order of Needs you (rank.ts) is each person's own too.
-        if (typeof body.smartOrder === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ smartOrder: body.smartOrder }));
         // "Bring the Mac app to the front" is each person's own too.
         if (typeof body.bringToFront === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bringToFront: body.bringToFront }));
         // How Automatic picks, the order of the subscriptions, when tasks go to the person's computer, how many at once
@@ -361,26 +417,6 @@ export function register(router: Router) {
         if (Object.keys(body).length === 1) {
           const r = savePlacement(body, ctx);
           if (r) return json(res, r.status, r.body);
-        }
-        // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.
-        if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
-          if (!['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
-          const saved = saveSettings({ memory: memoryModeOf(body.memory) });
-          // Claude Code outside Taskdesk follows at once (adopt or its own folder back).
-          void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
-          return json(res, 200, saved);
-        }
-        // "Show Bots" is each person's own too (off hides Bots for them; their Bots keep waking up).
-        if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));
-        // How long done to-dos stay on the To-dos board (Display › Done) is each person's own too; their agents may change it.
-        if (typeof body.doneWindow === 'string' && Object.keys(body).length === 1) {
-          if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
-          return json(res, 200, saveSettings({ doneWindow: doneWindowOf(body.doneWindow) }));
-        }
-        // The To-dos page's style (simple checklist or advanced) is each person's own too; their agents may change it.
-        if (typeof body.todoStyle === 'string' && Object.keys(body).length === 1) {
-          if (!TODO_STYLES.includes(body.todoStyle)) return json(res, 400, { error: 'todoStyle must be simple or advanced' });
-          return json(res, 200, saveSettings({ todoStyle: todoStyleOf(body.todoStyle) }));
         }
         // "Steps in the chat" (web/turnfold.ts) is each person's own too; null goes back to the default.
         if ('chatSteps' in body && Object.keys(body).length === 1) {
@@ -398,18 +434,20 @@ export function register(router: Router) {
           if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
-        // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
-        if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
         // How the sidebar lists tasks (one list, groups, own folders): each person's own.
         // Projects and which chat is in which (web/sidesort.ts). Agents may change it like every button of the app: the
         // sibling tools only ever reach chats of the same owner (server/projectcontext.ts), so it widens nothing.
         if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
-        // Which side products show (web/features.ts): each person's own.
-        if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
+        if (typeof body.brandRevealed === 'boolean' && Object.keys(body).length === 1) {
+          if (byAgent(ctx)) return json(res, 403, { error: REVEAL_PERSON_ONLY });
+          const saved = saveSettings({ brandRevealed: body.brandRevealed });
+          broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+          return json(res, 200, saved);
+        }
         // Multiplayer: the name is each person's own (people.json, `setOwnName`), also with the tour's `onboarded`.
         // On a shared server a name is how people see each other: never an agent's (also not the person's own agent).
-        if (isMultiplayer() && typeof body.name === 'string' && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: 'Only the person changes their name.' });
+        if (isMultiplayer() && typeof body.name === 'string' && byAgent(ctx)) return json(res, 403, { error: NAME_PERSON_ONLY });
         if (isMultiplayer() && typeof body.name === 'string') {
           if (!actingPerson(ctx)) return json(res, 403, { error: 'You are not a person of this server.' });
           if (body.name.trim() && !setOwnName(body.name)) return json(res, 400, { error: NAME_RULE });
@@ -418,13 +456,19 @@ export function register(router: Router) {
           if (!Object.keys(body).length) return json(res, 200, getSettings());
         }
         if (!isAdmin(ctx)) {
-          if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));
+          if (typeof body.onboarded === 'boolean') {
+            const firstOnboard = body.onboarded && getSettings().onboardedAt === null;
+            return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null, ...(firstOnboard ? { brandRevealed: true } : {}) }));
+          }
           if (Object.keys(body).length) return json(res, 403, { error: 'Only an admin can change the settings.' });
           return json(res, 200, getSettings());
         }
         const patch: Partial<ReturnType<typeof getSettings>> = {};
         if (typeof body.name === 'string') patch.name = body.name;
-        if (body.onboarded === true) patch.onboardedAt = Date.now();
+        if (body.onboarded === true) {
+          patch.onboardedAt = Date.now();
+          if (getSettings().onboardedAt === null) patch.brandRevealed = true;
+        }
         if (body.onboarded === false) patch.onboardedAt = null;
         if (typeof body.keepAwake === 'boolean') patch.keepAwake = body.keepAwake;
         if (typeof body.awakeServer === 'boolean') patch.awakeServer = body.awakeServer;

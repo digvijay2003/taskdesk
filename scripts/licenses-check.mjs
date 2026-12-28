@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // pnpm licenses:check: every installed dependency must have a permissive license, or be a reviewed exception below.
-// Production dependencies run with Taskdesk (and some ship inside its builds); dev dependencies that end up in the web
+// Production dependencies run with Dreamshift (and some ship inside its builds); dev dependencies that end up in the web
 // build (fonts, React, xterm, marked, DOMPurify) are checked too. Fails on GPL, AGPL, LGPL, SSPL, unknown or missing
 // licenses that are not an exception. Needs `pnpm install` first. The list depends on the platform (prebuilt binaries
 // such as @img/sharp-* differ between Linux and macOS), so the exceptions match by name pattern.
@@ -15,7 +15,7 @@ export const ALLOWED = new Set([
 ])
 
 /**
- * Reviewed exceptions: a dependency whose license is not on the list but is fine for how Taskdesk uses it. Each one
+ * Reviewed exceptions: a dependency whose license is not on the list but is fine for how Dreamshift uses it. Each one
  * needs a reason. `name` is an exact name or a prefix ending in `*`.
  */
 export const EXCEPTIONS = [
@@ -32,7 +32,7 @@ export const EXCEPTIONS = [
   {
     name: 'libsignal',
     license: ['GPL-3.0'],
-    reason: 'Signal protocol for the WhatsApp chat (baileys). GPL-3.0: installed from npm by each user, not bundled into a binary Taskdesk distributes. Decided: kept and named in the README (License).',
+    reason: 'Signal protocol for the WhatsApp chat (baileys). GPL-3.0: installed from npm by each user, not bundled into a binary Dreamshift distributes. Decided: kept and named in the README (License).',
   },
 ]
 

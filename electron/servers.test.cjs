@@ -60,6 +60,16 @@ test('removing: another one stays put, the current one hands over to the next, t
   assert.deepEqual(last, { json: { servers: [] }, switched: true });
 });
 
+test('a server name cut at 80 keeps a whole emoji, from named and from a stored file', () => {
+  const long = `${'a'.repeat(79)}📅`;
+  let j = S.withCurrent({}, { url: 'http://127.0.0.1:41234', mesh: NET });
+  j = S.named(j, long);
+  assert.equal(S.listOf(j)[0].name, 'a'.repeat(79), 'named never stores half an emoji');
+  // An entry written by an older version or another tool is cleaned the same way when the file is read.
+  const raw = { servers: [{ id: 'https://home.example.com', name: long, url: 'https://home.example.com' }] };
+  assert.equal(S.listOf(raw)[0].name, 'a'.repeat(79));
+});
+
 test('view: labels, hosts and the current mark; this computer named', () => {
   let j = S.withCurrent({}, { url: 'http://127.0.0.1:41234', mesh: NET });
   j = S.named(j, 'Office');

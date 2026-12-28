@@ -1,22 +1,22 @@
-# Maintainer: Taskdesk <janik at taskdesk dot dev>
+# Maintainer: Dreamshift <janik at taskdesk dot dev>
 
 pkgname=taskdesk-bin
 _pkgname=taskdesk
 pkgver=0.3.51
 pkgrel=1
-pkgdesc='Desktop app for Taskdesk: background Claude Code agents that work until they are done or need you'
+pkgdesc='Desktop app for Dreamshift: background Claude Code agents that work until they are done or need you'
 arch=('x86_64' 'aarch64')
-url='https://taskdesk.dev'
+url='https://dreamshift.dev'
 license=('MIT')
 depends=('gtk3' 'libnotify' 'nss' 'libxss' 'libxtst' 'xdg-utils' 'at-spi2-core' 'util-linux-libs' 'libsecret' 'mesa' 'alsa-lib')
 optdepends=('chromium: open pages next to the app'
             'google-chrome: open pages next to the app')
-provides=("${_pkgname}-desktop")
-conflicts=("${_pkgname}-desktop")
+provides=("${_pkgname}-desktop" 'dreamshift-desktop')
+conflicts=("${_pkgname}-desktop" 'dreamshift-desktop')
 options=('!strip' '!debug')
-source=("LICENSE-${pkgver}::https://raw.githubusercontent.com/taskdeskdev/taskdesk/desktop-v${pkgver}/LICENSE")
-source_x86_64=("${_pkgname}-${pkgver}-amd64.deb::https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v${pkgver}/taskdesk_amd64.deb")
-source_aarch64=("${_pkgname}-${pkgver}-arm64.deb::https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v${pkgver}/taskdesk_arm64.deb")
+source=("LICENSE-${pkgver}::https://raw.githubusercontent.com/dreamshiftdev/dreamshift/desktop-v${pkgver}/LICENSE")
+source_x86_64=("${_pkgname}-${pkgver}-amd64.deb::https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-v${pkgver}/taskdesk_amd64.deb")
+source_aarch64=("${_pkgname}-${pkgver}-arm64.deb::https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-v${pkgver}/taskdesk_arm64.deb")
 noextract=("${_pkgname}-${pkgver}-amd64.deb" "${_pkgname}-${pkgver}-arm64.deb")
 sha256sums=('0d5dab1e5df3fc5bc4495fcfe085a265dcc5fecdb16c0fdf4d6ba0a9f0d9219a')
 sha256sums_x86_64=('ca6e6c44aeb059c7121db240b3bb490954b27cb60c663f8641b35e2c12a33f65')
@@ -31,12 +31,17 @@ prepare() {
 
 package() {
   cd "${srcdir}/deb"
-  # The .deb adds Taskdesk's apt repository and its key; pacman keeps the app current here instead.
+  # The .deb adds Dreamshift's apt repository and its key; pacman keeps the app current here instead.
+  # Since 0.6.3 the .deb installs to /opt/Dreamshift (before: /opt/Taskdesk); take whichever this version has.
+  local _opt=Dreamshift
+  [[ -d opt/Dreamshift ]] || _opt=Taskdesk
   install -dm755 "${pkgdir}/opt"
-  cp -a opt/Taskdesk "${pkgdir}/opt/Taskdesk"
-  chmod 4755 "${pkgdir}/opt/Taskdesk/chrome-sandbox"
+  cp -a "opt/${_opt}" "${pkgdir}/opt/Dreamshift"
+  chmod 4755 "${pkgdir}/opt/Dreamshift/chrome-sandbox"
   install -dm755 "${pkgdir}/usr/bin"
-  ln -s /opt/Taskdesk/taskdesk "${pkgdir}/usr/bin/taskdesk-desktop"
+  ln -s /opt/Dreamshift/taskdesk "${pkgdir}/usr/bin/dreamshift-desktop"
+  # The old launcher name keeps working until 2027-03-31 (OLD_NAMES_UNTIL in electron/linux.cjs).
+  ln -s dreamshift-desktop "${pkgdir}/usr/bin/taskdesk-desktop"
   install -Dm644 usr/share/applications/taskdesk.desktop "${pkgdir}/usr/share/applications/taskdesk.desktop"
   install -Dm644 usr/share/icons/hicolor/512x512/apps/taskdesk.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/taskdesk.png"
   install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

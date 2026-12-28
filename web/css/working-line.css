@@ -1,5 +1,5 @@
 /* The working line (working.ts): a text that changes every few seconds, like Claude Code's. It shimmers while the
    agent works and each new text comes in with the shared enter motion (web/css/motion.css). No dots. */
 .work-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.work-text.td-shimmer-text { animation: td-enter var(--dur-slow) var(--ease), td-shimmer 1.6s linear infinite; }
+.work-text.td-shimmer-text { animation: td-enter var(--dur-slow) var(--ease), td-shimmer var(--beat) linear infinite; }
 @media (prefers-reduced-motion: reduce) { .work-text.td-shimmer-text { animation: none; } }

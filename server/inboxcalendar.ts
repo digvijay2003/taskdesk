@@ -17,7 +17,9 @@ export function setAgendaReader(r: Reader | null) {
   cache.clear();
 }
 
-const cache = new Map<string, { at: number; v: Awaited<ReturnType<Reader>> }>();
+// `gen`: the newest read that started for this key. A read that started earlier never writes its (older) answer over
+// a newer one, whichever finishes last (the pane's Refresh while the first read is still on its way).
+const cache = new Map<string, { at: number; v?: Awaited<ReturnType<Reader>>; gen: number }>();
 
 /** The Google accounts of the person's Inbox: Gmail channels with a connector, one per connector. */
 export function calendarSources(sources: InboxSource[]): InboxSource[] {
@@ -34,11 +36,13 @@ export async function agendaFor(person: string | null, day: string, tz: string, 
     sources.map(async (s, i) => {
       const key = `${person ?? ''}|${s.connector}|${range[0]}|${range[1]}`;
       const hit = cache.get(key);
-      let v = !fresh && hit && now - hit.at < AGENDA_TTL ? hit.v : null;
+      let v = !fresh && hit?.v && now - hit.at < AGENDA_TTL ? hit.v : null;
       if (!v) {
+        const gen = (hit?.gen ?? 0) + 1;
+        cache.set(key, { at: hit?.at ?? 0, ...(hit?.v ? { v: hit.v } : {}), gen });
         v = await reader(person, s, range[0], range[1]);
-        if (v.ok) {
-          cache.set(key, { at: now, v });
+        if (v.ok && cache.get(key)?.gen === gen) {
+          cache.set(key, { at: now, v, gen });
           while (cache.size > 200) cache.delete(cache.keys().next().value as string);
         }
       }

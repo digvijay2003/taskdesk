@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = ['phonesetup.cjs', 'cloudcreate.cjs', 'createflow.cjs', 'createdlist.cjs', 'setupwatch.cjs', 'setupclaim.cjs'];
-export const COPIES = ['ios/Taskdesk/phonesetup.bundle.js', 'android/app/src/main/assets/phonesetup.bundle.js'];
+export const COPIES = ['ios/Dreamshift/phonesetup.bundle.js', 'android/app/src/main/assets/phonesetup.bundle.js'];
 
 export function bundle() {
   const files = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(path.join(root, 'electron', f), 'utf8')]));
   const head = '// Made by scripts/phonesetup-bundle.mjs --write from electron/ (do not edit here).\n';
-  return `${head}(function (root) { root.TaskdeskPhone = root.TaskdeskPhone || {}; root.TaskdeskPhone.files = ${JSON.stringify(files)}; })(typeof window !== 'undefined' ? window : globalThis);\n${fs.readFileSync(path.join(root, 'electron/phoneloader.js'), 'utf8')}`;
+  return `${head}(function (root) { root.DreamshiftPhone = root.DreamshiftPhone || {}; root.DreamshiftPhone.files = ${JSON.stringify(files)}; })(typeof window !== 'undefined' ? window : globalThis);\n${fs.readFileSync(path.join(root, 'electron/phoneloader.js'), 'utf8')}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

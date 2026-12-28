@@ -79,14 +79,68 @@ export function openTab(s: PanelTabs, id: TabId): PanelTabs {
   return { tabs, active: id, open: true };
 }
 
-/** Close a tab. When it was the active one, its right neighbour shows, else its left one. The last tab closes the panel. */
+/** Close a tab. When it was the active one, its right neighbour shows, else its left one. The last tab closes the
+ *  panel; a hidden panel stays hidden. */
 export function closeTab(s: PanelTabs, id: TabId): PanelTabs {
   const at = s.tabs.indexOf(id);
   if (at < 0) return s;
   const tabs = s.tabs.filter((t) => t !== id);
   if (!tabs.length) return { tabs, active: null, open: false };
   const active = s.active === id ? tabs[Math.min(at, tabs.length - 1)] : s.active;
-  return { tabs, active, open: true };
+  return { tabs, active, open: s.open };
+}
+
+/** Reorder current tabs and explicitly available extras. Tabs omitted from `order` stay at the end. */
+export function reorderTabs(s: PanelTabs, order: TabId[], extras: TabId[] = []): PanelTabs {
+  const available = new Set([...s.tabs, ...extras]);
+  const seen = new Set<TabId>();
+  const next: TabId[] = [];
+  for (const id of order) {
+    if (seen.has(id) || !available.has(id)) continue;
+    seen.add(id);
+    next.push(id);
+  }
+  for (const id of s.tabs) {
+    if (!seen.has(id)) next.push(id);
+  }
+  if (next.length === s.tabs.length && next.every((id, i) => id === s.tabs[i])) return s;
+  return { ...s, tabs: next };
+}
+
+/** `ids` with the item at `from` moved to index `to` (clamped). */
+export function moveTab(ids: TabId[], from: number, to: number): TabId[] {
+  if (from < 0 || from >= ids.length) return ids;
+  const t = Math.max(0, Math.min(ids.length - 1, to));
+  if (t === from) return ids;
+  const next = [...ids];
+  const [x] = next.splice(from, 1);
+  next.splice(t, 0, x);
+  return next;
+}
+
+/**
+ * Where a horizontally dragged tab lands in a variable-width strip (`slots`: the tabs' boxes at drag start).
+ * Compares the dragged tab's moved centre against its centre at each candidate index so narrow and wide neighbours
+ * both switch cleanly at their midpoint without jitter.
+ */
+export function tabDropIndex(slots: { x: number; w: number }[], from: number, dx: number): number {
+  if (slots.length < 2 || from < 0 || from >= slots.length) return Math.max(0, from);
+  const gap = Math.max(0, slots[1].x - (slots[0].x + slots[0].w));
+  const dragW = slots[from].w;
+  const dragCenter = slots[from].x + dragW / 2 + dx;
+  const others = slots.filter((_, i) => i !== from);
+  let cursor = slots[0].x;
+  let best = from;
+  let bestDist = Infinity;
+  for (let k = 0; k < slots.length; k++) {
+    const dist = Math.abs(dragCenter - (cursor + dragW / 2));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = k;
+    }
+    if (k < others.length) cursor += others[k].w + gap;
+  }
+  return best;
 }
 
 /** A key (V, D, F, T, ⌘\\): closes its tab when that one shows, else opens or focuses it. `shown`: the tab on screen.

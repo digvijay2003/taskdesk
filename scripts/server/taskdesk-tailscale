@@ -1,5 +1,5 @@
 #!/bin/sh
-# The `tailscale` Taskdesk asks (TASKDESK_TAILSCALE_BIN, set by scripts/server/mesh.sh): only the Taskdesk network's own
+# The `tailscale` Dreamshift asks (TASKDESK_TAILSCALE_BIN, set by scripts/server/mesh.sh): only the Dreamshift network's own
 # node (/run/taskdesk-mesh). A system Tailscale this machine may run for anything else is never asked (TAS-298): an
 # address it knows names no one here, so whois fails closed for it. Every command goes to the node's socket, so the
 # plain CLI never waits for a system daemon (that wait made whois slower than the service's 5 s limit).

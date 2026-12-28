@@ -11,7 +11,7 @@
 //
 // No conversation gets a session of its own any more unless the person opens one (its first message in the chat view next to the conversation): the
 // thread's `task`. A conversation with such a chat still gets its Send through that chat; everything else that used to
-// start a session per conversation (Draft it for me, a Send on a channel Taskdesk cannot send in code, a style study)
+// start a session per conversation (Draft it for me, a Send on a channel Dreamshift cannot send in code, a style study)
 // goes to the manager.
 //
 // Its task is an Inbox task (`channel: 'inbox'`, hidden from the task lists, no push, no orchestrator, no cards) whose id
@@ -22,16 +22,17 @@ import path from 'node:path';
 import { autoOf, endBatch, managerTaskId, readInbox, setManagerTask, startBatch, type InboxThread } from './inbox.ts';
 import { channelName, cheapModelOf, managerQueue, type AutoDraft } from '../web/inbox-rules.ts';
 import { createTask, getTask, updateTask, type Task } from './store.ts';
-import { send, stop } from './runner.ts';
+import { botAiLimitReached, send, stop } from './runner.ts';
 import { getPerson } from './people.ts';
 import { personHome } from './authz.ts';
 import { getProvider, listProviders, providerModels, tierModelsFor } from './providers.ts';
 import { defaultProvider } from './modelready.ts';
 import { openModel } from './openmodels.ts';
-import { aiLimitState, budgetState, spentThisMonth, type BotStats } from './bots.ts';
+import { aiLimitState, budgetState, fixedBotOf, spentThisMonth, stuckReason, type BotStats } from './bots.ts';
+import { fixedBotDefault } from '../web/botdir.ts';
+import { clip } from '../web/imagerefs.ts';
 
-export const MANAGER_NAME = 'Inbox manager';
-export const MANAGER_FACE = 'g:smile';
+export const MANAGER_NAME = fixedBotDefault('inbox').name;
 
 /** The provider and the cheaper model the Inbox's agents run on: the person's choice, else their default provider's
  *  cheaper model (Sonnet on Claude, the fast model of a Codex or Antigravity subscription, a mini/flash-class model
@@ -87,13 +88,13 @@ const busy = (t: Task) => t.busy || t.status === 'working';
 /** One line per conversation of a round. Pure. */
 export function roundLine(t: Pick<InboxThread, 'id' | 'subject' | 'people' | 'state' | 'source'>, channel?: string): string {
   const who = t.people.slice(0, 3).join(', ') || 'someone';
-  return `- ${t.id}: ${who}${t.subject ? ` · "${t.subject.slice(0, 120)}"` : ''} (${channel ? channelName(channel) : 'channel'}${t.state === 'fyi' ? ', automatic: sort it' : ''})`;
+  return `- ${t.id}: ${who}${t.subject ? ` · "${clip(t.subject, 120)}"` : ''} (${channel ? channelName(channel) : 'channel'}${t.state === 'fyi' ? ', automatic: sort it' : ''})`;
 }
 
 /** The round's message. Pure. */
 export function roundText(threads: Pick<InboxThread, 'id' | 'subject' | 'people' | 'state' | 'source'>[], channelOf: (source: string) => string | undefined): string {
   return [
-    `[Taskdesk Inbox: a round of ${threads.length} conversation${threads.length === 1 ? '' : 's'} with new messages.] Work through each as your instructions say (read, sort, summary, a draft where it makes sense), then one line each here.`,
+    `[Dreamshift Inbox: a round of ${threads.length} conversation${threads.length === 1 ? '' : 's'} with new messages.] Work through each as your instructions say (read, sort, summary, a draft where it makes sense), then one line each here.`,
     ...threads.map((t) => roundLine(t, channelOf(t.source))),
   ].join('\n');
 }
@@ -118,6 +119,7 @@ export async function managerRound(person: string | null, now = Date.now()): Pro
     if (!queue.length) return [];
     const task = await ensureManager(person);
     if (busy(task)) return [];
+    if (task.bot?.aiLimit && botAiLimitReached(task, now)) return [];
     const ids = queue.map((t) => t.id);
     startBatch(person, ids, now);
     const src = new Map(readInbox(person).sources.map((s) => [s.id, s.channel]));
@@ -172,14 +174,15 @@ export function managerStats(t: Task, d: Pick<ReturnType<typeof readInbox>, 'thr
   const limitState = aiLimitState(t.bot?.aiLimit, aiUsage);
   const spent = t.bot ? spentThisMonth(t.bot, now, tz) : 0;
   const budget = t.bot?.budget ?? 0;
+  const shown = fixedBotOf(t);
   return {
     id: t.id,
     title: t.title,
     bot: {
       ...(t.bot?.goal ? { goal: t.bot.goal, moreGoals: t.bot.moreGoals } : {}),
-      name: t.bot?.name || MANAGER_NAME,
-      face: t.bot?.face || MANAGER_FACE,
-      job: t.bot?.job || 'Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know.',
+      name: shown.name,
+      face: shown.face,
+      job: shown.job,
       budget,
       level: t.bot?.level ?? 1,
       dir: t.bot?.dir ?? '',
@@ -204,7 +207,7 @@ export function managerStats(t: Task, d: Pick<ReturnType<typeof readInbox>, 'thr
     lastWake: last,
     nextWake: null,
     needsYou: false,
-    stuck: !on ? { why: 'Turned off in Inbox › Channels and style', since: t.updatedAt } : t.pending === 'error' ? { why: 'error', since: t.updatedAt } : t.pending === 'limit' ? { why: 'usage limit', since: t.updatedAt } : limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt } : null,
+    stuck: !on ? { why: 'Turned off in Inbox › Channels and style', since: t.updatedAt } : stuckReason(t) ?? (limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt } : null),
     working: busy(t),
     status: t.status,
     channel: 'inbox',

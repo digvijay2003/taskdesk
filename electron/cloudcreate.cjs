@@ -1,11 +1,11 @@
 // "Create my server" (docs/deploy.md, "Create it from the desktop app"): the desktop app creates a cloud machine with the
-// person's own API token and Taskdesk's first-boot script inside, then hands over to the setup watcher (setupwatch.cjs).
+// person's own API token and Dreamshift's first-boot script inside, then hands over to the setup watcher (setupwatch.cjs).
 // This file is the pure part: one adapter per provider (request builders and response parsers on an injected
 // `http(method, path, body)`), price formatting, the default picks and the plain-word errors. No Electron, no network of
 // its own: main.cjs passes the real http (makeHttp), the tests a fake one (cloudcreate.test.cjs).
 //
 // The provider token never leaves the desktop app's main process: it goes only into the Authorization header of the
-// provider's own API (makeHttp), never into a log, a file, an error text, the page or any Taskdesk server or relay.
+// provider's own API (makeHttp), never into a log, a file, an error text, the page or any Dreamshift server or relay.
 //
 // API references (checked 2026-12):
 //   Hetzner Cloud   https://docs.hetzner.cloud/reference/cloud (OpenAPI: https://docs.hetzner.cloud/cloud.spec.json)
@@ -20,7 +20,7 @@
 const crypto = require('node:crypto');
 
 /** The server's name at the provider (Hetzner adds -2, -3 when the project has one already). */
-const NAME = 'taskdesk';
+const NAME = 'dreamshift';
 
 // ---------- one server per Create: the request id ----------
 //
@@ -44,7 +44,7 @@ function mayHaveMade(err) {
   return !err.status || err.status >= 500 || err.status === 408 || err.status === 429;
 }
 
-// ---------- sizes: what Taskdesk needs ----------
+// ---------- sizes: what Dreamshift needs ----------
 
 /** The three sizes the page offers; `rec` is the default (docs/deploy.md: 4 vCPU / 8 GB, 2 / 4 the least). */
 const TIERS = [
@@ -69,11 +69,31 @@ function pickSize(sizes, region, tier) {
   return cheapest(sold.filter((s) => s.vcpus === t.vcpus && s.memGb === t.memGb)) || cheapest(sold.filter((s) => s.vcpus >= t.vcpus && s.memGb >= t.memGb && s.vcpus <= t.vcpus * 2));
 }
 
-/** The tiers with their size and price in a region (a tier with no size there has size null). */
+/** A size's lowest monthly price anywhere it is listed (a region where it is sold out now too), or null. */
+function lowestPrice(size) {
+  const all = [...Object.values(size.prices || {}), size.price].filter((p) => typeof p === 'number' && Number.isFinite(p));
+  return all.length ? Math.min(...all) : null;
+}
+
+/** The size a tier gets where it is cheapest (the same rule as pickSize, over every region): Hetzner's CX33 for `rec`. */
+function usualSize(sizes, tier) {
+  const t = typeof tier === 'string' ? TIERS.find((x) => x.id === tier) : tier;
+  if (!t) return null;
+  const listed = sizes.filter((s) => lowestPrice(s) != null);
+  const cheapest = (list) => list.sort((a, b) => lowestPrice(a) - lowestPrice(b) || a.id.localeCompare(b.id))[0] || null;
+  return cheapest(listed.filter((s) => s.vcpus === t.vcpus && s.memGb === t.memGb)) || cheapest(listed.filter((s) => s.vcpus >= t.vcpus && s.memGb >= t.memGb && s.vcpus <= t.vcpus * 2));
+}
+
+/** The tiers with their size and price in a region (a tier with no size there has size null). `instead`: the tier's
+ *  usual size when this region does not sell it, so a dearer one stands in (Hetzner's CPX32 for a CX33 that is not
+ *  offered or sold out there); the page says why the price is higher. */
 function tiersIn(sizes, region) {
   return TIERS.map((t) => {
     const size = pickSize(sizes, region, t);
-    return { ...t, size: size ? { id: size.id, label: size.label, vcpus: size.vcpus, memGb: size.memGb, diskGb: size.diskGb } : null, price: size ? priceIn(size, region) : null };
+    const price = size ? priceIn(size, region) : null;
+    const usual = size ? usualSize(sizes, t) : null;
+    const instead = usual && usual.id !== size.id && priceIn(usual, region) == null && price > lowestPrice(usual) ? { id: usual.id, label: usual.label } : null;
+    return { ...t, size: size ? { id: size.id, label: size.label, vcpus: size.vcpus, memGb: size.memGb, diskGb: size.diskGb } : null, price, instead };
   });
 }
 
@@ -222,10 +242,11 @@ function factsOf(provider, device = 'computer') {
   return p && device === 'phone' && p.phone ? { ...p, ...p.phone } : p;
 }
 
-/** An error answer as {kind, text} in plain words: token, scope, quota, stock, payment, rate, or other. */
+/** An error answer as {kind, text} in plain words: token, scope, ips, quota, stock, payment, rate, or other. */
 function plainError(provider, status, body, device = 'computer') {
   const p = factsOf(provider, device) || { name: 'The provider', tokenUrl: '' };
-  const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240);
+  // A cut at 240 never ends on the first half of an emoji (web/imagerefs.ts `clip` is the same rule).
+  const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240).replace(/[\uD800-\uDBFF]$/, '');
   const code = codeOf(body);
   const said = msg ? ' {provider} said: “{message}”' : '';
   const t = `${msg} ${code}`.toLowerCase();
@@ -233,6 +254,8 @@ function plainError(provider, status, body, device = 'computer') {
   if (status === 401) kind = 'token';
   else if (/payment|billing|credit card|add a card|verify your (account|email)|not (yet )?activated|account must be activated|unpaid|balance/.test(t)) kind = 'payment';
   else if (status === 429 || /rate.?limit|too many requests/.test(t)) kind = 'rate';
+  // Hetzner counts IPv4 addresses on their own (primary IPs): its limit is not one of servers or CPUs.
+  else if (/primary[ _-]?ips?(?![a-z]).*limit|limit.*primary[ _-]?ips?(?![a-z])/.test(t)) kind = 'ips';
   else if (/resource_limit_exceeded|limit_exceeded|limit reached|limit exceeded|quota|droplet limit|exceed(s|ed)? .*limit|maximum number/.test(t)) kind = 'quota';
   else if (/resource_unavailable|placement_error|unavailable|out of stock|sold out|not available|no capacity|insufficient capacity/.test(t) || status === 412) kind = 'stock';
   else if (status === 403) kind = 'scope';
@@ -241,6 +264,7 @@ function plainError(provider, status, body, device = 'computer') {
   const key = {
     token: `{provider} did not accept this API token. Check that you copied all of it, and that it is not expired or deleted.${provider !== 'vultr' ? '' : device === 'phone' ? ' At Vultr, also allow Any IPv4 under Account › API › Access Control: a phone’s IP address changes with its network.' : ' At Vultr, also allow this computer’s IP address under Account › API › Access Control.'}`,
     scope: `This API token may only read. Make a new one with write access${p.scopes ? ' ({scopes})' : ''}.${said}`,
+    ips: `Your {provider} account reached its limit of IP addresses (primary IPs). Free one: delete a server you no longer need, or an unused primary IP in the {provider} console (your project › Primary IPs). Then try again.${said}`,
     quota: `Your {provider} account reached its limit of servers or CPUs. Delete a server you no longer need, or ask {provider} to raise the limit.${said}`,
     stock: `{provider} has no free machine of this size in this region right now. Pick another region or size.${said}`,
     payment: `{provider} needs a payment method or a verified account before it creates a server. Add one in its console, then try again.${said}`,
@@ -316,17 +340,21 @@ const hetzner = {
     const sizes = types
       .filter((t) => t.architecture === 'x86' && t.cpu_type === 'shared')
       .map((t) => {
+        // `regions`: where it is sold now; `prices` also where it is listed but sold out (available false), so a
+        // stand-in there says what it stands in for (tiersIn `instead`). A deprecated location is not listed.
+        const listed = (t.locations || []).filter((l) => !l.deprecation).map((l) => l.name);
         const where = (t.locations || []).filter((l) => l.available !== false && !l.deprecation).map((l) => l.name);
         const prices = {};
-        for (const p of t.prices || []) if (where.includes(p.location)) prices[p.location] = Number(p.price_monthly?.gross);
-        return { id: t.name, label: String(t.name).toUpperCase(), vcpus: t.cores, memGb: Math.round(t.memory), diskGb: t.disk, regions: where.filter((w) => Number.isFinite(prices[w])), prices, price: null };
+        for (const p of t.prices || []) if (listed.includes(p.location)) prices[p.location] = Number(p.price_monthly?.gross);
+        return { id: t.name, label: String(t.name).toUpperCase(), vcpus: t.cores, memGb: Math.round(t.memory), diskGb: t.disk, regions: where.filter((w) => Number.isFinite(prices[w])), prices, price: null, deprecated: !!(t.deprecated || t.deprecation) };
       })
-      .filter((s) => s.regions.length);
+      .filter((s) => s.regions.length || (!s.deprecated && Object.values(s.prices).some(Number.isFinite)))
+      .map(({ deprecated, ...s }) => s);
     return { regions: regions.filter((r) => sizes.some((s) => s.regions.includes(r.id))), sizes, currency: 'EUR' };
   },
   async addKey(http, key) {
     try {
-      return (await http('POST', '/ssh_keys', { name: `taskdesk ${key.md5.slice(0, 11)}`, public_key: key.publicKey })).ssh_key.id;
+      return (await http('POST', '/ssh_keys', { name: `dreamshift ${key.md5.slice(0, 11)}`, public_key: key.publicKey })).ssh_key.id;
     } catch (err) {
       if (err.status !== 409) throw err;
       const found = await http('GET', `/ssh_keys?fingerprint=${encodeURIComponent(key.md5)}`);
@@ -393,7 +421,7 @@ const digitalocean = {
   },
   async addKey(http, key) {
     try {
-      return (await http('POST', '/account/keys', { name: `taskdesk ${key.md5.slice(0, 11)}`, public_key: key.publicKey })).ssh_key.id;
+      return (await http('POST', '/account/keys', { name: `dreamshift ${key.md5.slice(0, 11)}`, public_key: key.publicKey })).ssh_key.id;
     } catch (err) {
       if (err.status !== 422) throw err;
       return (await http('GET', `/account/keys/${encodeURIComponent(key.md5)}`)).ssh_key.id;
@@ -405,7 +433,7 @@ const digitalocean = {
       try {
         await http('POST', '/tags', { name: requestTag(requestId) });
       } catch (err) {
-        if (err.status === 403 || err.kind === 'scope') throw new ProviderError('scope', 'This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Taskdesk marks the new droplet with a tag so it never makes a second one.', 403);
+        if (err.status === 403 || err.kind === 'scope') throw new ProviderError('scope', 'This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Dreamshift marks the new droplet with a tag so it never makes a second one.', 403);
         if (err.status !== 422 && err.status !== 409) throw err; // the tag is there already (a retry): fine
       }
     }
@@ -449,7 +477,7 @@ const vultr = {
     const list = await http('GET', '/ssh-keys?per_page=500');
     const have = (list.ssh_keys || []).find((k) => String(k.ssh_key || '').split(/\s+/).slice(0, 2).join(' ') === key.publicKey);
     if (have) return have.id;
-    return (await http('POST', '/ssh-keys', { name: `taskdesk ${key.md5.slice(0, 11)}`, ssh_key: key.publicKey })).ssh_key.id;
+    return (await http('POST', '/ssh-keys', { name: `dreamshift ${key.md5.slice(0, 11)}`, ssh_key: key.publicKey })).ssh_key.id;
   },
   async create(http, { region, size, userData, keyId, requestId }) {
     const os = await http('GET', '/os?per_page=500');
@@ -529,7 +557,7 @@ const linode = {
 
 /**
  * Hostinger: no purchase here (a Hostinger VPS is a plan paid for months ahead; buying is the person's own step in
- * hPanel). It sets up a VPS the person bought and did not set up yet (state "initial"): Ubuntu 24.04 with Taskdesk's
+ * hPanel). It sets up a VPS the person bought and did not set up yet (state "initial"): Ubuntu 24.04 with Dreamshift's
  * script as the post-install script, which runs once after the install (/post_install.log on the VPS).
  */
 const hostinger = {
@@ -597,11 +625,13 @@ const hostinger = {
 
 };
 
-const scriptName = (requestId) => (requestId ? `Taskdesk setup ${requestId}` : 'Taskdesk setup');
-/** Hostinger's post-install script of one request, or null. */
+const scriptName = (requestId, app = 'Dreamshift') => (requestId ? `${app} setup ${requestId}` : `${app} setup`);
+/** Hostinger's post-install script of one request, or null. A request started before the rename to Dreamshift named
+ *  its script "Taskdesk setup <request>": still found, so its retry takes it over (drop after 2027-06-30). */
 async function hostingerScript(http, requestId) {
   const r = await http('GET', '/api/vps/v1/post-install-scripts');
-  return (Array.isArray(r) ? r : r.data || []).find((x) => x && x.name === scriptName(requestId)) || null;
+  const names = [scriptName(requestId), scriptName(requestId, 'Taskdesk')];
+  return (Array.isArray(r) ? r : r.data || []).find((x) => x && names.includes(x.name)) || null;
 }
 
 const PROVIDERS = { hetzner, digitalocean, vultr, linode, hostinger };
@@ -661,7 +691,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
       }
     } catch (err) {
       if (err.kind === 'token' || err.kind === 'network' || err.kind === 'rate') throw err;
-      throw new ProviderError('gone', '{provider} does not show the server of the try before (id {id}) with this token. Maybe you deleted it, or this token belongs to another project. Taskdesk makes no new one until you check {provider}’s console and choose Forget it.', err.status || 0, { provider: p.name, id: String(knownId) });
+      throw new ProviderError('gone', '{provider} does not show the server of the try before (id {id}) with this token. Maybe you deleted it, or this token belongs to another project. Dreamshift makes no new one until you check {provider}’s console and choose Forget it.', err.status || 0, { provider: p.name, id: String(knownId) });
     }
     onStep('Found it at {provider}: no second server', { provider: p.name });
   } else if (retry && requestId) {
@@ -669,7 +699,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
     // Fails closed: when the provider cannot say, nothing new is created.
     made = await lookup();
     if (made) onStep('Found it at {provider}: no second server', { provider: p.name });
-    else if (!mayCreate) throw new ProviderError('wait', '{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.', 0, { provider: p.name });
+    else if (!mayCreate) throw new ProviderError('wait', '{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Dreamshift checks again first.', 0, { provider: p.name });
     else userData = (await onMiss()) ?? userData;
   }
   if (!made) {
@@ -737,6 +767,7 @@ module.exports = {
   priceIn,
   pickSize,
   tiersIn,
+  usualSize,
   formatPrice,
   whereOf,
   pickRegion,

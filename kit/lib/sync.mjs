@@ -11,7 +11,7 @@
 // change of a run a backup goes to ~/.claude/backups/claude-sync-<time>/ (last 3 kept).
 import fs from 'node:fs'
 import path from 'node:path'
-import { HOME, readJson, run } from './util.mjs'
+import { HOME, readJson, run, writeJson } from './util.mjs'
 
 const APP = path.join(HOME, 'Library', 'Application Support', 'Claude')
 const SESSIONS = path.join(APP, 'claude-code-sessions')
@@ -51,11 +51,9 @@ export function sync({ apply = false, quiet = false } = {}) {
     say(`${apply ? '  ' : '  [dry] '}${msg}`)
   }
 
-  function write(file, data, indent) {
-    if (!apply) return
-    const tmp = `${file}.claude-sync.tmp`
-    fs.writeFileSync(tmp, indent === undefined ? JSON.stringify(data) : JSON.stringify(data, null, indent), { mode: 0o600 })
-    fs.renameSync(tmp, file)
+  // writeJson (util.mjs): a link (a file kept in a dotfiles repo) stays a link.
+  function write(file, data, indent = 0) {
+    if (apply) writeJson(file, data, { indent })
   }
 
   function backup() {
@@ -90,6 +88,7 @@ export function sync({ apply = false, quiet = false } = {}) {
   for (const d of dirs) {
     for (const n of ls(d).filter(n => /^local_.*\.json$/.test(n))) {
       const m = mtime(path.join(d, n))
+      if (m === null) continue
       if (!newest.has(n) || m > newest.get(n).m) newest.set(n, { m, src: d })
     }
   }
@@ -137,20 +136,25 @@ export function sync({ apply = false, quiet = false } = {}) {
     write(idx(d), data)
   }
 
-  // Scheduled tasks
+  // Scheduled tasks: per id the copy in the most recently changed file wins, so a rename, a new
+  // schedule or turning one off reaches every account; tasks missing somewhere are added, none removed.
   say('Scheduled tasks')
-  const tasks = new Map()
-  for (const d of dirs) for (const t of readJson(path.join(d, 'scheduled-tasks.json'), {}).scheduledTasks ?? []) if (!tasks.has(t.id)) tasks.set(t.id, t)
+  const taskFile = d => path.join(d, 'scheduled-tasks.json')
+  const tasks = new Map() // id -> { m, t }
   for (const d of dirs) {
-    const file = path.join(d, 'scheduled-tasks.json')
-    const data = readJson(file, { scheduledTasks: [] })
+    const m = mtime(taskFile(d))
+    for (const t of readJson(taskFile(d), {}).scheduledTasks ?? []) if (!tasks.has(t.id) || m > tasks.get(t.id).m + SAME_MS) tasks.set(t.id, { m, t })
+  }
+  for (const d of dirs) {
+    const data = readJson(taskFile(d), { scheduledTasks: [] })
     data.scheduledTasks ??= []
     const have = new Set(data.scheduledTasks.map(t => t.id))
-    const add = [...tasks.values()].filter(t => !have.has(t.id))
-    if (!add.length) continue
-    note(`${add.map(t => t.id).join(', ')} -> ${rel(d)}`)
-    data.scheduledTasks.push(...add)
-    write(file, data, 2)
+    const older = data.scheduledTasks.filter(t => JSON.stringify(t) !== JSON.stringify(tasks.get(t.id).t))
+    const add = [...tasks.values()].map(x => x.t).filter(t => !have.has(t.id))
+    if (!older.length && !add.length) continue
+    note(`${[...older, ...add].map(t => t.id).join(', ')} -> ${rel(d)}`)
+    data.scheduledTasks = [...data.scheduledTasks.map(t => tasks.get(t.id).t), ...add]
+    write(taskFile(d), data, 2)
   }
 
   // Scratch workspaces and their transcripts

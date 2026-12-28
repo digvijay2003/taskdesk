@@ -1,10 +1,10 @@
-# Published pages (server/pagesd.ts, server/publish.ts): the only public web page server of Taskdesk. It serves
+# Published pages (server/pagesd.ts, server/publish.ts): the only public web page server of Dreamshift. It serves
 # /p/<key>/ and /p/<key>/v<n> from /srv/taskdesk/data/published and nothing else. Installed and configured by
 # scripts/server/pages.sh (the drop-in pages.conf sets the address and the certificate); install-server.sh keeps it
-# up to date. It sees no other file of Taskdesk: /srv/taskdesk is empty for it except the published folder and its
+# up to date. It sees no other file of Dreamshift: /srv/taskdesk is empty for it except the published folder and its
 # own code, /home is hidden, and it gets no secrets (no /etc/taskdesk/env).
 [Unit]
-Description=Taskdesk published pages (public, read only)
+Description=Dreamshift published pages (public, read only)
 After=network-online.target taskdesk-headscale.service
 Wants=network-online.target
 

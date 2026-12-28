@@ -17,7 +17,7 @@ export function gmailNew(m: { to?: string; cc?: string; bcc?: string; subject?: 
 export function composeMail(s: ComposeInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<ComposeResult>;
 export function sendReply(s: SendInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<SendResult>;
 export function gmailReply(th: unknown, me: string, text: string, to?: string, opts?: { mode?: 'reply' | 'all' | 'forward'; msg?: string; cc?: string; files?: { name: string; mime?: string; data: string }[] }): { raw: string; mime: string; to: string[]; cc: string[] };
-export function pickMessage(th: unknown, me: string, msg?: string): { id: string; payload?: unknown } | undefined;
+export function pickMessage(th: unknown, me: string, msg?: string, mode?: 'reply' | 'all' | 'forward'): { id: string; payload?: unknown } | undefined;
 export const MAX_FORWARD: number;
 export function uploadBody(threadId: string, mime: string): string;
 export function forwardBlock(m: unknown): string;
@@ -48,5 +48,5 @@ export function fetchThread(a: MailInput, opts?: { fetcher?: typeof fetch; dir?:
 export function isAutoAddress(email: string | null | undefined): boolean;
 export const AGENDA_MAX: number;
 export type AgendaInput = { connector?: string; account?: string; from: string; to: string };
-export type AgendaEvent = { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; hangoutLink?: string; video?: string[]; urls?: string[]; htmlLink?: string; status?: string; self?: string };
+export type AgendaEvent = { id: string; iCalUID?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; hangoutLink?: string; video?: string[]; urls?: string[]; htmlLink?: string; status?: string; self?: string };
 export function readAgenda(a: AgendaInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; events?: AgendaEvent[]; error?: string; unsupported?: boolean }>;

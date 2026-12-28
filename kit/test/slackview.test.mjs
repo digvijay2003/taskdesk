@@ -29,8 +29,24 @@ test('permalink, channelInfo, fileOf, resolveEmoji, emojiNames', () => {
   assert.equal(v.fileOf({ id: 'F2', name: 'a.png', mimetype: 'image/png', thumb_480: 'https://evil.example/a.png' }).thumb, undefined)
   assert.equal(v.fileOf({ id: 'F3', name: 'a.svg', mimetype: 'image/svg+xml', thumb_480: 'https://files.slack.com/a.svg' }).thumb, undefined)
   assert.deepEqual(v.fileOf({ id: 'F4', mode: 'tombstone' }), { id: 'F4', name: 'File', gone: true })
+  assert.equal(v.fileOf({ id: 'F5', name: `${'a'.repeat(299)}📅tail` }).name, 'a'.repeat(299))
+  assert.equal(v.fileOf({ id: 'F6', name: `${'a'.repeat(298)}📅tail` }).name, `${'a'.repeat(298)}📅`)
   assert.deepEqual(v.resolveEmoji({ party: 'https://emoji.slack-edge.com/p.gif', yay: 'alias:party', smile2: 'alias:smile', bad: 'http://x' }, ['party', 'yay', 'smile2', 'bad', 'none']), { party: 'https://emoji.slack-edge.com/p.gif', yay: 'https://emoji.slack-edge.com/p.gif' })
   assert.deepEqual([...v.emojiNames({ text: 'hi :wave::skin-tone-2: :party:', reactions: [{ name: '+1::skin-tone-3' }] })].sort(), ['+1', 'party', 'wave'])
+})
+
+test('members: a display name cut at 80 keeps a whole emoji', async () => {
+  // A team of its own per run: the members cache lives in the real home on Windows (os.homedir ignores HOME), so a
+  // fixed team id would read an earlier run's cache.
+  const team = `T-emoji-${Math.random().toString(36).slice(2, 8)}`
+  const fetcher = async (url) => {
+    const m = new URL(url).pathname.slice('/api/'.length)
+    if (m === 'auth.test') return ok({ ok: true, user_id: 'ME', team_id: team, url: 'https://acme.slack.com/' })
+    if (m === 'users.list') return ok({ ok: true, members: [{ id: 'U9', name: 'long', profile: { display_name: `${'n'.repeat(79)}📅tail` } }], response_metadata: { next_cursor: '' } })
+    return ok({ ok: false })
+  }
+  const r = await v.slackView({ op: 'members', connector: 'slack-acme' }, { fetcher, dir })
+  assert.equal(r.members[0].name, 'n'.repeat(79))
 })
 
 function fakeSlack() {
@@ -93,6 +109,29 @@ test('slackView read: a channel thread with names, avatars, files, reactions, cu
   assert.ok(!again.asked.some(a => a.endsWith('users.info') || a.endsWith('emoji.list')))
 })
 
+test('slackView read: a thread longer than the limit keeps its first message and shows the newest ones', async () => {
+  const root = { ts: '1700000000.000100', user: 'ME', text: 'root', reply_count: 450 }
+  const all = Array.from({ length: 450 }, (_, i) => ({ ts: `${1700000001 + i}.000100`, thread_ts: root.ts, user: 'ME', text: `reply ${i + 1}` }))
+  const { fetcher: rest } = fakeSlack()
+  const fetcher = async (url, init) => {
+    const u = new URL(url)
+    if (!u.pathname.endsWith('/conversations.replies')) return rest(url, init)
+    const from = Number(u.searchParams.get('cursor') ?? 0)
+    return ok({ ok: true, messages: [root, ...all.slice(from, from + 100)], response_metadata: { next_cursor: from + 100 < all.length ? String(from + 100) : '' } })
+  }
+  const r = await runSync({ slack: { op: 'read', connector: 'slack-acme', ext: `C1:${root.ts}` } }, { fetcher, dir })
+  assert.equal(r.messages.length, v.THREAD_MAX)
+  assert.equal(r.messages[0].text, 'root')
+  assert.equal(r.messages[1].text, 'reply 252')
+  assert.equal(r.messages.at(-1).text, 'reply 450')
+})
+
+test('viewMessage: a message at the text limit keeps a whole emoji', () => {
+  const m = v.viewMessage({ ts: '1700000000.000100', user: 'U1', text: `${'a'.repeat(39_999)}📅rest` }, 'U1')
+  assert.equal(m.text.length, 39_999)
+  assert.ok(!/[\uD800-\uDBFF]/.test(m.text), 'no half an emoji')
+})
+
 test('viewMessage: an attachment color named good, warning or danger shows like in Slack; a hex color stays', () => {
   const color = c => v.viewMessage({ ts: '1700000000.000100', text: '', attachments: [{ color: c, text: 'x' }] }, 'U1').attachments[0].color
   assert.equal(color('good'), '#2eb886')
@@ -102,6 +141,10 @@ test('viewMessage: an attachment color named good, warning or danger shows like 
   assert.equal(color('#36a64f'), '#36a64f')
   assert.equal(color('purple'), undefined)
   assert.equal(color('constructor'), undefined)
+  // A long attachment text or title cut at its limit keeps a whole emoji.
+  const texts = (t) => v.viewMessage({ ts: '1700000000.000100', text: '', attachments: [t] }, 'U1').attachments[0]
+  assert.equal(texts({ text: `${'x'.repeat(3999)}📅tail` }).text, 'x'.repeat(3999))
+  assert.equal(texts({ title: `${'y'.repeat(498)}📅tail` }).title, `${'y'.repeat(498)}📅`)
 })
 
 test('slackView: not a Slack connector, a bad conversation id, a Slack error', async () => {
@@ -187,4 +230,13 @@ test('an attachment with only a fallback: its mentions and emoji are looked up, 
   const both = { attachments: [{ text: 'Done', fallback: 'Done by <@U888> :tada:' }] }
   assert.deepEqual([...v.userIds(both)], [])
   assert.deepEqual([...v.emojiNames(both)], [])
+})
+
+test('slackView keeps a long error whole at 300 characters', async () => {
+  const message = `${'e'.repeat(299)}\u{1F600}tail`
+  const fetcher = async () => {
+    throw new Error(message)
+  }
+  const r = await v.slackView({ op: 'members', connector: 'slack-acme' }, { fetcher, dir })
+  assert.deepEqual(r, { ok: false, error: 'e'.repeat(299) })
 })

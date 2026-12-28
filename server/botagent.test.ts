@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { callApi, resolveSelfPath, taskdeskTools } = await import('./tools.ts');
+const { callApi, resolveSelfPath, dreamshiftTools } = await import('./tools.ts');
 const { agentAppend } = await import('./prompts.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
@@ -87,8 +87,23 @@ test('an agent renames its own Bot and changes its job; a higher budget waits fo
   const ok = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'budget-yes', askId: card.id });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(store.getTask(t.id)!.bot!.budget, 50);
-  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200);
+  // Ending the Bot is the person's own click: the agent's end would drop its level.
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 403);
+  assert.equal(store.getTask(t.id)!.bot!.name, 'Linedesk OSS Manager');
+  assert.equal((await callApi({ ...LOCAL_CTX, via: 'other-task' }, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 403);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200);
   assert.equal(store.getTask(t.id)!.bot, null);
+});
+
+test('a level-0 Bot\'s agent cannot end the Bot and come back at level 1', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Ops', face: '🤖', job: 'j', level: 0 })).status, 200);
+  const agent = { ...LOCAL_CTX, via: t.id };
+  const end = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { off: true });
+  assert.equal(end.status, 403, JSON.stringify(end.body));
+  assert.equal(store.getTask(t.id)!.bot!.level, 0);
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Ops', face: '🤖', job: 'j', level: 1 })).status, 200);
+  assert.equal(store.getTask(t.id)!.bot!.level, 0, 'a higher level stays a proposal');
 });
 
 test('an agent asks for level 2: the rest is saved, and only the person approves the level', async () => {
@@ -126,7 +141,7 @@ test('a session can turn itself into a Bot through the api tool using /api/tasks
   assert.match(agentAppend('Ann'), /\/api\/tasks\/self\/bot/);
 
   const t = store.createTask({ prompt: 'make yourself a bot', cwd: dir, model: 'opus' });
-  const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
+  const tools = dreamshiftTools(t.id, () => ({ ask: null, done: null }));
   const apiTool = tools.find((x) => x.name === 'api')!;
   const res = await apiTool.handler({
     method: 'POST',
@@ -144,7 +159,7 @@ test('a session can turn itself into a Bot through the api tool using /api/tasks
 
 test('a new Bot gets its folder on disk, and its agent reads it with GET /api/tasks/self/bot', async () => {
   const t = store.createTask({ prompt: 'hire', cwd: dir, model: 'opus' });
-  const apiTool = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'api')!;
+  const apiTool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'api')!;
   const none = await apiTool.handler({ method: 'GET', path: '/api/tasks/self/bot' });
   assert.equal(none.isError, undefined, none.content[0]?.text);
   assert.equal(JSON.parse(none.content[0].text.replace(/^200: /, '')).bot, null, 'not a Bot yet');
@@ -200,4 +215,22 @@ test('parallel metrics keep distinct schedules, permissions, history and approva
   assert.equal(bot().goal!.readings.length, 2);
   assert.equal(bot().moreGoals, undefined);
   assert.deepEqual(store.getTask(task.id)!.workflow!.jobs.map(j => j.id), [id]);
+});
+
+test('once the home moved to the name Dreamshift, a new Bot gets its folder under ~/.dreamshift; older Bots keep theirs', async () => {
+  const { movePerson } = await import('../kit/lib/dreamshift-paths.cjs');
+  const before = store.createTask({ prompt: 'old', cwd: dir, model: 'opus' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${before.id}/bot`, { name: 'Old Bot', job: 'x' })).status, 200);
+  const oldDir = store.getTask(before.id)!.bot!.dir;
+  assert.equal(oldDir, `~/.taskdesk/bots/old-bot-${before.id.slice(0, 6)}`, 'not moved yet: the old name');
+  movePerson(dir, { env: {} });
+  assert.ok(fs.lstatSync(path.join(dir, '.taskdesk')).isSymbolicLink(), 'moved: the old name is the link');
+  const t = store.createTask({ prompt: 'new', cwd: dir, model: 'opus' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'New Bot', job: 'x' })).status, 200);
+  const want = `~/.dreamshift/bots/new-bot-${t.id.slice(0, 6)}`;
+  assert.equal(store.getTask(t.id)!.bot!.dir, want);
+  assert.ok(fs.statSync(path.join(dir, want.slice(2))).isDirectory(), 'made in the moved folder');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${before.id}/bot`, { name: 'Old Bot renamed' })).status, 200);
+  assert.equal(store.getTask(before.id)!.bot!.dir, oldDir, 'an existing Bot keeps its folder');
+  assert.ok(fs.statSync(path.join(dir, oldDir.slice(2))).isDirectory(), 'and it is still there through the link');
 });

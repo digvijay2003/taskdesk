@@ -8,11 +8,11 @@ cask "taskdesk" do
   sha256 arm:   "TBD-sha256-of-Taskdesk-darwin-arm64.zip",
          intel: "TBD-sha256-of-Taskdesk-darwin-x64.zip"
 
-  url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-darwin-#{arch}.zip",
-      verified: "github.com/taskdeskdev/taskdesk/"
-  name "Taskdesk"
+  url "https://github.com/dreamshiftdev/dreamshift/releases/download/desktop-v#{version}/Taskdesk-darwin-#{arch}.zip",
+      verified: "github.com/dreamshiftdev/dreamshift/"
+  name "Dreamshift"
   desc "Background Claude Code agents that work until they are done or need you"
-  homepage "https://taskdesk.dev/"
+  homepage "https://dreamshift.dev/"
 
   livecheck do
     url :url

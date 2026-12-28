@@ -5,13 +5,15 @@
 // through the run-as wrapper (mode `agy`): one person's subscription is never used for another's tasks.
 //
 // The taskdesk tools reach agy as an MCP server. ACP hands agy only stdio MCP servers, so a tiny bridge (BRIDGE, run
-// with `node -e`) forwards each JSON-RPC line to Taskdesk's /mcp/<task> endpoint (handleMcp in runner.ts).
+// with `node -e`) forwards each JSON-RPC line to Dreamshift's /mcp/<task> endpoint (handleMcp in runner.ts).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
 import { recordRawEvent } from './engines/rawrecord.ts';
+import { AGENT_SIGNED_OUT, AGY_WAITING, acpFailure } from './turnfailure.ts';
+import { SessionState, acpAskKind } from './sessionstate.ts';
 
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
@@ -29,15 +31,24 @@ export function agySupportsSteer(initRes: unknown): boolean {
   return major > 1 || (major === 1 && minor >= 5);
 }
 
-/** Whether a steering `session/prompt` rejection means the agent declined concurrent steering (safe to fall back to
- *  next-turn queueing) rather than a real turn failure (auth expiry, quota limit, or process exit). */
+/** Whether a refused steering `session/prompt` means only that the agent took no concurrent prompt (then it starts the
+ *  next turn, nothing to log), by the agent's own answer: a bad request (-32600/-32601/-32602) or words that name no
+ *  known cause. A sign-in, a quota, an outage or the process's end is worth a line in the log (pure, tested). */
 export function isAcpSteerDeclined(err: unknown): boolean {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  const msg = typeof e?.message === 'string' ? e.message : String(err ?? '');
-  if (NOT_SIGNED_IN.test(msg) || GOOGLE_VERIFICATION.test(msg)) return false;
-  if (/quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED|rate.?limit|ended \(|ENOENT|exit \d+/i.test(msg)) return false;
-  if (e?.code === -32601) return true;
-  return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
+  if (acpExited(err)) return false;
+  const e = (err ?? {}) as { message?: unknown; code?: unknown; data?: unknown };
+  const kind = acpFailure({ message: typeof e.message === 'string' ? e.message : String(err ?? ''), code: e.code, data: e.data }).kind;
+  return kind === 'request' || kind === 'unknown';
+}
+
+/** agy refuses a `session/prompt` while its running prompt waits for the answer to a permission request or a question
+ *  ("Can't add this prompt to session …: the running prompt is waiting for a permission or question answer", agy
+ *  1.5.21). Nothing failed: the same message goes in again. The session state (sessionstate.ts) already holds a steer
+ *  while our answer is open, so this catches only the moment agy has not read our answer yet; its words stay the only
+ *  sign, as agy answers with the bare internal error -32603 (pure, tested). */
+export function isAcpSteerBusy(err: unknown): boolean {
+  const msg = typeof (err as { message?: unknown } | null)?.message === 'string' ? (err as { message: string }).message : String(err ?? '');
+  return AGY_WAITING.test(msg);
 }
 
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
@@ -84,7 +95,7 @@ export function parseUsage(out: string): UsageWindow[] {
 }
 
 /**
- * Antigravity's plan also offers Claude and GPT models (and their own usage group). Taskdesk runs Claude through
+ * Antigravity's plan also offers Claude and GPT models (and their own usage group). Dreamshift runs Claude through
  * its own accounts, so the Antigravity provider shows and uses only Google's models and the Gemini limits.
  */
 /**
@@ -106,9 +117,9 @@ export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((
 
 /** agy says it has no sign-in. */
 import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { quotaText } from './fallback.ts';
 export { GOOGLE_VERIFICATION };
-export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
 /**
  * Antigravity emits runtime, API, quota and verification failures as an `agent_message_chunk` starting with `⚠ ` and
@@ -142,14 +153,14 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
   if (!message) return null;
   if (quotaText(raw) || quotaText(message)) return { before, message, kind: 'limit' };
   if (GOOGLE_VERIFICATION.test(message) || /^verification required\b/i.test(message)) return { before, message, kind: 'verification' };
-  if (NOT_SIGNED_IN.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
+  if (AGENT_SIGNED_OUT.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
   if (AGY_GRPC_ERROR.test(message) || AGY_RUNTIME_ERROR.test(message)) return { before, message, kind: 'error' };
   return null;
 }
 
 /**
  * stdio → HTTP bridge for the taskdesk MCP server: argv[1] is the endpoint, the task token comes in the env
- * (TASKDESK_MCP_TOKEN). While Taskdesk restarts (agy goes on under the relay) a call waits for it: a refused
+ * (TASKDESK_MCP_TOKEN). While Dreamshift restarts (agy goes on under the relay) a call waits for it: a refused
  * connection, 502/503 or 404 (the connector is registered again right after the start) is tried again for up to 60 s;
  * never a reset connection, which the old service may have read already. node:http, not fetch: fetch gives up on a response after 5 minutes, and a tool (run_on_mac,
  * a login approval) may take longer.
@@ -157,11 +168,11 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
 export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';const k=process.env.TASKDESK_MCP_SOCKET;let b='',n=0,end=false;
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
-function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
-function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
+function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200).replace(/[\\uD800-\\uDBFF]$/,''));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
+function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Dreamshift: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
-/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
+/** A Dreamshift MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
  *  `socket`: on another place the service is a unix socket there (SSH's reverse forward, places.ts remoteAgent). */
 export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk', socket?: string) {
   const env = [...(token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : []), ...(socket ? [{ name: 'TASKDESK_MCP_SOCKET', value: socket }] : [])];
@@ -178,6 +189,43 @@ import type { ItemStatus } from '../shared/contracts/chatitem.gen.ts';
 
 type Msg = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
 
+/** The error is the agent process ending (Acp's exit), not an answer of the agent: only then its stderr says why. */
+export const acpExited = (e: unknown): boolean => !!(e as { exited?: unknown } | null)?.exited;
+
+/** An ACP error answer's text: its message, and the agent's own words in `data` when the message alone names nothing
+ *  ("Internal error" from Qwen Code and Gemini CLI, with the API's answer in `data.details`). Bounded, no control
+ *  characters (pure, tested). */
+export function acpErrorMessage(error: { message?: unknown; data?: unknown } | null | undefined): string {
+  const clean = (v: unknown) => (typeof v === 'string' ? unwrapJsonError(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  const message = clean(error?.message) || 'ACP error';
+  const data = error?.data as { details?: unknown; message?: unknown } | string | null | undefined;
+  const details = typeof data === 'string' ? clean(data) : clean(data?.details) || clean(data?.message);
+  const text = details && !message.includes(details) && !details.includes(message) ? `${message}: ${details}` : details.includes(message) ? details : message;
+  return clipDots(text, 500);
+}
+
+/** An API's error answer passed on as JSON text (Gemini CLI hands over Google's `{"error":{"message":"{\n \"error\":
+ *  {\"code\": 403, …}}"}}`, the inner one encoded again): its innermost message, with the HTTP code in front when the
+ *  answer names one ("403 Permission denied on the service."). Any other text stays as it is (pure, tested). */
+export function unwrapJsonError(text: string): string {
+  let v = text.trim();
+  let code: unknown;
+  for (let i = 0; i < 4 && v.startsWith('{'); i++) {
+    let o: { error?: unknown; message?: unknown; code?: unknown } | null;
+    try {
+      o = JSON.parse(v);
+    } catch {
+      break;
+    }
+    const e = (o && typeof o.error === 'object' && o.error ? o.error : o) as { message?: unknown; code?: unknown } | null;
+    if (typeof e?.code === 'number') code = e.code;
+    if (typeof e?.message !== 'string' || !e.message.trim()) break;
+    v = e.message.trim();
+  }
+  if (v === text.trim()) return text;
+  return typeof code === 'number' && !v.startsWith(String(code)) ? `${code} ${v}` : v;
+}
+
 /** A minimal ACP client over a child's stdio (agy, and every agent of the acp engine, acpagents.ts). Requests from the
  *  agent go to `onRequest` (its result is the answer). */
 export class Acp {
@@ -193,6 +241,11 @@ export class Acp {
   private onRequest: (method: string, params: Record<string, unknown>) => unknown;
   /** The agent's name in errors ("Kiro ended (exit 1): …"). */
   private name: string;
+  /** What the agent's session does now (sessionstate.ts): its prompts, its requests Dreamshift has not answered yet
+   *  (agy takes no new `session/prompt` meanwhile), a cancel, the process's end. */
+  readonly session = new SessionState();
+  /** The `session/prompt` requests not answered yet (a steer is one more): the turn runs while any is open. */
+  private prompts = new Set<number>();
 
   constructor(child: AcpChild, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null, name = 'Antigravity') {
     this.child = child;
@@ -202,23 +255,26 @@ export class Acp {
     child.stdout!.setEncoding('utf8');
     child.stdout!.on('data', (d: string) => this.read(d));
     const err = (d: Buffer | string) => {
-      this.stderr = (this.stderr + d.toString()).slice(-4000);
+      // The last 4,000 units, never starting on the second half of an emoji.
+      this.stderr = clipEnd(this.stderr + d.toString(), 4000);
     };
     child.stderr?.on('data', err);
     child.on('stderr', err);
-    child.on('exit', (code, signal) => this.fail(new Error(this.why(code, signal))));
+    child.on('exit', (code, signal) => this.fail(Object.assign(new Error(this.why(code, signal)), { exited: true })));
     child.on('error', (e) => this.fail(e));
     child.stdin!.on('error', () => {}); // EPIPE after the agent ended: the exit above says why
   }
 
   private why(code: number | null, signal: NodeJS.Signals | null): string {
-    const tail = this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 500);
+    // clip, not slice: the reason shown in the chat never ends in half an emoji.
+    const tail = clip(this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' '), 500);
     return `${this.name} ended (${signal ?? `exit ${code}`})${tail ? `: ${tail}` : ''}`;
   }
 
   private fail(e: Error) {
     if (this.exited) return;
     this.exited = e;
+    this.session.on({ type: 'exit' });
     for (const p of this.pending.values()) p.reject(e);
     this.pending.clear();
   }
@@ -248,19 +304,23 @@ export class Acp {
         return;
       }
       if (m.id === undefined || m.id === null) return;
+      const id = m.id;
+      this.session.on({ type: 'ask', id: `agent-${id}`, kind: acpAskKind(m.method) });
       Promise.resolve()
         .then(() => this.onRequest(m.method!, m.params ?? {}))
         .then(
-          (result) => this.send({ jsonrpc: '2.0', id: m.id, result: result ?? null }),
-          (e: Error) => this.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: e.message } }),
-        );
+          (result) => this.send({ jsonrpc: '2.0', id, result: result ?? null }),
+          (e: Error) => this.send({ jsonrpc: '2.0', id, error: { code: -32603, message: e.message } }),
+        )
+        .finally(() => this.session.on({ type: 'answered', id: `agent-${id}` }));
       return;
     }
     if (typeof m.id !== 'number') return;
     const p = this.pending.get(m.id);
     if (!p) return;
     this.pending.delete(m.id);
-    if (m.error) p.reject(Object.assign(new Error(m.error.message || 'ACP error'), { code: m.error.code, data: m.error.data }));
+    if (this.prompts.delete(m.id) && !this.prompts.size) this.session.on({ type: 'turnEnd' });
+    if (m.error) p.reject(Object.assign(new Error(acpErrorMessage(m.error)), { code: m.error.code, data: m.error.data }));
     else p.resolve(m.result);
   }
 
@@ -272,10 +332,16 @@ export class Acp {
     if (this.exited) return Promise.reject(this.exited);
     const id = ++this.next;
     this.lastId = id;
+    if (method === 'session/prompt') this.prompting(id);
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
       this.send({ jsonrpc: '2.0', id, method, params });
     });
+  }
+
+  private prompting(id: number) {
+    this.prompts.add(id);
+    this.session.on({ type: 'prompt' });
   }
 
   /**
@@ -286,17 +352,19 @@ export class Acp {
     this.next = Math.max(this.next, next, id);
     this.lastId = id;
     if (this.exited) return Promise.reject(this.exited);
+    this.prompting(id);
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
     });
   }
 
   notify(method: string, params: Record<string, unknown>) {
+    if (method === 'session/cancel') this.session.on({ type: 'cancel' });
     this.send({ jsonrpc: '2.0', method, params });
   }
 }
 
-/** The answer to a permission request: allow (Taskdesk tasks run without asking, like Codex with approvalPolicy never). */
+/** The answer to a permission request: allow (Dreamshift tasks run without asking, like Codex with approvalPolicy never). */
 export function allowPermission(params: Record<string, unknown>) {
   const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
   const pick = options.find((o) => o.kind === 'allow_always') ?? options.find((o) => o.kind === 'allow_once') ?? options[0];
@@ -315,7 +383,7 @@ export function permissionCall(params: Record<string, unknown>, servers: string[
   return { tool: ev.name, input: raw };
 }
 
-/** A turn's answer to a permission request with Taskdesk's checks (the Bot's level, the PreToolUse hooks): reject with
+/** A turn's answer to a permission request with Dreamshift's checks (the Bot's level, the PreToolUse hooks): reject with
  *  the reason (`onBlock` tells the chat; ACP's answer carries no text) when the guard refuses, else allow. */
 export async function guardedPermission(params: Record<string, unknown>, guard: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string } | null>, servers: string[] = [], onBlock: (tool: string, why: string) => void = () => {}) {
   const call = permissionCall(params, servers);
@@ -383,12 +451,19 @@ export type Sink = {
   thoughtStart?: () => void;
   /** The agent's thinking (agent_thought_chunk), one piece per run of chunks, with how long it took. */
   thought?: (text: string, ms: number) => void;
+  /** An update with the agent's work came (text, a thought, a tool call or its progress, the plan). Not usage or command
+   *  lists, which an agent may still send while it hangs (the silence watchdog, turnwatch.ts). */
+  alive?: () => void;
 };
 
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
+/** The session updates that carry the agent's work (Sink.alive). */
+const ALIVE_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
-/** The steps of agy's update_steps tool as Taskdesk's TodoWrite (the plan checklist). */
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+// clip, not slice: a tool summary cut at 160 never ends in half an emoji.
+const oneLine = (s: string) => clip(s.split('\n')[0], 160);
+
+/** The steps of agy's update_steps tool as Dreamshift's TodoWrite (the plan checklist). */
 function todos(input: Record<string, unknown>) {
   const steps = (Array.isArray(input.steps) ? input.steps : []) as { title?: string; status?: string }[];
   const status = (s?: string) => (s === 'done' || s === 'completed' ? 'completed' : s === 'in_progress' ? 'in_progress' : 'pending');
@@ -421,7 +496,31 @@ function acpEditStats(u: Record<string, unknown>, input: Record<string, unknown>
   return before === undefined || after === undefined ? {} : editStats(before, after);
 }
 
-/** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
+/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
+/** The note before the next message of a resumed ACP session whose last turn the person stopped. An agent keeps the
+ *  stopped request in its session (OpenCode), and without it the next turn first ran that request again (#5785). */
+export const AFTER_STOP_NOTE = '(The person pressed Stop during your previous answer, so that request has ended. Do not go back to it unless the message below asks for it.)';
+
+/** Whether the turn before the current message(s) ended with the person's Stop: reading back from the end, past the
+ *  current messages, a Stop row comes before any earlier message of the person. */
+export function stoppedLastTurn(events: { kind: string; act?: string }[]): boolean {
+  let i = events.length - 1;
+  while (i >= 0 && events[i].kind === 'user') i--;
+  for (; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === 'activity' && e.act === 'stop') return true;
+    if (e.kind === 'user') return false;
+  }
+  return false;
+}
+
+/** Gemini CLI and Qwen Code name an MCP tool only in its title: "report_done (taskdesk MCP Server)", Qwen with
+ *  ": <arguments>" after it. The row then reads like any MCP tool's, not the raw title. */
+export function mcpFromTitle(title: string): { server: string; tool: string } | null {
+  const m = title.match(/^([A-Za-z0-9_.-]+) \(([A-Za-z0-9_.-]+) MCP Server\)(?::|$)/);
+  return m ? { server: m[2], tool: m[1] } : null;
+}
+
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
@@ -431,9 +530,10 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const done = status === 'completed' || status === 'failed';
   const exit = (u.rawOutput as { exit_code?: unknown } | undefined)?.exit_code;
   const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
-  const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
+  const json = (v: unknown, max = 4000) => clip(JSON.stringify(v, null, 2), max);
   // A finished call: its result, whether it failed, and for the item its status and exit code.
-  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
+  // The kept tail of a result never starts on the second half of an emoji.
+  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: clipEnd(resultText(u), 4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
   const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
   // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.
@@ -473,7 +573,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     const file = str(input.Path) || str(input.path) || str(input.file_path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}), ...acpEditStats(u, input, name === 'write_file') });
   }
-  const mcp = splitMcpTool(name, servers);
+  const mcp = splitMcpTool(name, servers) ?? (name ? null : mcpFromTitle(str(u.title)));
   if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
@@ -539,6 +639,7 @@ export class Updates {
   }
 
   on(u: Record<string, unknown>) {
+    if (ALIVE_UPDATES.has(String(u.sessionUpdate))) this.sink.alive?.();
     // Thinking ends where the agent writes, calls a tool or updates its plan: it shows before that.
     if (this.thought && (u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update' || u.sessionUpdate === 'plan')) this.flushThought();
     switch (u.sessionUpdate) {
@@ -556,11 +657,9 @@ export class Updates {
         return;
       }
       case 'agent_message_chunk': {
-        // pi-acp tags extension notifications (`ctx.ui.notify`, extension errors) with `_meta.piAcp.notify`
-        // so ACP clients do not concatenate them into the assistant's reply text.
-        if ((u._meta as { piAcp?: { notify?: unknown } } | undefined)?.piAcp?.notify) return;
         const c = u.content as { type?: string; text?: string } | undefined;
-        if (c?.type === 'text' && c.text) this.text += c.text;
+        if (c?.type !== 'text' || !c.text) return;
+        this.text += c.text;
         return;
       }
       case 'tool_call':
@@ -610,7 +709,8 @@ export class Updates {
         const entries = (Array.isArray(u.entries) ? u.entries : []) as { content?: string; status?: string }[];
         const todos = entries.map((e) => ({ content: str(e.content), status: e.status === 'completed' ? 'completed' : e.status === 'in_progress' ? 'in_progress' : 'pending', activeForm: str(e.content) }));
         this.flush();
-        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: JSON.stringify({ todos }, null, 2).slice(0, 20000) }, false);
+        // clip, not slice: the plan step never holds half an emoji at its cut.
+        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: clip(JSON.stringify({ todos }, null, 2), 20000) }, false);
         return;
       }
       case 'usage_update':

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { WorkflowJob } from './store.ts';
 import { nextCron } from './cronzone.ts';
 
-import { chartColors, charts, metrics, metricFields, type Goal, type Metrics } from './goaltypes.ts';
+import { chartColors, charts, goalOnTarget, metrics, metricFields, type Goal, type Metrics } from './goaltypes.ts';
+import { clip } from '../web/imagerefs.ts';
 export type { Goal } from './goaltypes.ts';
 
 export function changeMetric(bot: Metrics, jobs: WorkflowJob[], input: unknown, owner: boolean, tz: string) {
@@ -19,14 +20,13 @@ export function changeMetric(bot: Metrics, jobs: WorkflowJob[], input: unknown, 
 }
 
 export function reached(g: Goal) {
-  const v = g.readings.at(-1)?.value;
-  return v != null && (g.direction === 'down' ? v <= g.target : v >= g.target);
+  return goalOnTarget(g);
 }
 
 type Change = { goal?: Goal; jobs: WorkflowJob[] } | { error: string };
 type Reading = Goal['readings'][number];
 const MAX_READINGS = 90;
-const clean = (s: unknown, n: number) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const clean = (s: unknown, n: number) => (typeof s === 'string' ? clip(s.replace(/\s+/g, ' ').trim(), n) : '');
 
 function boundReadings(readings: Reading[]): Reading[] {
   return readings.length <= MAX_READINGS ? readings : [readings[0], ...readings.slice(-(MAX_READINGS - 1))];
@@ -75,7 +75,8 @@ export function trackingJob(goal: Goal | undefined, jobs: WorkflowJob[], _owner:
     tz,
     nextRunAt,
     fresh: true,
-    title: goal.metric.slice(0, 48),
+    // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+    title: clip(goal.metric, 48),
     prompt: 'Measure the approved Bot goal. Follow the goal instructions for this run.',
   };
 }

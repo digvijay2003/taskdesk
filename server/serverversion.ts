@@ -1,4 +1,4 @@
-// How far the code this service runs is behind the newest Taskdesk.
+// How far the code this service runs is behind the newest Dreamshift.
 //
 // The apps only load what the service serves (the desktop app is a shell around its URL), so a fresh app on an old
 // server still shows the old UI. This finds that out and tells the person: the commit that runs (git of the running
@@ -7,9 +7,10 @@
 // vX.Y.Z tag, on beta the newest vX.Y.Z-beta.N or vX.Y.Z tag. GitHub's public API, at most twice an hour, without any name or host in the request.
 // `TASKDESK_VERSION_CHECK=off` turns it off. GET /api/version and GET /api/server-update carry the result.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { homeData } from './datahome.ts';
 import { STAR_REPO } from './githubstar.ts';
 import type { Channel } from './serverupdate.ts';
 
@@ -28,7 +29,7 @@ export type Behind = {
   checkedAt: number;
 };
 /**
- * `version`: the Taskdesk version this code is (package.json, X.Y.Z), the same name the desktop app, the iPhone and
+ * `version`: the Dreamshift version this code is (package.json, X.Y.Z), the same name the desktop app, the iPhone and
  * Android show (docs/RELEASING.md, "Version names"); `commit` is the server's build, shown next to it.
  */
 export type VersionInfo = { version?: string; commit?: string; at?: number; behind?: Behind };
@@ -101,14 +102,18 @@ export function pkgVersion(): string | null {
   return pkgCache;
 }
 
-let runningCache: Running | null | undefined;
-/** The commit this service runs and its commit time (read once: a new version restarts the service). */
-export function running(): Running | null {
-  if (runningCache !== undefined) return runningCache;
+let runningCache: { at: number; value: Running | null } | undefined;
+/**
+ * The commit this service runs and its commit time, read again after a minute: an update without service code installs
+ * a new commit and restarts nothing. While an install on this computer is unfinished (scripts/update-mac.sh) the copy
+ * is already on the new commit and the old code still runs: the commit read before stays.
+ */
+export function running(now = Date.now()): Running | null {
+  if (runningCache && (now - runningCache.at < 60_000 || existsSync(path.join(homeData(), 'update-unfinished')))) return runningCache.value;
   const out = git('log', '-1', '--format=%H %ct');
   const m = out ? /^([0-9a-f]{40}) (\d+)$/.exec(out) : null;
-  runningCache = m ? { commit: m[1], at: Number(m[2]) * 1000 } : null;
-  return runningCache;
+  runningCache = { at: now, value: m ? { commit: m[1], at: Number(m[2]) * 1000 } : null };
+  return runningCache.value;
 }
 
 type Fetch = typeof fetch;
@@ -118,7 +123,7 @@ type Compare = { commits: number; latest: string; latestAt: number };
 export async function compareOnGitHub(repo: string, base: string, target: string, fetcher: Fetch = fetch): Promise<Compare | null> {
   const get = async (p: string) => {
     const res = await fetcher(`https://api.github.com/repos/${repo}${p}`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
@@ -135,7 +140,7 @@ export async function compareOnGitHub(repo: string, base: string, target: string
 /** The tag list of a repository (one page, newest first as GitHub sorts them). */
 async function tagsOf(repo: string, fetcher: Fetch): Promise<string[]> {
   const res = await fetcher(`https://api.github.com/repos/${repo}/tags?per_page=100`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);

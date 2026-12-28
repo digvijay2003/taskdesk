@@ -5,8 +5,8 @@
 # State for the app: /var/lib/taskdesk-dictation/status.json.
 
 [Unit]
-Description=Taskdesk local speech to text install
-Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
+Description=Dreamshift local speech to text install
+Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/SETUP.md
 After=network-online.target
 Wants=network-online.target
 

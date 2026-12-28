@@ -1,5 +1,5 @@
 // The one-time switch of a computer to the bound key (docs/logins.md "Bound to the signed helper"): a Mac whose
-// Taskdesk can bind (its hello says `logins-bind`) but still keeps its logins key in a file (v 1) gets a prompt on
+// Dreamshift can bind (its hello says `logins-bind`) but still keeps its logins key in a file (v 1) gets a prompt on
 // that computer, and "Switch now" walks through the whole move in one go: the vaults only that computer holds go to
 // the phone first, then the new bound key (Touch ID), then the phone pairs again. Pure, tested in bindswitch.test.ts;
 // the server uses `needsSwitch` for the phones' notice (`switchKey` in GET /api/passwords).
@@ -53,7 +53,7 @@ export function promptFor(i: PromptInput): SwitchComputer | null {
 export type SwitchNotice = {
   computer: SwitchComputer;
   /** "Switch now" works from here: this computer, or a device the server cannot tell (the flow itself runs over the
-   *  computer channel; Touch ID is on the computer). Elsewhere the notice only says where to open Taskdesk. */
+   *  computer channel; Touch ID is on the computer). Elsewhere the notice only says where to open Dreamshift. */
   act: boolean;
 };
 

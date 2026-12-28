@@ -1,5 +1,5 @@
 // Cua Driver must never take the person's real mouse, keyboard focus or window order while they work.
-// One rule for both guards: Taskdesk's proxy for `cua_mac` and `cua_pc` (server/macpointer.ts) and the kit hook
+// One rule for both guards: Dreamshift's proxy for `cua_mac` and `cua_pc` (server/macpointer.ts) and the kit hook
 // `cua-background` (hooks/cua-background.mjs) for sessions on the Mac itself (`cua-driver`). Pure.
 //
 // Refused:
@@ -36,7 +36,7 @@ export function realPointerUse(tool, args) {
   if (desktop && KEYS.has(tool)) return `${tool} on the desktop scope (it types into the app in front)`
   if (tool === 'run_steps' && Array.isArray(args.steps)) {
     for (const s of args.steps) {
-      const why = typeof s?.tool === 'string' ? realPointerUse(s.tool, s.args) : null
+      const why = typeof s?.tool === 'string' ? realPointerUse(bareTool(s.tool), s.args) : null
       if (why) return `run_steps: ${why}`
     }
   }

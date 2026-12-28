@@ -2,7 +2,8 @@
 // it sorts them: one list (default), by group (Personal and the companies) or by the person's own folders, which they
 // add and remove right in the menu. A task goes into a folder with a right click on its row (FolderPick) or by dragging
 // it onto a folder's heading. Rules in web/sidesort.ts.
-import { useState } from 'react';
+import { escUsed } from './typing.ts';
+import { memo, useState } from 'react';
 import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
@@ -18,7 +19,7 @@ type Who = 'mine' | 'all';
 /** Sort into One list or Projects (the person's projects and the groups of the To-dos page are one: web/sidesort.ts
  *  withGroupProjects). `bots`: the Bots view, whose projects are the Bots' own project and subfolders, so the menu
  *  has no project list to edit there. */
-export function SideSort({ sidebar, onChange, who, onWho, showWho, bots = false }: { sidebar: Sidebar; onChange: (s: Sidebar) => void; who: Who; onWho: (w: Who) => void; showWho: boolean; groups?: number; bots?: boolean }) {
+export const SideSort = memo(function SideSort({ sidebar, onChange, who, onWho, showWho, bots = false }: { sidebar: Sidebar; onChange: (s: Sidebar) => void; who: Who; onWho: (w: Who) => void; showWho: boolean; groups?: number; bots?: boolean }) {
   const tr = useT();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<SidebarProject | null>(null);
@@ -97,7 +98,7 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, bots = false 
       )}
     </div>
   );
-}
+});
 
 /** The filter menu's "Show" part: Only mine or Everyone. One for the chat list (above) and the To-dos page's filter
  *  (web/Issues.tsx), so both read and act the same. A pick keeps the menu open: it filters the list behind it. */
@@ -126,7 +127,7 @@ export function ProjectSettings({ project, onClose, onSave }: { project: Sidebar
   const [color, setColor] = useState(project.color);
   return (
     <Dialog className="sidebar-project-settings" onClose={onClose} onKeyDown={(e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { escUsed(e); onClose(); }
     }}>
       <h2>{tr("Edit project {name}", { name: project.name })}</h2>
       <form onSubmit={(e) => { e.preventDefault(); onSave(cwd, instructions, { icon, color }); }}>

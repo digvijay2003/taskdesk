@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { checkBehind, isStale, newestBeta, newestRelease, pkgVersion, repoOf, running, versionInfo } from './serverversion.ts';
 
 const DAY = 86_400_000;
@@ -95,6 +98,39 @@ test('checkBehind: GitHub errors throw (the caller keeps the last result)', asyn
 test('running: the commit of this checkout', () => {
   const r = running();
   assert.ok(r === null || (/^[0-9a-f]{40}$/.test(r.commit) && r.at > 0));
+});
+
+test('running: follows an update that did not restart the service', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'td-running-'));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+  const install = () => (git('commit', '-q', '--allow-empty', '-m', 'x'), git('rev-parse', 'HEAD'));
+  git('init', '-q');
+  const prevHome = process.env.HOME;
+  const prevProfile = process.env.USERPROFILE;
+  const prevGitDir = process.env.GIT_DIR;
+  const t0 = Date.now() + 60_000;
+  process.env.HOME = dir;
+  process.env.USERPROFILE = dir;
+  process.env.GIT_DIR = path.join(dir, '.git'); // running() reads this repository instead of the checkout
+  t.after(() => {
+    if (prevGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = prevGitDir;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevProfile;
+    running(t0 + 120_000);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const first = install();
+  assert.equal(running(t0)?.commit, first);
+  const second = install();
+  const unfinished = path.join(dir, '.taskdesk', 'update-unfinished');
+  mkdirSync(path.dirname(unfinished), { recursive: true });
+  writeFileSync(unfinished, `${first}\n`);
+  assert.equal(running(t0 + 60_000)?.commit, first);
+  rmSync(unfinished);
+  assert.equal(running(t0 + 60_000)?.commit, second);
 });
 
 test('the version name is package.json\'s, the same every platform shows (#1008)', () => {

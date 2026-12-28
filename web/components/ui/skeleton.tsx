@@ -1,4 +1,4 @@
-// shadcn's Skeleton with a shimmer (a soft light sweeping across) instead of a pulse: the one way Taskdesk shows that
+// shadcn's Skeleton with a shimmer (a soft light sweeping across) instead of a pulse: the one way Dreamshift shows that
 // content is on its way. No spinners (docs/ui.md, "Loading and motion"). `line` for a line of text, `block` for a box,
 // `circle` for an avatar or icon. SkeletonRows draws a list or settings group that is loading; screen-specific layouts
 // live in `web/skeletons.tsx` and reuse the screen's own CSS classes so future UI adjustments carry through.

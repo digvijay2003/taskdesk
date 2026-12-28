@@ -15,3 +15,5 @@
    separator with a background image (settings-apple.css), so only the colour changes here. */
 .person-confirm { gap: 8px; }
 .mrow.person-confirm, .settings .mrow + .mrow.person-confirm { background-color: var(--danger-soft); }
+/* A server for one person: how it becomes a team server, above the list; each command a copy line (copyline.ts). */
+.team-solo { margin: 0 0 14px; }

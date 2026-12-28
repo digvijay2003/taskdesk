@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ChatEvent
 
-/** Find text in an open chat (port of web/find.ts and ios/Taskdesk/ChatFind.swift). */
+/** Find text in an open chat (port of web/find.ts and ios/Dreamshift/ChatFind.swift). */
 object ChatFind {
     fun fold(s: String): String = s.replace('İ', 'i').replace('ı', 'i').lowercase()
 

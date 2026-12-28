@@ -31,3 +31,12 @@ export function setHidden(list: readonly SideRow[], row: SideRow, hide: boolean)
 export const OWN_PAGE_ROWS: readonly SideRow[] = ["todos"];
 /** The rows Settings › App › Sidebar lists. */
 export const SIDEBAR_GROUP_ROWS: readonly SideRow[] = SIDE_ROWS.filter((r) => !OWN_PAGE_ROWS.includes(r));
+
+/** Bottom sidebar drawers a hidden row switches off. Archived and Ended Bots have no row switch of their own. */
+const DRAWER_ROW: Readonly<Record<string, SideRow>> = { reminders: "later", workflows: "scheduled" };
+
+/** Whether a bottom sidebar drawer is shown: its row is not hidden on this device. */
+export function drawerShown(id: string, hidden: readonly SideRow[]): boolean {
+  const row = DRAWER_ROW[id];
+  return !row || !hidden.includes(row);
+}

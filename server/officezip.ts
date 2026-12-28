@@ -3,11 +3,21 @@
 // agent opens in the local browser, so they refuse what is too big instead of trying (zip bombs, huge sheets).
 
 import zlib from 'node:zlib';
+import { decodeEntities } from '../kit/lib/mailtext.mjs';
 
 const MAX_ENTRY = 100 * 1024 * 1024;
 const MAX_TOTAL = 300 * 1024 * 1024;
 
 /** The parts of a zip file by name (read lazily, inflated once). Throws on a file that is not a zip. */
+/** Where a ZIP's end of central directory record starts: 22 bytes plus a comment of up to 64 KB at the very end, whose
+ *  length field must reach the end exactly (a comment that only contains the signature does not count). -1: none. */
+export function findEocd(buf: Buffer): number {
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50 && i + 22 + buf.readUInt16LE(i + 20) === buf.length) return i;
+  }
+  return -1;
+}
+
 export class Zip {
   private entries = new Map<string, { method: number; size: number; csize: number; offset: number }>();
   private cache = new Map<string, Buffer>();
@@ -15,14 +25,7 @@ export class Zip {
   private buf: Buffer;
   constructor(buf: Buffer) {
     this.buf = buf;
-    // End of central directory: 22 bytes plus a comment of up to 64 KB, at the end.
-    let eocd = -1;
-    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
-      if (buf.readUInt32LE(i) === 0x06054b50 && i + 22 + buf.readUInt16LE(i + 20) === buf.length) {
-        eocd = i;
-        break;
-      }
-    }
+    const eocd = findEocd(buf);
     if (eocd < 0) throw new Error('not a zip file');
     const count = buf.readUInt16LE(eocd + 10);
     let p = buf.readUInt32LE(eocd + 16);
@@ -73,23 +76,14 @@ export class Zip {
 
 export type XmlNode = { name: string; attrs: Record<string, string>; children: XmlNode[]; text: string };
 
-const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-export function decodeEntities(s: string): string {
-  if (!s.includes('&')) return s;
-  return s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => {
-    if (e[0] === '#') {
-      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
-    }
-    return Object.hasOwn(ENT, e) ? ENT[e]! : m;
-  });
-}
-
 /** A namespace-agnostic XML tree: element names without their prefix (`a:t` → `t`), text of an element in `text`
  *  (its own text only, children's text stays with them). Enough for the Office parts; no DTDs. */
 export function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: '#root', attrs: {}, children: [], text: '' };
   const stack: XmlNode[] = [root];
+  // How many elements of each name are open: a close tag with none open skips the walk down the stack, else
+  // `<a>` × n then `</b>` × n walked all n open elements for each close tag (quadratic).
+  const open = new Map<string, number>();
   // Time in step with the size, also for a crafted part: an unclosed CDATA, comment, declaration or DOCTYPE runs to
   // the end of the text, and a tag stops at the next `<` (no `<` in names or attribute values, as in XML). Before,
   // each unclosed `<!--`, `<?` or `<` searched the rest of the text again: a part of 150 KB took the service 45 s.
@@ -101,10 +95,10 @@ export function parseXml(xml: string): XmlNode {
     else if (m[2] !== undefined) {
       const name = local(m[2]);
       // Close up to the matching element (tolerates a stray close tag).
-      for (let i = stack.length - 1; i > 0; i--) {
-        if (stack[i]!.name === name) {
-          stack.length = i;
-          break;
+      if (open.get(name)) {
+        for (let n = stack.pop()!; ; n = stack.pop()!) {
+          open.set(n.name, open.get(n.name)! - 1);
+          if (n.name === name) break;
         }
       }
     } else if (m[3] !== undefined) {
@@ -114,7 +108,10 @@ export function parseXml(xml: string): XmlNode {
       while ((a = ar.exec(m[4] ?? ''))) attrs[local(a[1]!)] = decodeEntities(a[2] ?? a[3] ?? '');
       const node: XmlNode = { name: local(m[3]), attrs, children: [], text: '' };
       top.children.push(node);
-      if (!m[5]) stack.push(node);
+      if (!m[5]) {
+        stack.push(node);
+        open.set(node.name, (open.get(node.name) ?? 0) + 1);
+      }
     } else if (m[6] !== undefined) top.text += decodeEntities(m[6]);
   }
   return root;
@@ -126,6 +123,13 @@ function local(n: string): string {
 }
 
 /** The first child (direct) of that name. */
+/** An Office yes/no value (an attribute, or the `val` of an element such as `<b/>`): `1` and `true` are on, `0` and
+ *  `false` off, anything else (missing, empty, unknown) is `fallback`. XML Schema allows all four, and apps write both:
+ *  Excel `1`, other writers `true`. The one reader of these in the previews (docview.ts, pptxchart.ts). */
+export function isOn(v: string | undefined, fallback = false): boolean {
+  return v === '1' || v === 'true' ? true : v === '0' || v === 'false' ? false : fallback;
+}
+
 export function child(n: XmlNode | undefined, name: string): XmlNode | undefined {
   return n?.children.find((c) => c.name === name);
 }

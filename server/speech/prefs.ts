@@ -47,7 +47,11 @@ Preserve the original language, wording, word order, answers, numbers, and negat
 
 /** Words every person's dictionary has without listing them: the product's own name. Settings › Voice does not show
  *  them, and a saved copy is dropped (`prefsOf`). */
-export const BUILTIN_WORDS: SpeechWord[] = [{ term: 'Taskdesk', aliases: ['task desk', 'test desk', 'tasktesk'] }];
+// The product's name, and its former one (Taskdesk until 2026-12): people still say both.
+export const BUILTIN_WORDS: SpeechWord[] = [
+  { term: 'Dreamshift', aliases: ['dream shift', 'dream ship'] },
+  { term: 'Taskdesk', aliases: ['task desk', 'test desk', 'tasktesk'] },
+];
 const builtin = new Set(BUILTIN_WORDS.map((w) => w.term.toLowerCase()));
 
 /** The person's words plus the built-in ones: what every engine, the text fixes and the clean-up use. */
@@ -58,6 +62,12 @@ export function allWords(p: Pick<SpeechPrefs, 'words'>): SpeechWord[] {
 /** The languages dictation expects: the person's pick, else only the app's language. */
 export function languagesOf(p: Pick<SpeechPrefs, 'languages'>, appLanguage: string): string[] {
   return p.languages.length ? p.languages : [appLanguage];
+}
+
+/** Whether a text's language may be guessed for a person who speaks these languages: guessLanguage (dictate.ts) knows
+ *  only German and English and reads a French "On a un problème" or a Portuguese "a" as English (#5725). */
+export function guessable(languages: readonly string[]): boolean {
+  return languages.length > 0 && languages.every((l) => /^(de|en)(-|$)/i.test(l));
 }
 
 /** The language to transcribe in: a fixed `language` wins; one language is always that one; several: the engine

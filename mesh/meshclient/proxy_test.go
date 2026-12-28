@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ func TestProxyErrorSaysWhetherAnythingWentOut(t *testing.T) {
 		err  error
 		want string
 	}{
+		{ErrRemoved, "removed"},
+		{dialError{ErrRemoved}, "removed"},
 		{dialError{errors.New("taskdesk is not on the mesh (yet)")}, "unreachable"},
 		{fmt.Errorf("wrapped: %w", dialError{errors.New("i/o timeout")}), "unreachable"},
 		{io.ErrUnexpectedEOF, "broken"},
@@ -227,7 +230,7 @@ func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
 }
 
 // A share's own origin goes to the server's own name with ShareHeader: the server's node answers only its own names,
-// so a Host of `<id>.share.<name>` never reached Taskdesk. The app's own page never carries the header, also when a
+// so a Host of `<id>.share.<name>` never reached Dreamshift. The app's own page never carries the header, also when a
 // page sets it itself.
 func TestShareGoesToTheServersNameWithItsHeader(t *testing.T) {
 	n := &Node{Addr: "127.0.0.1:41000"}
@@ -253,6 +256,45 @@ func TestShareGoesToTheServersNameWithItsHeader(t *testing.T) {
 		}
 		if got := out.Header.Get("Origin"); got != c.wantOrigin {
 			t.Fatalf("%s: Origin %q, want %q", c.host, got, c.wantOrigin)
+		}
+	}
+}
+
+// The desktop app puts the secret header on every request, its first page included. ?taskdesk-net=<secret> must still
+// become a cookie and a clean address, never go on to the server: the server would see the secret in the address (and
+// in the Referer of the page's own requests). There is no mesh here: a request that wrongly goes on reaches the dial
+// and stops the test run with a nil pointer. A request that sends the header gets only the redirect: a cookie for
+// 127.0.0.1 is not bound to a port, so it would go to every other local server the person opens in the app.
+func TestSecretInTheAddressNeverGoesOn(t *testing.T) {
+	n := &Node{Addr: "127.0.0.1:41000", Secret: strings.Repeat("ab", 8)}
+	h := n.handler("taskdesk.mesh.internal:80")
+	for _, c := range []struct {
+		name, uri, header, cookie string
+		wantCode                  int
+		wantLocation              string
+		wantCookie                bool
+	}{
+		{"no header", "/?a=1&taskdesk-net=" + n.Secret, "", "", http.StatusFound, "/?a=1", true},
+		{"header", "/?a=1&taskdesk-net=" + n.Secret, n.Secret, "", http.StatusFound, "/?a=1", false},
+		{"cookie", "/?taskdesk-net=" + n.Secret, "", SecretName + "=" + n.Secret, http.StatusFound, "/", true},
+		{"twice", "/?taskdesk-net=x&taskdesk-net=" + n.Secret + "&b=2", n.Secret, "", http.StatusFound, "/?b=2", false},
+		{"wrong secret, no header", "/?taskdesk-net=nope", "", "", http.StatusForbidden, "", false},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", c.uri, nil)
+		r.Host = n.Addr
+		if c.header != "" {
+			r.Header.Set(SecretName, c.header)
+		}
+		if c.cookie != "" {
+			r.Header.Set("Cookie", c.cookie)
+		}
+		h.ServeHTTP(w, r)
+		if w.Code != c.wantCode || w.Header().Get("Location") != c.wantLocation {
+			t.Errorf("%s: got %d %q, want %d %q", c.name, w.Code, w.Header().Get("Location"), c.wantCode, c.wantLocation)
+		}
+		if got := strings.Contains(w.Header().Get("Set-Cookie"), SecretName+"="+n.Secret); got != c.wantCookie {
+			t.Errorf("%s: cookie set %v, want %v (Set-Cookie %q)", c.name, got, c.wantCookie, w.Header().Get("Set-Cookie"))
 		}
 	}
 }

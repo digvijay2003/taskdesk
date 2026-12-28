@@ -1,7 +1,8 @@
 // Approval requests (website logins, cards, 1Password changes, protected connectors, SMS codes, the Mac guard) never
 // run out by time: each stays open until the person approves or denies it. They close with their task instead: when
 // it is archived, deleted or handed over to another person (handover.ts), its open requests close, and its website
-// logins, cards, protected-connector accesses and SMS codes end. A Mac guard grant already made stays until its own
+// logins, cards, protected-connector accesses and SMS codes end, and card commands queued for a computer that was away
+// do not run. A Mac guard grant already made stays until its own
 // end (it was signed for a time, often for every task; only End now (on the phone, the Mac or in the app) ends it early). A task
 // that comes back from the archive asks again when it needs something.
 import { getTask, listTasks, onChange, type Task } from './store.ts';
@@ -9,6 +10,7 @@ import { endTaskLogins, openLoginTaskIds } from './sitelogins.ts';
 import { endTaskGrants, openGrantTaskIds } from './vault.ts';
 import { endTaskSms, openSmsTaskIds } from './smscode.ts';
 import { closeUnpairedMacRequests, endTaskMacGrants, openMacTaskIds } from './macguard.ts';
+import { endTaskMacQueue } from './macchannel.ts';
 
 /** The tasks with an open approval request or a running approval (website logins and cards, protected connectors,
  *  SMS codes, the Mac guard). */
@@ -27,7 +29,7 @@ export function openApprovalTaskIds(): Set<string> {
 /** Closes the task's open requests and ends its approvals; returns how many it closed or ended. */
 export function endTaskApprovals(taskId: string): number {
   let n = 0;
-  for (const end of [endTaskLogins, endTaskGrants, endTaskSms, endTaskMacGrants]) {
+  for (const end of [endTaskLogins, endTaskGrants, endTaskSms, endTaskMacGrants, endTaskMacQueue]) {
     try {
       n += end(taskId);
     } catch (e) {

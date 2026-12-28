@@ -72,7 +72,7 @@ test('a token without a recorded sign-in starts its clock now', () => {
 })
 
 test('taskdesk max-age sets it and reports the end; gateway status shows it', () => {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
   const c = google('cli@example.com')
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-cli': c } }))
   fs.writeFileSync(tokenFile(c), '{}')
@@ -94,19 +94,20 @@ test('taskdesk max-age sets it and reports the end; gateway status shows it', ()
 
 function fakeWorkspace() {
   // A stand-in for workspace-mcp: without its token file it answers with Google's address and, as Google's consent
-  // would, the token file appears a moment later.
+  // would, the token file appears a moment later, under the address Google returned. It reads by the address asked for.
   const fake = path.join(root, 'fake-workspace.mjs')
   fs.writeFileSync(fake, `import fs from 'node:fs'
 import readline from 'node:readline'
-const f = process.env.WORKSPACE_MCP_CREDENTIALS_DIR + '/' + (process.env.RETURNED_EMAIL || process.env.USER_GOOGLE_EMAIL) + '.json'
+const file = (email) => process.env.WORKSPACE_MCP_CREDENTIALS_DIR + '/' + email + '.json'
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 readline.createInterface({ input: process.stdin }).on('line', (l) => {
   const m = JSON.parse(l)
   if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } })
   if (m.method !== 'tools/call') return
+  const f = file(m.params.arguments?.user_google_email || process.env.USER_GOOGLE_EMAIL)
   if (fs.existsSync(f) && process.env.FAIL_PROBE) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Calendar denied' }] } })
   if (fs.existsSync(f)) return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'calendars:\\n- Work' }] } })
-  setTimeout(() => fs.writeFileSync(f, JSON.stringify({ token: 'at', refresh_token: 'rt', client_id: 'cid', client_secret: 'cs', token_uri: 'https://oauth2.googleapis.com/token', scopes: ['a'] })), 200)
+  setTimeout(() => fs.writeFileSync(file(process.env.RETURNED_EMAIL || process.env.USER_GOOGLE_EMAIL), JSON.stringify({ token: 'at', refresh_token: 'rt', client_id: 'cid', client_secret: 'cs', token_uri: 'https://oauth2.googleapis.com/token', scopes: ['a'] })), 200)
   out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Authorization required: https://accounts.google.com/o/oauth2/auth?client_id=cid' }] } })
 })
 `)
@@ -156,8 +157,20 @@ test('a fresh sign-in checks the returned account and the Calendar probe before 
   clean()
 })
 
-test('a sealed connector (no token file here) signs in again with login --fresh: a clear sign-in Taskdesk seals, with a mint part', () => {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+test('an address saved with capitals signs in as the same account Google spells in lower case', () => {
+  const c = google('Alice.Smith@Example.com', { command: process.execPath, args: [fakeWorkspace()] })
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { capitals: c } }))
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/taskdesk', import.meta.url)), 'login', 'capitals', '--fresh'], {
+    env: { ...process.env, TASKDESK_KIT_SECRETS: 'file', TASKDESK_RUN_EXEC: '0', RETURNED_EMAIL: 'alice.smith@example.com' },
+    encoding: 'utf8', timeout: 15_000,
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(JSON.parse(fs.readFileSync(tokenFile(c))).token, 'at', 'under Alice.Smith@Example.com.json, where the connector reads it')
+  assert.ok(loadSignins().capitals.signedInAt)
+})
+
+test('a sealed connector (no token file here) signs in again with login --fresh: a clear sign-in Dreamshift seals, with a mint part', () => {
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
   const fake = fakeWorkspace()
   const c = { ...google('sealed@example.com'), command: process.execPath, args: [fake], level: 'approval', sealed: { at: '2026-12-14T16:50:27.210Z' } }
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-sealed': c } }))
@@ -168,12 +181,12 @@ test('a sealed connector (no token file here) signs in again with login --fresh:
   assert.equal(before.signedIn, true, 'a healthy seal reports signed in')
   assert.equal(fs.existsSync(tokenFile(c)), false)
   const out = execFileSync(process.execPath, [bin, 'login', 'google-sealed', '--fresh'], { env, encoding: 'utf8', timeout: 30_000 })
-  assert.match(out, /https:\/\/accounts\.google\.com\//, 'Google\'s address for Taskdesk to open')
+  assert.match(out, /https:\/\/accounts\.google\.com\//, 'Google\'s address for Dreamshift to open')
   assert.match(out, /google-sealed works as sealed@example\.com/)
   assert.ok(fs.existsSync(tokenFile(c)), 'the new sign-in is in the clear, where the kit looks for it')
   assert.ok(Date.parse(loadSignins()['google-sealed'].signedInAt) > Date.now() - 60_000, 'recorded')
   const after = status()
-  assert.equal(after.clear, true, 'Taskdesk seals it next (connseal.ts sealWaiting)')
+  assert.equal(after.clear, true, 'Dreamshift seals it next (connseal.ts sealWaiting)')
   assert.equal(after.sealed, undefined)
   const exported = JSON.parse(execFileSync(process.execPath, [bin, 'cred', 'export', 'google-sealed'], { env, encoding: 'utf8' }))
   assert.equal(exported.bundle.mint.kind, 'oauth')
@@ -183,18 +196,23 @@ test('a sealed connector (no token file here) signs in again with login --fresh:
 function fakeMs365() {
   const fake = path.join(root, 'fake-ms365.mjs')
   fs.writeFileSync(fake, `import fs from 'node:fs'
+import path from 'node:path'
 import readline from 'node:readline'
 const cachePath = process.env.MS365_MCP_TOKEN_CACHE_PATH
 const selPath = process.env.MS365_MCP_SELECTED_ACCOUNT_PATH
+const keyPath = path.join(path.dirname(cachePath), '.cache-key')
 if (process.argv.includes('--login')) {
   if (process.env.LOGIN_FAIL) process.exit(1)
   const who = process.env.RETURNED_MS_EMAIL || process.env.MS365_MCP_EXPECTED_USERNAME || 'ms@example.com'
-  const cache = {
-    Account: { ['uid1-env-realm']: { home_account_id: 'uid1', username: who } },
-    RefreshToken: { ['uid1-rt']: { home_account_id: 'uid1', client_id: process.env.MS365_MCP_CLIENT_ID || 'pkg-cid', secret: 'rt-new' } },
-    AccessToken: { ['uid1-at']: { home_account_id: 'uid1', target: 'Mail.Read User.Read' } },
-  }
+  const cache = process.env.ENCRYPTED_CACHE
+    ? { _cacheEnvelope: true, v: 2, alg: 'A256GCM', iv: '', tag: '', data: '' }
+    : {
+        Account: { ['uid1-env-realm']: { home_account_id: 'uid1', username: who } },
+        RefreshToken: { ['uid1-rt']: { home_account_id: 'uid1', client_id: process.env.MS365_MCP_CLIENT_ID || 'pkg-cid', secret: 'rt-new' } },
+        AccessToken: { ['uid1-at']: { home_account_id: 'uid1', target: 'Mail.Read User.Read' } },
+      }
   fs.writeFileSync(cachePath, JSON.stringify(cache))
+  if (process.env.ENCRYPTED_CACHE) fs.writeFileSync(keyPath, 'k')
   if (selPath) fs.writeFileSync(selPath, JSON.stringify({ homeAccountId: 'uid1', username: who }))
   console.log('To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code ABCD1234 to authenticate.')
   process.exit(0)
@@ -206,7 +224,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   if (m.method !== 'tools/call') return
   if (m.params?.arguments && 'user_google_email' in m.params.arguments) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'unexpected user_google_email argument' }] } })
   if (process.env.FAIL_PROBE) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'Mail denied' }] } })
-  if (!fs.existsSync(cachePath)) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'No token cache' }] } })
+  if (!fs.existsSync(cachePath) || (process.env.ENCRYPTED_CACHE && !fs.existsSync(keyPath))) return out({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'No token cache' }] } })
   out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'folders:\\n- Inbox' }] } })
 })
 `)
@@ -285,4 +303,28 @@ test('ms365: addConnector isolates paths per connector; login stages, verifies a
   const afterStatus = JSON.parse(execFileSync(process.execPath, [bin, 'gateway', 'status', '--json'], { env: { ...process.env, HOME: root, TASKDESK_KIT_HOME: dir }, encoding: 'utf8' }))
   assert.equal(afterStatus.connectors.find(r => r.name === 'ms-req').signedIn, true)
   assert.equal(afterStatus.connectors.find(r => r.name === 'ms-sib').signedIn, true)
+})
+
+test('ms365: a sign-in the package saved encrypted is kept, with its key', () => {
+  const bin = fileURLToPath(new URL('../bin/taskdesk', import.meta.url))
+  const fake = fakeMs365()
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({
+    connectors: {
+      'ms-enc': {
+        recipe: 'ms365', type: 'stdio', command: process.execPath, args: [fake], email: 'enc@outlook.example',
+        env: { MS365_MCP_TENANT_ID: 'consumers', MS365_MCP_EXPECTED_USERNAME: 'enc@outlook.example', MS365_MCP_TOKEN_CACHE_PATH: '${TASKDESK_KIT_HOME}/ms365/ms-enc/token-cache.json' },
+      },
+    },
+  }))
+  const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: dir, TASKDESK_KIT_SECRETS: 'file', TASKDESK_RUN_EXEC: '0', ENCRYPTED_CACHE: '1' }
+  const res = spawnSync(process.execPath, [bin, 'login', 'ms-enc'], { env, encoding: 'utf8', timeout: 15_000 })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /ms-enc works as enc@outlook\.example/)
+  const call = spawnSync(process.execPath, [bin, 'run', 'ms-enc'], {
+    env, encoding: 'utf8', timeout: 15_000,
+    input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list-mail-folders', arguments: {} } })}\n`,
+  })
+  assert.equal(call.status, 0, call.stderr)
+  const answer = call.stdout.trim().split('\n').map(l => JSON.parse(l)).find(m => m.id === 2)
+  assert.ok(answer && !answer.result?.isError, call.stdout)
 })

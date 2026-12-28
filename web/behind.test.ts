@@ -15,7 +15,7 @@ test("behindNotice: nothing when recent, unknown or already updating", () => {
 test("behindNotice: an admin with the timer gets Update", () => {
   const n = behindNotice({ version: stale, server: true, admin: true, installed: true });
   assert.equal(n?.action, "update");
-  assert.equal(n?.title, "This server runs an older Taskdesk");
+  assert.equal(n?.title, "This server runs an older Dreamshift");
   assert.equal(n?.meta, "40 changes behind, 12 days older");
 });
 
@@ -38,6 +38,6 @@ test("behindNotice: without the timer everyone else is told to ask an admin", ()
 test("behindNotice: on a Mac the computer updates itself", () => {
   const n = behindNotice({ version: { ...stale, behind: { ...stale.behind, commits: 1, days: 1 } }, server: false });
   assert.equal(n?.action, "update");
-  assert.equal(n?.title, "This computer runs an older Taskdesk");
+  assert.equal(n?.title, "This computer runs an older Dreamshift");
   assert.equal(n?.meta, "1 change behind, 1 day older");
 });

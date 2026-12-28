@@ -1,4 +1,4 @@
-// "Sign in again" for a Google account (server/googlesignin.ts): what Taskdesk clicks on each of Google's pages, the
+// "Sign in again" for a Google account (server/googlesignin.ts): what Dreamshift clicks on each of Google's pages, the
 // ticket (only that person, 15 min), the job (the kit's sign-in plus the browser; a password page stops it and keeps
 // the tab), the way back into the iPhone app or the web app.
 import { test } from 'node:test';
@@ -109,7 +109,7 @@ test('job: Google wants a password → the kit is stopped, the error says what t
   await G.runJob(alice, j);
   assert.ok(stopped);
   assert.equal(j.state, 'error');
-  assert.match(j.error!, /^Google needs a sign-in in the server browser: open Taskdesk › Browser and sign in to sam@work\.example/);
+  assert.match(j.error!, /^Google needs a sign-in in the server browser: open Dreamshift › Browser and sign in to sam@work\.example/);
   assert.match(j.to!, /^taskdesk:\/\/logins\?connectorLogin=google-work&error=Google\+needs/);
 });
 
@@ -270,4 +270,9 @@ test('drive: tries scripted click first in background tab, and activates tab bef
   assert.equal(retryRes, 'done');
   assert.ok(retryCalls.includes('Target.activateTarget'), 'activates tab before dispatching mouse events');
   assert.equal(retryCalls.filter((m) => m === 'Input.dispatchMouseEvent').length, 3);
+});
+
+test('ownAddressEnd keeps a long error whole at 200 characters', () => {
+  const error = `${'e'.repeat(199)}\u{1F600}tail`;
+  assert.deepEqual(G.ownAddressEnd({ state: 'error', error } as never), { message: `${'e'.repeat(199)} Start it again in Dreamshift.` });
 });

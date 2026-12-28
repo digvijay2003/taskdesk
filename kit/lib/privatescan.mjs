@@ -18,6 +18,7 @@
 // Claude Code hook kit/hooks/private-scan.mjs and .github/workflows/private-scan.yml.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import dreamshiftPaths from './dreamshift-paths.cjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -160,7 +161,7 @@ const fold = s => (ASCII.test(s) ? s : s.normalize('NFC')).toLowerCase()
 
 /** Where the private denylist lives. */
 export function denylistPath(env = process.env) {
-  return env.TASKDESK_PRIVATE_DENYLIST || path.join(os.homedir(), '.config', 'taskdesk', 'private-denylist.txt')
+  return env.TASKDESK_PRIVATE_DENYLIST || path.join(dreamshiftPaths.configDir(os.homedir()), 'private-denylist.txt')
 }
 
 /** Reads a denylist text: { hashes: Map<hex, label>, patterns: [{re, label}] }. */
@@ -355,7 +356,8 @@ export function parseDiff(diff) {
   for (const line of String(diff).split('\n')) {
     let m
     if (line.startsWith('diff --git ')) file = null
-    else if ((m = /^\+\+\+ (.*)$/.exec(line)) && file === null) {
+    // git ends the line with a tab when the name has a space (a tab inside a name is quoted as \t).
+    else if ((m = /^\+\+\+ (.*?)\t?$/.exec(line)) && file === null) {
       const p = gitPath(m[1])
       file = p === '/dev/null' ? null : p
       if (file && !files.has(file)) files.set(file, new Map())
@@ -379,15 +381,16 @@ export function scanDiff(diff, opts = {}) {
   return out
 }
 
-/** A commit message without git's comment lines and the diff of `commit -v`. */
-export function cleanMessage(msg) {
+/** A commit message without git's comment lines and the diff of `commit -v`. `comments: false` keeps lines that start
+ *  with "#": in a commit that already exists (CI reads them from git log) they are part of the message, not git's comments. */
+export function cleanMessage(msg, { comments = true } = {}) {
   const lines = []
   for (const line of String(msg).split('\n')) {
     if (/^# -+ >8 -+/.test(line)) break
     // A sign-off or co-author trailer names a commit's author, which git records anyway: not a leak
     // (a squash merge of a PR adds one per person who worked on it).
     if (/^(Signed-off-by|Co-authored-by): /i.test(line)) continue
-    if (!line.startsWith('#')) lines.push(line)
+    if (!comments || !line.startsWith('#')) lines.push(line)
   }
   return lines.join('\n')
 }
@@ -550,7 +553,7 @@ function ci(root, opts, env) {
     const msgs = log.split('\x01').map(s => s.trim()).filter(Boolean)
     bad |= report(msgs.flatMap(s => {
       const [sha1, body] = s.split('\0')
-      return scanText(cleanMessage(body), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
+      return scanText(cleanMessage(body, { comments: false }), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
     }), { ...r, title: 'commit messages' })
   }
   if (env.PR_TITLE) bad |= report(scanText(env.PR_TITLE, { ...opts, where: 'PR title' }), { ...r, title: 'PR title' })
@@ -568,5 +571,5 @@ function ci(root, opts, env) {
   return bad ? 1 : 0
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) process.exit(main())

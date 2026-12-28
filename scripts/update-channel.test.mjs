@@ -353,7 +353,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const app = path.join(home, '.taskdesk/app')
   const env = { TASKDESK_UPDATE_CHANNEL: 'edge' }
   assert.equal(updateMac(origin, home, env).code, 0)
-  // This copy serves, and an agent session runs under the service: an update that restarts it waits.
+  // This copy serves, and a chat's agent works: an update that restarts it waits.
   const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
   fs.writeFileSync(plist, `<string>${app}/server/index.ts</string>\n`)
@@ -361,7 +361,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const local = path.join(home, '.local/bin')
   fs.mkdirSync(local, { recursive: true })
   fs.writeFileSync(path.join(local, 'launchctl'), '#!/bin/sh\n[ "$1" = list ] && printf "42\\t0\\tdev.taskdesk.service\\n"\nexit 0\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(local, 'pgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(home, '.taskdesk/tasks.json'), JSON.stringify([{ id: 'a', status: 'working' }]))
 
   write('web/when.ts', 'export const parseWhen = 2;\n')
   commit()
@@ -426,6 +426,24 @@ test('update-mac.sh: an update whose install stopped halfway is installed again'
   assert.equal(updateMac(origin, home).code, 1)
 
   fs.rmSync(path.join(home, 'offline'))
-  const r = updateMac(origin, home)
+  // The job waits an hour after the last try; a run by hand installs at once.
+  const unfinished = path.join(home, '.taskdesk/update-unfinished')
+  assert.equal(updateMac(origin, home, { ARGS: '--auto' }).installed.length, 1, 'the job: not again within the hour')
+  const hourAgo = new Date(Date.now() - 61 * 60_000)
+  fs.utimesSync(unfinished, hourAgo, hourAgo)
+  const r = updateMac(origin, home, { ARGS: '--auto' })
   assert.deepEqual(r.installed, ['installed c', 'installed d'], r.out)
+  assert.equal(fs.existsSync(unfinished), false, 'done: the marker is gone')
+})
+
+test('td_update_retry_due: by hand at once, else an hour after the last try; a missing marker is due', () => {
+  const marker = path.join(tmp(), 'failed-at')
+  const due = (byHand) => sh(`td_update_retry_due "${marker}" ${byHand}`).code === 0
+  assert.equal(due(0), true, 'no marker: the time of the last try is unknown')
+  fs.writeFileSync(marker, '')
+  assert.equal(due(0), false, 'tried just now')
+  assert.equal(due(1), true, 'by hand')
+  const hourAgo = new Date(Date.now() - 61 * 60_000)
+  fs.utimesSync(marker, hourAgo, hourAgo)
+  assert.equal(due(0), true, 'tried over an hour ago')
 })

@@ -51,6 +51,6 @@ test('where to work: no paired computer, no rule', () => {
 });
 
 test('language: the app language until the person writes, then theirs', () => {
-  assert.match(agentAppend('Ann', { computer: null, language: 'de' }), /write in German, the language of Ann's Taskdesk app/);
-  assert.match(agentAppend('Ann'), /write in English, the language of Ann's Taskdesk app/);
+  assert.match(agentAppend('Ann', { computer: null, language: 'de' }), /write in German, the language of Ann's Dreamshift app/);
+  assert.match(agentAppend('Ann'), /write in English, the language of Ann's Dreamshift app/);
 });

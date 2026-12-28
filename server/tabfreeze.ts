@@ -1,7 +1,7 @@
 // Idle tabs of the server browser are frozen (Page.setWebLifecycleState): their timers, animations and scripts stop,
 // so they cost no CPU. The server browser's Chrome runs with background throttling off (agents work in background
 // tabs), so without this every open tab keeps running at full speed: 40 tabs took about 22 % of a core, frozen about
-// 2 % (scripts/load/chrome-tabs.mjs). A tab nobody used (no agent, no live viewer, no Taskdesk call) for
+// 2 % (scripts/load/chrome-tabs.mjs). A tab nobody used (no agent, no live viewer, no Dreamshift call) for
 // TASKDESK_TAB_FREEZE_MIN minutes (default 5; 0 or off: never) is frozen; the mux (cdpmux.ts) makes it active again
 // before any client's message that needs the page running reaches it (an agent's setup on attach does not: NO_THAW in
 // cdpmux.ts). Never frozen: a visible page (the window's front tab: a frozen page stays hidden after the thaw, with no
@@ -26,7 +26,7 @@ export function freezeIdleMs(env: NodeJS.ProcessEnv = process.env): number {
   if (!v) return 5 * 60_000;
   if (/^(0|off|false|no)$/i.test(v)) return 0;
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 60_000) : 5 * 60_000;
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 60_000) : 5 * 60_000;
 }
 
 export type FreezeTab = { id: string; url: string; lastUse: number };

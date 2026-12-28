@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 
 test('memory --dir <dir> list --json treats --dir value as option argument, not subcommand', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cli-opts-'))
@@ -43,4 +43,20 @@ test('every value-taking opt(--flag) in bin/taskdesk is excluded from positional
   const excluded = new Set(rxMatch[1].split('|'))
   const missing = opts.filter(o => !excluded.has(o))
   assert.deepEqual(missing, [], `opt() flags missing from positional(): ${missing.join(', ')}`)
+})
+
+test('an option takes its value after = too (--dir=<dir>), as after a space', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cli-opts-eq-'))
+  try {
+    const home = path.join(root, 'home')
+    const memDir = path.join(root, 'mem')
+    fs.mkdirSync(home, { recursive: true })
+    fs.mkdirSync(memDir, { recursive: true })
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TASKDESK_KIT_HOME: path.join(home, '.config', 'taskdesk'), TASKDESK_KIT_SECRETS: 'file' }
+    const r = spawnSync(process.execPath, [BIN, 'memory', `--dir=${memDir}`, 'list', '--json'], { env, encoding: 'utf8', input: '' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(JSON.parse(r.stdout).dir, memDir)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

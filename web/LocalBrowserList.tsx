@@ -177,7 +177,8 @@ export function LocalBrowserList({ task, current, onOpen, onBack }: { task: Task
               {dev?.errors.map((e) => <p key={e} className="pl-note err">{e}</p>)}
             </section>
           )}
-          {!dev && !pages.length && (
+          {/* Dev servers are still being read: also under the pages, so the list does not look complete before they come. */}
+          {!dev && (
             <div className="pl-sec">
               <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} leading="icon" trailing="button" />
             </div>

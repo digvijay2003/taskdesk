@@ -4,39 +4,44 @@ import { cleanEnv } from '../env.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { GIT_STATUS_CAP, runCapped } from '../capout.ts';
+import { clip } from '../../web/imagerefs.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, RECORDING_LIMIT, ROOT, expandHome, json, readBody, readCapped, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { recentFolders, subfolders } from '../folderpick.ts';
+import { projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
+import { chromeInstalled } from '../chromeinstalled.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
-import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
-import { avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
+import { broadcast, createTask, getEvents, getTask, listTasks, tasksFor } from '../store.ts';
+import { OWNER_AVATAR, avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
-import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
+import { readAuthEvents, summarizeAuthEvents } from '../authevents.ts';
+import { boxDraftOf, cleanup, dictationStatus, finishText, heardLanguage, languagesOfPerson, transcribe } from '../dictate.ts';
 import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
-import { botsShown, getSettings, userName } from '../settings.ts';
+import { botsShown, getSettings, saveSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeReady, awakeStatus } from '../awake.ts';
 import { lidHeld } from '../awakehold.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
+import { meshSwitchFor, readMeshSwitch } from '../meshswitch.ts';
 import { MODE, caps, cloudAccountUrl, isServer } from '../mode.ts';
 import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
-import { pushConfigured } from '../push.ts';
+import { needingFor, pushConfigured } from '../push.ts';
 import { relayUrl } from '../pushrelay.ts';
 import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
@@ -124,7 +129,7 @@ const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
 /** What is near its limit, in words for the fix prompt. */
 function systemProblems(s: SystemStatus): string[] {
   const out: string[] = [];
-  if (s.saveError) out.push(`the disk is full and Taskdesk cannot save (${s.saveError})`);
+  if (s.saveError) out.push(`the disk is full and Dreamshift cannot save (${s.saveError})`);
   else if (s.low) out.push(`the disk is almost full (${gbText(s.free)} free of ${gbText(s.total)})`);
   if (s.memLow) out.push(`memory is almost full (${gbText(s.memUsed)} of ${gbText(s.memTotal)} used)`);
   if (s.cpuHigh) out.push(`the CPU is at ${s.cpuAvg}% on average over the last minute`);
@@ -171,20 +176,23 @@ export function setupBase(ctx: Ctx) {
     };
   const claude = claudeInstalled();
   const profiles = chromeProfiles();
+  const home = homeOf(ctx);
+  const root = projectsRoot(home);
   return {
     name: ctxPerson(ctx)?.name ?? userName(),
     claude,
     login: cliLogin() ?? activeAccount(),
-    chrome: caps.chromeLocal && (fs.existsSync('/Applications/Google Chrome.app') || fs.existsSync(path.join(os.homedir(), 'Applications/Google Chrome.app'))),
+    chrome: caps.chromeLocal && chromeInstalled(),
     extension: profiles.some((p) => p.extension),
     profiles: profiles.map((p) => ({ name: p.name, email: p.email, extension: p.extension })),
-    folders: folders(ctx).length,
+    folders: folders(ctx).filter((f) => f.path !== home && f.path !== root).length,
     connections: connections(),
     kit: hasKit(),
     walkthrough: walkthroughReady(),
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
+    ...(cloudAccountUrl() ? { hosted: true } : {}),
     /** The machine's name: "This computer", or the server's "<name>'s server" in the person's language (servername.ts). */
     hub: serverLabel(getSettings().language),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
@@ -208,24 +216,28 @@ function walkthroughReady(): boolean {
   }
 }
 
-/** Branch and uncommitted changes of the task folder, for the header and the side panel. */
-export function gitInfo(cwd: string): { branch: string | null; changed: number; ahead: number } {
-  const git = (...args: string[]) => {
-    try {
-      // Without the service's keys in git's environment, and no fsmonitor hook of the repository's config.
-      return execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], env: cleanEnv() }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  const status = git('status', '--porcelain');
-  const ahead = git('rev-list', '--count', '@{u}..HEAD');
-  return { branch, changed: status ? status.split('\n').filter(Boolean).length : 0, ahead: Number(ahead ?? 0) || 0 };
+type GitInfo = { branch: string | null; changed: number; ahead: number };
+
+// Per folder: the running `git status`, and one follow-up run shared by everyone who asked meanwhile.
+const gitInfoRuns = new Map<string, { run: Promise<GitInfo>; next?: Promise<GitInfo> }>();
+
+/**
+ * Branch and uncommitted changes of the task folder, for the header and the side panel. Async, since sync git here
+ * froze the whole service. The long timeout lets git finish once and save its refreshed index.
+ */
+export function gitInfo(cwd: string): Promise<GitInfo> {
+  const running = gitInfoRuns.get(cwd);
+  if (running) return (running.next ??= running.run.then(() => gitInfo(cwd)));
+  // Without the service's keys in git's environment, and no fsmonitor hook of the repository's config.
+  const run = runCapped('git', ['-c', 'core.fsmonitor=false', '-C', cwd, 'status', '--porcelain=v2', '--branch'], { env: cleanEnv(), timeoutMs: 15_000, cap: GIT_STATUS_CAP })
+    .then((r) => parseGitStatus(r.code === 0 || r.over ? r.out : null))
+    .finally(() => gitInfoRuns.delete(cwd));
+  gitInfoRuns.set(cwd, { run });
+  return run;
 }
 
 /** `git status --porcelain=v2 --branch` in the gitInfo shape (branch "HEAD" when detached, as rev-parse says). */
-export function parseGitStatus(out: string | null): { branch: string | null; changed: number; ahead: number } {
+export function parseGitStatus(out: string | null): GitInfo {
   if (out === null) return { branch: null, changed: 0, ahead: 0 };
   let branch: string | null = null;
   let ahead = 0;
@@ -245,7 +257,7 @@ export function parseGitStatus(out: string | null): { branch: string | null; cha
  * not read another user's repository as its own (and never marks it safe for itself). One call, 5 s at most.
  * Without a person: gitInfo as before.
  */
-export async function gitInfoAs(person: Person | undefined, cwd: string): Promise<{ branch: string | null; changed: number; ahead: number }> {
+export async function gitInfoAs(person: Person | undefined, cwd: string): Promise<GitInfo> {
   if (!person || !isMultiplayer()) return gitInfo(cwd);
   const out = await new Promise<string | null>((resolve) => {
     let child: ReturnType<typeof runAs>;
@@ -277,11 +289,11 @@ export function register(router: Router) {
     if (parts[1] === 'dictate' && parts[2] === 'cleanup' && method === 'POST') {
       const body = await readBody(req);
       const prefs = speechPrefs(ctx.person);
-      let text = String(body.text ?? '').slice(0, 20000);
+      let text = clip(String(body.text ?? ''), 20000);
       // `finish`: text made on the person's device (Apple Speech on their Mac or phone): it gets the fixes every engine
       // here gets first (their dictionary, filler words, spoken marks), then the clean-up and snippets.
-      if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto');
-      else text = spokenMarks(text);
+      if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto', getSettings(ctx.person ?? null).language);
+      else text = spokenMarks(text, languagesOfPerson(ctx.person));
       const withSnippets = (t: string) => (prefs.snippets.length ? applySnippets(t, prefs.snippets).text : t);
       if (body.polish === false) return json(res, 200, { text: withSnippets(text) });
       try {
@@ -292,18 +304,13 @@ export function register(router: Router) {
     }
     // A voice message (voice.ts): saved and transcribed in the background; the reply or new task carries its id.
     if (parts[1] === 'voice' && !parts[2] && method === 'POST') {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of req) {
-        size += (chunk as Buffer).length;
-        if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
-        chunks.push(chunk as Buffer);
-      }
-      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      const recording = await readCapped(req, res, RECORDING_LIMIT, 'The recording is too long.');
+      if (!recording) return true;
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
-        return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
+        return json(res, 200, saveVoice(recording, ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }
@@ -325,22 +332,32 @@ export function register(router: Router) {
       }
       if (method === 'POST') {
         if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += (chunk as Buffer).length;
-          if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'Too long' });
-          chunks.push(chunk as Buffer);
-        }
+        const recording = await readCapped(req, res, RECORDING_LIMIT, 'Too long');
+        if (!recording) return true;
         const lang = url.searchParams.get('lang') ?? 'auto';
         try {
-          const text = await transcribe(Buffer.concat(chunks), /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/.test(lang) ? lang : 'auto', { person: ctx.person });
+          const text = await transcribe(recording, /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/.test(lang) ? lang : 'auto', { person: ctx.person });
           // `language`: what the text is in, so the next request of the same dictation can skip detection.
-          return json(res, 200, { text, language: guessLanguage(text) });
+          return json(res, 200, { text, language: heardLanguage(text, ctx.person) });
         } catch (e) {
           return json(res, 503, { error: (e as Error).message });
         }
       }
+    }
+    // The person closed the shared server's notice (GET /api/me `sharedChats`): on all their devices. Their own click.
+    if (parts[1] === 'me' && parts[2] === 'shared-chats-seen' && parts.length === 3 && method === 'POST') {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can close this notice.' });
+      saveSettings({ sharedChatsSeen: true });
+      broadcast({ type: 'me' });
+      return json(res, 200, { ok: true });
+    }
+    // The chats that need the person now, as the badge counts them (push.ts needingFor): the desktop app's watcher of
+    // a saved server it does not show (electron/watch.cjs) counts and notifies from this. Only chats in the person's list.
+    if (parts[1] === 'me' && parts[2] === 'needs-you' && parts.length === 3 && method === 'GET') {
+      if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person’s own apps read this.' });
+      const p = ctx.person ?? null;
+      const mine = new Set(tasksFor(p).map((t) => t.id));
+      return json(res, 200, needingFor(p).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking })));
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
@@ -348,22 +365,31 @@ export function register(router: Router) {
       // computer, or a shared server); a single-user server takes them in its env file.
       const cloud = cloudAccountUrl();
       const cloudField = cloud ? { cloudUrl: cloud } : {};
-      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
-      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      // The admins' notice about the Dreamshift network's automatic switch (meshswitch.ts, scripts/server/mesh-auto.sh).
+      const uc = capsFor(ctx);
+      const meshSwitch = isServer() && uc.admin ? meshSwitchFor(readMeshSwitch(), uc.mesh, getSettings().meshSwitchSeen) : null;
+      const meshField = meshSwitch ? { meshSwitch } : {};
+      // hub: this server's own name ("Janik's server", servername.ts) for the phone apps' saved servers and switcher (else they show the host).
+      const hubField = isServer() ? { hub: serverLabel(getSettings().language) } : {};
+      if (!p) return json(res, 200, { ...cloudField, ...meshField, ...hubField, person: null, name: userName(), avatar: avatarUrl(OWNER_AVATAR), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
+      // A shared server's one-time notice (every app shows it until the person closes it): teammates read your chats, and
+      // what they send waits for your OK (teammatemsg.ts).
+      const sharedField = getSettings().sharedChatsSeen ? {} : { sharedChats: true };
+      return json(res, 200, { ...cloudField, ...meshField, ...hubField, ...sharedField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
     }
-    // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
+    // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
     }
     // The person's own profile picture: GET what is set, POST {data: base64 image} to upload. Without one the apps
     // draw the initial. Like the name, never an agent's: it is how people see each other.
     if (parts[1] === 'profile-picture' && parts.length === 2) {
-      if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      const me = ctxPerson(ctx);
+      // Alone on a computer or server there is no person list: the one owner keeps the picture under OWNER_AVATAR.
+      const me = isMultiplayer() ? ctxPerson(ctx) : { id: OWNER_AVATAR };
       if (!me) return json(res, 403, { error: 'You are not a person of this server.' });
       if (method === 'GET') return json(res, 200, avatarState(me.id));
       if (method !== 'POST') return false;
-      if (ctx.actor.kind === 'agent' || ctx.via || !actingPerson(ctx)) return json(res, 403, { error: 'Only the person changes their profile picture.' });
+      if (byAgent(ctx) || (isMultiplayer() && !actingPerson(ctx))) return json(res, 403, { error: 'Only the person changes their profile picture.' });
       const body = await readBody(req, 2 * 1024 * 1024);
       try {
         if (typeof body.data === 'string') setUpload(me.id, Buffer.from(body.data.replace(/^data:[^,]*,/, ''), 'base64'));
@@ -378,7 +404,7 @@ export function register(router: Router) {
     // {name}). Never an agent: names are how people see each other.
     if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
+      if (!isAdmin(ctx) || byAgent(ctx)) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
       const body = await readBody(req);
       const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
       if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
@@ -407,8 +433,9 @@ export function register(router: Router) {
     // history instead of the server's (loadhistory.ts keeps it while the computer is online).
     if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
       const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
-      const paired = isServer() ? macStatusOf(ctx.person).paired : null;
-      const computer = paired ? { name: paired.name } : null;
+      const st = isServer() ? macStatusOf(ctx.person) : null;
+      const paired = st?.paired ?? null;
+      const computer = st && 'label' in st ? { name: st.label } : null;
       if (url.searchParams.get('machine') === 'computer') {
         if (!paired) return json(res, 404, { error: 'No computer is paired.' });
         return json(res, 200, { ...loadHistory(days, computerDir(ctx.person)), computer });
@@ -445,12 +472,25 @@ export function register(router: Router) {
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
       return json(res, 200, retroEpisodes(ctx.person, since, until));
     }
+    if (parts[1] === 'auth-events' && method === 'GET') {
+      // The sign-in log (authevents.ts): renewals, refusals and sign-outs of AI provider logins. A person sees their own
+      // rows; an admin's own `?all=1` (not their agent's) sees everyone's (server diagnosis). Never a secret in a row.
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 7 * 864e5;
+      const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
+      const all = url.searchParams.get('all') === '1' && isAdmin(ctx) && !byAgent(ctx);
+      const rows = readAuthEvents(since, until, all ? null : ctx.person);
+      return json(res, 200, { summary: summarizeAuthEvents(rows), events: rows });
+    }
     if (parts[1] === 'retro' && parts[2] === 'routes' && method === 'GET') {
       // The nightly retro's router calibration: Automatic's picks and moves up of the caller's own tasks (routelog.ts).
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
       const rows = readRoutes(since, until, ctx.person);
-      const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
+      const outcomes = routeOutcomes(rows, (id) => {
+        if (!getTask(id)) return undefined;
+        // Automatic retries continue the same request and do not count as extra turns for calibration.
+        return getEvents(id).filter((e) => e.kind === 'user' && !e.resume).length;
+      });
       const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
       const effort = {
         low: outcomes.filter((o) => o.startEffort === 'low').length,

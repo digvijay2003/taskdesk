@@ -16,6 +16,7 @@
 //   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
 //                                  protected-account and SMS-code requests
 // The two POSTs are the person's own: never an agent (the `api` tool, a task's via), never "nobody".
+import { byAgent } from '../ctx.ts';
 import { encodeToken, isManagerId } from '../pwmanagers.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
@@ -29,7 +30,7 @@ import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac, macCanAsk } from '../loginsonmac.ts';
 import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
-import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange, retry as retryVault } from '../vault.ts';
+import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantOfLogin, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange, retry as retryVault } from '../vault.ts';
 import { denyMacGrant, getMacGrant, macGrantCanAsk, macGrantsOf, macScopeText, onMacGrantChange, reaskMacGrant } from '../macguard.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
 import { approvalBody, notifyVault } from '../push.ts';
@@ -49,9 +50,11 @@ const macGuards = (p: string) =>
 /** Recently failed approvals that can be tried again from the web card (same window as retryLogin / vault.retry). */
 const failedApprovals = (p: string, now = Date.now()) => {
   const logins = loginGrantsOf(p);
-  const retriedLogin = new Set(logins.map((x) => x.retryOf).filter(Boolean));
   const vaults = vaultGrantsOf(p);
-  const retriedVault = new Set(vaults.map((x) => x.retryOf).filter(Boolean));
+  // Connector access the chat has asked for again since, by the person's tap or by itself (newest first).
+  const again = vaults.filter((g, i) => vaults.slice(0, i).some((x) => x.taskId === g.taskId && x.account === g.account && x.mode === g.mode));
+  const retriedVault = new Set(again.map((x) => x.id));
+  const retriedLogin = new Set([...logins.map((x) => x.retryOf), ...again.map((x) => x.linked)].filter(Boolean));
   return [
     ...logins
       .filter((g) => g.state === 'ended' && g.endedBy === 'error' && g.retry !== false && g.kind !== 'change' && !retriedLogin.has(g.id) && now - (g.decidedAt ?? g.createdAt) <= RETRY_MS)
@@ -132,14 +135,14 @@ export function register(router: Router) {
       return json(res, 200, { asked, mac: asked.length > 0 });
     }
     // The rest is the person's own setup and decisions. Their agents may only ask the computer or the phone again.
-    if ((ctx.actor.kind === 'agent' || ctx.via) && what !== 'ask-mac' && what !== 'ask-phone') return json(res, 403, { error: 'Only the person changes their website-login setup (Settings › Passwords and keys).' });
+    if (byAgent(ctx) && what !== 'ask-mac' && what !== 'ask-phone') return json(res, 403, { error: 'Only the person changes their website-login setup (Settings › Passwords and keys).' });
     // Not from this server itself: there every local user (any person's agents) would count as the node's owner.
     if (isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'The setup runs on your Mac, not on the server.' });
     try {
       const body = await readBody(req, 4 * 1024 * 1024);
       if (what === 'vault') {
         // The person's own setup (the browser, the Mac's script), never an agent through the `api` tool.
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords and keys, or the setup on their Mac).' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords and keys, or the setup on their Mac).' });
         let index = Array.isArray(body.index) ? body.index : undefined;
         // Settings › Passwords and keys sends a Bitwarden or KeePassXC credential as its fields; it becomes the manager's token here.
         if (body.tier === 'free' && isManagerId(body.manager) && body.manager !== 'onepassword' && body.manager !== 'taskdesk' && body.fields && typeof body.fields === 'object') {
@@ -152,12 +155,13 @@ export function register(router: Router) {
           const items = await checkFreeToken(body.token.trim(), String(body.name ?? ''));
           index = JSON.parse(JSON.stringify(items)) as unknown[];
         }
-        if (isOwnVault(p, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name for the connected vault.' });
+        if (isOwnVault(p, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name for the connected vault.' });
         const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, manager: body.manager, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }
       if (what === 'remove') {
+        if (isOwnVault(p, body.slug)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords and keys.' });
         const ok = removeVault(p, body.slug, { keepOnComputer: body.keepOnComputer === true });
         // The computer forgets its token for it now (or when it connects next).
         if (ok && typeof body.slug === 'string') forgetOnMac(p, [body.slug]);
@@ -235,8 +239,11 @@ export function register(router: Router) {
         return json(res, 200, { ok: sent > 0, sent });
       }
       if (what === 'retry') {
-        // Try again after a failed approval: opens the same request once more with a new pending id.
-        const id = typeof body.id === 'string' ? body.id : '';
+        // Try again after a failed approval: opens the same request once more with a new pending id. A sealed
+        // connector's key request: its access is asked for again with it, as on the phone (mobile.ts), unless a
+        // second try cannot help (retryLogin refuses it).
+        const failed = typeof body.id === 'string' ? body.id : '';
+        const id = getLoginGrant(failed)?.retry === false ? failed : grantOfLogin(p, failed)?.id ?? failed;
         if (getLoginGrant(id)) {
           const copy = retryLogin(p, id);
           changed(p);
@@ -245,7 +252,7 @@ export function register(router: Router) {
         if (getVaultGrant(id)) {
           const copy = retryVault(p, id);
           changed(p);
-          return json(res, 200, { ok: true, id: copy.id });
+          return json(res, 200, { ok: true, id: copy.linked ?? copy.id });
         }
         return json(res, 404, { error: 'No such failed request.' });
       }

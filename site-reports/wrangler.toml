@@ -1,4 +1,4 @@
-# Taskdesk site reports: servers report sites that refused their browser (a person ticked "Report to Taskdesk" on the
+# Dreamshift site reports: servers report sites that refused their browser (a person ticked "Report to Dreamshift" on the
 # blocked-site card). The maintainers read the counts per site (GET /v1/tally with TALLY_TOKEN) and add sites to
 # server/hardsites.json by PR. Spec: site-reports/README.md.
 name = "taskdesk-site-reports"

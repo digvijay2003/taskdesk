@@ -3,5 +3,6 @@
   { "name": "a connected microphone first", "order": ["USB Mic", "default"], "devices": [["builtin", "MacBook Mic"], ["usb", "USB Mic"]], "want": "usb" },
   { "name": "the first one is not connected: the next", "order": ["Headset", "MacBook Mic", "default"], "devices": [["builtin", "MacBook Mic"]], "want": "builtin" },
   { "name": "the system default before the others", "order": ["default", "USB Mic"], "devices": [["usb", "USB Mic"]], "want": null },
-  { "name": "aliases never count", "order": ["Default", "USB Mic"], "devices": [["default", "Default"], ["usb", "USB Mic"]], "want": "usb" }
+  { "name": "aliases never count", "order": ["Default", "USB Mic"], "devices": [["default", "Default"], ["usb", "USB Mic"]], "want": "usb" },
+  { "name": "a named microphone without an id cannot be selected", "order": ["USB Mic", "Built-in Mic", "default"], "devices": [["", "USB Mic"], ["builtin", "Built-in Mic"]], "want": "builtin" }
 ]

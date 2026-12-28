@@ -43,6 +43,8 @@ test('parseTokens and the auto-compact window, in Claude Code\'s order', () => {
   assert.equal(compactWindow({ model: 'claude-opus-5-5', settings, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '250k' } }), 250000, 'the variable wins')
   assert.equal(compactWindow({ model: 'claude-opus-4-6', settings: { autoCompactWindow: 500000 }, env: {} }), 200000, 'capped at the model window')
   assert.equal(compactWindow({ model: 'claude-opus-5-5', env: { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' } }), 200000)
+  assert.equal(compactWindow({ model: 'claude-opus-5-5', env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '', CLAUDE_CODE_DISABLE_1M_CONTEXT: '' }, settings: { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400k', CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' } } }), 200000, 'empty env does not shadow settings.env')
+  assert.equal(compactWindow({ model: 'claude-opus-5-5', env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: 'invalid' }, settings: { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400k' } } }), 400000, 'invalid env falls through to settings.env')
   assert.equal(compactWindow({ model: 'x', env: {}, config: { contextWindow: 123456 } }), 123456, 'the kit override')
 })
 
@@ -54,6 +56,10 @@ test('scanTranscript: latest main-session context, compactions and peaks', () =>
   assert.equal(r.compactions.length, 1)
   assert.deepEqual(r.peaks, [300000])
   assert.equal(r.peak, 60000)
+  const mentioned = JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 49990, cache_creation_input_tokens: 0 }, content: [{ type: 'tool_use', input: { subtype: 'compact_boundary' } }] } })
+  const r2 = scanTranscript(mentioned)
+  assert.equal(r2.tokens, 50000, 'assistant entry mentioning compact_boundary is still counted')
+  assert.equal(r2.compactions.length, 0)
   assert.equal(scanTranscript('').tokens, null)
 })
 
@@ -193,7 +199,7 @@ test('taskdesk handoff --brief / --command / --open', t => {
   fs.writeFileSync(path.join(coord, 'STATUS.json'), JSON.stringify({ handoff: path.join(coord, 'HANDOFF.md'), repos: ['owner/app'] }))
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(root, 'osa.log')}'\n`, { mode: 0o755 })
   const env = { ...process.env, HOME: root, USERPROFILE: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}${path.delimiter}${process.env.PATH}` }
-  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { cwd: root, env, encoding: 'utf8' })
+  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'dreamshift'), ...a], { cwd: root, env, encoding: 'utf8' })
   let r = kit('handoff', '--brief')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, new RegExp(`handoff file ${path.join(coord, 'HANDOFF.md').replace(/[.\\/]/g, '\\$&')}`))
@@ -341,6 +347,25 @@ test('doctor budget: CLAUDE.md with imports, MEMORY.md, sessions that did not co
   fs.rmSync(home, { recursive: true, force: true })
 })
 
+test('doctor budget: CLAUDE.md imports inside a sentence count, none from code', () => {
+  const home = tmp()
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  for (const f of ['inline.md', 'list.md', 'end.md', 'span.md', 'fence.md', 'My Notes.md']) fs.writeFileSync(path.join(home, f), `${f}\n`)
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), [
+    'See @~/inline.md for the rules.',
+    '- lists @~/list.md',
+    '- notes @~/My\\ Notes.md',
+    'Read @~/end.md.',
+    'Not `@~/span.md` in a code span, nor a mail a@~/span.md or a handle @someone.',
+    '```',
+    '@~/fence.md',
+    '```',
+  ].join('\n'))
+  assert.deepEqual(claudeMdFiles(home).map(f => path.basename(f.file)), ['CLAUDE.md', 'inline.md', 'list.md', 'My Notes.md', 'end.md'])
+  assert.deepEqual(claudeMdFiles(tmp()), [], 'no CLAUDE.md')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
 test('recentTranscripts skips dangling links and directories', t => {
   const home = tmp()
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
@@ -364,7 +389,7 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  // Not the compact window of the shell that runs the tests (a Claude Code or Taskdesk session sets it).
+  // Not the compact window of the shell that runs the tests (a Claude Code or Dreamshift session sets it).
   const { CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, ...env } = process.env
   const r = spawnSync(process.execPath, ['-e', code], { env: { ...env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
@@ -384,4 +409,18 @@ test('doctor budget skips directory imports without losing later files', (t) => 
   fs.writeFileSync(path.join(config, 'CLAUDE.md'), '@notes\n@guide.md\n')
   fs.writeFileSync(path.join(config, 'guide.md'), '# Project guide\n')
   assert.deepEqual(claudeMdFiles(home).map(f => path.basename(f.file)), ['CLAUDE.md', 'guide.md'])
+})
+
+test('doctor budgetLines ignores a transcript that vanishes before stat', (t) => {
+  const home = tmp()
+  const kitHome = path.join(home, 'kit')
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.mkdirSync(kitHome)
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '55' } }))
+  const missing = path.join(home, 'vanished.jsonl')
+  const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w', transcripts: [${JSON.stringify(missing)}] }).join('\\n')))`
+  const r = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /0 recent session\(s\) checked/)
 })

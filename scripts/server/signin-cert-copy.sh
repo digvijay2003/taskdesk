@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copies the Taskdesk network's certificate for the server's own sign-in address (server/signinreturn.ts):
+# Copies the Dreamshift network's certificate for the server's own sign-in address (server/signinreturn.ts):
 #   signin-cert-copy.sh <Headscale's certificate file> <destination>
 # Run by deploy/taskdesk-signin-cert.service as the user headscale (who owns the source anyway), installed by
 # scripts/server/mesh.sh as /usr/local/libexec/taskdesk-signin-cert. Exactly one regular file, never through a

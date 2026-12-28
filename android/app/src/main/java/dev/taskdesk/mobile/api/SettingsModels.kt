@@ -8,7 +8,9 @@ import kotlinx.serialization.Serializable
 /** GET/POST /api/settings/personal: the part the module switches and Memory read (`features`: the person's own switches;
  *  `gitSeen`: Developer on by itself; `inboxUsed`: the Inbox on by itself; `memory`: how agents remember). */
 @Serializable data class FeatureSettingsView(
-    val features: Map<String, Boolean> = emptyMap(), val gitSeen: Boolean? = null, val inboxUsed: Boolean? = null, val memory: String? = null,
+    val features: Map<String, Boolean> = emptyMap(), val gitSeen: Boolean? = null, val inboxUsed: Boolean? = null,
+    /** Cua Driver is already there for agents (server `cuaUsed`): Computer use shows on by itself. */
+    val cuaUsed: Boolean? = null, val memory: String? = null,
 )
 
 /** Settings › Memory (GET /api/memory, server/memory.ts). */
@@ -115,7 +117,10 @@ import kotlinx.serialization.Serializable
     val name: String? = null, val code: String? = null, val message: String? = null,
 )
 /** `me`: the admin who looks (no role change or Remove on their own row). */
-@Serializable data class PeopleAdmin(val people: List<AdminPerson> = emptyList(), val mesh: Boolean = false, val status: AddStatus = AddStatus(), val me: String? = null)
+/** `solo`: a server for one person (no people.json): its person is the only row, and `commands` make it a team server
+ *  (run once over SSH by an admin; server/addperson.ts soloToTeamCommands). */
+@Serializable data class PeopleAdmin(val people: List<AdminPerson> = emptyList(), val mesh: Boolean = false, val status: AddStatus = AddStatus(), val me: String? = null, val solo: SoloTeam? = null)
+@Serializable data class SoloTeam(val commands: List<String> = emptyList())
 /** POST /api/people-admin/:id {admin} and DELETE /api/people-admin/:id (the fields the page uses). */
 @Serializable data class PersonRole(val id: String = "", val admin: Boolean = false)
 @Serializable data class PersonRemoved(val id: String = "", val name: String = "", val rid: String? = null, val note: String? = null)

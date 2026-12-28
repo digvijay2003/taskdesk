@@ -5,6 +5,8 @@
 // FAKE_LOG: a file that gets each message the client sent. FAKE_UA: another userAgent. FAKE_HOOKS: 'trust' (the
 // thread lists the session's hooks as trusted when its config trusted them), 'ignore' (never trusted). FAKE_ASK: a
 // request of its own before the turn's messages. FAKE_EXIT: exit with this code right after turn/start's answer.
+// `account/login/start` (a shared sign-in, codextokens.ts) is answered at once and takes no recorded answer;
+// FAKE_LOGIN=refuse refuses it; FAKE_LOGIN=fail takes it, then says `account/login/completed` with success false.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -28,6 +30,12 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
       ? [{ key: '/repo/.codex/hooks.json:pre_tool_use:0:0', currentHash: 'sha256:repo', trustStatus: 'untrusted' }]
       : Object.entries(state).map(([key, v]) => ({ key, currentHash: v.trusted_hash, trustStatus: process.env.FAKE_HOOKS === 'ignore' ? 'untrusted' : 'trusted' }));
     send({ id: m.id, result: { data: [{ cwd: '/work', hooks, warnings: [], errors: [] }] } });
+    return;
+  }
+  if (m.method === 'account/login/start') {
+    send(process.env.FAKE_LOGIN === 'refuse' ? { id: m.id, error: { code: -32600, message: 'external auth is not allowed' } } : { id: m.id, result: { type: 'chatgptAuthTokens' } });
+    // Codex checks the token after its answer and says how that went in a notification.
+    if (process.env.FAKE_LOGIN === 'fail') send({ method: 'account/login/completed', params: { loginId: null, success: false, error: 'token is not valid' } });
     return;
   }
   flush();

@@ -53,7 +53,7 @@ applyDom(current);
 // setLanguage): told once at boot and on every change. Nothing outside the desktop app.
 function tellDesktop(lang: Lang) {
   try {
-    const app = typeof window !== 'undefined' ? (window as Window & { taskdeskApp?: { setLanguage?: (l: string) => void } }).taskdeskApp : undefined;
+    const app = typeof window !== 'undefined' ? (window as Window & { dreamshiftApp?: { setLanguage?: (l: string) => void } }).dreamshiftApp : undefined;
     app?.setLanguage?.(lang);
   } catch {
     // an older desktop app without the call
@@ -104,10 +104,11 @@ function interpolate(text: string, vars?: Vars): string {
 }
 
 // A key may carry a context after "##" when one English word needs two German ones: t('Archive##verb') shows
-// "Archive" in English and "Archivieren" in German (the noun 'Archive' stays "Archiv").
+// "Archive" in English and "Archivieren" in German (the noun 'Archive' stays "Archiv"). A "##" at the start of a
+// line is a Markdown heading (sorting rules' placeholder), not a context.
 export function englishOf(key: string): string {
   const i = key.indexOf('##');
-  return i < 0 ? key : key.slice(0, i);
+  return i > 0 && !/\s/.test(key[i - 1]) ? key.slice(0, i) : key;
 }
 
 function rawText(lang: Lang, key: string): string {

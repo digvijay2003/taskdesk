@@ -3,7 +3,7 @@
 //   1. Resolves the release with the channel's build and the one with the build before it (desktop-smoke-lib.mjs
 //      selectReleasePair): edge desktop-edge, beta the newest vX.Y.Z-beta.N or vX.Y.Z, stable the newest vX.Y.Z,
 //      each naming its build desktop-v<version>; releases desktop-v<version> from before count too (the switch).
-//   2. Starts a real local Taskdesk server on a free port with an isolated data folder (no live sockets).
+//   2. Starts a real local Dreamshift server on a free port with an isolated data folder (no live sockets).
 //   3. Installs and starts the packaged app in TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1 mode against that server,
 //      checking that it reaches the server (service page, not the start page) and reports the expected version.
 //   4. Unless --skip-update is set, runs the real auto-update from the previous published build to the target build
@@ -14,6 +14,7 @@
 //   node scripts/desktop-smoke.mjs --resolve-only [--channel …] [--tag …] [--platform darwin|win32|linux] [--arch arm64|x64]
 //     prints { target, previous } as JSON and stops (scripts/mac-update-check.sh uses it).
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -23,6 +24,7 @@ import {
   EDGE_TAG,
   parsePointerTag,
   parseSmokeOutput,
+  personDownload,
   releaseArch,
   selectReleasePair,
   verifyPackageVersion,
@@ -37,7 +39,7 @@ const flag = (name, def = '') => {
 };
 const CHANNEL = flag('--channel', 'beta');
 const EXPLICIT_TAG = flag('--tag', '');
-const REPO = flag('--repo', process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk');
+const REPO = flag('--repo', process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift');
 const SKIP_UPDATE = args.includes('--skip-update');
 const RESOLVE_ONLY = args.includes('--resolve-only');
 const PLATFORM = flag('--platform', process.platform);
@@ -120,7 +122,7 @@ async function startLocalServer(workDir) {
   let serverVersion = null;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`Local Taskdesk server exited early (${child.exitCode}):\n${log.slice(-2000)}`);
+      throw new Error(`Local Dreamshift server exited early (${child.exitCode}):\n${log.slice(-2000)}`);
     }
     try {
       const res = await fetch(`${url}/api/version`, { headers: { 'x-taskdesk': '1' } });
@@ -133,7 +135,7 @@ async function startLocalServer(workDir) {
   }
   if (!serverVersion) {
     child.kill('SIGTERM');
-    throw new Error(`Local Taskdesk server did not answer /api/version within 60 s:\n${log.slice(-2000)}`);
+    throw new Error(`Local Dreamshift server did not answer /api/version within 60 s:\n${log.slice(-2000)}`);
   }
   ok(`local server ready at ${url} (${serverVersion.version || 'unknown'})`);
   return {
@@ -177,6 +179,19 @@ function checkInstalledPkg(pkgPath, target, label) {
   const errs = verifyPackageVersion(pkg, target);
   if (errs.length) throw new Error(`${label} package.json check failed: ${errs.join('; ')}`);
   ok(`${label} package.json matches ${target.label ?? target.technical} (${target.technical})`);
+}
+
+/** The target's Dreamshift-named download (what the website links) is there and is the same file as the old name. */
+function checkPersonDownload(target, workDir) {
+  const d = personDownload(PLATFORM, NODE_ARCH);
+  if (!d) throw new Error(`no download name for ${PLATFORM}/${ARCH}`);
+  const dir = path.join(workDir, 'person-download');
+  fs.mkdirSync(dir, { recursive: true });
+  run('gh', ['release', 'download', target.tag, '-R', REPO, '-p', d.name, '-p', d.old, '-D', dir]);
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
+  if (sha(d.name) !== sha(d.old)) throw new Error(`${d.name} is not the same file as ${d.old} in ${target.tag}`);
+  ok(`${d.name} is in ${target.tag} and is the same file as ${d.old}`);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 async function runMac({ target, previous, serverUrl, workDir }) {
@@ -286,6 +301,7 @@ try {
   }
   console.log(`Desktop smoke (${PLATFORM}/${ARCH}): target ${target.tag} (${target.label ?? target.technical}), previous ${previous ? previous.tag : 'none'}`);
 
+  checkPersonDownload(target, workDir);
   server = await startLocalServer(workDir);
   if (PLATFORM === 'darwin') await runMac({ target, previous, serverUrl: server.url, workDir });
   else if (PLATFORM === 'win32') await runWindows({ target, previous, serverUrl: server.url, workDir });

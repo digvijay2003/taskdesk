@@ -19,6 +19,7 @@ import {
   nextEngine,
   noCapacity,
   openAsk,
+  openStack,
   parseEngines,
   parseNdjson,
   rawEngineOf,
@@ -33,7 +34,7 @@ const catalog = JSON.parse(fs.readFileSync(new URL('./chat-canary.scenarios.json
 test('the shipped catalog is valid and covers the core of a chat', () => {
   assert.deepEqual(catalogProblems(catalog), []);
   const ids = catalog.scenarios.map((s) => s.id);
-  for (const id of ['text', 'image-in', 'file-in', 'ask-single', 'ask-multi', 'ask-input', 'ask-explain', 'done-next', 'media-out', 'handover']) assert.ok(ids.includes(id), id);
+  for (const id of ['text', 'image-in', 'file-in', 'ask-single', 'ask-multi', 'ask-input', 'ask-explain', 'ask-fields', 'ask-commands', 'decisions-stack', 'done-next', 'media-out', 'handover']) assert.ok(ids.includes(id), id);
 });
 
 test('a broken catalog says what is wrong', () => {
@@ -98,7 +99,37 @@ test('step checks: cards, words, card answers, errors', () => {
   const qa = [ask('a', { qa: [{ id: 'q', q: 'What?', at: 1, a: 'It is EXPLAIN-OK-62.' }] })];
   assert.deepEqual(expectProblems({ answered: ['EXPLAIN-OK-62'] }, [], qa), [], 'an answer on a card that changed in place');
   assert.deepEqual(expectProblems({ answered: ['NOPE'] }, [], qa), ['no card answer with "NOPE"']);
+  const fieldsCard = [ask('af', { options: [], fields: [{ label: 'Workspace' }, { label: 'Code', kind: 'code' }] })];
+  assert.deepEqual(expectProblems({ ask: { fields: 2 } }, fieldsCard), []);
+  assert.deepEqual(expectProblems({ ask: { fields: 3 } }, fieldsCard), ['the card has 2 fields, not 3']);
+  const cmdCard = [ask('ac', { options: [], commands: [{ label: 'Echo', command: 'echo ok' }] })];
+  assert.deepEqual(expectProblems({ ask: { commands: 1 } }, cmdCard), []);
+  assert.deepEqual(expectProblems({ ask: { commands: 2 } }, cmdCard), ['the card has 1 commands, not 2']);
+  const stackEv = {
+    id: 'st1',
+    kind: 'stack',
+    title: 'Canary stack',
+    cards: [
+      { id: 'pr-1', rev: 1, state: 'open', question: 'Merge PR #1?', options: [{ label: 'Merge' }] },
+      { id: 'pr-2', rev: 1, state: 'open', question: 'Merge PR #2?', options: [{ label: 'Hold' }] },
+    ],
+  };
+  assert.equal(openStack([stackEv])?.id, 'st1');
+  assert.deepEqual(expectProblems({ stack: { cards: 2 } }, [stackEv]), []);
+  assert.deepEqual(expectProblems({ stack: { cards: 3 } }, [stackEv]), ['the stack has 2 cards, not 3']);
+  assert.deepEqual(expectProblems({ stack: { cards: 2 } }, []), ['no open decision stack']);
   assert.deepEqual(expectProblems({}, [{ id: 'e', kind: 'error', text: 'Claude Code exited 1' }]), ['error: Claude Code exited 1']);
+});
+
+test('a canary word must stand on its own in chat and on cards', () => {
+  const check = (word, summary) => expectProblems({ says: [word] }, [done('d', { summary })]);
+  assert.deepEqual(check('red', 'The square is colored blue.'), ['the agent did not say "red"']);
+  assert.deepEqual(check('ORCA-5150', 'ORCA-51500'), ['the agent did not say "ORCA-5150"']);
+  assert.deepEqual(check('red', 'Colored **RED**.'), []);
+  assert.deepEqual(check('ORCA-5150', 'Remembered: `orca-5150`.'), []);
+
+  const qa = [ask('a', { qa: [{ id: 'q', q: 'What?', at: 1, a: 'EXPLAIN-OK-620' }] })];
+  assert.deepEqual(expectProblems({ answered: ['EXPLAIN-OK-62'] }, [], qa), ['no card answer with "EXPLAIN-OK-62"']);
 });
 
 test('a used-up plan is a skip, any other failure is red', () => {
@@ -112,6 +143,15 @@ test('a used-up plan is a skip, any other failure is red', () => {
   assert.match(capacityReason({}, [{ id: 'e', kind: 'error', text: 'Antigravity: quota reached for this model' }], 'antigravity'), /quota/);
   assert.equal(capacityReason({}, [{ id: 'e', kind: 'error', text: 'TypeError: outcome.shellCalls.add is not a function' }], 'codex'), null);
   assert.equal(capacityReason({}, [{ id: 'e', kind: 'error', text: 'listen on port 4290 failed' }], 'codex'), null, 'a number is not a 429');
+});
+
+test('a busy provider does not skip the rest of the canary', () => {
+  const reason = (text) => capacityReason({}, [{ id: 'e', kind: 'error', text }], 'claude');
+  assert.equal(reason('API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), null);
+  assert.equal(reason('429 Too Many Requests'), null);
+  assert.match(reason("You've hit your session limit · resets 3pm"), /session limit/);
+  assert.match(reason('Weekly limit reached'), /Weekly limit/);
+  assert.match(reason('Error 429: Individual quota reached. Resets in 4h.'), /quota reached/);
 });
 
 test('no capacity before the run: every account used up, or limited until a reset', () => {

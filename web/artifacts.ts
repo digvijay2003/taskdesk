@@ -7,6 +7,23 @@ import { t } from './i18n.ts';
 import { widgetVersions, type WidgetVersion } from './widget.ts';
 import { perEvent } from './evcache.ts';
 
+const ARTIFACT_RE =
+  /^https:\/\/(?:claude\.ai\/(?:artifact|artifacts|public\/artifacts)\/|(?:[\w-]+\.)?claude\.site\/artifacts?\/)[\w-]+/i;
+
+/** A claude.ai artifact (its share page or its claude.site sandbox). */
+export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
+
+const CLAUDE_HOST = /^https:\/\/(?:[\w-]+\.)?claude\.(?:ai|site)(?:[:/?#]|$)/i;
+
+/** The preview shows a sign-in page that wants the claude.ai sign-in: a sign-in title (claude.ai's own, or the Google
+ *  page it sends one to) while the pane shows a claude.ai artifact or a claude.ai page. Another site's sign-in page in
+ *  the local browser (a Google sign-in of the person's own app) is not one: the claude.ai hint would be wrong there. */
+export function claudeSignInPage(title: string, previewUrl: string, url: string): boolean {
+  // The page's title in the app's languages: English, German, Spanish, French.
+  if (!/anmeld|log ?in|sign ?in|iniciar sesi|connexion|se connecter/i.test(title)) return false;
+  return isArtifact(previewUrl) || CLAUDE_HOST.test(url);
+}
+
 export type ArtifactItem =
   | { kind: 'page'; key: string; title: string; versions: WidgetVersion[]; at: number }
   | { kind: 'local-browser'; key: string; title: string; url: string; at: number }

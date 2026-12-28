@@ -3,7 +3,6 @@
   "phone": {
     "app": true,
     "onServer": false,
-    "canLocal": false,
     "computer": false,
     "mac": false,
     "bring": false,
@@ -11,12 +10,9 @@
   },
   "why": {
     "practice": "The practice teaches the keys of the desktop app; a phone has no keyboard.",
-    "where:local": "Only on this computer: agents cannot run on a phone.",
     "bring": "Claude Code, Codex or Antigravity sessions and a computer’s setup are on a computer, not on the phone; the setup chat brings them from there.",
     "computer": "Computer use runs on a computer (Cua Driver); the setup checklist shows a join code for the desktop app.",
     "access": "The macOS permissions belong to the Mac app.",
-    "model:signin": "ChatGPT and Google Gemini sign in with a terminal on the server, which the phone has not: the phone says where to do it and goes on by itself once a model is connected.",
-    "model:openrouter": "OpenRouter is named alone: “or a model on this computer” would mean the phone; a local model on the server is set up in Settings › AI providers.",
     "invite:scan": "Phone only: the invite link can also be scanned as a QR code (the phone has a camera).",
     "where:demo": "Phone only: “Try the demo” below S1, a look at the app without a server (App Store and Play review, a first look)."
   },
@@ -60,14 +56,14 @@
       "id": "own-server",
       "code": "S2b",
       "phase": "server",
-      "title": "Is Taskdesk already on your server?",
+      "title": "Is Dreamshift already on your server?",
       "primary": "Continue",
       "optional": false,
       "phone": true,
       "words": [
-        "Taskdesk is not on the server yet",
+        "Dreamshift is not on the server yet",
         "Default",
-        "Taskdesk is already installed on my server"
+        "Dreamshift is already installed on my server"
       ]
     },
     {
@@ -118,7 +114,7 @@
       "phone": true,
       "words": [
         "Any other hosting company",
-        "Let my coding agent do it"
+        "Let my AI agent do it"
       ]
     },
     {
@@ -149,7 +145,7 @@
       "id": "agent",
       "code": "S9",
       "phase": "server",
-      "title": "Let your coding agent set it up",
+      "title": "Let your AI agent set it up",
       "primary": "I started my agent",
       "optional": false,
       "phone": true,
@@ -201,9 +197,9 @@
       "phone": true,
       "words": [
         "First name",
-        "What will you use Taskdesk for? Pick one or both.",
+        "What will you use Dreamshift for? Pick one or both.",
         "Everyday work",
-        "Also for code"
+        "Coding"
       ]
     },
     {
@@ -215,9 +211,8 @@
       "optional": true,
       "phone": true,
       "words": [
-        "Claude",
-        "ChatGPT",
-        "Google Gemini",
+        "With your plan",
+        "More agents ({n})",
         "Sign in with ChatGPT",
         "Sign in with Google"
       ]
@@ -268,7 +263,7 @@
       "id": "intro",
       "code": "P7",
       "phase": "start",
-      "title": "Now let’s make Taskdesk yours",
+      "title": "Now let’s make Dreamshift yours",
       "primary": "Start setup with my agent",
       "optional": false,
       "phone": true,
@@ -286,7 +281,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -360,7 +354,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -440,7 +433,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -516,7 +508,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -598,7 +589,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -673,7 +663,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -754,7 +743,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -829,7 +817,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -910,7 +897,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1001,7 +987,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1098,7 +1083,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1170,7 +1154,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1248,7 +1231,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1312,7 +1294,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1382,7 +1363,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1440,7 +1420,6 @@
       "ctx": {
         "app": true,
         "onServer": false,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1504,7 +1483,6 @@
       "ctx": {
         "app": true,
         "onServer": true,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,
@@ -1539,7 +1517,6 @@
       "ctx": {
         "app": true,
         "onServer": true,
-        "canLocal": false,
         "computer": false,
         "mac": false,
         "bring": false,

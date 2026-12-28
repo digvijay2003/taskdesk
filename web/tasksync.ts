@@ -3,7 +3,13 @@
 // back. Without it, one load that failed (or a message that never came) left the list wrong until a restart of the
 // app: tasks missing from Needs you, a finished task still under Working. Pure, tested in tasksync.test.ts.
 
+import { clip } from './imagerefs.ts';
+
 type Synced = { id: string; createdAt: number; updatedAt: number; status?: string };
+
+/** The title of a chat forked from `title`: at most `max` characters, ending in " (fork)", never split through an
+ *  emoji. The marker stays visible even when the original title is long (a plain slice used to cut it off). */
+export const forkedTitle = (title: string, max = 90): string => `${clip(title, max - ' (fork)'.length)} (fork)`;
 
 /** Fields the list leaves out (server/tasklist.ts): the open task's session details. The whole task
  *  (GET /api/tasks/<id>) and the live `task` messages carry them. */

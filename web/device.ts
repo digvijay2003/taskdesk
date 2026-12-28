@@ -3,6 +3,7 @@
 // - the person's paired computer (`computerName`): Mac, Windows PC or Linux computer, from what it said when it
 //   connected (macchannel.ts keeps `platform` per paired computer; missing = Mac, all older ones are Macs).
 // Pure apart from `clientOs()`, which reads navigator; the server imports the words from here too. Tested in device.test.ts.
+import { clip } from './imagerefs.ts';
 
 export type ClientOs = 'mac' | 'windows' | 'linux' | 'ios' | 'android' | 'other';
 export type ComputerPlatform = 'mac' | 'windows' | 'linux';
@@ -69,6 +70,6 @@ export function computerLabel(c: { label?: string | null; hostName?: string | nu
 /** A label a computer sent in its hello: one line, no control characters, at most 80 characters; undefined when empty. */
 export function cleanLabel(x: unknown): string | undefined {
   if (typeof x !== 'string') return undefined;
-  const v = x.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const v = clip(x.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(), 80);
   return v || undefined;
 }

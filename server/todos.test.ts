@@ -53,14 +53,7 @@ test('dueFires: sends what is due once; only the latest of several; a very late 
   assert.deepEqual([r.send.map((f) => f.before), r.skip.map((f) => f.before)], [[0], [60]]);
 });
 
-test('labels and buckets', () => {
-  const now = local(2026, 12, 1, 12);
-  assert.deepEqual(rules.dueLabel('2026-12-01', now), { text: 'Today', tone: 'today' });
-  assert.deepEqual(rules.dueLabel('2026-12-01T10:00', now), { text: 'Today 10:00', tone: 'overdue' });
-  assert.deepEqual(rules.dueLabel('2026-12-02T08:00', now), { text: 'Tomorrow 08:00', tone: 'soon' });
-  assert.deepEqual(rules.dueLabel('2026-11-28', now), { text: '3 days overdue', tone: 'overdue' });
-  assert.equal(rules.dueLabel('2027-01-05', now).text, '5 Jan 2027');
-  assert.equal(rules.bucketOf(null, now), 'No date');
+test('the priority grouping and the list order (due label and heading: web/todos.cases.json)', () => {
   // By priority (the list's other grouping): urgent first, none last; a saved value or the default.
   assert.equal(rules.prioBucketOf(1), 'Urgent');
   assert.equal(rules.prioBucketOf(4), 'Low');
@@ -68,11 +61,6 @@ test('labels and buckets', () => {
   assert.equal(rules.prioBucketOf(undefined), 'No priority');
   assert.equal(rules.cleanGrouping('priority'), 'priority');
   assert.equal(rules.cleanGrouping(null), 'due');
-  assert.equal(rules.bucketOf('2026-12-05', now), 'Next 7 days');
-  assert.equal(rules.bucketOf('2026-12-20', now), 'Later');
-  // By calendar day, like the label: a day is under one heading, whatever its time and the time now.
-  assert.equal(rules.bucketOf('2026-12-07T23:00', now), 'Next 7 days');
-  for (const due of ['2026-12-08T08:00', '2026-12-08T14:00']) assert.equal(rules.bucketOf(due, now), 'Later', due);
   const list = [{ due: null, at: 2 }, { due: '2026-12-05', at: 1 }, { due: '2026-11-30', at: 1 }, { due: null, at: 3 }];
   assert.deepEqual([...list].sort(rules.byDue).map((x) => x.due ?? x.at), ['2026-11-30', '2026-12-05', 3, 2]);
 });
@@ -97,6 +85,7 @@ test('own to-dos and groups: add, find a group by name, edit, remove a group', (
   assert.equal(todos.listTodos(null).todos.find((x) => x.id === t.id)?.group, undefined);
   todos.resetTodosCache();
   assert.equal(todos.listTodos(null).groups.length, 1, 'saved to the file');
+  assert.deepEqual([rules.cleanTodoFilter(p.id, todos.listTodos(null).groups), rules.cleanTodoFilter(g.id, todos.listTodos(null).groups)], ['all', g.id], 'a removed group shows All (#4844)');
 });
 
 test('the timer: a reminder that is due goes out once, with the group in the text', () => {
@@ -169,12 +158,13 @@ test('card to-dos: the todo action sets due, remind and group; the timer reminds
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'm', title: 'Card' });
   store.addEvent(task.id, { kind: 'done', summary: 'Done', links: [], todos: [{ text: 'Rechnung zahlen' }] } as never);
   const g = todos.listTodos(null).groups[0];
-  let r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, due: '2026-12-24', remind: [1440], group: g.name });
+  const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10); // ahead of the real clock, which the service's own timer follows
+  let r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, due, remind: [1440], group: g.name });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const open = store.getTask(task.id)!.openTodos!;
-  assert.deepEqual(open, [{ i: 0, text: 'Rechnung zahlen', due: '2026-12-24', remind: [1440], group: g.id }]);
+  assert.deepEqual(open, [{ i: 0, text: 'Rechnung zahlen', due, remind: [1440], group: g.id }]);
   const sent: string[] = [];
-  todos.checkTodoReminders((n) => sent.push(n.title), rules.dueAt('2026-12-24') - 1440 * 60_000 + 1000);
+  todos.checkTodoReminders((n) => sent.push(n.title), rules.dueAt(due) - 1440 * 60_000 + 1000);
   assert.deepEqual(sent, ['To-do due in 1 day']);
   r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, due: 'soon' });
   assert.equal(r.status, 400);
@@ -231,4 +221,9 @@ test('reminder titles have German for every step, also steps the editors do not 
   assert.equal(de(20160), 'To-do in 2 Wochen fällig');
   for (const s of rules.REMIND_STEPS) assert.ok(!/due/.test(de(s.min)), `${s.label}: ${de(s.min)}`);
   assert.equal(serverTextIn('en', todos.noteText('Pay rent', { key: 'k', at: 0, before: 2880 }).title), 'To-do due in 2 days');
+});
+
+test('cardTodoFields keeps a long card to-do text whole at 500 characters', () => {
+  const fields = todos.cardTodoFields(null, {}, { text: `${'x'.repeat(499)}\u{1F600}tail` });
+  assert.equal(fields.text, 'x'.repeat(499));
 });

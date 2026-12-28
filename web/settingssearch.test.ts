@@ -30,7 +30,12 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "people", label: "Team" },
 ];
 const SERVER: SearchCtx = { server: true, mp: true, electron: true };
-const rows = settingsRows(SECTIONS, SERVER, catalogEntries(true));
+// A catalog page as the server answers it (catalogstore.ts gives the app the real one).
+const SERVICES = [
+  { name: "linear", title: "Linear", about: "Issues, projects and cycles" },
+  { name: "slack", title: "Slack", about: "Read, search and post messages as you" },
+];
+const rows = settingsRows(SECTIONS, SERVER, catalogEntries(true, SERVICES));
 const first = (q: string) => searchSettings(q, rows)[0];
 
 test("a row's own words find it first", () => {
@@ -85,7 +90,7 @@ test("connectors of the catalog are found by name", () => {
   // Slack is both a connector and a chat app (Settings › Messenger apps): "slack" finds both.
   const slack = searchSettings("slack", rows).filter((x) => x.label === "Slack");
   assert.deepEqual(new Set(slack.map((x) => x.section)), new Set(["logins", "chats"]));
-  assert.equal(settingsRows(SECTIONS.concat({ id: "connectors", label: "Connectors" }), { server: false, mp: false, electron: true }, catalogEntries(false)).find((r) => r.label === "Slack" && r.section !== "chats")?.section, "connectors");
+  assert.equal(settingsRows(SECTIONS.concat({ id: "connectors", label: "Connectors" }), { server: false, mp: false, electron: true }, catalogEntries(false, SERVICES)).find((r) => r.label === "Slack" && r.section !== "chats")?.section, "connectors");
 });
 
 test("every typed word must fit; nothing found is empty", () => {
@@ -98,7 +103,9 @@ test("rows of a section or a mode not shown here stay out", () => {
   assert.ok(!mac.some((r) => r.section === "passwords"));
   assert.ok(!mac.some((r) => r.label === "Only my chats"));
   assert.ok(mac.some((r) => r.label === "Keep the computer awake while chats work"));
-  assert.ok(!rows.some((r) => r.label === "Keep the computer awake while chats work"));
+  assert.ok(rows.some((r) => r.label === "Keep the computer awake while chats work"));
+  assert.ok(mac.some((r) => r.label === "Also while the server runs chats here"));
+  assert.ok(!rows.some((r) => r.label === "Also while the server runs chats here"));
 });
 
 test("markParts marks what was typed, at a word's start first", () => {

@@ -7,6 +7,7 @@ import {
   LINUX_WHAT,
   POLKIT_ACTIONS,
   POLKIT_FILE,
+  SCOPE_ARGS,
   WIN_FLAGS,
   WIN_SCRIPT,
   awakeStateFor,
@@ -56,7 +57,7 @@ test('holderCommand builds Linux systemd-inhibit and Windows SetThreadExecutionS
   const lin = holderCommand('linux');
   assert.deepEqual(lin, {
     cmd: 'systemd-inhibit',
-    args: [`--what=${LINUX_WHAT}`, '--who=Taskdesk', '--why=Chats are working', '--mode=block', 'cat'],
+    args: [`--what=${LINUX_WHAT}`, '--who=Dreamshift', '--why=Chats are working', '--mode=block', 'cat'],
   });
 
   const win = holderCommand('win32', { SystemRoot: 'C:\\Windows' });
@@ -65,7 +66,9 @@ test('holderCommand builds Linux systemd-inhibit and Windows SetThreadExecutionS
   assert.deepEqual(win.args.slice(0, -1), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']);
   const decoded = Buffer.from(win.args.at(-1)!, 'base64').toString('utf16le');
   assert.equal(decoded, WIN_SCRIPT);
-  assert.match(decoded, /SetThreadExecutionState/);
+  const declaration = /Add-Type -Namespace (\w+) -Name (\w+)/.exec(decoded);
+  assert.ok(declaration);
+  assert.ok(decoded.includes(`[${declaration[1]}.${declaration[2]}]::SetThreadExecutionState(`));
   assert.match(decoded, new RegExp(`\\[uint32\\]${WIN_FLAGS}`));
   assert.match(decoded, /\[Console\]::In\.ReadToEnd\(\)/);
 
@@ -74,7 +77,7 @@ test('holderCommand builds Linux systemd-inhibit and Windows SetThreadExecutionS
 });
 
 test('linuxCheckArgs uses block mode with true so it returns immediately', () => {
-  assert.deepEqual(linuxCheckArgs(), [`--what=${LINUX_WHAT}`, '--who=Taskdesk', '--why=Checking keep awake', '--mode=block', 'true']);
+  assert.deepEqual(linuxCheckArgs(), [`--what=${LINUX_WHAT}`, '--who=Dreamshift', '--why=Checking keep awake', '--mode=block', 'true']);
 });
 
 test('probeLinux distinguishes ok, denied, and missing', () => {
@@ -133,6 +136,7 @@ test('awakeStateFor reports readiness, setup command, and lid across platforms',
   assert.deepEqual(awakeStateFor('darwin', base), { ready: false, command: 'sudo pmset-setup', lid: true });
 
   assert.deepEqual(awakeStateFor('linux', { ...base, linuxProbe: () => 'ok' }), { ready: true, command: null, lid: true });
+  assert.deepEqual(awakeStateFor('linux', { ...base, linuxProbe: () => 'scope' }), { ready: true, command: null, lid: true });
   assert.deepEqual(awakeStateFor('linux', { ...base, linuxProbe: () => 'denied' }), { ready: false, command: polkitCommand('alice'), lid: true });
   assert.deepEqual(awakeStateFor('linux', { ...base, linuxProbe: () => 'missing' }), { ready: false, command: null, lid: true });
   assert.deepEqual(awakeStateFor('linux', { ...base, linuxProbe: () => 'denied', username: () => "bad'user" }), { ready: false, command: null, lid: true });
@@ -273,4 +277,49 @@ test('Holder on POSIX: closing stdin exits a real child cleanly', async () => {
   h.set(false);
   assert.equal(h.held, false);
   await exited;
+});
+
+test('Linux outside the desktop session: the user manager takes the locks, no one-time step (#5764)', () => {
+  // Dreamshift started from an SSH login: logind refuses its own process, the user manager may (desktop session).
+  const calls: string[] = [];
+  const refuseHere = (cmd: string, args: string[]) => {
+    calls.push([cmd, ...args].join(' '));
+    if (cmd === 'systemd-inhibit') throw Object.assign(new Error('denied'), { stderr: 'Failed to inhibit: Access denied\n' });
+    return '';
+  };
+  assert.equal(probeLinux(refuseHere), 'scope');
+  assert.deepEqual(calls, [['systemd-inhibit', ...linuxCheckArgs()].join(' '), ['systemd-run', ...SCOPE_ARGS, 'systemd-inhibit', ...linuxCheckArgs()].join(' ')]);
+  // Refused there too (no desktop session: a server), or no systemd-run: the polkit rule is the step.
+  const denied = () => {
+    throw Object.assign(new Error('denied'), { stderr: 'Failed to inhibit: Access denied\n' });
+  };
+  assert.equal(probeLinux(denied), 'denied');
+  assert.equal(
+    probeLinux((cmd) => {
+      if (cmd === 'systemd-run') throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+      denied();
+    }),
+    'denied',
+  );
+  // Allowed here: the user manager is never asked.
+  calls.length = 0;
+  assert.equal(probeLinux((cmd, args) => (calls.push(cmd), args)), 'ok');
+  assert.deepEqual(calls, ['systemd-inhibit']);
+
+  // The holder runs through systemd-run --scope, which becomes the program itself (same stdin).
+  const lin = holderCommand('linux', {}, true);
+  assert.deepEqual(lin, { cmd: 'systemd-run', args: [...SCOPE_ARGS, 'systemd-inhibit', ...holderCommand('linux')!.args] });
+  const spawned: string[] = [];
+  let scope = true;
+  const h = new Holder('linux', (cmd) => (spawned.push(cmd), new FakeChild() as unknown as ChildProcess), {}, () => {}, () => scope);
+  h.set(true);
+  h.set(false);
+  scope = false;
+  h.set(true);
+  h.set(false);
+  assert.deepEqual(spawned, ['systemd-run', 'systemd-inhibit']);
+  // Windows never asks.
+  const w = new Holder('win32', (cmd) => (spawned.push(cmd), new FakeChild() as unknown as ChildProcess), { SystemRoot: 'C:\\Windows' }, () => {}, () => { throw new Error('asked on Windows'); });
+  w.set(true);
+  w.set(false);
 });

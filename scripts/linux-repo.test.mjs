@@ -42,7 +42,7 @@ test('the repository files point at the key and the places the release publishes
   const sources = deploy('taskdesk.sources');
   const debKey = REPO_FILES.deb.find((f) => f.from === 'taskdesk.asc').to;
   assert.match(sources, new RegExp(`^Signed-By: ${debKey}$`, 'm'));
-  assert.match(sources, /^URIs: https:\/\/github\.com\/taskdeskdev\/taskdesk\/releases\/download\/$/m);
+  assert.match(sources, /^URIs: https:\/\/github\.com\/dreamshiftdev\/dreamshift\/releases\/download\/$/m);
   assert.match(sources, /^Suites: desktop\/$/m);
   const repo = deploy('taskdesk.repo');
   const rpmKey = REPO_FILES.rpm.find((f) => f.from === 'taskdesk.asc').to;

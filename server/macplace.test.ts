@@ -1,7 +1,7 @@
 // The person's Mac as a place, end to end in one process: the Mac's end (macagent.ts) and the server's end
-// (macchannel.ts, macplace.ts) over a unix socket like the one the Taskdesk network node's serve forwards to. A whole session runs on
+// (macchannel.ts, macplace.ts) over a unix socket like the one the Dreamshift network node's serve forwards to. A whole session runs on
 // the Mac with its stdin and stdout streamed (a fake `claude` there), a stop ends it, the Mac going offline ends it,
-// Taskdesk's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
+// Dreamshift's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
@@ -19,7 +19,10 @@ process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'homes');
-process.env.SHELL = '/bin/sh';
+// The agent runs `$SHELL -lc …`, and a login shell reads the system's profile, which can put an installed Claude Code
+// ahead of the fake `claude` (a Linux /etc/profile.d entry, macOS's path_helper): this SHELL drops the login flag.
+process.env.SHELL = path.join(dir, 'sh');
+fs.writeFileSync(process.env.SHELL, '#!/bin/sh\ncase $1 in -l) shift ;; -l?*) f=-${1#-l}; shift; set -- "$f" "$@" ;; esac\nexec /bin/sh "$@"\n', { mode: 0o755 });
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
@@ -79,7 +82,7 @@ test('no paired Mac: no place; paired and online: "my-mac" for its owner only', 
   const st = await asPerson('ann', () => places.placeStatus(mine)); // as in a request of hers
   assert.equal(st.ok, true);
   assert.ok((st.memTotalMb ?? 0) > 0);
-  // The same computer on the Taskdesk network (its mesh name) is that place, one row in the apps; another device is not.
+  // The same computer on the Dreamshift network (its mesh name) is that place, one row in the apps; another device is not.
   assert.equal(mp.placeOfDevice('ann', 'anns-mac'), mp.MAC_PLACE);
   assert.equal(mp.placeOfDevice('ann', 'anns-iphone'), null);
   assert.equal(mp.placeOfDevice('bob', 'anns-mac'), null, 'another person has no Mac place');
@@ -257,4 +260,24 @@ test('an agent asks with a card; it is shown once', () => {
   assert.deepEqual(card.proposal, { kind: 'move', place: mp.MAC_PLACE });
   assert.deepEqual(card.options.map((o) => o.reply), ['move', 'move-always', 'stay']);
   assert.equal(streams.proposeMacMove(task, 'anns-mac').ok, false);
+});
+
+// The Move card when the computer is no longer paired: the click fails (400), so the card stays open for a later try,
+// and "Always" turns nothing on.
+test('Move card with no paired computer: the card stays open, and Always leaves macAuto off', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { getSettings } = await import('./settings.ts');
+  // Bob has no paired computer (Ann's Mac is paired by the tests above).
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  for (const choice of ['move', 'move-always']) {
+    const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
+    store.addEvent(task.id, { kind: 'ask', question: 'Move this chat to your Mac?', options: [{ label: 'Move to my Mac', reply: 'move' }, { label: 'Always run on my Mac', reply: 'move-always' }, { label: 'Stay here', reply: 'stay' }], links: [], commands: [], proposal: { kind: 'move', place: mp.MAC_PLACE } });
+    const card = () => store.getEvents(task.id).find((e) => e.kind === 'ask') as { id: string; answered?: boolean };
+    const r1 = await callApi(bob, 'POST', `/api/tasks/${task.id}/reply`, { text: choice, askId: card().id, mode: 'continue' });
+    assert.equal(r1.status, 400, JSON.stringify(r1.body));
+    assert.ok(!card().answered, `${choice}: the card stays open`);
+    assert.equal(store.getTask(task.id)?.place, undefined);
+    store.updateTask(task.id, { status: 'archived' });
+  }
+  assert.notEqual(getSettings('bob').macAuto, true, 'Always on a failed move turns nothing on');
 });

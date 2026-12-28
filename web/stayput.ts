@@ -1,4 +1,4 @@
-// The open task stays open: only the person moves to another task. Agents (the `ui` tool) and Taskdesk itself
+// The open task stays open: only the person moves to another task. Agents (the `ui` tool) and Dreamshift itself
 // (the window coming to the front) never take the person away from the task they have open; they point to the
 // other task with a note that has "Open it" instead.
 

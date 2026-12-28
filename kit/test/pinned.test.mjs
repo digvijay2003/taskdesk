@@ -5,9 +5,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { builtinManifests, savedServer } from '../lib/manifest.mjs'
 
 const KIT = path.resolve(import.meta.dirname, '..')
-const recipes = JSON.parse(fs.readFileSync(path.join(KIT, 'recipes.json'), 'utf8'))
 
 /** The package spec of an npx/uvx start, or null for other commands. */
 export function packageSpec(server) {
@@ -17,12 +17,11 @@ export function packageSpec(server) {
 /** Exact version: name@1.2.3 (npx, uvx) or name==1.2.3 (uvx). */
 export const pinned = spec => /^(@[\w.-]+\/)?[\w.-]+(@|==)\d+\.\d+\.\d+([\w.+-]*)?$/.test(spec)
 
-test('every npx/uvx recipe names an exact version', () => {
+test('every npx/uvx built-in manifest names an exact version', () => {
   const loose = []
-  const all = recipes.recipes ?? recipes
-  for (const [id, r] of Object.entries(all)) {
-    const spec = packageSpec(r?.server)
-    if (spec !== null && !pinned(spec)) loose.push(`${id}: ${spec}`)
+  for (const m of builtinManifests()) {
+    const spec = packageSpec(savedServer(m.server))
+    if (spec !== null && !pinned(spec)) loose.push(`${m.id}: ${spec}`)
   }
   assert.deepEqual(loose, [], 'pin these (name@x.y.z), see the comment at the top')
 })

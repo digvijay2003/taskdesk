@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fakeD1 } from './fake-d1.mjs';
-import relay, { checkPut, LIMITS, MAX_BODY, TTL_MS } from './src/index.js';
+import relay, { checkPut, DEFAULT_ORIGINS, LIMITS, MAX_BODY, TTL_MS } from './src/index.js';
 import { run as report, deriveKeys } from '../scripts/server/setup-report.mjs';
 
 const claim = createRequire(import.meta.url)('../electron/setupclaim.cjs');
@@ -113,6 +113,26 @@ test('CORS: the website may only read, other origins get no headers', async () =
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-methods'), 'GET');
   assert.equal(pre.headers.get('access-control-allow-headers'), null);
+});
+
+test('CORS: the website on dreamshift.dev and its old address taskdesk.dev may both read, by default and as deployed', async () => {
+  const SITE = ['https://dreamshift.dev', 'https://www.dreamshift.dev', 'https://taskdesk.dev', 'https://www.taskdesk.dev'];
+  const toml = fs.readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+  const deployed = /^ORIGINS = "([^"]*)"$/m.exec(toml)?.[1];
+  assert.deepEqual(deployed?.split(','), SITE, 'wrangler.toml ORIGINS');
+  assert.deepEqual(DEFAULT_ORIGINS.split(','), SITE, 'DEFAULT_ORIGINS');
+  for (const ORIGINS of [deployed, undefined]) {
+    const e = env(fakeD1(), { ORIGINS });
+    await req(e, 'PUT', ID, { body: { seq: 1, sealed: SEALED }, write: KEYS.write });
+    for (const origin of SITE) {
+      const r = await req(e, 'GET', ID, { origin });
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('access-control-allow-origin'), origin, `${origin} (ORIGINS ${ORIGINS ?? 'default'})`);
+    }
+    for (const origin of ['https://dreamshift.dev.evil.example.com', 'http://dreamshift.dev', 'https://help.dreamshift.dev', 'https://evil-dreamshift.dev']) {
+      assert.equal((await req(e, 'GET', ID, { origin })).headers.get('access-control-allow-origin'), null, origin);
+    }
+  }
 });
 
 test('limits: new setups per address and hour, reads through the rate limiting binding', async () => {

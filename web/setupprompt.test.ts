@@ -32,7 +32,7 @@ for (const [name, v] of Object.entries(views)) {
 
 test('a failed step: its cause, the log and that install.sh goes on where it stopped', () => {
   const p = app.agentPrompt(views['a failed step with its log']);
-  assert.match(p, /^My new Taskdesk server's setup stopped at "Install \(10 to 15 minutes\)": apt-get exited with 100/);
+  assert.match(p, /^My new Dreamshift server's setup stopped at "Install \(10 to 15 minutes\)": apt-get exited with 100/);
   assert.match(p, /The server: 192\.0\.2\.10 · 192-0-2-10\.sslip\.io · Hetzner \(Ubuntu 24\.04\)\./);
   assert.match(p, /running it again on the server goes on where it stopped/);
   assert.ok(p.includes(['```', ...LOG, '```'].join('\n')));
@@ -56,8 +56,8 @@ test('setupAgentPrompt on S1 (where) does not infer server choice from radio sel
   const model: SetupModel = {
     active: true,
     saved: true,
-    line: 'curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
-    cloud: '#cloud-config\nruncmd:\n  - curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
+    line: 'curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
+    cloud: '#cloud-config\nruncmd:\n  - curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
     providers: [{ id: 'hetzner', name: 'Hetzner', kind: 'cloud', where: '', url: '', plan: '', steps: [], userData: '', prompt: 'HETZNER_PROMPT' }],
   };
   const pRent = setupAgentPrompt(model, { screen: 'where', where: 'rent', ownChoice: 'install', host: 'hetzner', other: 'lightsail' });
@@ -68,7 +68,7 @@ test('setupAgentPrompt on S1 (where) does not infer server choice from radio sel
   assert.match(pRent, /#cloud-config/);
   assert.match(pRent, /sudo taskdesk-join/);
   assert.equal(setupAgentPrompt(model, { screen: 'host', where: 'rent', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), 'HETZNER_PROMPT');
-  assert.match(setupAgentPrompt(model, { screen: 'own-server', where: 'existing', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), /check whether Taskdesk is already installed/);
+  assert.match(setupAgentPrompt(model, { screen: 'own-server', where: 'existing', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), /check whether Dreamshift is already installed/);
   assert.match(setupAgentPrompt(model, { screen: 'invite', where: 'existing', ownChoice: 'invite', host: 'hetzner', other: 'lightsail' }), /sudo taskdesk-join/);
 });
 
@@ -76,7 +76,7 @@ test('troubleshootProgressPrompt includes status, questions, diagnostic steps, a
   const model: SetupModel = {
     active: true,
     saved: true,
-    line: 'curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok999 bash',
+    line: 'curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok999 bash',
     cloud: '#cloud-config\nruncmd:\n  - echo tok999',
   };
   const pWait = troubleshootProgressPrompt(model, undefined, null);

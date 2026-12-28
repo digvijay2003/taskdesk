@@ -2,19 +2,22 @@
 // any task can call `schedule` to watch a build or check a status, and then forget the cron is still
 // firing after the wait is over (even Archive leaves `workflow.jobs` running).
 // Bots (`task.bot`) and channel tasks (`task.channel`, e.g. WhatsApp/Inbox) are meant to have
-// standing schedules and are excluded, and so is the nightly care job of the nightly care task (retro.ts).
+// standing schedules and are excluded, and so is the nightly care job of the nightly care task (retro.ts) and a
+// job the person set up with New task's Repeat (addjob.ts).
 import type { Task } from './store.ts';
 import { isRetroJob } from './retro.ts';
 import { careForJob } from './care.ts';
+import { clipDots } from '../shared/text/clip.ts';
 
 export type WorkflowJob = NonNullable<Task['workflow']>['jobs'][number];
 type ScheduleTask = Pick<Task, 'bot' | 'channel' | 'workflow' | 'owner' | 'quiet'>;
 
 /** Active (unpaused) scheduled jobs on a normal (non-Bot, non-channel) task; empty for Bots/channels. The nightly care
- *  job never counts: on the nightly care task (`quiet`), a retro job for the task's owner (the scheduler's check). */
+ *  job never counts: on the nightly care task (`quiet`), a retro job for the task's owner (the scheduler's check). Nor
+ *  does a job set up with New task's Repeat (`repeat`, addjob.ts): the person chose it, no agent forgot it. */
 export function activeNonBotJobs(task: ScheduleTask | undefined | null): WorkflowJob[] {
   if (!task || task.bot || task.channel) return [];
-  return (task.workflow?.jobs ?? []).filter((j) => !j.paused && !(task.quiet && isRetroJob(j.prompt) && careForJob(j.prompt, task.owner ?? null)));
+  return (task.workflow?.jobs ?? []).filter((j) => !j.paused && !j.repeat && !(task.quiet && isRetroJob(j.prompt) && careForJob(j.prompt, task.owner ?? null)));
 }
 
 /** Short human-readable label for a scheduled job: its title, or the first line of its prompt. */
@@ -23,7 +26,7 @@ export function jobLabel(job: Pick<WorkflowJob, 'title' | 'prompt' | 'cron'>): s
   if (title) return title;
   const first = (job.prompt ?? '').replace(/\s+/g, ' ').trim();
   if (!first) return job.cron;
-  return first.length > 48 ? `${first.slice(0, 47)}…` : first;
+  return clipDots(first, 48);
 }
 
 // One-line summary of active jobs, e.g. `"Master CI watch" (*/10 * * * *)`.

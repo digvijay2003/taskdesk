@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/hubspot",
+  "title": "HubSpot",
+  "description": "Contacts, deals and companies",
+  "version": "0.4.0",
+  "websiteUrl": "https://developers.hubspot.com/mcp",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/hubspot.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@hubspot/mcp-server",
+      "version": "0.4.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PRIVATE_APP_ACCESS_TOKEN",
+          "value": "{HUBSPOT_PRIVATE_APP_TOKEN}",
+          "isSecret": true,
+          "isRequired": true,
+          "variables": {
+            "HUBSPOT_PRIVATE_APP_TOKEN": {
+              "description": "HubSpot → Settings → Integrations → Service keys (Service-Schlüssel; replaces private apps) → create. Scopes, each read and write where offered: crm.objects.* (contacts, companies, deals, line_items, quotes, products, leads, custom, owners, users, goals), tickets, e-commerce, crm.schemas.* (contacts, companies, deals, line_items, quotes, custom), crm.lists, automation, forms, files, sales-email-read, timeline. Sensitive variants only if you keep sensitive properties in HubSpot. Full list: docs/connectors.md › HubSpot.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "key-guide",
+      "reason": "HubSpot's own package with a service key and the exact scopes it needs; the registries only have relays",
+      "category": "sales",
+      "serviceDomain": "hubspot.com",
+      "keys": {
+        "HUBSPOT_PRIVATE_APP_TOKEN": {
+          "label": "Service key"
+        }
+      }
+    }
+  }
+}

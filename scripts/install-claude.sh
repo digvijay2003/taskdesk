@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code for every person of a shared server: the native binary that Taskdesk's own lockfile pins
+# Claude Code for every person of a shared server: the native binary that Dreamshift's own lockfile pins
 # (@anthropic-ai/claude-agent-sdk-linux-<arch>, a dependency of the Agent SDK; pnpm's minimumReleaseAge applies,
 # CLAUDE.md "Supply chain"), copied root-owned to /usr/local/lib/taskdesk-claude/<hash> with /usr/local/bin/claude as a
 # link to it, like scripts/install-codex.sh. Every person runs that one version as themselves through the run-as

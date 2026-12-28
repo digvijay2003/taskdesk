@@ -11,12 +11,12 @@
 // "Never for agents" (never: no agent and no program gets it; only the person's devices hold its key).
 //
 // Older stores (the kit's Keychain / secrets.json, the server's provider key files, the messengers' secret.json) are
-// read only as a fallback while the move into the vaults (secretmigrate.ts) has not run; Taskdesk never writes them
+// read only as a fallback while the move into the vaults (secretmigrate.ts) has not run; Dreamshift never writes them
 // again. They go with OLD_STORES_UNTIL.
 import { getTask } from './store.ts';
 import { isMultiplayer } from './people.ts';
 import { caps } from './mode.ts';
-import { type Level, type StoredItem, type StoredVault, CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, LEVELS, OWN_SERVICES, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, reservedSecret, createVault, deleteItem, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults } from './pwstore.ts';
+import { type Level, type StoredItem, type StoredVault, CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, LEVELS, OWN_SERVICES, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, reservedSecret, createVault, deleteItem, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults, vaultOpens } from './pwstore.ts';
 import { activeSecretValue, requestSecret, waitForLogin, getLoginGrant } from './sitelogins.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { keychainRead, setLocalOnly } from '../kit/lib/secrets.mjs';
@@ -31,7 +31,7 @@ setLocalOnly(true);
 export const OLD_STORES_UNTIL = '2027-06-30';
 export const oldStoresRead = (now = Date.now()) => now < Date.parse(`${OLD_STORES_UNTIL}T00:00:00Z`);
 
-// The service of the kit's keys, the kit's own entries, Taskdesk's own services and the connector sign-ins' service
+// The service of the kit's keys, the kit's own entries, Dreamshift's own services and the connector sign-ins' service
 // live in pwstore.ts (its putItem refuses them too); exported here as before.
 export { CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, OWN_SERVICES };
 /** The name a new secrets vault gets per level (the person may rename it; found again by its secrets). */
@@ -63,15 +63,23 @@ export function findSecret(person: string, name: string, service = DEFAULT_SERVI
 export const allSecrets = (person: string): Found[] => secretItemsOf(person).filter(({ item }) => item.secret!.service !== CRED_SERVICE);
 
 /** The vault new secrets of this level go into: one that holds secrets already, else the one named for it, else a
- *  new one (an "Asks you" or "Never" vault needs one of the person's devices, like every protected vault). */
+ *  new one (an "Asks you" or "Never" vault needs one of the person's devices, like every protected vault). Never a
+ *  vault that no device of now opens (its phone was replaced): the key would be lost there. */
 export function secretsVault(person: string, level: Level = 'free'): StoredVault {
-  const vaults = storedVaults(person).filter((v) => v.level === level);
+  const vaults = storedVaults(person).filter((v) => v.level === level && vaultOpens(person, v));
   const holding = vaults.find((v) => v.items.some((i) => i.kind === 'secret' && !i.archivedAt));
   if (holding) return holding;
   const named = vaults.find((v) => v.name === VAULT_NAMES[level]);
   if (named) return named;
   let name = VAULT_NAMES[level];
-  for (let i = 2; storedVaults(person).some((v) => v.name.toLowerCase() === name.toLowerCase()); i++) name = `${VAULT_NAMES[level]} ${i}`;
+  const all = storedVaults(person);
+  const locked = all.some((v) => v.name === name && !vaultOpens(person, v));
+  for (let i = 2; all.some((v) => v.name.toLowerCase() === name.toLowerCase()); i++) {
+    name = `${VAULT_NAMES[level]} ${i}`;
+    // The one made here before, in place of the locked one.
+    const next = locked && vaults.find((v) => v.name === name);
+    if (next) return next;
+  }
   return createVault(person, { name, level });
 }
 
@@ -82,7 +90,7 @@ export function putSecret(person: string, input: { name: unknown; service?: unkn
   if (typeof input.value !== 'string' || !input.value.trim()) throw new Error('The value is empty.');
   if (input.value.length > (input.own ? 256 : 64) * 1024 || input.value.includes('\0')) throw new Error('That is not a key.');
   const had = findSecret(person, name, service);
-  if (had) {
+  if (had && vaultOpens(person, had.vault)) {
     putItem(person, had.vault.slug, { id: had.item.id, value: input.value, ...(typeof input.title === 'string' && input.title.trim() ? { title: input.title } : {}) });
     // A new value: an old copy on the kit's computer is stale from now on, and a conflict of the move is settled.
     noteSecret(person, had.vault.slug, had.item.id, { replaced: Date.now(), conflict: null });
@@ -90,9 +98,15 @@ export function putSecret(person: string, input: { name: unknown; service?: unkn
     const item = findSecret(person, name, service)!.item;
     return { vault: had.vault, item, created: false };
   }
-  const vault = secretsVault(person, input.level ?? 'free');
-  const item = putItem(person, vault.slug, { kind: 'secret', title: typeof input.title === 'string' && input.title.trim() ? input.title : name, value: input.value, secret: { name, service, ...(input.from ? { from: input.from } : {}) } });
-  return { vault, item, created: true };
+  // `had` here: its vault opens on no device any more, so the new value goes into one of the same level that does.
+  const vault = secretsVault(person, had?.vault.level ?? input.level ?? 'free');
+  const item = putItem(person, vault.slug, { kind: 'secret', title: typeof input.title === 'string' && input.title.trim() ? input.title : (had?.item.title ?? name), value: input.value, secret: { name, service, ...(input.from ? { from: input.from } : {}) } });
+  if (had) {
+    deleteItem(person, had.vault.slug, had.item.id, true);
+    noteSecret(person, vault.slug, item.id, { replaced: Date.now() });
+    oldCopyChanged(person, service, name, 'replaced');
+  }
+  return { vault, item, created: !had };
 }
 
 /** Deletes a secret into its vault's archive (restorable in Settings › Passwords and keys › Keys). */
@@ -183,7 +197,7 @@ export async function readSecretFor(person: string, name: string, service: strin
   }
   if (now?.state === 'denied') return { ok: false, why: 'denied', message: `The person said no to ${name} for this chat.`, grant: g.id };
   if (now?.state === 'ended' || now?.state === 'expired') return { ok: false, why: 'error', message: now.error ?? `The approval for ${name} ended.`, grant: g.id };
-  return { ok: false, why: 'asks', message: `${name} asks the person first: Taskdesk sent the request to their phone and computer. Run the same command again once they approved.`, grant: g.id };
+  return { ok: false, why: 'asks', message: `${name} asks the person first: Dreamshift sent the request to their phone and computer. Run the same command again once they approved.`, grant: g.id };
 }
 
 /** Notes a use (metadata only), at most once a minute per secret. */
@@ -197,7 +211,7 @@ function use(person: string, f: Found, by: string, task?: { id: string; title?: 
 /**
  * The service's own use of a key (a model provider's key for its status and models, a voice key, a messenger's bot
  * token): the value from a free vault, else, while OLD_STORES_UNTIL, from where it was kept before. An "Asks you" or
- * "Never" key is not for Taskdesk itself either: null (the page says why).
+ * "Never" key is not for Dreamshift itself either: null (the page says why).
  */
 export function serverSecret(person: string | null | undefined, name: string | undefined, service = DEFAULT_SERVICE): string | null {
   if (!name) return null;

@@ -1,5 +1,5 @@
 // Sends the phone apps may repeat (docs/mesh.md, "Requests and the connection"): a phone that lost the answer to a
-// send (a new task, a reply, an action) on a network switch or while the Taskdesk network's node starts again sends
+// send (a new task, a reply, an action) on a network switch or while the Dreamshift network's node starts again sends
 // the same request once more with the same `Idempotency-Key`. The first request's answer is kept for a while and the
 // repeat gets that answer instead of doing the thing a second time (a second task, the reply twice). A repeat that comes
 // while the first still runs waits for it.

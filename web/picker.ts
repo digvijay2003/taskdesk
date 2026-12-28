@@ -1,8 +1,9 @@
+import { clipDots } from '../shared/text/clip.ts';
 // Element picker for the preview next to the chat, like the one of the Claude desktop app: the person points at an
 // element of the page, clicks it, and the reply box gets it as an image chip (its screenshot) plus a short description
 // the agent reads (selector, component and source file when the page tells, size, main styles, HTML).
 //
-// `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Taskdesk's
+// `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Dreamshift's
 // own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
 // no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
 // <style>: the overlay is styled through CSSOM and constructed style sheets).
@@ -60,13 +61,13 @@ export type PickOptions = { stop?: boolean; accent?: string };
 
 /**
  * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or the area they
- * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Taskdesk stops it
+ * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Dreamshift stops it
  * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
-  type W = Window & { __taskdeskPick?: { cancel: () => void } };
+  type W = Window & { __dreamshiftPick?: { cancel: () => void } };
   const w = window as W;
-  w.__taskdeskPick?.cancel();
+  w.__dreamshiftPick?.cancel();
   if (opts.stop) return Promise.resolve(null);
   const accent = opts.accent || '#2f6feb';
   const doc = document;
@@ -232,7 +233,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
 
   const textOf = (el: Element) => {
     const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+    return clipDots(t, 300);
   };
 
   const htmlOf = (el: Element) => {
@@ -262,7 +263,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (k === 'font-family') v = v.split(',')[0].replace(/["']/g, '').trim();
       if (k === 'opacity' && v === '1') continue;
       if (k === 'z-index' && v === 'auto') continue;
-      if (v.length > 120) v = `${v.slice(0, 120)}…`;
+      v = clipDots(v, 120);
       out[k] = v;
     }
     return out;
@@ -623,11 +624,11 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       }
       host.remove();
       if (cursor) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== cursor);
-      if (w.__taskdeskPick === handle) delete w.__taskdeskPick;
+      if (w.__dreamshiftPick === handle) delete w.__dreamshiftPick;
       resolve(out);
     };
     const handle = { cancel: () => finish(null) };
-    w.__taskdeskPick = handle;
+    w.__dreamshiftPick = handle;
     for (const v of wins) {
       v.addEventListener('mousemove', onMove, true);
       v.addEventListener('click', onClick, true);
@@ -664,10 +665,8 @@ export function pickedHeadAt(text: string): { at: number; head: string } | null 
   return best;
 }
 
-const one = (s: string, max: number) => {
-  const t = s.replace(/\s+/g, ' ').trim();
-  return t.length > max ? `${t.slice(0, max)}…` : t;
-};
+/** `s` on one line, cut at `max` with "…" (never half an emoji: the picked block goes into the agent's message). */
+const one = (s: string, max: number) => clipDots(s.replace(/\s+/g, ' ').trim(), max);
 
 /** "web/Bots.tsx:120:7", the source of a component, or ''. */
 export function sourceOf(c: Component | undefined): string {
@@ -713,7 +712,7 @@ export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
 /** A picked element's short name for a chip: the last step of its selector ("div.card", "button#save"), cut to `max`. */
 export function pickName(selector: string, max = 28): string {
   const last = selector.split('>').pop()!.trim().replace(/:nth-(child|of-type)\(\d+\)/g, '') || selector.trim();
-  return last.length > max ? `${last.slice(0, max - 1)}…` : last;
+  return clipDots(last, max);
 }
 
 /** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */
@@ -722,7 +721,7 @@ export type PickedShown = { n: number; what: string; source: string; selector: s
 const ATTACHED = 'Attached files (open them with the Read tool):';
 
 /** A message's text without its block, and the elements in it. The phone apps read it back the same way: their
- *  cases are web/picker.cases.json (web/picker.test.ts, ios/TaskdeskTests/PicksTests.swift); change them together. */
+ *  cases are web/picker.cases.json (web/picker.test.ts, ios/DreamshiftTests/PicksTests.swift); change them together. */
 export function splitPicks(text: string): { body: string; picks: PickedShown[] } {
   const found = pickedHeadAt(text);
   if (!found) return { body: text, picks: [] };

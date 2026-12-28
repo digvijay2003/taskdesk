@@ -1,6 +1,6 @@
 # Installed by scripts/server/backup.sh (it sets the time from BACKUP_TIME in /etc/taskdesk/backup.env).
 [Unit]
-Description=Daily Taskdesk backup
+Description=Daily Dreamshift backup
 
 [Timer]
 OnCalendar=*-*-* 03:15

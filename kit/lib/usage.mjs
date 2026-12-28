@@ -31,7 +31,8 @@ const WINDOWS = [
 
 const config = () => readJson(CONFIG, {})
 export const threshold = (c = config()) => (Number.isFinite(c.usageThreshold) ? c.usageThreshold : DEFAULT_THRESHOLD)
-const ours = sl => typeof sl?.command === 'string' && /taskdesk['"]? statusline\b/.test(sl.command)
+// The command's old name too (cliname.mjs): a status line written before the rename is still ours.
+const ours = sl => typeof sl?.command === 'string' && /(?:taskdesk|dreamshift)['"]? statusline\b/.test(sl.command)
 const command = () => `'${NODE}' '${BIN}' statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */
@@ -86,19 +87,18 @@ export function readUsage() {
   return u && typeof u === 'object' && u.sessions && typeof u.sessions === 'object' ? u : { sessions: {} }
 }
 
-/** Atomic: own temp file per process, then rename (parallel sessions write too). */
-function writeUsage(u) {
-  fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true })
-  const tmp = `${USAGE_FILE}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify(u, null, 2)}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, USAGE_FILE)
-}
+/** Atomic (writeJson: own temp file per process, then rename; parallel sessions write too). */
+const writeUsage = u => writeJson(USAGE_FILE, u)
 
 export function recordUsage(input, now = Date.now()) {
   const limits = parseRateLimits(input)
   if (!limits || typeof input.session_id !== 'string') return null
   const u = readUsage()
   for (const [id, e] of Object.entries(u.sessions)) if (!(now - Date.parse(e.at) < KEEP)) delete u.sessions[id]
+  // The same values again are the timed re-run of a session without a new answer: they stay as old as they are, or an
+  // idle terminal's 40% would count as newer than the 99% another session just reported.
+  const had = u.sessions[input.session_id]
+  if (had && WINDOWS.every(([k]) => had[k]?.used === limits[k]?.used && had[k]?.resetsAt === limits[k]?.resetsAt)) return limits
   u.sessions[input.session_id] = {
     entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT || 'cli',
     source: 'terminal',
@@ -120,7 +120,8 @@ export function parseWindows(input) {
   const out = {}
   for (const w of Array.isArray(list) ? list : []) {
     const key = windowOf(String(w?.label ?? ''))
-    const used = pct(Number(w?.percentUsed ?? w?.used_percentage ?? w?.percent))
+    const raw = w?.percentUsed ?? w?.used_percentage ?? w?.percent
+    const used = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? pct(Number(raw)) : null
     if (!key || used === null) continue
     const t = typeof w.resetsAt === 'number' ? w.resetsAt * (w.resetsAt > 1e12 ? 0.001 : 1) : Date.parse(w?.resetsAt ?? '') / 1000
     if (!out[key] || used > out[key].used) out[key] = { used, resetsAt: Number.isFinite(t) && t > 0 ? Math.round(t) : null }

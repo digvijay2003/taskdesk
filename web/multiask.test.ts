@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { answerText, answered, emptyPage, isPagedAnswer, pageAnswer, pagesOf, pickOn, type PageState } from "./multiask.ts";
 
-// The same cases run in the phone apps: ios/TaskdeskTests/MultiAskTests.swift and Android's MultiAskTest.
+// The same cases run in the phone apps: ios/DreamshiftTests/MultiAskTests.swift and Android's MultiAskTest.
 const cases = JSON.parse(fs.readFileSync(new URL("./multiask.cases.json", import.meta.url), "utf8"));
 
 test("pagesOf: the card's own question first, reminders left out (multiask.cases.json)", () => {

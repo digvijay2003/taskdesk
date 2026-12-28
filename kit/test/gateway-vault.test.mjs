@@ -1,5 +1,5 @@
 // Gateway keys through the vaults (lib/gateway.mjs storeAt, lib/secrets.mjs vaultLink): keys only in the vaults reach
-// the gateway (including own OAuth app renewals), also when Taskdesk writes or renews the link while the gateway runs.
+// the gateway (including own OAuth app renewals), also when Dreamshift writes or renews the link while the gateway runs.
 // Temp HOME / TASKDESK_KIT_HOME, file store, fake calls (no network).
 // Run: node --test test/gateway-vault.test.mjs
 import assert from 'node:assert/strict'

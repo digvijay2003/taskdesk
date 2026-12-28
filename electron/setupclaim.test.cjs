@@ -42,7 +42,7 @@ test('user data: cloud-config writes the env file, bash pipes the installer, bot
   const cloud = c.userData(t);
   assert.match(cloud, /^#cloud-config\n/);
   assert.match(cloud, new RegExp(`      TASKDESK_CLAIM=${t}\n`));
-  assert.match(cloud, /https:\/\/taskdesk\.dev\/install\.sh \| bash/);
+  assert.match(cloud, /https:\/\/dreamshift\.dev\/install\.sh \| bash/);
   const bash = c.userData(t, 'bash');
   assert.match(bash, /^#!\/bin\/bash\n/);
   assert.match(bash, new RegExp(`TASKDESK_CLAIM=${t} bash`));
@@ -262,7 +262,7 @@ test('what to paste: cloud-config, the script for script-only fields, one line f
   assert.match(c.pasteFor(token, 'lightsail'), /^#!\/bin\/bash/);
   const line = c.pasteFor(token, 'hostinger');
   assert.equal(line.split('\n').length, 1);
-  assert.ok(line.includes(token) && line.startsWith('curl -fsSL https://taskdesk.dev/install.sh |'));
+  assert.ok(line.includes(token) && line.startsWith('curl -fsSL https://dreamshift.dev/install.sh |'));
   assert.match(c.createSteps('contabo').join(' '), /browser terminal/);
 });
 

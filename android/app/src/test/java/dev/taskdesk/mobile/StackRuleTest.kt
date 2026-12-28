@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The decision stack: every case of web/stack.cases.json (the test resources include web/), the cases web/stack.test.ts
- *  and ios/TaskdeskTests/StackTests.swift run too. */
+ *  and ios/DreamshiftTests/StackTests.swift run too. */
 class StackRuleTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val file = json.parseToJsonElement(javaClass.classLoader!!.getResource("stack.cases.json")!!.readText()).jsonObject
@@ -78,6 +78,10 @@ class StackRuleTest {
                 "filterStackCards" -> list(Stacks.filterCards(cards, str(o["filter"]) ?: "all").map { it.id })
                 "filterCountsOf" -> Stacks.filterCounts(cards).let { fc ->
                     buildJsonObject { put("all", fc.all); put("open", fc.open); put("active", fc.active); put("done", fc.done) }
+                }
+                "shownReset" -> {
+                    fun shown(e: JsonElement?) = e!!.jsonObject.let { Stacks.Shown(str(it["id"]), it["rev"]!!.jsonPrimitive.content.toInt()) }
+                    text(Stacks.shownReset(shown(o["seen"]), shown(o["shown"])).name.lowercase())
                 }
                 else -> error("unknown fn $fn")
             }

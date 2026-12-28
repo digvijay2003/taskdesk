@@ -33,6 +33,20 @@ class ComposerExtrasTest {
     }
 
     @Test
+    fun confirmingUnchangedScheduleDoesNotSupplyANewCron() {
+        for ((original, edited) in listOf(
+            "00 09 * * *" to "0 10 * * *",
+            "0 9 * * 7" to "0 10 * * 0",
+            "0 9 * * *" to "0 10 * * *",
+        )) {
+            val initial = RepeatSchedule.fromCron(original)
+            assertNull(original, initial.changedCron(original))
+            assertNull(original, initial.copy(kind = RepeatSchedule.Kind.CRON).changedCron(original))
+            assertEquals(edited, initial.copy(hour = 10).changedCron(original))
+        }
+    }
+
+    @Test
     fun cronProblemValidatesFieldsAndFrequency() {
         assertNull(RepeatSchedule.cronProblem("0 9 * * 1-5"))
         assertTrue(RepeatSchedule.cronProblem("0 9 * *") != null)
@@ -45,9 +59,11 @@ class ComposerExtrasTest {
         assertTrue(FolderRefs.atTrigger("@"))
         assertTrue(FolderRefs.atTrigger("check @"))
         assertFalse(FolderRefs.atTrigger("a@"))
+        assertTrue(FolderRefs.atTrigger("看一下＠"))
         assertEquals("@src/ui/", FolderRefs.folderLabel("src/ui/"))
         assertEquals("~/project", FolderRefs.homePath("/home/alex/project"))
         assertEquals("~/project", FolderRefs.homePath("/Users/alex/project"))
+        assertEquals("/Users/Shared/projects/site", FolderRefs.homePath("/Users/Shared/projects/site"))
         assertEquals("check @src/ui/ ", FolderRefs.insertFolder("check @", "@src/ui/", replaceTrailingAt = true))
         assertEquals("check @src/ui/ ", FolderRefs.insertFolder("check", "@src/ui/", replaceTrailingAt = false))
         assertEquals(listOf("src/ui", "docs/guide"), FolderRefs.matchFolders(listOf("docs/guide", "src/ui"), "ui"))

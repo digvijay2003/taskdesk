@@ -14,7 +14,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { ensureRetro, retroEpisodes, retroHome, isRetroJob, RETRO_CRON, nightWork, sonnetFix, NIGHTLY_MAX_GAP } = await import('./retro.ts');
+const { ensureRetro, retroEpisodes, retroHome, isRetroJob, RETRO_CRON, nightWork, nightSignals, sonnetFix, NIGHTLY_MAX_GAP } = await import('./retro.ts');
 const retroTasks = () => store.listTasks().filter((t) => t.workflow?.jobs?.some((j) => isRetroJob(j.prompt)));
 
 test('one retro task with the nightly job, made once', () => {
@@ -28,6 +28,17 @@ test('one retro task with the nightly job, made once', () => {
   assert.equal(t.quiet, true, 'its idle row stays out of the task lists');
   assert.deepEqual(ensureRetro(), []);
   assert.equal(retroTasks().length, 1);
+});
+
+test('nightly care turned off for the whole install: the job of an existing chat does not run', async () => {
+  const { tick } = await import('./runner.ts');
+  const [t] = retroTasks();
+  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs[0], nextRunAt: Date.now() - 1000 }] } });
+  process.env.TASKDESK_RETRO = 'off';
+  try { tick(); } finally { delete process.env.TASKDESK_RETRO; }
+  const [job] = store.getTask(t.id)!.workflow!.jobs;
+  assert.equal(job.skips, 1);
+  assert.equal(job.tally?.runs ?? 0, 0);
 });
 
 test('the nightly care job is no forgotten monitor; a monitor next to it still is', async () => {
@@ -127,6 +138,28 @@ test('nightly care: Settings › Maintenance pauses and resumes only the own nig
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'retro.json'), 'utf8'))._.off, undefined);
 });
 
+test('nightly care turned back on: a next run that passed goes to the job\'s own time and zone, not 03:30', async () => {
+  const { setNightly } = await import('./retro.ts');
+  const { nextCron } = await import('./cronzone.ts');
+  const id = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'retro.json'), 'utf8'))._.taskId as string;
+  const mine = () => store.getTask(id)!.workflow!.jobs.find((j) => j.id === 'mine')!;
+  const before = mine();
+  // The person moved it to 23:00 Tokyo (Scheduled › Edit schedule), turned care off, and the run passed meanwhile.
+  const edit = (patch: object) => store.updateTask(id, { workflow: { jobs: store.getTask(id)!.workflow!.jobs.map((j) => (j.id === 'mine' ? { ...j, ...patch } : j)) } });
+  edit({ cron: '0 23 * * *', tz: 'Asia/Tokyo' });
+  assert.equal(setNightly(null, false).on, false);
+  edit({ nextRunAt: Date.now() - 3_600_000 });
+  assert.equal(setNightly(null, true).on, true);
+  assert.equal(mine().nextRunAt, nextCron('0 23 * * *', Date.now(), 'Asia/Tokyo'));
+  // A next run still ahead stays as it is.
+  assert.equal(setNightly(null, false).on, false);
+  edit({ nextRunAt: Date.now() + 3_600_000 });
+  const ahead = mine().nextRunAt;
+  assert.equal(setNightly(null, true).on, true);
+  assert.equal(mine().nextRunAt, ahead);
+  edit({ cron: before.cron, tz: before.tz, nextRunAt: before.nextRunAt });
+});
+
 test('a quiet night costs no model call; anything new, a failure, an update problem or a week without a run does', () => {
   const now = Date.now();
   const quiet = { episodes: 0, messages: 0, openFailures: 0, updateProblem: false, lastRunAt: now - 864e5 };
@@ -144,4 +177,13 @@ test('nightly care runs on Sonnet; a task on Opus moves once', () => {
   assert.equal(sonnetFix(store.getTask(t.id)), true);
   assert.equal(store.getTask(t.id)!.model, 'sonnet');
   assert.equal(sonnetFix(store.getTask(t.id)), false);
+});
+
+test('a night whose only news is nightly care\'s own morning card, open or answered, is quiet', () => {
+  const id = retroTasks()[0].id;
+  const lastRun = Date.now();
+  store.addEvent(id, { kind: 'ask', question: 'Nightly care: 3 interruptions. Apply the proposed changes?', options: [{ label: 'Apply all (Recommended)' }, { label: 'Review one by one' }], links: [], commands: [] });
+  assert.equal(nightWork(nightSignals(null, lastRun, Date.now(), id)), null, 'its own open card');
+  store.addEvent(id, { kind: 'user', text: 'Apply all (Recommended)', by: 'person', mode: 'continue' });
+  assert.equal(nightWork(nightSignals(null, lastRun, Date.now(), id)), null, 'the answer to it');
 });

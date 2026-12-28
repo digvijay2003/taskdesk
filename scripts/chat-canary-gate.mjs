@@ -13,7 +13,7 @@ import { gateDecision } from './chat-canary-lib.mjs';
 const realHome = process.env.TASKDESK_REAL_HOME || os.homedir();
 const reports = process.env.CHAT_CANARY_REPORTS || path.join(realHome, '.taskdesk/chat-canary');
 const latest = path.join(reports, 'latest');
-const repo = process.env.CANARY_ISSUE_REPO || 'taskdeskdev/taskdesk';
+const repo = process.env.CANARY_ISSUE_REPO || 'dreamshiftdev/dreamshift';
 
 let result = null;
 try {

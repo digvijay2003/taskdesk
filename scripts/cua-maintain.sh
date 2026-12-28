@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cua Driver upkeep on a Mac (install.sh, and update-mac.sh on runs with nothing new of Taskdesk). Never fails the caller.
+# Cua Driver upkeep on a Mac (install.sh, and update-mac.sh on runs with nothing new of Dreamshift). Never fails the caller.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }

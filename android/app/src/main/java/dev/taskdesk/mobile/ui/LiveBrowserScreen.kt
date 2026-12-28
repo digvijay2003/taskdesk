@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +55,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +69,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,8 +131,8 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, taskId: String? = n
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val browser = remember(url) { LiveBrowser(api, url, demo, ctx.assets) }
-    val video = remember { if (demo) null else LiveVideo(ctx) }
+    val browser = remember(api, demo, url) { LiveBrowser(api, url, demo, ctx.assets) }
+    val video = remember(browser) { if (demo) null else LiveVideo(ctx) }
     val state by browser.state.collectAsState()
     val frame by browser.frame.collectAsState()
     val page by browser.page.collectAsState()
@@ -151,7 +155,7 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, taskId: String? = n
     BackHandler(onBack = onClose)
     // Once the video plays, check that the screen really shows it; if the stage is still bare there, back to frames.
     val bare = p.surfaceStrong.toArgb()
-    LaunchedEffect(videoOn) {
+    LaunchedEffect(browser, videoOn) {
         val v = video ?: return@LaunchedEffect
         if (!videoOn) return@LaunchedEffect
         delay(1_500)
@@ -357,7 +361,7 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, taskId: String? = n
                 val place = Modifier.offset { IntOffset(r.x.roundToInt(), r.y.roundToInt()) }
                     .size(with(density) { r.w.coerceAtLeast(1f).toDp() }, with(density) { r.h.coerceAtLeast(1f).toDp() })
                 // The video lies where the picture is (also zoomed); until it plays it is invisible and the picture shows.
-                video?.let { v -> AndroidView({ v.view }, place, update = { it.alpha = if (videoOn) 1f else 0.01f }) }
+                video?.let { v -> key(v) { AndroidView({ v.view }, place, update = { it.alpha = if (videoOn) 1f else 0.01f }) } }
                 val img = frame
                 if (!videoOn && img != null) {
                     // Crop from the top: the same as FillBounds for a real frame (same aspect), and cuts the demo's pictures to the area.
@@ -430,6 +434,34 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, taskId: String? = n
     }
 
     context?.let { c -> ContextMenu(c, browser, onCopy = { clipboard.setText(AnnotatedString(it)) }, onPaste = { clipboard.getText()?.text?.let(browser::type) }) }
+
+    // The page asks ("Leave site?" on unsaved changes, its own alert, confirm or prompt) and waits for the answer. Stay
+    // and Cancel are the dismiss button, also the Back gesture; Leave is red: it drops what was typed on the page.
+    state?.dialog?.let { d ->
+        var answer by remember(d.id) { mutableStateOf(d.defaultPrompt) }
+        var answered by remember(d.id) { mutableStateOf(false) }
+        val reply = { accept: Boolean -> if (!answered) { answered = true; browser.answerDialog(d, accept, answer) } }
+        if (!answered) AlertDialog(
+            onDismissRequest = { reply(false) },
+            title = { Text(d.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (d.text.isNotBlank()) Text(d.text, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                    if (d.type == "prompt") OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Your answer")) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { reply(true) }))
+                }
+            },
+            confirmButton = {
+                if (d.type == "beforeunload") TextButton(onClick = { reply(true) }) { Text(tr("Leave"), color = p.danger) }
+                else TextButton(onClick = { reply(true) }) { Text(tr("OK")) }
+            },
+            dismissButton = when (d.type) {
+                "alert" -> null
+                "beforeunload" -> ({ TextButton(onClick = { reply(false) }) { Text(tr("Stay")) } })
+                else -> ({ TextButton(onClick = { reply(false) }) { Text(tr("Cancel")) } })
+            },
+        )
+    }
 
     if (askFiles && chooser != null) {
         AlertDialog(

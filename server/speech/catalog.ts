@@ -1,4 +1,4 @@
-// The local speech-to-text models Taskdesk offers: a pinned catalog of GGUF models for transcribe.cpp, each with its
+// The local speech-to-text models Dreamshift offers: a pinned catalog of GGUF models for transcribe.cpp, each with its
 // Hugging Face revision, size, SHA-256, languages and measured error and speed (reference benchmarks). catalog.json
 // comes from @handy-computer/models 0.2.3 (engine 0.4.1, the transcribe-cpp version in package.json); change both
 // together. The recommendation rules and policy.json: MIT License, Copyright (c) 2026 T3 Tools Inc. Pure, tested in

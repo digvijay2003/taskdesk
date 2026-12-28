@@ -11,7 +11,7 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimLogin, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimMint, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
 import { guardNotify, macGuardOf, macReachable, onMacCaps, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
@@ -23,7 +23,7 @@ let run: OpRunner = runOp;
 let guardOn = (person: string | null, macId?: string | null) => !!macGuardOf(person, macId)?.on;
 export const _setGuardOn = (fn: typeof guardOn) => void (guardOn = fn);
 /** Whether the computer's approvals count. A Mac (Touch ID): with the Computer guard on (no agent can swap the helper
- *  there), or with a key bound to Taskdesk's signed helper (no other program can use the key; docs/logins.md "Bound to
+ *  there), or with a key bound to Dreamshift's signed helper (no other program can use the key; docs/logins.md "Bound to
  *  the signed helper"). A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs): always, since
  *  the app there enforces the same line itself: while it holds the key it runs no command of the server unasked, also
  *  when the server marks a job "without asking" (computeragent.cjs allowedHere; docs/logins.md "Windows and Linux"). */
@@ -105,13 +105,14 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
   if (m.t === 'logins-claim') {
     let ok = true;
     let error: string | undefined;
+    let mint: Record<string, unknown> | null = null;
     try {
-      claimLogin(p, g.id, m.rev, 'mac', who);
+      mint = (await claimMint(p, g.id, m.rev, 'mac', who, from.publicKey)).mint;
     } catch (e) {
       ok = false;
       error = (e as Error).message;
     }
-    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(error ? { error } : {}) }, MINT_CAP, macId ?? null);
+    guardNotify(macPerson(p), { t: 'logins-claimed', id: g.id, ok, ...(mint ? { mint } : {}), ...(error ? { error } : {}) }, MINT_CAP, macId ?? null);
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);

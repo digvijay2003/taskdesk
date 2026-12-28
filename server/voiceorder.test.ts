@@ -1,4 +1,4 @@
-// A new task started by a voice message while Taskdesk still chooses its folder: what is sent meanwhile shows below
+// A new task started by a voice message while Dreamshift still chooses its folder: what is sent meanwhile shows below
 // the voice message and reaches the agent after it (the chat's order is the order things were sent, like WhatsApp).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,9 +51,9 @@ test('folder "auto" + voice message: a text sent while it is transcribed shows b
   // The voice message shows at once, before anything sent after it.
   await until('first user event', () => users().length === 1, 3000);
   assert.ok(users()[0].kind === 'user' && users()[0].voice);
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Für Taskdesk', mode: 'continue' })).status, 200);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Für Dreamshift', mode: 'continue' })).status, 200);
   await until('second user event', () => users().length === 2, 3000);
-  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Dreamshift');
   // Nothing reached an agent yet: the text waits for the voice message.
   assert.equal(store.getEvents(id).some((e) => e.kind === 'activity' && e.act === 'provider'), false);
   release();
@@ -62,6 +62,6 @@ test('folder "auto" + voice message: a text sent while it is transcribed shows b
     return e.kind === 'user' && e.voice?.state === 'done';
   });
   assert.equal(users()[0].kind === 'user' && users()[0].text, 'Kleine neue Aufgabe: Shortcuts wie bei Superhuman.');
-  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Dreamshift');
   assert.equal(store.getTask(id)?.prompt, 'Kleine neue Aufgabe: Shortcuts wie bei Superhuman.');
 });

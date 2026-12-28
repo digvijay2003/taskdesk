@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { githubDeviceOf } from './ghdevice.ts';
 
 test('githubDeviceOf: the code from the kit\'s output, the fixed GitHub page, done and ok from the exit code', () => {
-  const out = '\x1b[2m$ taskdesk github login\x1b[0m\r\nYour one-time code: \x1b[1mWDJB-MJHT\x1b[0m\r\nType it at https://github.com/login/device (on any device), then authorize "Taskdesk Agents".\r\n';
+  const out = '\x1b[2m$ taskdesk github login\x1b[0m\r\nYour one-time code: \x1b[1mWDJB-MJHT\x1b[0m\r\nType it at https://github.com/login/device (on any device), then authorize "Dreamshift Agents".\r\n';
   assert.deepEqual(githubDeviceOf(out, null), { code: 'WDJB-MJHT', url: 'https://github.com/login/device', done: false, ok: false });
   assert.deepEqual(githubDeviceOf(out, 0), { code: 'WDJB-MJHT', url: 'https://github.com/login/device', done: true, ok: true });
   assert.equal(githubDeviceOf(out, 1).ok, false);

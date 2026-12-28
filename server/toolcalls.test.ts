@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { transcript } = await import('./runner.ts');
 const { argsLine, noteToolCall, toolCallsOf, forgetToolCalls, clearToolCallsCache } = await import('./toolcalls.ts');
 
@@ -24,6 +24,8 @@ test('argsLine: one short line', () => {
   assert.equal(long.length, 160);
   assert.ok(long.endsWith('…'));
   assert.equal(argsLine(undefined), '{}');
+  // An emoji across the cut goes whole: half of it is a broken character.
+  assert.equal(argsLine({ t: `${'x'.repeat(152)}😀😀` }), `{"t":"${'x'.repeat(152)}…`);
 });
 
 test('ask_user and report_done are not kept (their own events show them); the list is capped', () => {
@@ -42,7 +44,7 @@ test('ask_user and report_done are not kept (their own events show them); the li
 test('a set_title call shows in the orchestrator transcript, in its place by time', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   store.addEvent(t.id, { kind: 'user', text: 'Set the title, then report done.', by: 'person', mode: 'continue' } as never);
-  const setTitle = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
+  const setTitle = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
   const r = await setTitle.handler({ title: 'Engine test' });
   assert.ok(!r.isError);
   await new Promise((ok) => setTimeout(ok, 5));
@@ -85,4 +87,48 @@ test('argsLine scrubs OAuth-style keys and secrets at any nesting depth', () => 
   const deep = argsLine({ a: { b: { c: { d: { e: { password: 'hunter2' } } } } }, t: 'x' });
   assert.ok(!deep.includes('hunter2'));
   assert.ok(deep.includes('"t":"x"'));
+});
+
+test('argsLine hides one-time-code secrets in login fields', () => {
+  for (const otp of ['otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP', 'JBSWY3DPEHPK3PXP']) {
+    const line = argsLine({ op: 'edit', fields: { title: 'GitHub', otp } });
+    assert.ok(!line.includes('JBSWY3DPEHPK3PXP'), line);
+    assert.match(line, /"otp":"\[hidden\]"/);
+  }
+});
+
+test('argsLine hides camelCase secret keys and the value of a stored key', () => {
+  const camel = argsLine({ maxTokens: 5, title: 'Keep', clientSecret: 'cs1', accessToken: 'at1', apiKey: 'ak1' });
+  const more = argsLine({ privateKey: 'pk1', refreshToken: 'rt1', secretAccessKey: 'sk1' });
+  for (const v of ['cs1', 'at1', 'ak1']) assert.ok(!camel.includes(v), camel);
+  for (const v of ['pk1', 'rt1', 'sk1']) assert.ok(!more.includes(v), more);
+  assert.ok(camel.includes('"maxTokens":5'), camel);
+  assert.ok(camel.includes('"title":"Keep"'), camel);
+  // POST /api/secrets/set takes { name, value }: the value is the key itself.
+  for (const path of ['/api/secrets/set', '/api/secrets/set?x=1']) {
+    const set = argsLine({ method: 'POST', path, body: { name: 'OPENAI', value: 'plain-key-123' } });
+    assert.ok(!set.includes('plain-key-123'), set);
+    assert.ok(set.includes('"name":"OPENAI"'), set);
+  }
+  // Only there: a value elsewhere stays.
+  assert.ok(argsLine({ method: 'POST', path: '/api/settings', body: { name: 'x', value: 'shown' } }).includes('shown'));
+  assert.ok(argsLine({ method: 'POST', path: '/api/secrets/settings', body: { value: 'shown' } }).includes('shown'));
+});
+
+test('tool calls written before the stricter rules are scrubbed when read back (and so in the handover)', () => {
+  const t = store.createTask({ prompt: 'old file', cwd: dir, model: 'opus' });
+  const file = path.join(dir, 'data', 'toolcalls', `${t.id}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = [
+    { at: 1, name: 'api', args: '{"method":"POST","path":"/api/secrets/set","body":{"name":"K","value":"plain-key-123"}}', failed: false },
+    { at: 2, name: 'x', args: '{"clientSecret":"cs-old","title":"Keep"}', failed: false },
+    { at: 3, name: 'api', args: '{"method":"POST","path":"/api/secrets/set","body":{"name":"K","value":"cut-shor', failed: false },
+  ];
+  fs.writeFileSync(file, `${old.map((o) => JSON.stringify(o)).join('\n')}\n`);
+  clearToolCallsCache();
+  const back = toolCallsOf(t.id).map((c) => c.args).join('\n');
+  for (const v of ['plain-key-123', 'cs-old', 'cut-shor']) assert.ok(!back.includes(v), back);
+  assert.ok(back.includes('"title":"Keep"'), back);
+  assert.ok(!transcript(t.id).includes('plain-key-123'));
+  store.deleteTask(t.id);
 });

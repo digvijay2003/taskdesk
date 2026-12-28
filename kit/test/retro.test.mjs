@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { extract as extractEpisodes } from '../retro/extract.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'retro')
 const T0 = Date.parse('2026-11-20T10:00:00Z')
@@ -22,12 +23,12 @@ function data() {
   const ev = (id, list) => fs.writeFileSync(path.join(d, 'events', id + '.jsonl'), list.map((e) => JSON.stringify(e)).join('\n') + '\n')
   ev('a', [
     { id: '1', at: at(0), kind: 'user', by: 'person', person: 'bob', text: 'Fix the login' },
-    { id: '2', at: at(10), kind: 'ask', question: 'Merge PR #1?', options: [{ label: 'Merge (Recommended)' }] },
+    { id: '2', at: at(10), kind: 'ask', question: `${'q'.repeat(599)}📅tail`, options: [{ label: 'Merge (Recommended)' }] },
     { id: '3', at: at(11), kind: 'orchestrator', action: 'escalate', reason: 'merge needs OK' },
     { id: '4', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Merge PR #1.' },
     { id: '5', at: at(50), kind: 'done', summary: 'Merged.' },
     { id: '6', at: at(60), kind: 'user', by: 'person', person: 'bob', text: 'Still broken on iPhone' },
-    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Taskdesk service restarted while you were working.' },
+    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Dreamshift service restarted while you were working.' },
     { id: '8', at: at(62), kind: 'user', by: 'person', person: 'bob', text: 'status?' },
     { id: '9', at: at(70), kind: 'ask', question: 'Approve this text?' },
   ])
@@ -49,12 +50,34 @@ test('extract: one episode per interruption, only the person\'s tasks', () => {
   const { eps, m } = extract(data())
   assert.deepEqual(eps.map((e) => e.type), ['ask', 'after-done', 'interjection', 'ask-open'])
   assert.equal(eps[0].reply, 'Merge PR #1.')
+  // Every excerpt is cut at 600 without half an emoji, not only the reply.
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(eps[0].question), 'no half of a surrogate pair')
   assert.equal(eps[0].waitMin, 30)
   assert.equal(eps[0].orchestrator, 'merge needs OK')
   assert.deepEqual(eps[0].options, ['Merge (Recommended)'])
   assert.equal(eps[1].done, 'Merged.')
   assert.ok(!JSON.stringify(eps).includes('alice'))
   assert.equal(m.asks, 2); assert.equal(m.dones, 1); assert.equal(m.restarts, 1); assert.equal(m.corrections, 1)
+})
+
+test('extract: long replies keep requests before and after pasted context', () => {
+  const paste = 'x'.repeat(700)
+  const events = [
+    { kind: 'user', text: 'Fix the build' },
+    { kind: 'ask', question: 'Which error?' },
+    { kind: 'user', text: paste + '\nFix the last error' },
+    { kind: 'done', summary: 'Fixed' },
+    { kind: 'user', text: 'Try again\n' + paste },
+    { kind: 'user', text: 'a'.repeat(99) + '😀' + paste + '😀' + 'b'.repeat(496) },
+    { kind: 'user', text: '  ' + 'c'.repeat(598) + '\n\t d ' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  const { episodes } = extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => events, since: T0, until: at(10) })
+  assert.deepEqual(episodes.map((e) => e.type), ['ask', 'after-done', 'interjection', 'interjection'])
+  assert.equal(episodes[0].reply.length, 600)
+  assert.ok(episodes[0].reply.endsWith(' Fix the last error'))
+  assert.ok(episodes[1].reply.startsWith('Try again '))
+  assert.equal(episodes[2].reply, 'a'.repeat(99) + ' … ' + 'b'.repeat(496))
+  assert.equal(episodes[3].reply, 'c'.repeat(598) + ' d')
 })
 
 test('extract: a copied events folder adds events once (dedupe by id)', () => {
@@ -103,4 +126,15 @@ test('ledger: counts patterns over days, a fixed pattern that comes back is regr
   assert.equal(led.patterns['merge-ok'].count, 4)
   assert.equal(led.patterns['merge-ok'].status, 'regressed')
   assert.ok(led.days['2026-11-21'])
+})
+
+test('ledger: an example cut at 160 never ends in half an emoji', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-led-'))
+  fs.writeFileSync(path.join(d, 'e.jsonl'), JSON.stringify({ type: 'ask', task: 'a', at: 0, question: `${'q'.repeat(159)}📅tail`, reply: 'r' }) + '\n')
+  fs.writeFileSync(path.join(d, 'l.jsonl'), JSON.stringify({ i: 0, category: 'approval-predictable', avoidable: 'yes', pattern: 'p1', remedy_layer: 'memory', remedy: 'x' }) + '\n')
+  const L = path.join(d, 'ledger.json')
+  const r = spawnSync('node', [path.join(DIR, 'ledger.mjs'), '--ledger', L, '--episodes', path.join(d, 'e.jsonl'), '--labels', path.join(d, 'l.jsonl'), '--day', '2026-11-20'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const led = JSON.parse(fs.readFileSync(L, 'utf8'))
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(led.patterns.p1.examples[0].q), 'no half of a surrogate pair')
 })

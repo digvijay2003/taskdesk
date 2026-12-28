@@ -26,7 +26,9 @@ export function isAutoReviewError(err) {
 }
 
 export function isChangesInReviewError(err) {
-  return (err?.status === 400 || err?.status === 409) && /You already have changes in review|FAILED_PRECONDITION.*review|ERROR_IF_IN_REVIEW/i.test(err.message)
+  // The answer's body only: the request URL carries changesInReviewBehavior=ERROR_IF_IN_REVIEW, so matching the whole
+  // message would read every refused commit as an active review and hide the real error.
+  return (err?.status === 400 || err?.status === 409) && /You already have changes in review|FAILED_PRECONDITION.*review|ERROR_IF_IN_REVIEW/i.test(String(err.body ?? ''))
 }
 
 export function readReleaseNotes(dir) {
@@ -44,7 +46,7 @@ export function readReleaseNotes(dir) {
 export async function uploadToPlay(opts, deps = {}) {
   const {
     token,
-    pkg = 'dev.taskdesk.mobile',
+    pkg = 'dev.dreamshift.mobile',
     track = 'internal',
     status = 'completed',
     releaseName,
@@ -158,7 +160,7 @@ export async function uploadToPlay(opts, deps = {}) {
 async function main() {
   const result = await uploadToPlay({
     token: process.env.PLAY_TOKEN,
-    pkg: process.env.PLAY_PACKAGE || 'dev.taskdesk.mobile',
+    pkg: process.env.PLAY_PACKAGE || 'dev.dreamshift.mobile',
     track: process.env.PLAY_TRACK || 'internal',
     status: process.env.PLAY_STATUS || 'completed',
     releaseName: process.env.RELEASE_NAME,

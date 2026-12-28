@@ -1,9 +1,12 @@
-// Folder "auto": Taskdesk picks the folder of a new task from the prompt, or makes a new project folder.
+// Folder "auto": Dreamshift picks the folder of a new task from the prompt, or makes a new project folder.
 // The pure parts (the facts for the model, reading its answer, the name of a new folder) are tested in folderpick.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spellLetters } from '../kit/lib/letters.mjs';
+import { asciiFold } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
+import { clip } from '../web/imagerefs.ts';
+import { plainLines } from '../web/headline.ts';
+import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';
 
 export const AUTO_FOLDER = 'auto';
@@ -42,7 +45,8 @@ export function aboutFolder(dir: string): string | undefined {
   const read = (f: string) => readTextSafe(path.join(real, f), { roots: [real], uid, maxBytes: ABOUT_MAX });
   try {
     const d = JSON.parse(read('package.json') ?? '').description;
-    if (typeof d === 'string' && d.trim()) return d.trim().slice(0, 160);
+    // clip, not slice: the project's one-line description never ends in half an emoji.
+    if (typeof d === 'string' && d.trim()) return clip(d.trim(), 160);
   } catch {
     // no package.json
   }
@@ -51,9 +55,12 @@ export function aboutFolder(dir: string): string | undefined {
     if (text === null) continue;
     const line = text
       .split('\n')
-      .map((l) => l.replace(/[#>*`_[\]]/g, '').trim())
-      .find((l) => l.length > 20 && !/^(!|<|http|\$)/.test(l) && !NOISE.test(l));
-    if (line) return line.slice(0, 160);
+      .map((l) => l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, ''))
+      .filter((l) => !/^(!|<|http|\$)/.test(l))
+      // The line as it reads (web/headline.ts): "*.tmp" and "my_tool" keep their signs, emphasis and code marks go.
+      .map((l) => plainLines(l)[0] ?? '')
+      .find((l) => l.length > 20 && !NOISE.test(l));
+    if (line) return clip(line, 160);
   }
   return undefined;
 }
@@ -63,9 +70,7 @@ const ABOUT_MAX = 1_000_000;
 
 /** A short folder name from what the model said: lowercase letters, digits and dashes. */
 export function slug(name: string): string {
-  return spellLetters(name)
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+  return asciiFold(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -165,13 +170,9 @@ export function facts(candidates: Candidate[], root: string, fallback: string = 
 
 /** Reads the model's answer. Unknown paths and empty answers give null (the caller falls back). */
 export function readChoice(out: string, candidates: Candidate[], root: string, exists: (p: string) => boolean = fs.existsSync, fallback: string = root): FolderChoice | null {
-  let j: { folder?: unknown; new?: unknown; reason?: unknown };
-  try {
-    j = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? '');
-  } catch {
-    return null;
-  }
-  const reason = String(j.reason ?? '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
+  const j = firstJsonObject(out, (o) => 'folder' in o || 'new' in o) as { folder?: unknown; new?: unknown; reason?: unknown } | null;
+  if (!j) return null;
+  const reason = clip((typeof j.reason === 'string' ? j.reason : '').trim().replace(/\.$/, ''), 120) || 'best fit';
   if (typeof j.folder === 'string') {
     const want = j.folder.trim().replace(/\/+$/, '');
     if (want === root.replace(/\/+$/, '')) return { cwd: root, reason };

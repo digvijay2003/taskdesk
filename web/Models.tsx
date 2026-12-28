@@ -20,7 +20,7 @@ export type Pick = ModelPick;
 export { AUTO_PICK, isAutoPick };
 
 
-/** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. */
+/** "Opus 5.6", "qwen3-coder · OpenRouter": what a task runs on, short. */
 export function modelName(models: Model[], providers: ProviderStatus[], p: Pick) {
   return formatModelName(models, providers, p);
 }
@@ -169,7 +169,7 @@ export function useModels() {
     label: (p: Pick) => formatModelName(cache.models, cache.providers, p, saved),
     taskLabel: (t: { provider?: string; model: string; route?: { pick: string } | null }) => {
       const name = formatModelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model }, saved);
-      // Automatic: the model it runs on now, always ("Sonnet 5.5 · Auto"); "Automatic · picking…" for the 2 s before.
+      // Automatic: the model it runs on now, always ("Sonnet 5.6 · Auto"); "Automatic · picking…" for the 2 s before.
       if (!t.route) return name;
       return t.route.pick === 'pending' ? translate(getLang(), 'Automatic · picking…') : `${name} · Auto`;
     },

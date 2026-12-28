@@ -12,11 +12,21 @@ import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { TourMore } from './TourChoice.tsx';
 
+type LoopbackOAuthApi = {
+  loopbackOAuthStart?: (provider: string, port?: number, cbPath?: string) => Promise<{ redirect: string } | null>;
+  loopbackOAuthExpect?: (authorizeUrl: string) => Promise<boolean>;
+  loopbackOAuthReply?: (reqId: string, result: { ok: boolean; error?: string }) => Promise<boolean>;
+  loopbackOAuthCancel?: () => Promise<void>;
+  onLoopbackOAuthCallback?: (cb: (ev: { reqId: string; provider: string; url: string }) => void) => () => void;
+};
+const desktopLoopback = (): LoopbackOAuthApi | undefined => (window as unknown as { dreamshiftApp?: LoopbackOAuthApi }).dreamshiftApp;
+
 /** `computer`: the person's paired computer while it is online (a server only, server/signinoncomputer.ts): Codex and
  *  Antigravity can open their page there; `onComputer`: open it there by itself once the link is known (the click that
  *  started the sign-in), instead of in this browser. */
-export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, computer = null, onComputer = false, cancel, onConnected, onRetry, onHideTerminal }: {
+export function TourSignIn({ provider, providerId, spec, tab, terminal, openAutomatically = true, computer = null, onComputer = false, cancel, onConnected, onRetry, onHideTerminal }: {
   provider: BrowserProvider;
+  providerId?: string;
   computer?: SignInComputer | null;
   onComputer?: boolean;
   spec: TermSpec;
@@ -34,8 +44,15 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   const [disconnected, setDisconnected] = useState(false);
   const [code, setCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [codeError, setCodeError] = useState('');
   const [showPasteCode, setShowPasteCode] = useState(false);
-  // The printed link is Claude's manual sign-in (its page ends with a code to paste): once Taskdesk or the person
+  const [electronLoopback, setElectronLoopback] = useState(false);
+  const electronLoopbackRef = useRef(false);
+  const specIdRef = useRef(spec.id);
+  specIdRef.current = spec.id;
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  // The printed link is Claude's manual sign-in (its page ends with a code to paste): once Dreamshift or the person
   // opened it, the code field is needed right away. Only the CLI's own browser tab finishes by itself.
   const [manual, setManual] = useState(false);
   const preferTerminal = useRef(terminal);
@@ -71,8 +88,14 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
     setDisconnected(false);
     setCode('');
     setSubmitted(false);
+    setCodeError('');
     codeSent.current = false;
     setShowPasteCode(false);
+    setElectronLoopback(false);
+    if (electronLoopbackRef.current) {
+      electronLoopbackRef.current = false;
+      void desktopLoopback()?.loopbackOAuthCancel?.().catch(() => {});
+    }
     setManual(false);
     setRemote(null);
     remoteAsked.current = false;
@@ -153,14 +176,109 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
     return () => clearTimeout(t);
   }, [provider, spec.id, link?.pasteCode, manual]);
 
+  // Antigravity loopback sign-in on a remote desktop app: bind `agy`'s exact loopback port locally in Electron,
+  // catch Google's redirect, and forward it to the server's `POST /api/providers/:id/login/:termId/code`.
+  const lbPort = provider === 'antigravity' ? link?.loopbackPort : undefined;
+  const lbPath = provider === 'antigravity' ? link?.loopbackPath : undefined;
+  const lbUrl = provider === 'antigravity' ? link?.url : undefined;
+  useEffect(() => {
+    if (provider !== 'antigravity' || !providerId || !spec.id || !lbPort || !lbUrl) return;
+    const app = desktopLoopback();
+    if (!app?.loopbackOAuthStart || !app.onLoopbackOAuthCallback) return;
+    let cancelled = false;
+    let ownsListener = false;
+    const releaseListener = () => {
+      if (!ownsListener && !electronLoopbackRef.current) return;
+      ownsListener = false;
+      electronLoopbackRef.current = false;
+      void app.loopbackOAuthCancel?.().catch(() => {});
+    };
+    const unsub = app.onLoopbackOAuthCallback((ev) => {
+      if (ev.provider !== 'antigravity' || cancelled) return;
+      void (async () => {
+        try {
+          await api.providerLoginCode(providerId, spec.id, ev.url);
+          await app.loopbackOAuthReply?.(ev.reqId, { ok: true }).catch(() => {});
+          if (cancelled) return;
+          ownsListener = false;
+          electronLoopbackRef.current = false;
+          setElectronLoopback(false);
+          setCodeError('');
+          setSubmitted(true);
+        } catch (e) {
+          const msg = (e as Error).message;
+          await app.loopbackOAuthReply?.(ev.reqId, { ok: false, error: msg }).catch(() => {});
+          if (cancelled) return;
+          ownsListener = false;
+          electronLoopbackRef.current = false;
+          setElectronLoopback(false);
+          setCodeError(msg);
+        }
+      })();
+    });
+    void (async () => {
+      try {
+        const st = await api.providerLoginStatus(providerId, spec.id);
+        if (cancelled || st.localLoopback || st.done) return;
+        const local = await app.loopbackOAuthStart!('antigravity', lbPort, lbPath).catch(() => null);
+        if (!local) return;
+        ownsListener = true;
+        if (cancelled) {
+          releaseListener();
+          return;
+        }
+        const expected = await app.loopbackOAuthExpect?.(lbUrl).catch(() => false);
+        if (cancelled) {
+          releaseListener();
+          return;
+        }
+        if (expected === true) {
+          electronLoopbackRef.current = true;
+          setElectronLoopback(true);
+        } else {
+          releaseListener();
+        }
+      } catch {
+        // paste fallback stays visible
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsub();
+      releaseListener();
+      setElectronLoopback(false);
+    };
+  }, [provider, providerId, spec.id, lbPort, lbPath, lbUrl]);
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (provider === 'antigravity' && codeSent.current) return;
     const value = code.trim();
-    if (!value || /[\u0000-\u0020\u007f]/.test(value) || socket.current?.readyState !== WebSocket.OPEN) return;
+    if (!value || /[\u0000-\u0020\u007f]/.test(value)) return;
+    if (provider === 'antigravity' && providerId && spec.id && (/^https?:\/\//i.test(value) || link?.loopbackPort)) {
+      const termId = spec.id;
+      codeSent.current = true;
+      setCodeError('');
+      setSubmitted(true);
+      void api
+        .providerLoginCode(providerId, termId, value)
+        .then(() => {
+          if (!mountedRef.current || specIdRef.current !== termId) return;
+          setCode('');
+        })
+        .catch((e) => {
+          if (!mountedRef.current || specIdRef.current !== termId) return;
+          codeSent.current = false;
+          setSubmitted(false);
+          setCodeError((e as Error).message);
+        });
+      return;
+    }
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
     socket.current.send(JSON.stringify({ type: 'input', data: value + '\r' }));
     codeSent.current = true;
     setCode('');
+    setCodeError('');
     setSubmitted(true);
   };
 
@@ -169,7 +287,15 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
 
   const codeForm = (
     <form className="tm-row" onSubmit={submit}>
-      <Input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      <Input
+        aria-label={link?.loopbackPort ? tr('Callback link') : tr('Authorization code')}
+        placeholder={link?.loopbackPort ? tr('Callback link') : tr('Code from the sign-in page')}
+        autoComplete="off"
+        spellCheck={false}
+        type={link?.loopbackPort ? 'text' : 'password'}
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+      />
       <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
     </form>
   );
@@ -223,16 +349,17 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
             <p className="tm-note">
               {link.verify
                 ? tr('Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again.')
-                : provider === 'antigravity' && showPasteCode
+                : provider === 'antigravity' && showPasteCode && !electronLoopback
                   ? tr('Sign in with Google, then paste the code here.')
                   : provider === 'github' && link.code
-                    ? tr('Finish signing in on GitHub. Taskdesk continues automatically.')
+                    ? tr('Finish signing in on GitHub. Dreamshift continues automatically.')
                     : link.code
                       ? tr('Enter this one-time code on the sign-in page.')
-                      : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}
+                      : tr('Finish signing in in your browser. Dreamshift checks the connection automatically.')}
             </p>
           )}
-          {showPasteCode && (provider === 'antigravity' ? codeForm : (
+          {codeError && <p className="tm-note err" role="alert">{codeError}</p>}
+          {showPasteCode && !electronLoopback && (provider === 'antigravity' ? codeForm : (
             <TourMore summary={tr('Use a sign-in code instead')}>
               {codeForm}
             </TourMore>

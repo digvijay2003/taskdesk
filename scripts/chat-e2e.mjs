@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Phase 2 of the chat test matrix (docs/chat-canary.md): runs every scenario of scripts/chat-canary.scenarios.json
-// against deterministic fake engines through a REAL Taskdesk test instance AND the REAL built Web UI in headless
+// against deterministic fake engines through a REAL Dreamshift test instance AND the REAL built Web UI in headless
 // Chrome (scripts/headless.mjs). Clicks real card options, attaches real files via <input type="file">, types notes,
 // asks "?" card questions, clicks Done next steps, verifies card media images actually load in the DOM, checks every
 // emitted ChatItem against shared/contracts/validate.ts, asserts zero uncaught page errors, and saves a screenshot of
@@ -22,6 +22,7 @@ import {
   fill,
   fixtureFiles,
   lastDone,
+  openAsk,
   parseNdjson,
   report,
   stepKind,
@@ -247,9 +248,9 @@ async function uiPickMulti(page, labels, shotFile) {
     }, label);
     if (!ok) throw new Error(`checkbox for "${label}" not found`);
   }
-  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .picks-bar button')), 'multi-select Send bar');
+  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .picks-bar button:not([disabled])')), 'multi-select Send bar');
   if (shotFile) await page.screenshot(shotFile);
-  await page.eval(() => document.querySelector('.dock-card.ask .picks-bar button').click());
+  await page.eval(() => document.querySelector('.dock-card.ask .picks-bar button:not([disabled])').click());
 }
 
 async function uiExplain(page, index, text) {
@@ -262,10 +263,11 @@ async function uiExplain(page, index, text) {
     return true;
   }, index);
   if (!ok) throw new Error(`explain button #${index} not found`);
-  await waitUntil(() => page.eval(() => !!document.querySelector('.card-ask-field')), 'inline card question field');
-  await setTextarea(page, '.card-ask-field', text);
+  // The question is typed in the chat's reply box (cardtarget.ts): the chip shows above it, ↵ sends it to the card.
+  await waitUntil(() => page.eval(() => !!document.querySelector('.msg-quote.card-target')), 'reply box pointed at the option');
+  await setTextarea(page, '.composer textarea', text);
   await sleep(100);
-  await page.eval(() => document.querySelector('.card-ask-bar button').click());
+  await page.eval(() => document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
 }
 
 async function uiClickNext(page, index) {
@@ -278,6 +280,112 @@ async function uiClickNext(page, index) {
     return true;
   }, index);
   if (!ok) throw new Error(`done next step #${index} not found`);
+}
+
+async function setInputValue(page, selector, value) {
+  const ok = await page.eval(
+    (sel, val) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      el.focus();
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, val);
+      else el.value = val;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    selector,
+    value,
+  );
+  if (!ok) throw new Error(`could not fill input ${selector}`);
+}
+
+async function uiFillFields(page, values, shotFile) {
+  // A form's fields can be typed into directly (the first one is focused when the card comes in, the mic sits on its
+  // right) and the chat's reply box writes to the same value: the first field is typed in the field itself, the others
+  // in the reply box, which points at one field at a time. Enter stores the value and moves on; after the last field a
+  // card without options sends by itself.
+  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .card-fields')), 'card form fields');
+  await waitUntil(() => page.eval(() => document.querySelectorAll('.dock-card.ask .card-field-row .card-field-input').length > 0 && document.querySelectorAll('.dock-card.ask .card-field-row .voice-mic').length > 0), 'form fields with input and mic');
+  for (let i = 0; i < values.length; i++) {
+    if (i === 0) {
+      // The first empty field takes the focus only when nobody types elsewhere (an earlier scenario may have left the
+      // reply box focused), so the test clicks into the field like a person would.
+      await page.eval(() => document.querySelector('.dock-card.ask .card-field-row > .dock-opt')?.click());
+      await waitUntil(() => page.eval(() => document.activeElement?.classList.contains('card-field-input')), 'first field focused');
+      await setInputValue(page, '.dock-card.ask .card-field-row .card-field-input', values[i]);
+      if (shotFile && values.length === 1) await page.screenshot(shotFile);
+      await page.eval(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+      continue;
+    }
+    await page.eval((idx) => document.querySelectorAll('.dock-card.ask .card-field-row > .dock-opt')[idx]?.click(), i);
+    await waitUntil(() => page.eval((idx) => !!document.querySelector('.dock-card.ask .card-field-row.on') && [...document.querySelectorAll('.dock-card.ask .card-field-row')].indexOf(document.querySelector('.dock-card.ask .card-field-row.on')) === idx, i), `reply box on field ${i + 1}`);
+    await setInputValue(page, '.composer textarea', values[i]);
+    if (shotFile && i === values.length - 1) await page.screenshot(shotFile);
+    await page.eval(() => document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  }
+}
+
+async function uiRunCommand(page, index, taskId, askId, shotFile) {
+  await waitUntil(() => page.eval((idx) => document.querySelectorAll('.dock-card.ask .dock-opt-wrap.cmd').length > idx, index), 'card command row');
+  if (shotFile) await page.screenshot(shotFile);
+  const ok = await page.eval((idx) => {
+    // A command is a row like an option: the row runs it (the copy button sits beside it).
+    const runBtn = document.querySelectorAll('.dock-card.ask .dock-opt-wrap.cmd > .dock-opt')[idx];
+    if (!runBtn || runBtn.disabled) return false;
+    runBtn.click();
+    return true;
+  }, index);
+  if (!ok) throw new Error(`card command Run button #${index} not found`);
+  await waitUntil(async () => {
+    const evs = await events(taskId);
+    return evs.some((ev) => ev.kind === 'command' && ev.askId === askId && ev.index === index);
+  }, `command #${index} completion`, 30_000);
+}
+
+async function uiStackPick(page, picks, flush, taskId, shotFile) {
+  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.stack-card .dock-opt')), 'decision stack card options');
+  if (shotFile) await page.screenshot(shotFile);
+  for (const item of picks) {
+    await waitUntil(
+      () =>
+        page.eval((cid) => {
+          const idEl = document.querySelector('.dock-card.stack-card [data-card]');
+          if (!idEl) return false;
+          return (idEl.getAttribute('data-card') ?? '').toLowerCase() === cid.toLowerCase();
+        }, item.card),
+      `stack card ${item.card}`,
+    );
+    const clicked = await page.eval((want) => {
+      const btns = [...document.querySelectorAll('.dock-card.stack-card .dock-opt')];
+      const target = btns.find((b) => (b.querySelector('.opt-label')?.textContent ?? '').trim().toLowerCase().startsWith(want.toLowerCase()));
+      if (!target || target.disabled) return null;
+      target.click();
+      return target.querySelector('.opt-label')?.textContent?.trim() ?? want;
+    }, item.option);
+    if (!clicked) throw new Error(`option "${item.option}" not found on stack card ${item.card}`);
+    await sleep(150);
+  }
+  if (flush) {
+    await waitUntil(async () => {
+      const clicked = await page.eval(() => {
+        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-count button')];
+        const sendNow = btns.find((b) => /send now/i.test(b.textContent ?? ''));
+        if (!sendNow || sendNow.disabled) return false;
+        sendNow.click();
+        return true;
+      });
+      if (clicked) return true;
+      const evs = await events(taskId);
+      return evs.some((ev) => ev.kind === 'user' && String(ev.text ?? '').includes('[Decision stack'));
+    }, 'decision stack Send now / flush', 10_000);
+    await waitUntil(async () => {
+      const evs = await events(taskId);
+      return evs.some((ev) => ev.kind === 'user' && String(ev.text ?? '').includes('[Decision stack'));
+    }, 'flushed decision stack message on server', 10_000);
+  }
 }
 
 async function main() {
@@ -337,7 +445,10 @@ async function main() {
             if (p.length) throw new Error(p.join('; '));
             if (step.expect.ask) {
               await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask')), `rendered ask card (${s.id})`);
-              if (s.id !== 'ask-multi') await page.screenshot(path.join(shotsDir, `${s.id}.png`));
+              if (!['ask-multi', 'ask-fields', 'ask-commands'].includes(s.id)) await page.screenshot(path.join(shotsDir, `${s.id}.png`));
+            }
+            if (step.expect.stack) {
+              await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.stack-card')), `rendered decision stack (${s.id})`);
             }
             if (step.expect.answered) {
               await waitUntil(
@@ -406,6 +517,14 @@ async function main() {
             await uiPickMulti(page, step.picks, path.join(shotsDir, `${s.id}.png`));
           } else if (kind === 'answer') {
             await uiSendMessage(page, step.answer);
+          } else if (kind === 'fill') {
+            await uiFillFields(page, step.fill, path.join(shotsDir, `${s.id}.png`));
+          } else if (kind === 'run') {
+            const ask = openAsk(await events(taskId));
+            if (!ask) throw new Error('no open ask card for command');
+            await uiRunCommand(page, step.run, taskId, ask.id, path.join(shotsDir, `${s.id}.png`));
+          } else if (kind === 'stackPick') {
+            await uiStackPick(page, step.stackPick, !!step.flush, taskId, path.join(shotsDir, `${s.id}.png`));
           } else if (kind === 'explain') {
             await uiExplain(page, step.explain, step.text);
           } else if (kind === 'next') {
@@ -443,9 +562,43 @@ async function main() {
     fs.rmSync(data, { recursive: true, force: true });
   }
 
+  // Another chat's live update draws only its own row and nothing of the open chat (scripts/render-count.mjs, its own
+  // test instance; desktop-smooth.md "Task list and sidebar rows").
+  if (!only || only.split(',').includes('render-count')) {
+    const rc = await new Promise((resolve) => {
+      const p = spawn(process.execPath, [path.join(ROOT, 'scripts/render-count.mjs'), '--assert'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let outText = '';
+      p.stdout.on('data', (d) => (outText += d));
+      p.stderr.on('data', (d) => (outText += d));
+      const t = setTimeout(() => p.kill('SIGKILL'), 300_000);
+      p.on('exit', (code) => (clearTimeout(t), resolve({ code, outText })));
+    });
+    fs.writeFileSync(path.join(out, 'render-count.log'), rc.outText);
+    const last = rc.outText.trim().split('\n').at(-1) ?? '';
+    record('render-count', rc.code === 0 ? 'pass' : 'fail', rc.code === 0 ? last.slice(0, 300) : rc.outText.trim().split('\n').slice(-4).join(' | ').slice(0, 500));
+  }
+
+  // A fresh install's first page (the welcome tour's practice demo and its coach) loads without a render error or a
+  // mark-read loop (scripts/first-page.mjs, its own test instance on an empty data folder; #5732).
+  if (!only || only.split(',').includes('first-page')) {
+    const fp = await new Promise((resolve) => {
+      const p = spawn(process.execPath, [path.join(ROOT, 'scripts/first-page.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let outText = '';
+      p.stdout.on('data', (d) => (outText += d));
+      p.stderr.on('data', (d) => (outText += d));
+      const t = setTimeout(() => p.kill('SIGKILL'), 180_000);
+      p.on('exit', (code) => (clearTimeout(t), resolve({ code, outText })));
+    });
+    fs.writeFileSync(path.join(out, 'first-page.log'), fp.outText);
+    const last = fp.outText.trim().split('\n').at(-1) ?? '';
+    record('first-page', fp.code === 0 ? 'pass' : 'fail', fp.code === 0 ? last.slice(0, 300) : fp.outText.trim().split('\n').slice(-4).join(' | ').slice(0, 500));
+  }
+
   const ended = Date.now();
   const allScenarios = [
     ...scenarios,
+    { id: 'render-count', title: "Another chat's live update draws one row and nothing of the open chat" },
+    { id: 'first-page', title: "A fresh install's first page (practice demo and coach) loads without a render error" },
     { id: 'contract', title: 'Chat rows fit the ChatItem contract' },
     { id: 'raw-stream', title: 'Recorded raw stream matches loop fixtures' },
     { id: 'page-errors', title: 'Zero uncaught browser errors' },

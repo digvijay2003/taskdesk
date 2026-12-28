@@ -1,18 +1,18 @@
 # Versions, releases and the public repository
 
-Taskdesk is developed here, in the public repository (`taskdeskdev/taskdesk`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only (`taskdeskdev/taskdesk-archive`). This repository was called `taskdesk-oss` until then; GitHub sends the old name here. A release (a version tag) needs the owner's OK.
+Dreamshift is developed here, in the public repository (`dreamshiftdev/dreamshift`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only (`taskdeskdev/taskdesk-archive`). This repository was called `taskdesk-oss` until then; GitHub sends the old name here. A release (a version tag) needs the owner's OK.
 
 ## Versions
 
 - Semantic versions, tagged `vX.Y.Z` on `master` (`v0.3.0`, `v0.3.1`). No pre-release tags on the stable channel (`v0.4.0-rc1` is ignored by updates).
 - Every stable raises the last number (`0.5.0` → `0.5.1` → `0.5.2`), features and fixes alike. A minor version (`0.5` → `0.6`) is set by hand, for a release that changes setup steps or data ("Versions" under the release train).
 - `version` in `package.json` is the version, for every platform (below, "Version names").
-- [CHANGELOG.md](../CHANGELOG.md): every release gets a section with what changed for the person who uses Taskdesk. Changes that are merged but not released go under "Unreleased".
+- [CHANGELOG.md](../CHANGELOG.md): every release gets a section with what changed for the person who uses Dreamshift. Changes that are merged but not released go under "Unreleased".
 
 ## Version names
 
 Every platform shows the same version name, `version` of `package.json` (`X.Y.Z`, e.g. `0.3.3`), so a person sees at a
-glance that the server, the desktop app, the iPhone and Android run the same Taskdesk. Many builds per version are fine:
+glance that the server, the desktop app, the iPhone and Android run the same Dreamshift. Many builds per version are fine:
 each platform has a build number that only counts up, and the apps show both, "0.3.3 (build 195)" (the server: "0.3.3 ·
 <commit>"). Not date-based. After a stable release `promote.mjs changelog` sets `package.json` to the next patch
 (after `0.5.0`: `0.5.1`; `versionAfterStable` in `release-lib.mjs`), so edge builds carry the upcoming version. A new
@@ -42,7 +42,7 @@ upload of `X.Y.Z` is still to come. (Next: 0.4.0 is submitted by hand and releas
 | Service (Mac, server) | `package.json` (`GET /api/version` `version`, `server/serverversion.ts`) | the commit | `vX.Y.Z`, `vX.Y.Z-beta.N` |
 | iPhone | `CFBundleShortVersionString` = `MARKETING_VERSION`, set from `package.json` by `testflight.yml` | `CFBundleVersion` = 2000 + run number | `ios-b<build>` |
 | Android | `versionName` = `package.json` (`android-release.yml`) | `versionCode` = 100 + run number | `android-b<versionCode>` |
-| Desktop app | `package.json`, written into the app's own `package.json` as `taskdesk.version` (`build-desktop.mjs`, `electron/appversion.cjs`): About, Settings › Maintenance › Version, the release title "Taskdesk desktop 0.3.3 (build 195)", the update menu and panel | the run number of `desktop-release.yml` | `desktop-v<major.minor>.<run>`: an annotated git tag, no release of its own (its files go onto the channel's `vX.Y.Z…` release) |
+| Desktop app | `package.json`, written into the app's own `package.json` as `taskdesk.version` (`build-desktop.mjs`, `electron/appversion.cjs`): About, Settings › Maintenance › Version, the release title "Dreamshift desktop 0.3.3 (build 195)", the update menu and panel | the run number of `desktop-release.yml` | `desktop-v<major.minor>.<run>`: an annotated git tag, no release of its own (its files go onto the channel's `vX.Y.Z…` release) |
 | Chrome extension | `version_name` = the release's version, `X.Y.Z` or `X.Y.Z-beta.N` (shown in chrome://extensions; `build-chrome-extension.mjs`) | the manifest's `version`, four numbers from it: `X.Y.Z.N` for a beta, `X.Y.Z.999` for a release | `chrome-<item>-v<version>` (per store item) |
 
 **One version, one release.** Every platform shows the channel's version `X.Y.Z` (a beta's apps show `X.Y.Z` with
@@ -88,9 +88,9 @@ Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5
 | --- | --- | --- |
 | `stable` | the newest release tag `vX.Y.Z` on `master` or its hotfix branch `release/X.Y` | everyone; the default for new installs from the public repository |
 | `beta` | the newest tag `vX.Y.Z-beta.N` on `master` (or `release/X.Y`), or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
-| `edge` | the newest commit of `master`: every merge within minutes | the people who build Taskdesk (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
+| `edge` | the newest commit of `master`: every merge within minutes | the people who build Dreamshift (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
 
-`trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
+`trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Dreamshift writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
 
 The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file (also when the channel came from `TASKDESK_UPDATE_CHANNEL`, so `sudo env TASKDESK_UPDATE_CHANNEL=beta bash` with the installer starts a server on beta), so a later change of the repository does not switch an install. Switch it in Settings › Maintenance: Channel (a server: Server updates, admins only; it leaves a request the update timer applies; a Mac: the service writes its channel file, `POST /api/update-channel`), or write the word into the file. No channel goes back to an older commit: an install that moves from `edge` to `beta` or `stable`, or from `beta` to `stable`, stays on its commit until a tag of its new channel is newer. How far an install is behind (`server/serverversion.ts`) compares with the same target: the trunk on edge, the newest beta or release on beta, the newest release on stable. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
 
@@ -99,7 +99,7 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 Server, desktop app and phone app belong on the same channel: SERVER = DESKTOP = MOBILE. The server's channel is the track.
 
 - **Desktop app.** Settings › Maintenance (a server: Server updates) switches the server and this desktop app together, never one alone (`askSrvUpdate` in `web/App.tsx`, the app's `setUpdateChannel` in `electron/preload.cjs`). A desktop app on another channel than its server takes the server's by itself; if the two still differ (an older app, `TASKDESK_UPDATE_CHANNEL` set), Server updates shows a warning with a "Match the server" button (`trackWarning` in `web/care.ts`).
-- **Phone apps.** The channel of a phone is the store it came from, so the phone only checks: it sends its platform and build to `GET /api/track` and the server (`server/track.ts`, tested) says whether that build can be on the server's channel. The builds of the channels come from the notes of the releases ("iPhone build: n. Android: X.Y.Z (n).", the versionName `package.json`'s since #1008, `1.0.<n>` before; `buildsLine` keeps that form so older servers read it too); a build up to the stable one is stable, above it up to the beta's is beta, above that edge. On a mismatch Settings › Maintenance › Versions shows a warning with: switch the server and the desktop app to the phone's channel (an admin), and the way to move the phone: the store (stable), the public TestFlight or Play opt-in page (beta), or asking us for an invitation to the internal test (edge: the Discussions, or a mail when `TASKDESK_INVITE_MAIL` names an address). The iPhone reports `testflight` when it has a sandbox receipt, which rules out stable; the iPhone's App Store link is `APP_STORE` in `web/phoneapp.ts` (`TASKDESK_APP_STORE_URL` overrides it). Tests `server/track.test.ts`.
+- **Phone apps.** The channel of a phone is the store it came from, so the phone only checks: it sends its platform and build to `GET /api/track` and the server (`server/track.ts`, tested) says whether that build can be on the server's channel. The builds of the channels come from the notes of the releases ("iPhone build: n. Android: X.Y.Z (n).", the versionName `package.json`'s since #1008, `1.0.<n>` before; `buildsLine` keeps that form so older servers read it too); a build up to the stable one is stable, above it up to the beta's is beta, above that edge. On a mismatch Settings › Maintenance › Versions shows a warning with: switch the server and the desktop app to the phone's channel (an admin), and the way to move the phone: the store (stable), the public TestFlight or Play opt-in page (beta), or asking us for an invitation to the internal test (edge: the Discussions, or a mail when `TASKDESK_INVITE_MAIL` names an address). While the Android app is not on Google Play for everyone (`PLAY_PUBLIC` in `web/phoneapp.ts`, false until `dev.dreamshift.mobile` passes Google's first review), Android gets that internal-test way for every channel, never a store or opt-in page that says the app does not exist. The iPhone reports `testflight` when it has a sandbox receipt, which rules out stable; the iPhone's App Store link is `APP_STORE` in `web/phoneapp.ts` (`TASKDESK_APP_STORE_URL` overrides it). Tests `server/track.test.ts`.
 
 ## Channels and promotion
 
@@ -123,7 +123,7 @@ Servers on `edge` auto-update from `master` every 5 minutes, and `stable` server
 
 - **Default (Expand → Switch → Contract):** keep the server compatible with both the old and the new protocol, gated per device capability (such as computer-channel `hello.caps` or `EXT_NEEDS` for Chrome), until the new apps are live on every active store track and one full stable cycle has passed; then remove the old path in a cleanup PR.
 - **Hard security cutovers (no lasting fallback, e.g. device-minted connector tokens):**
-  1. **On `master`:** new apps remain compatible with the previous server; the new server refuses outdated apps with a clear "Update the Taskdesk app on this device" message while keeping the request open, and migrates stored data lazily on first access by a capable device.
+  1. **On `master`:** new apps remain compatible with the previous server; the new server refuses outdated apps with a clear "Update the Dreamshift app on this device" message while keeping the request open, and migrates stored data lazily on first access by a capable device.
   2. **Before promoting the stable server tag:**
      - **iPhone TestFlight:** the build with the client side must be live on TestFlight **at least 24 hours before** the stable server tag.
      - **iPhone App Store:** submit, get approved, and release the App Store version **before** publishing the stable server tag, so no stable iPhone user is locked out waiting for Apple's review.
@@ -135,11 +135,11 @@ The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
-| `edge` | every merge to `master` (the phone apps: the newest merge, built once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
-| `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.taskdesk.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
+| `edge` | every merge to `master` (iPhone and desktop: the newest merge, built once a night; Android: once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
+| `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.dreamshift.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
 | `stable` | tag `vX.Y.Z` | the App Store | Play production | the files on the release `vX.Y.Z`, the download links (release `desktop`) and the apt/dnf repositories |
 
-Who is on which channel: `edge` is the maintainers (their installs follow every merge; the Apple team members are in "Team", the Play internal testers list holds the maintainers). `beta` is a small group of people who use Taskdesk every day plus anyone who opts in (the public TestFlight link, Play's opt-in page, an install set to the beta channel). `stable` is everyone else and every new install.
+Who is on which channel: `edge` is the maintainers (their installs follow every merge; the Apple team members are in "Team", the Play internal testers list holds the maintainers). `beta` is a small group of people who use Dreamshift every day plus anyone who opts in (the public TestFlight link, Play's opt-in page, an install set to the beta channel). `stable` is everyone else and every new install.
 
 **What a channel has now:** `node scripts/release-status.mjs` (GitHub only, through `gh`; no Apple or Google key) prints JSON and a short text: per channel the commit, tag, date and the iPhone build and Android versionCode on it (read from the `ios-b*` and `android-b*` tags, `android-v*` before), the commits between edge → beta and beta → stable, the beta candidate and its CI state, the stable candidate (the beta the next train takes, or why none), the hours since the last beta and stable, and the open issues labelled `bug` opened since the last beta. A commit's CI state is its own required checks, or, when `master`'s run was cancelled by the next merge, the required checks of the pull request it came from.
 
@@ -150,11 +150,13 @@ Who is on which channel: `edge` is the maintainers (their installs follow every 
 - a gate that fails while the agent thinks the release should still ship;
 - a phone store release (iPhone or Android in a beta, below).
 
-A beta takes the newest `master` commit with green checks and a desktop build of its own unless another commit is named.
+A beta takes the newest `master` commit with green checks and a desktop build of its own unless another commit is named. The desktop app is built once a night, so that is last night's commit; for a newer one run `desktop-release.yml` by hand first and promote its commit when the build is out (about 50 minutes).
 
 A promotion ships server and desktop. A phone build goes out only when the maintainer's go for that phone release names it (`platforms=ios|android|all`). If Apple is still reviewing another build, retry that beta's iPhone job after review ends.
 
-- **Hold Android only:** set `PLAY_PROMOTE` to `off` while a Play submission is in review. The planner refuses releases that selected Android while the hold is active. Promotions that omit Android can continue. A new Play submission can restart the running review.
+- **Hold Android (automatic):** a promotion never interrupts a Google review. Play's commit defaults to cancelling whatever is in review and sending everything again, so `scripts/play-promote.mjs` commits with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`: while earlier changes are in review (the app's first review, a store listing, another release), Play refuses, the script deletes its edit, changes nothing and exits 3 ("Android held"). `promote.yml` runs the Android job before the tag, so a held promotion stops before anything is tagged; promote again once the review has ended, or without Android (server and desktop then go out alone). The hourly internal uploads (`play-upload.mjs`) use the same flag and skip instead. `PLAY_PROMOTE=off` stays as an extra manual stop: the planner then refuses every release that selects Android.
+- **Play Console by hand only for what the API cannot do:** sending a new track or release to Google from the Console (or pausing and resuming a track there) restarts a running review just the same and leaves no trace in the repository. Releases go through `promote.yml`; when something must be done in the Console, write it into the release round (docs/release-round.md) with the time.
+- **Live on Google Play** means `scripts/play-public.mjs` says so (the store page answers 200 for everyone, checked every 3 hours by `.github/workflows/play-public.yml`), never a Console status: the Console shows "Published" for a submission whose track can still be paused, and the opt-in page cannot be checked without a Google sign-in. The check turns red when the store page and `PLAY_PUBLIC` in `web/phoneapp.ts` disagree; flip `PLAY_PUBLIC` and the website's Google Play badges (`dreamshiftdev/website`: `site.js`, `mobile.html`, `download.html`) in the same round.
 - **Try it:** `gh workflow run promote.yml -f to=beta -f dry_run=true` only prints the plan; it goes with the report (or the card, when one is needed).
 
 **The release train.** The rules, decided by the maintainer on 14.12.2026:
@@ -216,7 +218,7 @@ jq -n --rawfile notes approved-notes.md --arg tag "$reviewed_tag" --arg sha "$re
   gh workflow run promote.yml --json
 ```
 
-- `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s at the commit; refused while that version is already released, above; N counts up per version) with a GitHub pre-release using the approved notes and Beta, Stable and Edge download instructions; with `platforms=ios` or `all`, puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); with `platforms=android` or `all`, makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`). Play keeps a build only while a track holds it: when a newer upload replaced that build on internal, the job fails and asks for a candidate with a build Play still holds. The desktop build of that commit (`desktop-v*`) goes on the desktop's beta channel (`desktop-channel.yml`, below); the plan refuses a desktop build older than the commit (the app carries the service, so an older build is an older app: v0.3.1 went out with the app from before its last fixes, tagged while its own build still ran) and one without its macOS files (a cancelled macOS job). `-f older_desktop=true` allows an older build when nothing after it changed the app.
+- `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s at the commit; refused while that version is already released, above; N counts up per version) with a GitHub pre-release using the approved notes and Beta, Stable and Edge download instructions; with `platforms=ios` or `all`, puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); with `platforms=android` or `all`, makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`; it runs before the tag and never cancels a running Google review, "Hold Android" above). Play keeps a build only while a track holds it: when a newer upload replaced that build on internal, the job fails and asks for a candidate with a build Play still holds. The desktop build of that commit (`desktop-v*`) goes on the desktop's beta channel (`desktop-channel.yml`, below); the plan refuses a desktop build older than the commit (the app carries the service, so an older build is an older app: v0.3.1 went out with the app from before its last fixes, tagged while its own build still ran) and one without its macOS files (a cancelled macOS job). `-f older_desktop=true` allows an older build when nothing after it changed the app.
 - `stable`: only a commit that was a beta. Tags `vX.Y.Z` on the beta's commit with a GitHub release (Latest) using the approved notes. If the source beta selected iPhone: the App Store (`scripts/appstore-release.mjs`), which says "not on the App Store yet" and skips until the first App Store release was made by hand. Desktop app: its build goes on the stable channel, and the download links and the apt/dnf repositories get it (`desktop-channel.yml`, below). If the source beta selected Android: Play production; the Play service account may only release to testing tracks unless it was given "Release to production", and the step then says which right is missing. Last, the job pushes a branch `changelog-v<version>` that moves those entries into `## X.Y.Z (date)` and sets `package.json`, `ios/project.yml` and `android/VERSION` to the next patch (never back: a minor set by hand on `master`, or `master` after a hotfix of an older minor, stays); the agent opens its pull request with `queue:hotfix` (one opened by the workflow would get no CI) and gets it merged right away (no beta can be made until it is in, "Version names").
 - The tag: the workflow's `GITHUB_TOKEN` may not make a tag on a commit whose `.github/workflows` differ from `master`'s (a commit behind `master` after a workflow change). A release token ("Release token" below: the release app's, else the secret `RELEASE_TOKEN`) is used instead; without one the step fails and prints the command that makes the tag with your own `gh` login (`node scripts/promote.mjs release --plan <the run's plan artifact>`). The step skips a tag that exists already, so a re-run is safe.
 - The build tags (`ios-b<build>` from `testflight.yml`, `android-b<versionCode>` from `android-release.yml`; `android-v<versionName>` before #1008) hit the same rule when `master` gets a workflow change during the build. Both then make the tag with the release token. Android tries `GITHUB_TOKEN` first: unlike `GITHUB_TOKEN`, a release token (the app's as well as `RELEASE_TOKEN`) starts workflow runs, and a run of `android-release.yml` started from its tag must not upload again, so that tag is annotated with the marker "android-release: tag of an uploaded build" and the run it starts stops at "Anything new" instead of uploading the build again. A hand-made build tag needs the same marker (the step prints the command); a plain `android-v*` tag still builds and uploads that version.
@@ -224,14 +226,14 @@ jq -n --rawfile notes approved-notes.md --arg tag "$reviewed_tag" --arg sha "$re
 
 ### The Chrome extension
 
-The Taskdesk extension (`chrome-extension/extension`) rides on the same promotions and carries Taskdesk's version.
+The Dreamshift extension (`chrome-extension/extension`) rides on the same promotions and carries Dreamshift's version.
 People see it as is: the package's `version_name` is the release's version (`0.5.1-beta.2`, `0.5.1`). The store needs
 four numbers that only grow, so its `version` comes from it (`chromeStoreVersion` in `release-lib.mjs`):
 `X.Y.Z-beta.N` → `X.Y.Z.N`, `X.Y.Z` → `X.Y.Z.999`, so a release is above all its betas. Nobody raises a version by hand;
 the repo's own `manifest.json` says `1000.0.0` / `dev` (a developer install has every feature).
 
-Two store items, because the store has no beta track (ids in `server/chromestore.ts`): **Taskdesk**
-(`CHROME_STORE_ID`, public) and **Taskdesk Beta** (`CHROME_BETA_ID`, unlisted;
+Two store items, because the store has no beta track (ids in `server/chromestore.ts`): **Dreamshift**
+(`CHROME_STORE_ID`, public) and **Dreamshift Beta** (`CHROME_BETA_ID`, unlisted;
 `''` would make the train and the servers skip it). A beta or edge server points people to the beta item once it has a version live, every other
 server to the stable one. The first item (`LEGACY_STORE_ID`, versions 1.x, before this scheme) is gone from the store:
 a Chrome that still runs it keeps working, and Settings › Your computer asks to install the new one
@@ -256,15 +258,15 @@ with the dashboard to look at; the next release sends a new version. `node scrip
 stable|beta` (with the same environment) prints what is live and what is in review.
 
 **Only what the live store version understands.** People get the extension from the store, and the store's review
-takes days, so the server never waits for it and never gets ahead of it: Taskdesk hands the store extension only what
+takes days, so the server never waits for it and never gets ahead of it: Dreamshift hands the store extension only what
 the version live in the store understands. A server change that needs a newer extension (a new address, message,
 code or protocol) names that version in `EXT_NEEDS` (`server/chromestore.ts`) and asks `extFeatureOn(feature,
 installedVersion)` before it uses it: the feature turns on by itself once the store has that version live (the server
 reads it from the store's public update check, every 6 hours), and at once for a person whose connected extension is
 new enough already (a developer install). Until then the person reads why and what to do instead
-(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, now `0.5.0`, which every
-package of the new items has): Connect refuses with "needs Taskdesk for Chrome …, the store still has …" instead of a
-code the store extension rejects. Name a feature's version as the Taskdesk version that brings it (`0.6.0` is above
+(`notInStoreText`). Example: the desktop app's relay on the Dreamshift network (`relayV2`, now `0.5.0`, which every
+package of the new items has): Connect refuses with "needs Dreamshift for Chrome …, the store still has …" instead of a
+code the store extension rejects. Name a feature's version as the Dreamshift version that brings it (`0.6.0` is above
 `0.5.x.999` and below `0.6.0.1`). A stable
 may go out while the extension is still in review; nothing breaks, the feature only waits. The other way round, the
 extension keeps working with every server still on `beta` and `stable` (below). `TASKDESK_CHROME_STORE_VERSION` sets
@@ -294,7 +296,7 @@ file on its release and warns; a stable fails.
 
 ### Release token
 
-Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Taskdesk Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
+Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
 
 1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
 2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
@@ -302,7 +304,7 @@ Tags on a commit whose workflow files differ from `master`'s need a token with t
 
 Set it up (a repository admin, once):
 
-1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Taskdesk Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
+1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
 2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
 3. In a checkout of this repository:
 
@@ -330,10 +332,10 @@ tests to stable (roles, phases, lessons): [release-round.md](release-round.md). 
 
 Releases are verified in five layers so promoting a beta does not depend on one long manual pass:
 
-1. **Fast (every PR):** `pnpm test`, `pnpm typecheck`, and the Web UI chat end-to-end suite (`scripts/chat-e2e.mjs` in `ci.yml`, running `scripts/chat-canary.scenarios.json` against engine fakes through a real Taskdesk instance and headless Chrome, saving card screenshots as the `chat-e2e-shots` artifact). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
+1. **Fast (every PR):** `pnpm test`, `pnpm typecheck`, and the Web UI chat end-to-end suite (`scripts/chat-e2e.mjs` in `ci.yml`, running `scripts/chat-canary.scenarios.json` against engine fakes through a real Dreamshift instance and headless Chrome, saving card screenshots as the `chat-e2e-shots` artifact). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
 2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup chat, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping chats, cards, to-dos, Bots, and passwords.
-3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Taskdesk server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, and tests auto-update from the previous published build on all three platforms.
-4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new chat, reopen while a request runs, network switch, and notification tap.
+3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Dreamshift server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, checks that the release carries the Dreamshift-named download a person gets and that it is the same file the updaters use, and tests auto-update from the previous published build on all three platforms.
+4. **Phone UI & connection tests (automated):** iOS UI tests (`ios/DreamshiftUITests`: `PhoneConnectionUITests` for pairing/reopen/notification tap and `ChatScenarioUITests` rendering `scripts/chat-canary.scenarios.json` against a real test server) and Android UI tests (`ChatScenarioUiTest` rendering the same catalog through Jetpack Compose + Robolectric in `testDebugUnitTest`).
 5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
 
 **Chat canary (every night, real models; hard 24 h release gate):** `scripts/chat-canary.mjs` runs the chat scenarios (text, images and files in, every kind of card and click on a card, media on a card, a model switch in the middle of a chat) against the real models through a test instance of `master`, one chat per engine ([chat-canary.md](chat-canary.md)), and records each engine's native raw stream to flag unknown provider event types against `server/engines/fixtures`. It catches what the fakes of layer 1 cannot: a provider that changed its CLI, events, tool schemas or limits. A provider without capacity left is skipped, never red. `scripts/chat-canary-nightly.sh` publishes the verdict as a `chat-canary` GitHub commit status (`CANARY_PUBLISH_STATUS=1`) alongside `~/.taskdesk/chat-canary/latest/result.json`. Both `scripts/release-status.mjs` and `promote.yml` (`scripts/promote.mjs plan`) enforce a green canary within the last 24 h with no open `chat-canary` issue for beta and stable promotions (`-f skip_canary=true` overrides it only with explicit maintainer approval).
@@ -356,7 +358,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 - [ ] Chat canary: the newest nightly report on the beta commit or later has no ❌ (skips are fine); link it
 
 **Manual — fresh start / onboarding**
-- [ ] Taskdesk Cloud path in the tour ("Create my server")
+- [ ] Dreamshift Cloud path in the tour ("Create my server")
 - [ ] Desktop app first start on a clean Mac (disk image, Install window, macOS permissions, connecting to a server)
 - [ ] iPhone: fresh install from TestFlight Public Beta, "Try the demo", pairing by QR, push, notification tap, reopen while loading, Wi-Fi ↔ mobile switch
 - [ ] Android: fresh install from Play open testing, same flow
@@ -372,10 +374,10 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 ### Server upgrade smoke test
 
-Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Taskdesk data or provider credentials.
+Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Dreamshift data or provider credentials.
 
 ```sh
-sudo git clone https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+sudo git clone https://github.com/dreamshiftdev/dreamshift.git /opt/taskdesk-deploy
 sudo git -C /opt/taskdesk-deploy checkout --detach v0.3.2
 sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_MESH_ENGINE=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
   /opt/taskdesk-deploy/scripts/install-server.sh
@@ -394,36 +396,59 @@ The test seeds a chat and done card, a to-do, a Bot, and a free vault with a syn
 ## The desktop app (Mac, Windows, Linux)
 
 The desktop app for macOS, Windows and Linux is built by CI without a person and moves through the same channels as
-everything else. `.github/workflows/desktop-release.yml` builds whenever the app changed on `master` (electron/, the
-icons, the build and packaging scripts, the Electron version, the service the Mac and Linux apps carry). A build is
+everything else. `.github/workflows/desktop-release.yml` builds once a night when the app changed on `master` (electron/, the
+icons, the build and packaging scripts, the Electron version, the service the Mac and Linux apps carry; its first job
+ends at once when the fingerprint did not change). By hand it builds at once, and so does a push to a hotfix branch. A build is
 **not a release**: it is the annotated git tag `desktop-v<major.minor of package.json>.<run number>`, whose message
 names the commit, the run, the fingerprint, whether the macOS files are there and the hotfix branch
 (`scripts/desktop-files.mjs`, `tagMessage`/`parseInfo`), and its files are the run's artifact `desktop-build` (90
-days). One build carries every platform: the macOS `Taskdesk-arm64.dmg` and `Taskdesk-x64.dmg` with each one's zip
-(`Taskdesk-darwin-<arch>.zip`), and until 2026-12-20 the bridge `Taskdesk-darwin-universal.zip` (below); the Windows
-installer, zip, RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64,
+days). One build carries every platform: the macOS `Taskdesk-arm64.dmg` with its zip (`Taskdesk-darwin-arm64.zip`;
+the Intel app comes with a promotion, below); the Windows installer, zip, RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64,
 arm64/aarch64); and `SHA256SUMS` of every file. The macOS update feeds (`RELEASES-darwin-<arch>.json`, `RELEASES.json`)
 name their zip's address, so they are made for each release the files go to (`feedsFor`) and are not in `SHA256SUMS`.
-A run by hand (Actions › Desktop release › Run workflow, `force`) builds even without a change.
+A run by hand (Actions › Desktop release › Run workflow, `force`) builds even without a change; `intel` adds the Intel
+app to that build.
+
+**The Intel Mac app only on beta and stable** (since 2026-12-20). Edge builds carry the Apple silicon app only: the
+Intel app needs GitHub's own `macos-15-intel` runner, where macOS minutes count ten times (about 125 a build), while
+every other job runs on Depot. The tag says which Mac apps a build has (`Mac architectures: arm64`; a tag without the
+line has both, the builds from before). When a promotion puts a build on beta or stable, `desktop-channel.yml` first
+adds `Taskdesk-x64.dmg` and `Taskdesk-darwin-x64.zip` (and the logins helper's x64 zip): from a release that already
+has them for that build (the beta a stable is promoted from, the build's bridge; `desktop-files.mjs holder`, checked
+against that release's `SHA256SUMS`), else built, signed, notarized and checked at the build's commit with the build's
+version (the job "Intel app", `.github/workflows/desktop-mac.yml` with `arch: x64`, about 15 minutes). Their lines join
+`SHA256SUMS`, which is signed again, and the channel refuses a build that still lacks either Mac app. So every beta and
+stable carries both dmgs and both update feeds (`RELEASES-darwin-arm64.json`, `RELEASES-darwin-x64.json`). The Intel
+build runs the workflow of `master` against the scripts of the build's commit: keep `build-desktop.mjs --mac --mac-arch`
+and `mac-sign.mjs --arch --version` working for the builds a promotion may still take. An Intel app on edge has no
+edge build to update to, so it takes the newest beta (or release) instead (`macFallbackChannel` in
+`electron/updater.cjs`).
 
 **Channels.**
 
-- `edge`: every build on `master` replaces the files of the one rolling pre-release `desktop-edge` (big files first,
-  then `SHA256SUMS`, `RELEASES` and the macOS feeds; stale .nupkg files go), and its notes name the build
+- `edge`: every build on `master` replaces the files of the one rolling pre-release `desktop-edge` (the big files
+  first, four at a time, then `SHA256SUMS`, `RELEASES` and the macOS feeds one by one; stale files go, so edge has no
+  Intel app), and its notes name the build
   (`<!-- desktop: desktop-v<version> -->`). Then the previous edge build, installed, updates itself to it on Windows
   and as an AppImage (the jobs "Update from the previous build").
 - `beta` and `stable`: a promotion (`promote.yml`, above) takes the desktop build of the promoted commit itself (an
   older one only with `older_desktop`) and runs `.github/workflows/desktop-channel.yml`, which fetches its files
-  (`desktop-files.mjs fetch`: the artifact, checked against `SHA256SUMS`) and puts them onto the service release
+  (`desktop-files.mjs fetch`: the artifact, checked against `SHA256SUMS`), adds the Intel app (above) and puts them onto the service release
   itself, `vX.Y.Z-beta.N` or `vX.Y.Z`, with the line `<!-- desktop: desktop-v<version> -->` in its notes. The release
   people see is the one with the files: one version everywhere.
+  Its release calls (the bridge, the pointers, `desktop-beta`, `desktop`) run with the release app's token, as the
+  tag does: `GITHUB_TOKEN` may not make a release on a build whose `.github/workflows` differ from `master`'s (HTTP
+  403, v0.6.0-beta.2); a fork without the app falls back to `GITHUB_TOKEN`.
 - on `beta` also: the release `desktop-beta` gets the build's files under the same fixed names (Taskdesk-arm64.dmg,
   Taskdesk-x64.dmg, TaskdeskSetup.exe, the AppImages, .deb, .rpm, SHA256SUMS): the "Beta" download links of the
-  website and README. No package repository follows beta: apt and dnf stay on stable. The website (`download.js`,
-  `app.sh`, `app.ps1` in taskdeskdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
+  website and README. Every release that gets a build's files (`put`, `desktop-beta`, `desktop`) also has each
+  download under the name Dreamshift (Dreamshift-arm64.dmg, DreamshiftSetup.exe, Dreamshift-x86_64.AppImage,
+  dreamshift_amd64.deb, dreamshift-x86_64.rpm, …; `DOWNLOAD_NAMES` in `scripts/desktop-files.mjs`, #5182), a hard
+  link to the same file; the old names stay for the apps' updates, SHA256SUMS, apt/dnf and saved links. No package repository follows beta: apt and dnf stay on stable. The website (`download.js`,
+  `app.sh`, `app.ps1` in dreamshiftdev/website) reads it live from GitHub's API, so its Beta links follow without a deploy;
 - on `stable` also: the release `desktop` gets the build's files under fixed names (the download links of the website,
   README and SETUP.md 6b2/6b3), its apt index, and `rpm-repodata.tar.gz`, which the website's deploy puts on
-  https://taskdesk.dev/rpm/ (asked for right away with `WEBSITE_DISPATCH_TOKEN`); both point into `vX.Y.Z`. Then
+  https://dreamshift.dev/rpm/ (asked for right away with the release app's token); both point into `vX.Y.Z`. Then
   "Package repositories (apt, dnf)" installs from both on clean Ubuntu and Fedora, updating the previous stable
   build's package. So new downloads and package managers get stable.
 
@@ -444,20 +469,20 @@ stays `0.5.230`: Squirrel and the package managers need a number that only rises
 
 **Apps from before (until 2027-03-31).** Apps installed before this scheme look only at `desktop-v…` releases with a
 `RELEASES` file and at the pointer releases `desktop-beta` / `desktop-stable`. They get a bridge: each build a promotion
-puts on beta or stable also gets a release of its own, `desktop-v<version>`, titled "Taskdesk desktop bridge" and
+puts on beta or stable also gets a release of its own, `desktop-v<version>`, titled "Dreamshift desktop bridge" and
 marked `<!-- bridge -->` (made once per build, never "Latest"; never for an edge build no channel took), and that
 channel's pointer names it. Such an app
 updates to the bridge once and from then on reads the `v…` releases. `LEGACY_UNTIL` in `electron/updater.cjs` and
 `scripts/desktop-files.mjs` (the same date, tested) ends it: after it, remove the bridge steps of both workflows and
 the pointer reading of the updater. The old `desktop-v…` releases stay until a maintainer cleans them up by hand.
 
-**The service inside the app (macOS, Linux).** The macOS and Linux apps carry the Taskdesk service and start it
+**The service inside the app (macOS, Linux).** The macOS and Linux apps carry the Dreamshift service and start it
 themselves when no server is set, so the app is all a person installs (`electron/localservice.cjs`: on macOS the
 launchd job `dev.taskdesk.service`, on Linux a child of the app). `scripts/desktop-service.mjs` stages it into the
 app's `resources/service` (macOS: `Contents/Resources/service`): the repository's server, web modules, kit, scripts,
 docs and skills, the built web UI (`dist/`), a flat `node_modules` (one `pnpm install --frozen-lockfile` with the
 hoisted linker for the target's platforms, then only what the service imports; the Agent SDK's own Claude Code and the
-Codex CLI stay out: Taskdesk runs the Claude Code installed in the person's home, which the welcome tour installs, and
+Codex CLI stay out: Dreamshift runs the Claude Code installed in the person's home, which the welcome tour installs, and
 the app does not offer Codex), a Node.js of its own (`runtime/`, the version and SHA-256 of each download in
 `scripts/desktop-node.json`; a new Node: take the four lines from nodejs.org's `SHASUMS256.txt`), the kit's command
 (`bin/taskdesk`) and `BUILD.json`. So the app's fingerprint covers the service too: every change to server/, web/ or
@@ -469,8 +494,8 @@ every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pt
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
 `taskdesk-fn` in `Contents/Resources/app/electron`, each with `electron/entitlements.mac.plist`.
 
-**The public docs.** https://taskdesk.dev/docs/ is part of every release, with nothing to run: the website's deploy
-(repository `taskdeskdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
+**The public docs.** https://dreamshift.dev/docs/ is part of every release, with nothing to run: the website's deploy
+(repository `dreamshiftdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
 and `/docs/beta/` from the newest beta tag `vX.Y.Z-beta.N` while it is newer than the stable one (`scripts/docs-release.sh`
 there, from `docs/` and `kit/docs/` at the tag). So a doc change goes live with the next beta (beta docs) and the next
 stable release (stable docs), not on merge. Which files are public is `docs-published.txt` in the website repository: a
@@ -481,21 +506,22 @@ site keeps its committed copy.
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
 its `Filename:` lines point into the stable release `vX.Y.Z`. dnf's repodata goes there as `rpm-repodata.tar.gz` (every
-package's location has `vX.Y.Z` as its base); the website (repository `taskdeskdev/website`, its deploy
-checks every 10 minutes) puts it on https://taskdesk.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
+package's location has `vX.Y.Z` as its base); the website (repository `dreamshiftdev/website`, its deploy
+checks every 10 minutes) puts it on https://dreamshift.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
 "Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
 updating the previous release's package (`scripts/linux-repo-check.sh live`). GitHub runs the website's 10-minute schedule
-late or skips it for hours, so with the repository secret `WEBSITE_DISPATCH_TOKEN` (a fine-grained token: Contents read
-and write on the website repository only) that job asks the website for its deploy right away and every 10 minutes while
-it waits; without the secret it only waits. When it gave up after 45 minutes: run the website's Deploy workflow by hand,
+late or skips it for hours, so that job asks the website for its deploy right away and every 10 minutes while it waits,
+with the release app's token (the app is installed on every repository of the organization, so it reaches `website`);
+a fork without the app can set the repository secret `WEBSITE_DISPATCH_TOKEN` (a fine-grained token: Contents read and
+write on its website repository only). Without either it only waits. When it gave up after 45 minutes: run the website's Deploy workflow by hand,
 then re-run the failed job.
 
 The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment
 `desktop-release` (deployments from master only); its public half is `deploy/linux/taskdesk.asc`, its fingerprint
 `REPO_KEY` in `scripts/desktop-linux.mjs`, and the job refuses to sign when the secret is another key. Keep a copy of
 the private key outside GitHub (a secret can be replaced, never read). A new key: make it (`gpg --quick-gen-key
-"Taskdesk desktop packages" rsa4096 sign never`), replace `deploy/linux/taskdesk.asc` and `REPO_KEY` in one pull
+"Dreamshift desktop packages" rsa4096 sign never`), replace `deploy/linux/taskdesk.asc` and `REPO_KEY` in one pull
 request, set the secret, and publish. Installed packages know only the old key, so apt and dnf refuse the new index
 until people fetch the new `taskdesk.asc` (the key lines of SETUP.md 6b3): change the key only when it is lost or
 leaked, and say so in the release notes.
@@ -512,7 +538,7 @@ leaked, and say so in the release notes.
 4. Microsoft Entra ID › App registrations › New (e.g. `taskdesk-desktop-release`), then its Certificates & secrets ›
    Federated credentials › GitHub Actions: organization and repository of this repo, entity type Environment,
    environment `desktop-release`. No client secret. The subject names the repository by its current name
-   (`repo:taskdeskdev/taskdesk:environment:desktop-release`): after a rename add a credential for the new name.
+   (`repo:dreamshiftdev/dreamshift:environment:desktop-release`): after a rename add a credential for the new name.
 5. On the certificate profile (Access control): role "Artifact Signing Certificate Profile Signer" for that app.
 6. GitHub › Settings › Environments › `desktop-release` › variables (not secrets; none of them is a key):
    `AZURE_CLIENT_ID` (the app's Application ID), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`,
@@ -526,8 +552,10 @@ once: `gh workflow run desktop-release.yml -f force=true`. Without `AZURE_CLIENT
 signs every build's second version with a throwaway self-signed certificate, so the signing path is tested on each
 change.
 
-**Code signing on macOS** (Developer ID, notarized; the job "Build, sign and notarize macOS" per architecture: arm64 on
-Depot's macOS 15 runner, x64 on GitHub's `macos-15-intel`, so each smoke test runs the very binary people get). `scripts/mac-sign.mjs` (tested: `scripts/mac-sign.test.mjs`) takes the unsigned `Taskdesk.app` of
+**Code signing on macOS** (Developer ID, notarized; `.github/workflows/desktop-mac.yml`, "Build, sign and notarize
+macOS" per architecture: arm64 on Depot's macOS 26 runner for every build, x64 on GitHub's `macos-15-intel` when a
+promotion needs it, so each smoke test runs the very binary people get; it also checks that the app's
+`CFBundleVersion` is the build's). `scripts/mac-sign.mjs` (tested: `scripts/mac-sign.test.mjs`) takes the unsigned `Taskdesk.app` of
 `build-desktop.mjs --mac --mac-arch <arch>` (`--arch` says which), imports the certificate into a temporary keychain (deleted at the end), signs every piece of
 code deepest first with the hardened runtime, `electron/entitlements.mac.plist` and a secure timestamp, notarizes the
 app with `xcrun notarytool` and staples it, makes `Taskdesk-<arch>.dmg` around it (hdiutil, a link to /Applications), signs,
@@ -542,12 +570,11 @@ inside). No unsigned or unnotarized Mac release goes out.
 **One build per architecture** (since 2026-12-09). The universal app was 956 MB installed (390 MB as dmg): Electron and
 Node twice. Each architecture now has its own dmg (about 220 MB, installed about 530 MB) and its own update feed; the
 website and README link both (Apple silicon, Intel). The app picks its feed by `process.arch` (`macAssets` in
-`electron/updater.cjs`). **The bridge:** apps installed from the earlier universal releases look for exactly
-`Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release and would never update without them, so
-`desktop-release.yml` keeps building a universal app (zip and feed only, no dmg) until **2026-12-20**
-(`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested). That app already updates into its own architecture's
-zip. On that date delete the `universal` entry of the workflow's matrix, its two names in the publish step and
-`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs`. The old fixed link `Taskdesk.dmg` keeps working until
+`electron/updater.cjs`). **The bridge** (ended): apps installed from the earlier universal releases looked for exactly
+`Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release, so `desktop-release.yml` built a universal
+app (zip and feed only, no dmg) until **2026-12-20** (`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested); that
+app already updates into its own architecture's zip. The workflows no longer build it (`scripts/mac-sign.test.mjs`);
+`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs` and `universal` in `mac-sign.mjs` can go too. The old fixed link `Taskdesk.dmg` keeps working until
 2027-03-31: the channel workflow puts a copy of `Taskdesk-arm64.dmg` under that name on `desktop` and `desktop-beta`
 (the website, `app.sh` and saved links still use it). After that date, and once the website links the two new names,
 remove that copy step.
@@ -594,7 +621,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: the hourly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
+- iPhone app: the nightly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
 
 ## Licenses
 
@@ -602,7 +629,9 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - `@anthropic-ai/claude-agent-sdk`: proprietary (Anthropic's Commercial Terms); each user installs it from npm.
 - `@img/sharp-libvips-*`: LGPL-3.0, a dynamically loaded prebuilt binary (through Baileys).
-- `libsignal`: **GPL-3.0**, through Baileys (the WhatsApp chat). Each user installs it from npm and Taskdesk ships no binary that contains it, and the owner decided to keep it; the README says so under License.
+- `libsignal`: **GPL-3.0**, through Baileys (the WhatsApp chat). Each user installs it from npm and Dreamshift ships no binary that contains it, and the owner decided to keep it; the README says so under License.
+
+Data the service downloads at run time (never in the repository): the connector catalog's domain ranks come from the [Majestic Million](https://majestic.com/reports/majestic-million) (Majestic-12 Ltd, CC BY 3.0); the attribution is in the README under License and in [connectors-catalog.md](connectors-catalog.md#popularity). Keep it there while the catalog uses the list.
 
 Baileys is an unofficial WhatsApp client. Using it breaks WhatsApp's terms and a linked number can be banned; [security-model.md](security-model.md) tells users so. The Geist fonts are under the SIL Open Font License (OFL-1.1), which allows bundling them.
 

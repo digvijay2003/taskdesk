@@ -1,15 +1,34 @@
 #!/usr/bin/env node
-// Nightly retro, step 1: turn Taskdesk task events into "interruption episodes" for one person.
+// Nightly retro, step 1: turn Dreamshift task events into "interruption episodes" for one person.
 // An episode is a moment the person had to act: a question card and the answer, a correction after a done card,
-// a message while the agent worked, an error. `extract()` is pure (the Taskdesk server calls it for
+// a message while the agent worked, an error. `extract()` is pure (the Dreamshift server calls it for
 // GET /api/retro/episodes); the CLI reads a data folder (backfill, a Mac):
 // node kit/retro/extract.mjs --data /srv/taskdesk/data --person alice --since 2026-11-20 [--until ...] [--events extraDir]... [--metrics m.json]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
 
 const MAX = 600;
-const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+// A forward cut never ends on the first half of an emoji (shortReply keeps both ends of a reply).
+const short = (s, n = MAX) => {
+  s = oneLine(s);
+  return s.length > n ? s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '') + '…' : s;
+};
+
+// A request can come before or after a long paste. Keep the opening and give most of the space to the end.
+function shortReply(text) {
+  const s = oneLine(text);
+  if (s.length <= MAX) return s;
+  const head = 100;
+  const gap = ' … ';
+  // Drop a split surrogate pair at either cut.
+  const start = s.slice(0, head).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  const end = s.slice(-(MAX - head - gap.length)).replace(/^[\uDC00-\uDFFF]/, '').trimStart();
+  return start + gap + end;
+}
+
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
 // A background push (a sibling task's <task-notification>, a Monitor's <event>) arrives as a normal 'user' event
 // too, by design — the running agent must read it like any other message — but it is not something the person
@@ -35,7 +54,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
     for (const e of evs) {
       const win = e.at >= since && e.at <= until;
       if (e.kind === 'ask' || e.kind === 'done') {
-        if (e.proposal) continue; // Taskdesk's own merge/split cards
+        if (e.proposal) continue; // Dreamshift's own merge/split cards
         last = e;
         if (win) {
           if (e.kind === 'ask') { m.asks++; if (/^Waits for your Mac|^Run on your Mac/.test(e.question ?? '')) m.macWaits++; }
@@ -53,19 +72,20 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       if (e.kind === 'user' && e.by === 'system' && /restarted/.test(e.text ?? '')) { m.restarts++; continue; }
       if (!isPerson(e) || e === first) continue;
       m.personMsgs++;
+      const reply = shortReply(e.text);
       if (last?.kind === 'ask') {
         const wait = Math.round((e.at - last.at) / 60000);
         m.waitMinutes += wait;
         episodes.push({ ...base, type: 'ask', at: last.at, question: short(last.question), context: short(last.context, 400),
           options: (last.options ?? []).map((o) => o.label), commands: (last.commands ?? []).map((c) => short(c.label ?? c.command, 120)),
           orchestrator: lastEsc && lastEsc.at >= last.at - 5000 ? short(lastEsc.reason, 300) : undefined,
-          reply: short(e.text), waitMin: wait });
+          reply, waitMin: wait });
       } else if (last?.kind === 'done') {
         m.corrections++;
-        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply: short(e.text) });
+        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply });
       } else {
         m.interjections++;
-        episodes.push({ ...base, type: 'interjection', at: e.at, reply: short(e.text) });
+        episodes.push({ ...base, type: 'interjection', at: e.at, reply });
       }
       last = null;
     }
@@ -81,7 +101,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
   return { metrics: m, episodes: episodes.map((ep) => ({ ...ep, at: new Date(ep.at).toISOString() })) };
 }
 
-/** Reads a Taskdesk data folder (and copies of events folders, e.g. the Mac's); events de-duplicated by id. */
+/** Reads a Dreamshift data folder (and copies of events folders, e.g. the Mac's); events de-duplicated by id. */
 export function readData(data, extraEventDirs = []) {
   const tasks = new Map();
   try { for (const t of JSON.parse(fs.readFileSync(path.join(data, 'tasks.json'), 'utf8'))) tasks.set(t.id, t); } catch { /* a copied events folder */ }
@@ -109,7 +129,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const args = process.argv.slice(2);
   const opt = (name, def) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : def; };
   const optAll = (name) => args.flatMap((a, i) => (a === '--' + name ? [args[i + 1]] : []));
-  const { tasks, eventsOf } = readData(opt('data', process.env.TASKDESK_DATA ?? path.join(process.env.HOME, '.taskdesk')), optAll('events'));
+  const { tasks, eventsOf } = readData(opt('data', process.env.TASKDESK_DATA ?? dreamshiftPaths.homeDataDir(process.env.HOME)), optAll('events'));
   const r = extract({ tasks, eventsOf, person: opt('person', null),
     since: Date.parse(opt('since', new Date(Date.now() - 864e5).toISOString())), until: Date.parse(opt('until', new Date().toISOString())) });
   for (const ep of r.episodes) process.stdout.write(JSON.stringify(ep) + '\n');

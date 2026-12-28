@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-open-'));
-const { familyOf, nextTiers, openModel, SEED } = await import('./openmodels.ts');
+process.env.TASKDESK_SECRETS_DIR = path.join(process.env.TASKDESK_DATA, 'secrets');
+const { familyOf, nextTiers, openModel, openState, refreshOpenModels, SEED } = await import('./openmodels.ts');
 
 const m = (id: string, o: { open?: boolean; price?: number; created?: number } = {}) => ({
   id,
@@ -65,4 +66,17 @@ test('nextTiers: open newcomers from the programming ranking join by price; clos
 test('openModel: the seed until the first refresh', () => {
   assert.equal(openModel(), 'moonshotai/kimi-k3.1-pro');
   assert.equal(openModel('cheap'), 'qwen/qwen3-coder-next');
+});
+
+test('refresh: when every live test fails, the old list is kept but not marked fresh', async (t) => {
+  const { addProvider, setLocalKey } = await import('./providers.ts');
+  addProvider({ kind: 'openrouter' });
+  setLocalKey('OPENROUTER_API_KEY', 'synthetic-fixture');
+  t.after(() => setLocalKey('OPENROUTER_API_KEY', ''));
+  const id = 'moonshotai/kimi-k3.1-pro';
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.endsWith('/v1/messages') ? Response.json({ error: { message: 'rate limited' } }, { status: 429 }) : Response.json({ data: url.includes('/endpoints/zdr') ? z(id) : [m(id)] }));
+  const before = openState();
+  assert.deepEqual((await refreshOpenModels()).best, before.best);
+  assert.equal(openState().at, before.at, 'the 6-hourly check tries again');
 });

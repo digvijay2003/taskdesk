@@ -52,7 +52,7 @@ test('a plain name stays unquoted in the helper, and a saved odd name is quoted 
   const odd = `x;touch '${path.join(root, 'pwned')}'`
   register(odd, linear)
   const reg = JSON.parse(fs.readFileSync(path.join(root, '.claude.json'), 'utf8')).mcpServers
-  assert.match(reg.linear.headersHelper, /taskdesk' headers linear$/)
+  assert.match(reg.linear.headersHelper, /dreamshift' headers linear$/)
   // Run what Claude Code would run: the name reaches `taskdesk headers` as one argument, and nothing else runs.
   spawnSync('/bin/sh', ['-c', reg[odd].headersHelper], { env: process.env, encoding: 'utf8' })
   assert.equal(fs.existsSync(path.join(root, 'pwned')), false)

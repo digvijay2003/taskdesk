@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { until } from './testuntil.ts';
+import { SessionState, steerDecision } from './sessionstate.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, appServerVersion, codexTransport, isPermanentCodexSteerError, sdkItem, serverRequestAnswer, versionAtLeast, type CodexTurnEvent } from './codexturn.ts';
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/codex-appserver');
@@ -126,12 +127,12 @@ test('AppServerMapper: signed out, the retries show nothing and the last error f
 });
 
 test('serverRequestAnswer: a request from the app-server is refused, never left waiting; anything else needs no answer', () => {
-  assert.deepEqual(serverRequestAnswer({ id: 7, method: 'item/commandExecution/requestApproval', params: {} }), { id: 7, error: { code: -32601, message: 'Taskdesk does not answer item/commandExecution/requestApproval here.' } });
+  assert.deepEqual(serverRequestAnswer({ id: 7, method: 'item/commandExecution/requestApproval', params: {} }), { id: 7, error: { code: -32601, message: 'Dreamshift does not answer item/commandExecution/requestApproval here.' } });
   assert.equal(serverRequestAnswer({ method: 'turn/started', params: {} }), null);
   assert.equal(serverRequestAnswer({ id: 7, result: {} }), null);
 });
 
-test('appServerThread: a whole recorded turn, with the requests Taskdesk sends; the process ends with the turn', async () => {
+test('appServerThread: a whole recorded turn, with the requests Dreamshift sends; the process ends with the turn', async () => {
   const f = fake('multi');
   const thread = appServerThread(f.spawnChild, opts);
   const { out, error } = await collect((await thread.runStreamed('Fix calc.py')).events);
@@ -139,6 +140,7 @@ test('appServerThread: a whole recorded turn, with the requests Taskdesk sends; 
   assert.equal(out[0].type, 'thread.started');
   assert.equal(out.at(-1)!.type, 'turn.completed');
   assert.ok(thread.started);
+  assert.equal(thread.threadId, 'id-1');
   assert.ok(thread.lines > 100, 'the handled output lines are counted (the relay skips them on reattach)');
   const sent = f.sent();
   assert.deepEqual(sent.filter((m) => m.method).map((m) => m.method), ['initialize', 'initialized', 'thread/start', 'turn/start']);
@@ -202,12 +204,69 @@ test('appServerThread: a process that dies in the turn fails it with its stderr'
   assert.match(String((error as Error)?.message), /^Codex Exec exited with code 3: fake: the turn broke/);
 });
 
+test('appServerThread: the stderr in its error is cut without half an emoji', async () => {
+  // The kept tail is 4,000 units and the error takes its last 500: the emoji sits at that second cut.
+  const script = `process.stderr.write('x'.repeat(3501) + '📅' + 'y'.repeat(499)); process.exit(2)`;
+  const thread = appServerThread(() => spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'pipe'] }), opts);
+  const { error } = await collect((await thread.runStreamed('hi')).events);
+  assert.ok(error);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test((error as Error).message), 'no half of a surrogate pair');
+});
+
 test('appServerThread: a request from the app-server gets a refusal', async () => {
   const f = fake('plain', { FAKE_ASK: 'item/commandExecution/requestApproval' });
   const { error } = await collect((await appServerThread(f.spawnChild, opts).runStreamed('hi')).events);
   assert.equal(error, null);
   const answer = f.sent().find((m) => m.id === 'ask-1');
   assert.equal(answer?.error?.code, -32601);
+});
+
+test('appServerThread: a shared sign-in logs in with the owner\'s token and answers Codex\'s token request', async () => {
+  const f = fake('plain', { FAKE_ASK: 'account/chatgptAuthTokens/refresh' });
+  let refreshed = 0;
+  const auth = {
+    tokens: async () => ({ accessToken: 'tok-1', chatgptAccountId: 'acct-1', chatgptPlanType: 'plus' }),
+    refresh: async () => (refreshed++, { accessToken: 'tok-2', chatgptAccountId: 'acct-1', chatgptPlanType: null }),
+  };
+  const { error } = await collect((await appServerThread(f.spawnChild, { ...opts, auth }).runStreamed('hi')).events);
+  assert.equal(error, null);
+  const sent = f.sent();
+  assert.equal(sent[0].params.capabilities.experimentalApi, true, 'external sign-in is an experimental method');
+  assert.deepEqual(sent.filter((m) => m.method).map((m) => m.method).slice(0, 3), ['initialize', 'initialized', 'account/login/start']);
+  assert.deepEqual(sent.find((m) => m.method === 'account/login/start').params, { type: 'chatgptAuthTokens', accessToken: 'tok-1', chatgptAccountId: 'acct-1', chatgptPlanType: 'plus' });
+  await until('the token request is answered', () => f.sent().some((m) => m.id === 'ask-1'), 5000);
+  assert.deepEqual(f.sent().find((m) => m.id === 'ask-1').result, { accessToken: 'tok-2', chatgptAccountId: 'acct-1' });
+  assert.equal(refreshed, 1);
+});
+
+test('appServerThread: a shared sign-in that Codex refuses, or that is gone, fails the turn before it starts', async () => {
+  const auth = { tokens: async () => ({ accessToken: 't', chatgptAccountId: 'a', chatgptPlanType: null }), refresh: async () => { throw new Error('gone'); } };
+  const refused = await collect((await appServerThread(fake('plain', { FAKE_LOGIN: 'refuse' }).spawnChild, { ...opts, auth }).runStreamed('hi')).events);
+  assert.match(String(refused.error), /did not take the shared sign-in/);
+  assert.ok(!(refused.error instanceof AppServerUnavailable), 'no fallback to a copy');
+  const failed = await collect((await appServerThread(fake('plain', { FAKE_LOGIN: 'fail' }).spawnChild, { ...opts, auth }).runStreamed('hi')).events);
+  assert.match(String(failed.error), /did not take the shared sign-in: token is not valid/, 'taken first, refused after');
+  assert.ok(!(failed.error instanceof AppServerUnavailable));
+  const goneAuth = { ...auth, tokens: async () => { throw new Error('The shared Codex sign-in has no valid login'); } };
+  const gone2 = await collect((await appServerThread(fake('plain').spawnChild, { ...opts, auth: goneAuth }).runStreamed('hi')).events);
+  assert.match(String(gone2.error), /no valid login/);
+});
+
+test('appServerThread: a one-shot only reads (sandbox read-only); a turn has full access', async () => {
+  const one = fake('plain');
+  await collect((await appServerThread(one.spawnChild, { ...opts, sandbox: 'read-only' }).runStreamed('hi')).events);
+  assert.equal(one.sent().find((m) => m.method === 'thread/start' || m.method === 'thread/resume').params.sandbox, 'read-only');
+  const turn = fake('plain');
+  await collect((await appServerThread(turn.spawnChild, opts).runStreamed('hi')).events);
+  assert.equal(turn.sent().find((m) => m.method === 'thread/start' || m.method === 'thread/resume').params.sandbox, 'danger-full-access');
+});
+
+test('appServerThread: without a shared sign-in no external login and a token request is refused', async () => {
+  const f = fake('plain', { FAKE_ASK: 'account/chatgptAuthTokens/refresh' });
+  const { error } = await collect((await appServerThread(f.spawnChild, opts).runStreamed('hi')).events);
+  assert.equal(error, null);
+  assert.ok(!f.sent().some((m) => m.method === 'account/login/start'));
+  assert.equal(f.sent().find((m) => m.id === 'ask-1')?.error?.code, -32601);
 });
 
 test('appServerThread: no app-server, an old one or one that cannot start is AppServerUnavailable before the turn', async () => {
@@ -232,7 +291,7 @@ test('appServerThread: no app-server, an old one or one that cannot start is App
 
 const HOOKS = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node /opt/kit/hooks/engine-guard.mjs --level 2', timeout: 600 }] }] };
 
-test('appServerThread: Taskdesk\'s hooks and the folder\'s are trusted by hash, and the thread must list them as trusted', async () => {
+test('appServerThread: Dreamshift\'s hooks and the folder\'s are trusted by hash, and the thread must list them as trusted', async () => {
   const f = fake('plain', { FAKE_HOOKS: 'trust' });
   const { error } = await collect((await appServerThread(f.spawnChild, { ...opts, config: { hooks: HOOKS } }).runStreamed('hi')).events);
   assert.equal(error, null);
@@ -247,15 +306,65 @@ test('appServerThread: Taskdesk\'s hooks and the folder\'s are trusted by hash, 
   const g = fake('plain', { FAKE_HOOKS: 'ignore' });
   const untrusted = appServerThread(g.spawnChild, { ...opts, config: { hooks: HOOKS } });
   const r = await collect((await untrusted.runStreamed('hi')).events);
-  assert.ok(r.error instanceof AppServerUnavailable, 'a turn without Taskdesk\'s hooks runs through exec instead');
+  assert.ok(r.error instanceof AppServerUnavailable, 'a turn without Dreamshift\'s hooks runs through exec instead');
   assert.ok(!g.sent().some((m) => m.method === 'turn/start'));
 });
 
-test('isPermanentCodexSteerError distinguishes permanent vs transient steer rejections', () => {
-  assert.equal(isPermanentCodexSteerError(-32601, 'Method not found'), true);
-  assert.equal(isPermanentCodexSteerError(-32000, 'ActiveTurnNotSteerable: compact turn'), true);
-  assert.equal(isPermanentCodexSteerError(-32000, 'NoActiveTurn'), false);
-  assert.equal(isPermanentCodexSteerError(-32000, 'ExpectedTurnMismatch'), false);
+// The app-server's answer to a `turn/steer` into a compact or review turn (codex 0.178): its words name no kind, the turn
+// error in `data` does.
+const NOT_STEERABLE = { code: -32600, message: 'cannot steer a compact turn', data: { message: 'cannot steer a compact turn', codexErrorInfo: { activeTurnNotSteerable: { turnKind: 'compact' } }, additionalDetails: null } };
+
+test('isPermanentCodexSteerError: by the structured answer, never by its words', () => {
+  assert.equal(isPermanentCodexSteerError(-32601), true, 'an app-server without turn/steer');
+  assert.equal(isPermanentCodexSteerError(NOT_STEERABLE.code, NOT_STEERABLE.data), true);
+  assert.equal(isPermanentCodexSteerError(-32600, { codexErrorInfo: { activeTurnNotSteerable: { turnKind: 'review' } } }), true);
+  assert.equal(isPermanentCodexSteerError(-32000), false, 'NoActiveTurn');
+  assert.equal(isPermanentCodexSteerError(-32000, { codexErrorInfo: 'other' }), false, 'ExpectedTurnMismatch');
+});
+
+test('appServerThread: a steer into a turn that is not steerable waits for the turn\'s end; the session state says so', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cas-nosteer-'));
+  const script = path.join(dir, 'server.mjs');
+  fs.writeFileSync(
+    script,
+    `import readline from 'node:readline';
+const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'codex_cli_rs/0.178.0 (Linux; x86_64)' } });
+  else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: 'thr-1' } } });
+  else if (m.method === 'turn/start') {
+    out({ id: m.id, result: { turn: { id: 'turn-1' } } });
+    out({ method: 'turn/started', params: { threadId: 'thr-1', turn: { id: 'turn-1' } } });
+    out({ method: 'item/started', params: { threadId: 'thr-1', turnId: 'turn-1', item: { id: 'cmd-1', type: 'commandExecution', command: 'echo hi', status: 'inProgress' } } });
+  } else if (m.method === 'turn/steer') {
+    out({ id: m.id, error: ${JSON.stringify(NOT_STEERABLE)} });
+    out({ method: 'turn/completed', params: { threadId: 'thr-1', turn: { id: 'turn-1', status: 'completed' } } });
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+`,
+  );
+  const session = new SessionState();
+  const states: string[] = [];
+  session.subscribe(() => states.push(`${session.state}${session.now.steerable ? '' : ' (not steerable)'}`));
+  const thread = appServerThread(() => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'] }), { ...opts, session });
+  const got: { steer?: ReturnType<typeof thread.steer> } = {};
+  const { error } = await collect((await thread.runStreamed('first turn')).events, (e) => {
+    if (e.type === 'item.started' && e.item.type === 'command_execution') {
+      assert.equal(steerDecision(session.now), 'steer');
+      got.steer = thread.steer('nudge mid-turn', 'ev-1');
+    }
+  });
+  assert.equal(error, null);
+  const r = await got.steer!;
+  assert.ok(!r.ok);
+  // Permanent for this turn: the runner sends it and every later one with the next turn (createSteerController 'unsupported').
+  assert.equal(r.permanent, true);
+  assert.deepEqual(states.slice(0, 3), ['prompting', 'prompting (not steerable)', 'idle']);
+  assert.equal(steerDecision({ phase: 'prompting', asks: new Map(), steerable: false }), 'next-turn');
+  assert.equal(session.state, 'ended');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('appServerThread: turn/steer injects into an active turn and nextTurn reuses the same process', async () => {
@@ -349,4 +458,13 @@ test('AppServerMapper replays consecutive turns on the same thread cleanly', () 
   const done = m.feed({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'u2', status: 'completed' } } });
   assert.equal(done[0].type, 'turn.completed');
   assert.equal(m.ended, 'completed');
+});
+
+test('appServerThread: Stop while the next queued turn is taken sends no turn for it', async () => {
+  const f = fake('plain');
+  const ac = new AbortController();
+  const thread = appServerThread(f.spawnChild, { ...opts, nextTurn: async () => (ac.abort(), { input: 'queued' }) });
+  const { error } = await collect((await thread.runStreamed('hi', { signal: ac.signal })).events);
+  assert.match(String((error as Error)?.message), /aborted/);
+  assert.equal(f.sent().filter((m) => m.method === 'turn/start').length, 1);
 });

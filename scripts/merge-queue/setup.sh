@@ -8,7 +8,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="$HOME/.local/share/taskdesk-merge-queue"
 unit="$HOME/.config/systemd/user/taskdesk-merge-queue.service"
-repo="${MERGE_QUEUE_REPO:-taskdeskdev/taskdesk}"
+repo="${MERGE_QUEUE_REPO:-dreamshiftdev/dreamshift}"
 trunk="${MERGE_QUEUE_TRUNK:-master}"
 
 if [ "${1:-}" = --off ]; then
@@ -38,7 +38,7 @@ done
 
 cat >"$unit" <<UNIT
 [Unit]
-Description=Taskdesk merge queue (scripts/merge-queue)
+Description=Dreamshift merge queue (scripts/merge-queue)
 After=network-online.target
 
 [Service]

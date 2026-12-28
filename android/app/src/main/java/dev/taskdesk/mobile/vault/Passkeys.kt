@@ -29,7 +29,7 @@ import java.security.spec.ECPrivateKeySpec
 import java.security.spec.ECPublicKeySpec
 import java.util.Base64
 
-// Passkeys in Taskdesk's own vaults (docs/passwords.md "Passkeys"): the sealed `passkey` field's JSON (pwstore.ts
+// Passkeys in Dreamshift's own vaults (docs/passwords.md "Passkeys"): the sealed `passkey` field's JSON (pwstore.ts
 // `Passkey`), WebAuthn as a passkey provider does it (authenticator data, the "none" attestation, the ES256 signature),
 // the JSON Credential Manager passes in and out, and who may ask (a privileged browser's origin, or an app the site's
 // Digital Asset Links allow). Plain JVM code, tested in PasskeysTest against server/passkey.cases.json (made by
@@ -69,7 +69,7 @@ object WebAuthn {
     /** Encodes defaults (`v`, `alg`): the iPhone and the server read them. */
     val passkeyJson = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
 
-    /** Taskdesk's AAGUID (server/webauthn.ts AAGUID). */
+    /** Dreamshift's AAGUID (server/webauthn.ts AAGUID). */
     const val AAGUID = "e7dd4194-41b1-43a8-bf5d-a22712a8583e"
     /** User present + verified, backup eligible + backed up (synced through the vault). */
     const val SIGN_FLAGS = 0x1D
@@ -260,7 +260,7 @@ object PwPasskeySave {
     fun open(key: PwKeys.VaultKey, publicKey: String, item: PwItem): PwPasskey {
         val s = item.fields["passkey"] ?: error("${item.title} has no passkey.")
         val p = WebAuthn.passkeyJson.decodeFromString(PwPasskey.serializer(), PwKeys.openField(key, publicKey, item.id, "passkey", s))
-        require(p.v == 1 && p.alg == -7) { tr("This passkey is of a kind Taskdesk cannot use.") }
+        require(p.v == 1 && p.alg == -7) { tr("This passkey is of a kind Dreamshift cannot use.") }
         return p
     }
 }

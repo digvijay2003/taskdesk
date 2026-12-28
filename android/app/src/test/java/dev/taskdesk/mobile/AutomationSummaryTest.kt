@@ -2,6 +2,7 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.ui.AutomationSummary
 import dev.taskdesk.mobile.ui.ErrorSummary
+import dev.taskdesk.mobile.ui.JobNames
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +31,17 @@ class AutomationSummaryTest {
             val o = c.jsonObject
             val input = o["text"]!!.jsonPrimitive.content
             assertEquals(input, o["summary"]!!.jsonPrimitive.content, ErrorSummary.of(input))
+        }
+        val root = Json.parseToJsonElement(text).jsonObject
+        for (c in root["jobNameCases"]!!.jsonArray) {
+            val o = c.jsonObject
+            val prompt = o["prompt"]!!.jsonPrimitive.content
+            assertEquals(prompt, o["name"]!!.jsonPrimitive.content, JobNames.fromPrompt(prompt))
+        }
+        for (c in root["jobTitleCases"]!!.jsonArray) {
+            val o = c.jsonObject
+            val title = o["title"]!!.jsonPrimitive.content
+            assertEquals(title, o["tidy"]!!.jsonPrimitive.content, JobNames.tidy(title))
         }
     }
 }

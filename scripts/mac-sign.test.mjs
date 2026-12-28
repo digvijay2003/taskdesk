@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL, DMG_LAYOUT, dmgSpec, loginsEntitlements, loginsStamp, loginsZipName } from './mac-sign.mjs';
+import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL, DMG_LAYOUT, dmgSpec, loginsEntitlements, loginsStamp, loginsZipName, volumeIcon } from './mac-sign.mjs';
+import { DMG_DRIVE_ICON, DMG_VOLUME, DMG_VOLUME_ICON } from './desktop-mac.mjs';
+import { fileURLToPath } from 'node:url';
 
 const full = { MAC_CSC_P12_B64: 'cDEy', MAC_CSC_PASSWORD: 'pw', ASC_KEY_P8_B64: 'cDg=', ASC_KEY_ID: 'KEYID', ASC_ISSUER_ID: 'issuer' };
 
@@ -133,17 +136,22 @@ test('macNames: one zip, feed and dmg per architecture; the universal bridge kee
   assert.throws(() => macNames(undefined), /Unknown Mac architecture/);
 });
 
-test('the universal bridge has a removal date and the release workflow names it', () => {
+test('the universal bridge ended on its date: no workflow builds the universal app any more', () => {
   assert.equal(LEGACY_UNIVERSAL_UNTIL, '2026-12-20');
-  const wf = fs.readFileSync(new URL('../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
-  assert.ok(wf.includes(LEGACY_UNIVERSAL_UNTIL), 'desktop-release.yml must say when the universal bridge goes');
+  for (const name of ['desktop-release.yml', 'desktop-mac.yml', 'desktop-channel.yml']) {
+    const wf = fs.readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+    assert.ok(!/--mac-arch universal|--arch universal/.test(wf), `${name} still builds the universal bridge`);
+  }
   const docs = fs.readFileSync(new URL('../docs/RELEASING.md', import.meta.url), 'utf8');
   assert.ok(docs.includes(LEGACY_UNIVERSAL_UNTIL), 'docs/RELEASING.md must say when the universal bridge goes');
 });
 
 test('dmg layout: the app left, the Applications link right, the window as big as the background art', () => {
-  const spec = dmgSpec({ app: '/tmp/x/Taskdesk.app', background: '/r/assets/dmg/background.png', icon: '/r/assets/Taskdesk.icns' });
-  assert.equal(spec.title, 'Taskdesk');
+  const spec = dmgSpec({ app: '/tmp/x/Taskdesk.app', background: '/r/assets/dmg/background.png', icon: '/r/assets/Dreamshift.icns' });
+  assert.equal(spec.title, 'Dreamshift', 'the volume a person sees says Dreamshift (#5181)');
+  assert.equal(DMG_VOLUME, 'Dreamshift');
+  assert.ok(fs.existsSync(new URL(`../${DMG_VOLUME_ICON}`, import.meta.url)), 'the volume icon is in the repo');
+  assert.match(DMG_VOLUME_ICON, /Dreamshift\.icns$/);
   assert.equal(spec.format, 'ULMO');
   assert.deepEqual(spec.contents, [
     { x: 165, y: 220, type: 'file', path: '/tmp/x/Taskdesk.app', name: 'Taskdesk.app' },
@@ -158,8 +166,12 @@ test('dmg layout: the app left, the Applications link right, the window as big a
   assert.deepEqual(png('background.png'), { w: DMG_LAYOUT.window.width, h: DMG_LAYOUT.window.height });
   assert.deepEqual(png('background@2x.png'), { w: DMG_LAYOUT.window.width * 2, h: DMG_LAYOUT.window.height * 2 });
   const svg = fs.readFileSync(new URL('../assets/dmg/background.svg', import.meta.url), 'utf8');
-  assert.match(svg, /Drag Taskdesk into Applications/);
+  assert.match(svg, /Drag Dreamshift into Applications/);
   assert.match(svg, /width="660" height="400"/);
+  // The PNGs are what the image shows: made from this very SVG (node scripts/dmg-background.mjs writes the hash), so a
+  // change to the SVG alone can never ship the old text again (#5181: "Drag Taskdesk into Applications").
+  const made = fs.readFileSync(new URL('../assets/dmg/background.svg.sha256', import.meta.url), 'utf8').trim();
+  assert.equal(made, crypto.createHash('sha256').update(svg).digest('hex'), 'background.svg changed: run node scripts/dmg-background.mjs and commit the PNGs');
 });
 
 test('dmgbuild is pinned with hashes', () => {
@@ -178,4 +190,22 @@ test('the logins helper: its App ID and one keychain group from the profile team
   const stamp = loginsStamp(src);
   assert.match(stamp, /^[0-9a-f]{12}$/);
   assert.equal(loginsZipName(stamp, 'arm64'), `TaskdeskLogins-${stamp}-darwin-arm64.zip`);
+});
+
+test('dmg volume icon: the drive icon with the Dreamshift sticker, the Dreamshift icon alone when it cannot be drawn', () => {
+  assert.match(DMG_DRIVE_ICON, /^\/System\/Library\/Extensions\/IOStorageFamily\.kext\/Contents\/Resources\/Removable\.icns$/);
+  assert.ok(fs.existsSync(new URL('./dmg-volume-icon.swift', import.meta.url)), 'the drawing script is in the repo');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-volicon-'));
+  try {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    assert.equal(volumeIcon(tmp, root, path.join(tmp, 'no-such-drive.icns')), path.join(root, DMG_VOLUME_ICON));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('dmg background: only the title, the subtitle and the arrow; no logo that Finder shows like a broken file', () => {
+  const svg = fs.readFileSync(new URL('../assets/dmg/background.svg', import.meta.url), 'utf8');
+  assert.doesNotMatch(svg, /<circle|<clipPath|<image/);
+  assert.match(svg, /Drag Dreamshift into Applications/);
 });

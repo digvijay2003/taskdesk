@@ -40,7 +40,7 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.SkeletonRows
-import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.ui.DreamshiftTheme
 import dev.taskdesk.mobile.ui.busy
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwCode
@@ -63,17 +63,17 @@ class AddCodeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by DreamshiftApp, this only covers a miss.
         if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
         Passwords.load(this)
         code = intent?.dataString?.let(PwCode::parse)
         if (code == null) {
-            Toast.makeText(this, tr("Not a code Taskdesk can keep: only time-based one-time codes (TOTP) work."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Not a code Dreamshift can keep: only time-based one-time codes (TOTP) work."), Toast.LENGTH_LONG).show()
             return finish()
         }
-        setContent { TaskdeskTheme { Screen(code!!) } }
+        setContent { DreamshiftTheme { Screen(code!!) } }
     }
 
     override fun onResume() { super.onResume(); Auth.attach(this) }
@@ -115,11 +115,11 @@ class AddCodeActivity : ComponentActivity() {
                 TextButton(onClick = ::finish) { Text(tr("Cancel")) }
             }
             Text(tr("Code now: {code}", "code" to runCatching { Totp.code(c.uri, now) }.getOrDefault("—")), fontFamily = FontFamily.Monospace)
-            Text(tr("Saved into your vault, sealed on this phone. Taskdesk fills it like a password."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(tr("Saved into your vault, sealed on this phone. Dreamshift fills it like a password."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
-            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Dreamshift › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
             if (vaults.isEmpty() && refreshing) { SkeletonRows(3); return@Column }
-            if (vaults.isEmpty()) { Text(tr("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
+            if (vaults.isEmpty()) { Text(tr("No Dreamshift vault opens on this phone yet. Open Dreamshift › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
             if (keys.isEmpty()) {
                 Button(onClick = {
                     scope.launch {
@@ -153,7 +153,7 @@ class AddCodeActivity : ComponentActivity() {
                 scope.launch {
                     try {
                         val waits = Passwords.sendSave(this@AddCodeActivity, Passwords.api(this@AddCodeActivity), c.body(person, v, title, target?.second))
-                        Toast.makeText(this@AddCodeActivity, if (waits) tr("Saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name) else tr("Code saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@AddCodeActivity, if (waits) tr("Saved on this phone. It goes to {vault} when your Dreamshift answers.", "vault" to v.name) else tr("Code saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
                         finish()
                     } catch (e: Exception) { error = e.message ?: tr("Failed."); busy = false }
                 }

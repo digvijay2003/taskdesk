@@ -5,7 +5,7 @@
 #
 #   sudo ./scripts/server/dictation.sh build     # whisper.cpp and the models only (scripts/install-server.sh runs this)
 #   sudo ./scripts/server/dictation.sh install   # build, then turn local speech to text on: TASKDESK_DICTATION=1 in
-#                                                # /etc/taskdesk/env; restarts Taskdesk only when it was off (=0)
+#                                                # /etc/taskdesk/env; restarts Dreamshift only when it was off (=0)
 #   sudo ./scripts/server/dictation.sh --from-request DATA   # the word the service left in DATA/dictation/request
 #
 # --from-request is what deploy/taskdesk-dictation.service runs when an admin clicks "Install local dictation" in
@@ -18,9 +18,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=scripts/dreamshift-paths.sh
+. "$HERE/../dreamshift-paths.sh"
 
 USER_NAME="${TASKDESK_USER:-taskdesk}"
 HOME_DIR="${TASKDESK_HOME:-/home/$USER_NAME}"
+# The service user's own folder: ~/.dreamshift once moved (the old name is then a link, which own_dir refuses).
+USER_DATA="$(td_pick "$HOME_DIR/.taskdesk" "$HOME_DIR/.dreamshift")"
 ENV_FILE="${TASKDESK_ENV_FILE:-/etc/taskdesk/env}"
 STATE_DIR="${TASKDESK_DICTATION_STATE:-/var/lib/taskdesk-dictation}"
 STATUS="$STATE_DIR/status.json"
@@ -63,7 +67,7 @@ apt_install() {
 # the service user's, so every step in it runs as that user: root never checks, moves or deletes a path there (a link
 # the user swaps in between could point root's mv or rm anywhere).
 fetch_model() {  # fetch_model URL FILE SHA256
-  local dir="$HOME_DIR/.taskdesk/models"
+  local dir="$USER_DATA/models"
   if echo "$3  $dir/$2" | as_user sha256sum -c --status 2>/dev/null; then return 0; fi
   as_user curl -fsSL --retry 3 -o "$dir/$2.part" "$1" || { as_user rm -f -- "$dir/$2.part"; return 1; }
   if ! echo "$3  $dir/$2.part" | as_user sha256sum -c --status 2>/dev/null; then
@@ -104,9 +108,9 @@ build() {
       return 1
     fi
   fi
-  if ! own_dir 0700 "$HOME_DIR/.taskdesk" || ! own_dir 0700 "$HOME_DIR/.taskdesk/models"; then
-    REASON="$HOME_DIR/.taskdesk/models is not a plain folder."
-    warn "$HOME_DIR/.taskdesk/models is not a plain folder: the models were not downloaded"
+  if ! own_dir 0700 "$USER_DATA" || ! own_dir 0700 "$USER_DATA/models"; then
+    REASON="$USER_DATA/models is not a plain folder."
+    warn "$USER_DATA/models is not a plain folder: the models were not downloaded"
     return 1
   fi
   fetch_model "$HF_WHISPER/$WHISPER_MODEL" "$WHISPER_MODEL" "$WHISPER_MODEL_SHA" || {
@@ -140,7 +144,9 @@ env_on() {
 # never blocking on a fifo. Whatever is in the way (a link instead of the folder, a folder or fifo named request) is
 # renamed aside, so the path unit does not start this again and again; the app then reads "failed".
 take_request() {  # take_request DATA
-  local data="$1" word=""
+  # A unit from before the Dreamshift move names /srv/taskdesk/data, by then root's link: its folder's real name.
+  local data word=""
+  data="$(td_canon "$1")"
   [ -n "$data" ] || { warn "--from-request needs the service's data folder" >&2; return 1; }
   [ -e "$data/dictation" ] || [ -L "$data/dictation" ] || return 0
   if [ -L "$data/dictation" ] || [ ! -d "$data/dictation" ]; then
@@ -198,6 +204,7 @@ case "$ACTION" in
     flock -w 600 9 || die "another run did not end within 10 minutes"
     status running "Installing whisper.cpp and the speech model (a few minutes)."
     # Any other stop (an error, a kill) leaves no "running" behind for the app.
+    # shellcheck disable=SC2154 # rc is set inside the trap itself
     trap 'rc=$?; [ "$rc" = 0 ] || [ -n "$REASON" ] || status failed "The install stopped with an error (exit $rc). The output: journalctl -u taskdesk-dictation."' EXIT
     step "Speech to text"
     if ! build; then
@@ -211,16 +218,16 @@ case "$ACTION" in
       # working tasks resume after the restart. Without systemd (or a service that does not run) nothing restarts, and
       # the status says so instead of "on".
       if systemd_up && systemctl is-active --quiet taskdesk; then
-        status running "Installed. Restarting Taskdesk to turn it on."
+        status running "Installed. Restarting Dreamshift to turn it on."
         if ! systemctl restart taskdesk; then
-          REASON="Installed, but Taskdesk did not restart: speech to text stays off until it does (sudo systemctl restart taskdesk)."
+          REASON="Installed, but Dreamshift did not restart: speech to text stays off until it does (sudo systemctl restart taskdesk)."
           status failed "$REASON"
           exit 1
         fi
-        ok "Taskdesk restarted: local speech to text is on"
+        ok "Dreamshift restarted: local speech to text is on"
       else
-        status "done" "Installed (whisper.cpp $WHISPER_TAG). Taskdesk was not restarted: speech to text turns on at its next start."
-        ok "installed; TASKDESK_DICTATION was 0: it turns on when Taskdesk starts next"
+        status "done" "Installed (whisper.cpp $WHISPER_TAG). Dreamshift was not restarted: speech to text turns on at its next start."
+        ok "installed; TASKDESK_DICTATION was 0: it turns on when Dreamshift starts next"
         exit 0
       fi
     fi

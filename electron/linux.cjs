@@ -5,11 +5,14 @@
 //     resources/package-type, scripts/build-desktop.mjs), else 'portable' (the zip, a dev run);
 //   - the menu entry with the taskdesk:// handler: a .deb/.rpm ships /usr/share/applications/taskdesk.desktop; the
 //     AppImage writes its own into ~/.local/share/applications (Exec = the AppImage's path, kept current: the file
-//     can move) and its icon into ~/.local/share/icons;
+//     can move) and its icon into ~/.local/share/icons; a .deb/.rpm removes that home entry once its AppImage is
+//     gone, else it hides the package's entry;
 //   - start at sign-in: ~/.config/autostart/taskdesk.desktop (XDG autostart), like the Mac and Windows apps. A person
-//     who turned it off in their desktop's settings (Hidden=true or X-GNOME-Autostart-enabled=false) keeps it off.
+//     who turned it off in their desktop's settings (Hidden=true or X-GNOME-Autostart-enabled=false) keeps it off,
+//     and Settings › App › Start at sign-in turns it off and on the same way (`setAutostart`, startatlogin.cjs).
 'use strict';
 
+const { SCHEMES, canonicalLink, isAppLink } = require('./deeplink.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -17,8 +20,17 @@ const { execFile } = require('node:child_process');
 
 /** The desktop file's id; package.json's desktopName says the same, so the window belongs to this entry. */
 const DESKTOP_ID = 'taskdesk.desktop';
-/** The launcher a .deb/.rpm puts on the PATH. Not `taskdesk`: that is the kit's command line. */
-const LAUNCHER = 'taskdesk-desktop';
+/** The launcher a .deb/.rpm puts on the PATH. Not `dreamshift`: that is the kit's command line. */
+const LAUNCHER = 'dreamshift-desktop';
+/**
+ * The launcher's name before the packages were renamed to dreamshift (0.6.3): the packages keep it as a link to the
+ * app until OLD_NAMES_UNTIL (scripts/desktop-linux.mjs), so a sign-in entry, a menu shortcut or a script of the
+ * person's that starts it keeps working. Remove both after that date.
+ */
+const OLD_LAUNCHER = 'taskdesk-desktop';
+const OLD_NAMES_UNTIL = '2027-03-31';
+/** Do the packages built at `now` still carry the old names (the launcher link, the transitional taskdesk .deb)? */
+const oldNamesWanted = (now = new Date()) => now.getTime() <= Date.parse(`${OLD_NAMES_UNTIL}T23:59:59Z`);
 
 /** 'appimage' | 'deb' | 'rpm' | 'portable'. */
 function installKind({ env = process.env, resourcesPath = process.resourcesPath, exists = fs.existsSync, read = (p) => fs.readFileSync(p, 'utf8') } = {}) {
@@ -37,12 +49,18 @@ function execQuote(s) {
   return `"${v.replace(/([\\"`$])/g, '\\$1')}"`;
 }
 
+/** The program of a desktop entry's Exec= line (execQuote undone), else null. */
+function execProgram(text) {
+  const m = /^Exec=(?:"((?:\\.|[^"\\])*)"|(\S+))/m.exec(String(text || ''));
+  return m ? (m[1] != null ? m[1].replace(/\\(.)/g, '$1') : m[2]) : null;
+}
+
 /** The text of a desktop entry. `exec`: the program; `autostart`: the sign-in entry (no handler, no %U). */
 function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
   const lines = [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=Taskdesk',
+    'Name=Dreamshift',
     'GenericName=Background agents',
     'Comment=Background Claude Code agents that work until they are done or need you',
     `Exec=${execQuote(exec)}${autostart ? '' : ' %U'}`,
@@ -52,7 +70,8 @@ function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
     'StartupWMClass=taskdesk',
   ];
   if (autostart) lines.push('X-GNOME-Autostart-enabled=true');
-  else lines.push('MimeType=x-scheme-handler/taskdesk;', 'StartupNotify=true');
+  // Both names of the scheme (deeplink.cjs).
+  else lines.push(`MimeType=${SCHEMES.map((s) => `x-scheme-handler/${s};`).join('')}`, 'StartupNotify=true');
   return `${lines.join('\n')}\n`;
 }
 
@@ -68,9 +87,48 @@ function autostartPlan(existing, exec) {
   return existing === want ? null : want;
 }
 
+/**
+ * The text to write when the person turns the sign-in start on or off in Settings › App › Start at sign-in (#5582),
+ * or null to leave the file as it is. Off keeps the entry and marks it off the way the desktops do themselves
+ * (Hidden=true, and X-GNOME-Autostart-enabled=false for GNOME), so `autostartPlan` keeps it off at every start.
+ */
+function autostartSwitch(existing, exec, on) {
+  const want = desktopEntry({ exec, autostart: true });
+  if (on) return existing === want ? null : want;
+  if (existing != null && autostartOff(existing)) return null;
+  return `${want.replace('X-GNOME-Autostart-enabled=true', 'X-GNOME-Autostart-enabled=false')}Hidden=true\n`;
+}
+
+/** The sign-in entry's file. */
+const autostartFile = (env = process.env, home = os.homedir()) => path.join(xdg(env, home).config, 'autostart', DESKTOP_ID);
+
+/** Does this install start at sign-in? Only while the entry is there and not turned off. */
+function autostartOn({ env = process.env, home = os.homedir() } = {}) {
+  try {
+    return !autostartOff(fs.readFileSync(autostartFile(env, home), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/** Turn the sign-in start on or off (Settings › App › Start at sign-in). Throws when the file cannot be written. */
+function setAutostart({ kind, on, env = process.env, home = os.homedir() }) {
+  const exec = kind === 'portable' ? null : launcher(kind, { env });
+  if (!exec) throw new Error('This copy of Dreamshift cannot start at sign-in.');
+  const file = autostartFile(env, home);
+  let existing = null;
+  try {
+    existing = fs.readFileSync(file, 'utf8');
+  } catch {}
+  const text = autostartSwitch(existing, exec, on);
+  if (text) writeIfChanged(file, text);
+  return autostartOn({ env, home });
+}
+
 /** The taskdesk:// address the app was started with (the desktop opens a link with it), else null. */
 function protocolUrl(argv) {
-  for (const a of argv || []) if (/^taskdesk:\/\//i.test(String(a))) return String(a);
+  // Either name of the scheme (deeplink.cjs); the handlers read its taskdesk:// form.
+  for (const a of argv || []) if (isAppLink(a)) return canonicalLink(a);
   return null;
 }
 
@@ -124,7 +182,21 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
   } catch (err) {
     log('autostart failed', err?.message || err);
   }
-  if (kind !== 'appimage') return;
+  if (kind !== 'appimage') {
+    // A .deb/.rpm after the AppImage (#7690): the AppImage's home entry hides the package's one of the same id, so
+    // once its Exec points at a file that is gone the menu has no Dreamshift. Ours by id and StartupWMClass only.
+    try {
+      const apps = path.join(dirs.data, 'applications');
+      const text = fs.readFileSync(path.join(apps, DESKTOP_ID), 'utf8');
+      const prog = execProgram(text);
+      if (/^StartupWMClass=taskdesk$/m.test(text) && prog && !fs.existsSync(prog)) {
+        fs.rmSync(path.join(apps, DESKTOP_ID));
+        log('dead menu entry removed', path.join(apps, DESKTOP_ID));
+        run('update-desktop-database', [apps], () => {});
+      }
+    } catch {}
+    return;
+  }
   try {
     const apps = path.join(dirs.data, 'applications');
     const iconFile = path.join(dirs.data, 'icons', 'hicolor', '512x512', 'apps', 'taskdesk.png');
@@ -137,12 +209,16 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
       if (!same) {
         fs.mkdirSync(path.dirname(iconFile), { recursive: true });
         fs.writeFileSync(iconFile, png);
+        log('icon', iconFile);
+        // A new picture under the same name (the Taskdesk ring before, #5174): the dock and the app grid read the
+        // theme's cache, so they show it only once that is made again. No gtk-update-icon-cache: harmless.
+        run('gtk-update-icon-cache', ['-q', '-t', '-f', path.join(dirs.data, 'icons', 'hicolor')], () => {});
       }
     }
     if (writeIfChanged(path.join(apps, DESKTOP_ID), desktopEntry({ exec, icon: 'taskdesk' }))) {
       log('menu entry', path.join(apps, DESKTOP_ID));
       run('update-desktop-database', [apps], () => {});
-      run('xdg-mime', ['default', DESKTOP_ID, 'x-scheme-handler/taskdesk'], () => {});
+      for (const s of SCHEMES) run('xdg-mime', ['default', DESKTOP_ID, `x-scheme-handler/${s}`], () => {});
     }
   } catch (err) {
     log('menu entry failed', err?.message || err);
@@ -191,4 +267,4 @@ function restartApp({ app, plan, spawn = require('node:child_process').spawn, lo
   app.quit();
 }
 
-module.exports = { DESKTOP_ID, LAUNCHER, RESTART_WAIT_S, RESTART_GRACE_MS, restartPlan, restartApp, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, protocolUrl, launcher, xdg, integrate };
+module.exports = { DESKTOP_ID, LAUNCHER, OLD_LAUNCHER, OLD_NAMES_UNTIL, oldNamesWanted, RESTART_WAIT_S, RESTART_GRACE_MS, restartPlan, restartApp, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, autostartSwitch, autostartFile, autostartOn, setAutostart, protocolUrl, launcher, xdg, integrate };

@@ -16,16 +16,18 @@ const { getSettings } = await import('./settings.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
-type View = { smartOrder: boolean; bots: boolean; onlyMine: boolean; sameTask: boolean; quietFyi: boolean; fullContext: boolean; agentTodos: string; defaultFolder: string | null; routeMode: string; fallback: { by: string; order: string[] }; useMac: string; macTasks: number | null; captchaOnComputer: boolean; memory: string; features: Record<string, boolean>; gitSeen: boolean; inboxUsed: boolean; clipboard: boolean; doneWindow?: string };
+type View = { smartOrder: boolean; bots: boolean; onlyMine: boolean; sameTask: boolean; quietFyi: boolean; fullContext: boolean; agentTodos: string; defaultFolder: string | null; routeMode: string; fallback: { by: string; order: string[] }; useMac: string; macTasks: number | null; captchaOnComputer: boolean; memory: string; features: Record<string, boolean>; gitSeen: boolean; inboxUsed: boolean; cuaUsed: boolean; clipboard: boolean; doneWindow?: string };
 
 test('GET /api/settings/personal reads the switches with their defaults', async () => {
   const r = await callApi(LOCAL_CTX, 'GET', '/api/settings/personal');
   assert.equal(r.status, 200);
-  const { routeMode, fallback, useMac, macTasks, captchaOnComputer, memory, features, gitSeen, inboxUsed, clipboard, ...switches } = r.body as View;
+  const { routeMode, fallback, useMac, macTasks, captchaOnComputer, memory, features, gitSeen, inboxUsed, cuaUsed, clipboard, ...switches } = r.body as View;
   assert.deepEqual(switches, { smartOrder: false, bots: true, onlyMine: false, sameTask: false, quietFyi: true, fullContext: false, agentTodos: 'ask', defaultFolder: null, todoStyle: 'simple', doneWindow: '14d' });
   assert.deepEqual({ routeMode, useMac, macTasks, captchaOnComputer }, { routeMode: 'balanced', useMac: 'off', macTasks: 3, captchaOnComputer: true });
   assert.ok(fallback && (fallback.by === 'order' || fallback.by === 'room') && Array.isArray(fallback.order));
   assert.deepEqual({ memory, features, gitSeen, inboxUsed, clipboard }, { memory: 'taskdesk', features: {}, gitSeen: false, inboxUsed: false, clipboard: true });
+  // Cua Driver already there (`cuaUsed`): whatever this test computer has, always a boolean.
+  assert.equal(typeof cuaUsed, 'boolean');
 });
 
 test('Agents may use the clipboard: the phone reads it here and changes it only through its own route', async () => {
@@ -128,4 +130,28 @@ test('the phone saves Show done ones (doneWindow) through /personal', async () =
   assert.equal((r.body as View).doneWindow, '7d');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { doneWindow: '3d' })).status, 400);
   await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { doneWindow: '14d' });
+});
+
+test('the phone route and the web route check and save the person\'s own settings the same way', async () => {
+  // Valid values: both save, the phone answers the view, the web the saved settings.
+  for (const [key, value] of [['todoStyle', 'advanced'], ['doneWindow', '14d'], ['memory', 'off'], ['agentTodos', 'auto'], ['fullContext', true]] as const) {
+    const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { [key]: value });
+    assert.equal(phone.status, 200, key);
+    assert.equal((phone.body as Record<string, unknown>)[key], value, key);
+    const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value });
+    assert.equal(web.status, 200, key);
+    assert.equal((web.body as Record<string, unknown>)[key], value, key);
+  }
+  // A wrong value of the right shape: the same 400 and text from both.
+  for (const [key, value] of [['todoStyle', 'fancy'], ['doneWindow', '3d'], ['memory', 'cloud'], ['agentTodos', 'always'], ['features', ['inbox']]] as const) {
+    const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { [key]: value });
+    const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value });
+    assert.equal(phone.status, 400, key);
+    assert.deepEqual(web.body, phone.body, key);
+  }
+  // Features merge into the saved ones on both routes.
+  await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { features: { inbox: true } });
+  await callApi(LOCAL_CTX, 'POST', '/api/settings', { features: { developer: false } });
+  assert.equal(getSettings(null).features.inbox, true);
+  assert.equal(getSettings(null).features.developer, false);
 });

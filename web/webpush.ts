@@ -1,5 +1,5 @@
 // Web Push for the web UI in a browser (server/webpush.ts, web/public/sw.js): once the person allowed notifications,
-// this browser subscribes, so a task that needs the person reaches them also with no Taskdesk tab open. The desktop
+// this browser subscribes, so a task that needs the person reaches them also with no Dreamshift tab open. The desktop
 // app does not use it (it has its own window to bring forward).
 import { api } from './api.ts';
 

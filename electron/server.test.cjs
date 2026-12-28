@@ -44,7 +44,7 @@ test('the local service runs beside a server, only while the app shows one', () 
   assert.equal(localBeside('http://localhost:5271'), null);
 });
 
-test('a server on the Taskdesk network: its proxy is the address, the mesh entry says which server', () => {
+test('a server on the Dreamshift network: its proxy is the address, the mesh entry says which server', () => {
   const { readMesh, writeMesh } = require('./server.cjs');
   const f = path.join(dir, 'mesh', 'server.json');
   assert.equal(readMesh(f), null);

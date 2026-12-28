@@ -1,6 +1,6 @@
-// The drag helper next to System Settings (macOS): when Taskdesk opens a Privacy pane for a permission, the native
+// The drag helper next to System Settings (macOS): when Dreamshift opens a Privacy pane for a permission, the native
 // helper native/allowpanel.swift (built into the app as `taskdesk-allow`) shows a small floating panel beside the
-// Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag, the step, Cancel. It follows the Settings
+// Settings window: "Turn on Dreamshift" (drag it in when it is missing), a Dreamshift icon to drag, the step, Cancel. It follows the Settings
 // window, hides while Settings is not in front or a password sheet is up, and closes once the switch is on.
 //
 // The pure rules live here and are mirrored one to one in the Swift file: the deep link per permission, where the panel
@@ -13,6 +13,7 @@ const KINDS = {
   accessibility: { pane: 'Privacy_Accessibility', label: 'Accessibility' },
   screenRecording: { pane: 'Privacy_ScreenCapture', label: 'Screen & System Audio Recording', restart: true },
   inputMonitoring: { pane: 'Privacy_ListenEvent', label: 'Input Monitoring' },
+  microphone: { pane: 'Privacy_Microphone', label: 'Microphone', drag: false },
 };
 
 /** The deep link that opens exactly this pane, or null for a kind the helper does not handle. */
@@ -56,11 +57,12 @@ function placePanel({ win, screen, panel = PANEL }) {
  * `listed`: the app is in the pane's list already, so there is nothing to drag.
  */
 function panelView({ phase, kind, index, total, listed, name }) {
-  const label = KINDS[kind]?.label || kind;
+  const info = KINDS[kind];
+  const label = info?.label || kind;
   const step = total > 1 ? `Step ${index + 1} of ${total} · ${label}` : label;
   if (phase === 'restart')
     return { title: `${label} is on`, body: `${name} needs a restart to use it.`, step, icon: false, primary: `Restart ${name}`, secondary: 'Later' };
-  if (listed)
+  if (listed || info?.drag === false)
     return { title: `Turn on ${name}`, body: `Find ${name} in the list and turn its switch on. This panel closes by itself.`, step, icon: true, primary: null, secondary: 'Cancel' };
   // Not known to be listed: macOS may have put it there itself (an app that asked for the permission once), so the
   // text fits both: turn it on, and drag it in only when it is missing.
@@ -124,7 +126,7 @@ function press(state, button) {
  * The helper's arguments. `target`: the app bundle the person drags (Taskdesk.app, or CuaDriver.app for Cua Driver's
  * permissions), `name` its name in the panel, `listed` the kinds it is in the list for already, `cua` the cua-driver
  * binary when the switches belong to Cua Driver (the helper then reads them with `cua-driver permissions status`,
- * since a check in the helper itself would read Taskdesk's own).
+ * since a check in the helper itself would read Dreamshift's own).
  */
 function helperArgs({ kinds, target, name, listed = [], cua = null }) {
   const steps = orderSteps(kinds);
@@ -142,15 +144,16 @@ function parseEvent(line) {
     if (!j || typeof j.event !== 'string' || !['shown', 'open', 'granted', 'done', 'cancelled', 'restart', 'error'].includes(j.event)) return null;
     const out = { event: j.event };
     if (typeof j.kind === 'string' && KINDS[j.kind]) out.kind = j.kind;
-    if (j.event === 'error' && typeof j.message === 'string') out.message = j.message.slice(0, 300);
+    // By characters, not UTF-16 units: the panel never shows half an emoji.
+    if (j.event === 'error' && typeof j.message === 'string') out.message = [...j.message].slice(0, 300).join('');
     return out;
   } catch {
     return null;
   }
 }
 
-/** The kinds of AllowMac's buttons the helper takes for Taskdesk itself (Microphone has macOS' own prompt instead). */
-const SELF_KINDS = ['accessibility', 'inputMonitoring'];
+/** The kinds the helper guides for Dreamshift itself (Microphone tries macOS' own prompt first when not-determined). */
+const SELF_KINDS = ['accessibility', 'inputMonitoring', 'microphone'];
 /** Cua Driver's two permissions (CuaDriver.app). */
 const CUA_KINDS = ['accessibility', 'screenRecording'];
 

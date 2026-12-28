@@ -52,9 +52,9 @@ test('GitHub without prompts (GH_PROMPT_DISABLED): the code and link show, nothi
 
 test('GitHub App sign-in (taskdesk github login): the code and the device page, also once the repo choice link follows', () => {
   const url = 'https://github.com/login/device';
-  const signIn = `Sign in to GitHub for Taskdesk.\nYour one-time code: BE80-FB21\nType it at ${url} (on any device), then authorize "Taskdesk Agents".\n`;
+  const signIn = `Sign in to GitHub for Dreamshift.\nYour one-time code: BE80-FB21\nType it at ${url} (on any device), then authorize "Dreamshift Agents".\n`;
   assert.deepEqual(tourSignIn(signIn, 'github'), { url, code: 'BE80-FB21', pasteCode: false });
-  const later = `${signIn}Signed in as octocat.\n\nNow pick the repositories Taskdesk may work in (all, or only some):\nhttps://github.com/apps/taskdesk-agents/installations/new\n`;
+  const later = `${signIn}Signed in as octocat.\n\nNow pick the repositories Dreamshift may work in (all, or only some):\nhttps://github.com/apps/taskdesk-agents/installations/new\n`;
   assert.deepEqual(tourSignIn(later, 'github'), { url, code: 'BE80-FB21', pasteCode: false });
 });
 
@@ -67,7 +67,7 @@ test('Claude: only its OAuth page, never another claude.ai page (an installer li
 test('pasteCodeDelayMs: Claude waits before showing the manual code fallback, other providers show it immediately', () => {
   assert.equal(pasteCodeDelayMs('claude', true), CLAUDE_CODE_FALLBACK_MS);
   assert.equal(pasteCodeDelayMs('claude', false), null);
-  // The printed link was opened (Taskdesk's tab in a web browser, or "Open sign-in page"): its page ends with a code.
+  // The printed link was opened (Dreamshift's tab in a web browser, or "Open sign-in page"): its page ends with a code.
   assert.equal(pasteCodeDelayMs('claude', true, true), 0);
   assert.equal(pasteCodeDelayMs('claude', false, true), null);
   assert.equal(pasteCodeDelayMs('antigravity', true), 0);

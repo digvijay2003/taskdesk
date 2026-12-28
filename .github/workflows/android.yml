@@ -70,7 +70,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           # The app and what it shares with the server (the list the workflow used to filter pushes by).
-          paths=(android/** mesh/** scripts/mesh-android.sh scripts/mesh-go.sh server/push.ts server/fcm.ts server/mobile.ts server/pwstore.ts scripts/onepassword-sdk-*.sh web/view.cases.json web/settings.cases.json web/mobile-pick.js web/interface.actions.json web/setupflow.cases.json web/connection.cases.json web/issues.cases.json web/plan.cases.json web/toolgroup.cases.json web/quote.cases.json web/modelpicker.cases.json web/Logo.tsx web/multiask.cases.json web/voicebubble.cases.json web/serverinfo.cases.json web/care.cases.json web/sharetargets.cases.json web/takeover.cases.json web/netlinks.cases.json web/servers.cases.json web/envmap.cases.json server/pushsid.cases.json server/vaultops.cjs server/pwstore.cases.json .github/workflows/android.yml)
+          paths=(android/** mesh/** scripts/mesh-android.sh scripts/mesh-go.sh scripts/chat-canary.scenarios.json server/push.ts server/fcm.ts server/mobile.ts server/pwstore.ts scripts/onepassword-sdk-*.sh web/view.cases.json web/settings.cases.json web/mobile-pick.js web/interface.actions.json web/setupflow.cases.json web/connection.cases.json web/outbox.cases.json web/issues.cases.json web/plan.cases.json web/toolgroup.cases.json web/quote.cases.json web/modelpicker.cases.json web/Logo.tsx web/multiask.cases.json web/voicebubble.cases.json web/serverinfo.cases.json web/care.cases.json web/sharetargets.cases.json web/takeover.cases.json web/unread.cases.json web/dock.cases.json web/chatrows.cases.json web/search.cases.json web/netlinks.cases.json web/servers.cases.json web/envmap.cases.json server/pushsid.cases.json server/vaultops.cjs server/pwstore.cases.json .github/workflows/android.yml)
           if [ "$EVENT" = schedule ]; then
             # The comparison point is the last run that passed on master. To not loop on the same red state, the run
             # is skipped only when the two newest finished runs both failed and nothing changed since the newest.
@@ -99,7 +99,7 @@ jobs:
       - name: 1Password SDK (website logins)
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
         run: ../scripts/onepassword-sdk-android.sh
-      - name: Taskdesk network from the cache
+      - name: Dreamshift network from the cache
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
         # scripts/mesh-android.sh builds again only when its stamp (mesh/ and the scripts) does not match, so a stale
         # or missing cache only means a fresh build.
@@ -108,11 +108,11 @@ jobs:
         with:
           path: android/app/build/mesh
           key: mesh-android-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-android.sh') }}
-      - name: Taskdesk network (gomobile .aar)
+      - name: Dreamshift network (gomobile .aar)
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
         # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
-      - name: Taskdesk network into the cache
+      - name: Dreamshift network into the cache
         # Saved right after the build, so a parallel run on master that starts later finds it.
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true' && steps.meshcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

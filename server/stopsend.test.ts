@@ -29,7 +29,8 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr.
+// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr. <unit>.<k>.hold: session k
+// (Codex: <unit>.codex.<k>) gets its first message and never reads it.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fakeClaude,
@@ -78,6 +79,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
+    else if (fs.existsSync(L + '/' + unit + '.hold')) ev('held:' + m.message.content);
     else startTurn(m);
   }
 });
@@ -89,7 +91,7 @@ process.on('SIGTERM', () => { ev('sigterm'); process.exit(fs.existsSync(task + '
 // Fake Codex (start <unit>.codex.<k>): saves its prompt (stdin) to <unit>.codex.<k>.prompt and starts a turn. The first
 // start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). A later start answers once
 // <unit>.codex.<k>.release exists, or fails at once with "out of credits" when <unit>.codex-out-of-credits exists. The
-// first start's turn fails once <unit>.codex.0.fail exists.
+// first start's turn fails once <unit>.codex.0.fail exists, with its text (else "The model stopped.").
 const fakeCodex = path.join(dir, 'fake-codex.mjs');
 fs.writeFileSync(
   fakeCodex,
@@ -102,13 +104,15 @@ process.stdin.on('end', () => {
   // Written whole in one rename: the test polls for the file and must never read it half written (empty).
   fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
   fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
+  if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
   out({ type: 'turn.started' });
+  out({ type: 'item.started', item: { type: 'command_execution', id: 'c1', command: 'sleep', aggregated_output: '', status: 'in_progress' } });
   if (first) {
     process.on('SIGTERM', () => setTimeout(() => process.exit(fs.existsSync(task + '.fail-on-stop') ? 1 : 0), 2000));
     setInterval(() => {
       if (!fs.existsSync(L + '/' + unit + '.fail')) return;
-      out({ type: 'turn.failed', error: { message: 'The model stopped.' } });
+      out({ type: 'turn.failed', error: { message: fs.readFileSync(L + '/' + unit + '.fail', 'utf8') || 'The model stopped.' } });
       process.exit(1);
     }, 50);
     return;
@@ -146,7 +150,10 @@ n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
 # A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
-if [ "$mode" = pty ]; then [ "$1" = -- ] && shift; exec bash "$@"; fi
+if [ "$mode" = pty ]; then
+  if [ -e "$L/hold-pty" ]; then touch "$L/pty-started"; while [ -e "$L/hold-pty" ]; do sleep 0.05; done; fi
+  [ "$1" = -- ] && shift; exec bash "$@"
+fi
 if [ "$mode" = codex ]; then
   k=$(ls "$L" | grep -c "^$unit\\.codex\\.[0-9]*\\.start$")
   touch "$L/$unit.codex.$k.start"
@@ -176,6 +183,13 @@ const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
+/** Writes a file the fakes read the text of (a `.fail`) whole, in one rename: writeFileSync creates it empty first, and
+ *  a fake that polls in between reads no text (a bare exit 1 in place of the error the test names). */
+function put(file: string, text: string) {
+  fs.writeFileSync(`${file}.tmp`, text);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
 type Engine = 'claude' | 'codex';
 const ENGINES: Engine[] = ['claude', 'codex'];
 const SAM = { person: 'sam' };
@@ -184,8 +198,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
+    // Without the step list's rule Dreamshift puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Dreamshift: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];
@@ -306,6 +320,33 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    test(`${engine}: a second Stop before the agent read anything keeps what waited (#3916)`, async () => {
+      // Given: "keep the old logo" waits after a Stop; the next session gets its message and reads nothing.
+      const { id, unit } = await working(engine);
+      const waiting = () => (store.getTask(id)?.unread ?? []).map((u) => u.text);
+      const second = path.join(log, engine === 'codex' ? `${unit}.codex.1` : `${unit}.1`);
+      fs.writeFileSync(`${second}.hold`, '');
+      await send(id, 'keep the old logo', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the first turn ended', () => !isRunning(id));
+      void send(id, 'what is the weather', 'continue', 'person', undefined, SAM);
+      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
+      await send(id, 'and in Rome', 'continue', 'person', undefined, SAM);
+      // When
+      stop(id);
+      await until('the second turn ended', () => !isRunning(id));
+      // Then: both wait, in order; the turn's own message does not. The next turn reads each once.
+      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
+      void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+      await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
+      assert.match(reads(engine, unit, 2).join(' '), /^keep the old logo\s+and in Rome\s+Continue\.$/);
+      // Once read, a Stop does not queue them again.
+      await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
+      stop(id);
+      await until('the third turn ended', () => !isRunning(id));
+      assert.deepEqual(waiting(), []);
+    });
+
     // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
     test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
       const { id, unit } = await working(engine);
@@ -364,9 +405,9 @@ describe('a message after Stop', { concurrency: true }, () => {
     });
 
     test(`${engine}: a slash command sent after Stop goes alone into the next turn`, async () => {
-      // Given: the task works; the session has a /review command and Taskdesk kept a note for the next turn.
+      // Given: the task works; the session has a /review command and Dreamshift kept a note for the next turn.
       const { id, unit } = await working(engine);
-      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Taskdesk: a kept note]'] });
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Dreamshift: a kept note]'] });
       // When
       stop(id);
       await send(id, '/review', 'continue', 'person', undefined, SAM);
@@ -408,7 +449,7 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     await send(id, 'and check the logs', 'continue', 'person', undefined, SAM);
     await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:and check the logs'));
     // When: the session fails (it is gone: the retry starts a new one with the conversation so far).
-    fs.writeFileSync(path.join(log, `${unit}.0.fail`), 'No conversation found with session ID: s-x');
+    put(path.join(log, `${unit}.0.fail`), 'No conversation found with session ID: s-x');
     await until('the message waits Queued', () => store.getTask(id)?.unread?.length === 1);
     const queued = userEv(id, 'and check the logs')?.queued;
     await until('the retry read a message', () => reads('claude', unit, 1).length > 0);
@@ -426,8 +467,8 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     const { id, unit } = await working('codex');
     void send(id, 'and check the logs', 'continue', 'person', undefined, SAM);
     await until('the message waits in the turn', () => userEv(id, 'and check the logs')?.queued === true);
-    // When
-    fs.writeFileSync(path.join(log, `${unit}.codex.0.fail`), '');
+    // When: Codex refuses its key (a sign-in failure: the chat moves on at once).
+    put(path.join(log, `${unit}.codex.0.fail`), 'Error: 403 Forbidden: this API key is not allowed');
     await until('Claude read a message', () => reads('claude', unit, 0).length > 0);
     // Then
     const read = reads('claude', unit, 0)[0];
@@ -486,8 +527,8 @@ test('codex: the answer to an older card waits for the scheduled run at work, al
   await until('the run works', () => reads('codex', unit, 0).length > 0);
   await send(id, 'Archive, please', 'continue', 'person', card.id, SAM);
   assert.equal(userEv(id, 'Archive, please')?.queued, true, 'the run goes on');
-  // The run fails, and Taskdesk starts it again (its own retry says this after 30 s).
-  fs.writeFileSync(path.join(log, `${unit}.codex.0.fail`), '');
+  // The run fails for a moment (its stream drops), and Dreamshift starts it again (its own retry says this after 30 s).
+  put(path.join(log, `${unit}.codex.0.fail`), 'stream disconnected before completion');
   await until('the run failed', () => !isRunning(id));
   void send(id, 'Continue where you stopped.', 'continue', 'system');
   fs.writeFileSync(path.join(log, `${unit}.codex.1.release`), '');
@@ -513,9 +554,9 @@ test('Codex keeps replies sent during Send now shutdown behind the selected mess
   }
 });
 
-// #3911: Stop while Taskdesk looks for another subscription after a failed turn or usage limit.
-describe('Stop while Taskdesk looks for another subscription', () => {
-  for (const [name, file, text] of [['a failed turn', 'fail', 'some engine failure'], ['a usage limit', 'limit', '']] as const)
+// #3911: Stop while Dreamshift looks for another subscription after a failed turn or usage limit.
+describe('Stop while Dreamshift looks for another subscription', () => {
+  for (const [name, file, text] of [['a failed turn', 'fail', 'Your credit balance is too low to access the Anthropic API.'], ['a usage limit', 'limit', '']] as const)
     test(`after ${name}: the task stays Stopped, no turn starts`, async () => {
       const prevSecrets = process.env.TASKDESK_SECRETS_DIR;
       const prevProviders = fs.readFileSync(path.join(data, 'providers.json'), 'utf8');
@@ -546,4 +587,30 @@ describe('Stop while Taskdesk looks for another subscription', () => {
         fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
       }
     });
+});
+
+// #8168: Stop while Dreamshift still prepares the turn (before the engine starts) keeps the turn's message queued.
+test('codex: Stop before the engine starts keeps the message queued for the next turn', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(t.id, { sessionId: 'th-existing', sessionProvider: 'codex-test' });
+  const unit = unitForTask(t.id);
+  const hold = path.join(log, 'hold-pty'), started = path.join(log, 'pty-started');
+  fs.rmSync(started, { force: true });
+  fs.writeFileSync(hold, '');
+  try {
+    void send(t.id, 'do X first', 'continue', 'person', undefined, SAM);
+    await until('the snapshot before the turn started', () => fs.existsSync(started));
+    stop(t.id);
+    fs.rmSync(hold, { force: true });
+    await until('the stopped turn settled', () => !isRunning(t.id) && stoppedRows(t.id) === 1);
+    assert.equal(sessions('codex', unit), 0, 'the engine never started');
+    assert.equal(userEv(t.id, 'do X first')?.queued, true, 'the stopped message stays Queued');
+    void send(t.id, 'go on', 'continue', 'person', undefined, SAM);
+    await until('Codex read the next turn', () => reads('codex', unit, 0).length > 0);
+    assert.equal(reads('codex', unit, 0)[0], 'do X first\n\ngo on');
+  } finally {
+    fs.rmSync(hold, { force: true });
+    stop(t.id);
+    await until('no turn runs', () => !isRunning(t.id));
+  }
 });

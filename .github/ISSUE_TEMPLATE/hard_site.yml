@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Taskdesk keeps one list of sites that refuse servers or lock accounts that sign in from one (`server/hardsites.json`, docs/hard-sites.md). Sites on it get a warning before a sign-in and go through the residential IP by default. From the app, the "Report to Taskdesk" tickbox on the blocked-site card does the same without GitHub.
+        Dreamshift keeps one list of sites that refuse servers or lock accounts that sign in from one (`server/hardsites.json`, docs/hard-sites.md). Sites on it get a warning before a sign-in and go through the residential IP by default. From the app, the "Report to Dreamshift" tickbox on the blocked-site card does the same without GitHub.
   - type: input
     id: site
     attributes:

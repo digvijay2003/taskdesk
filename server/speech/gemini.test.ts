@@ -5,14 +5,14 @@ import { cloudRequest, cloudText, keyCheckOf } from './cloud.ts';
 
 test('Gemini: one generateContent call with the audio inline and thinking off', async () => {
   const wav = Buffer.from('RIFF....WAVEfmt ');
-  const { url, init } = cloudRequest({ provider: 'gemini' }, 'k', wav, 'de', ['Taskdesk']);
+  const { url, init } = cloudRequest({ provider: 'gemini' }, 'k', wav, 'de', ['Dreamshift']);
   assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent');
   assert.equal((init.headers as Record<string, string>)['x-goog-api-key'], 'k');
   const body = JSON.parse(String(init.body));
   const [ask, audio] = body.contents[0].parts;
   assert.match(ask.text, /verbatim/);
   assert.match(ask.text, /German/);
-  assert.match(ask.text, /Taskdesk/);
+  assert.match(ask.text, /Dreamshift/);
   assert.equal(audio.inline_data.mime_type, 'audio/wav');
   assert.equal(audio.inline_data.data, wav.toString('base64'));
   assert.equal(body.generationConfig.thinkingConfig.thinkingBudget, 0);

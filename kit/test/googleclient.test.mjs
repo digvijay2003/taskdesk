@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { builtinSecret, googleClient, GOOGLE_KEYS } from '../lib/googleclient.mjs'
 
-// A Taskdesk Cloud server's file (made up values).
+// A Dreamshift Cloud server's file (made up values).
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'))
 const file = path.join(dir, 'google.json')
 const cloud = { phone: '100-phone.apps.googleusercontent.com', desktop: { id: '100-desk.apps.googleusercontent.com', secret: 'GOCSPX-example' } }
@@ -13,7 +13,7 @@ fs.writeFileSync(file, JSON.stringify(cloud))
 const on = { TASKDESK_OAUTH_DIR: dir }
 const none = () => null
 
-test('no Google client of Taskdesk in the repository (Google APIs terms 4(b)(1): none in open source projects)', () => {
+test('no Google client of Dreamshift in the repository (Google APIs terms 4(b)(1): none in open source projects)', () => {
   assert.equal(fs.existsSync(new URL('../google-client.json', import.meta.url)), false)
 })
 
@@ -42,7 +42,7 @@ test('TASKDESK_GOOGLE_CLIENT=off turns the file off', () => {
   assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, { ...on, TASKDESK_GOOGLE_CLIENT: 'OFF' }), null)
 })
 
-// Taskdesk Cloud's verified scope list (TAS-456): the Google connector asks for exactly it with the Cloud's client.
+// Dreamshift Cloud's verified scope list (TAS-456): the Google connector asks for exactly it with the Cloud's client.
 import { cloudScopes, launcherArgs, servicesOf, scopeUrl, SCOPES_LAUNCHER } from '../lib/googleclient.mjs'
 
 const conn = { recipe: 'google', type: 'stdio', command: 'uvx', args: ['workspace-mcp@2.7.0', '--tool-tier', 'complete'] }

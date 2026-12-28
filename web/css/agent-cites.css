@@ -18,7 +18,7 @@
 .agent-quote { display: flex; align-items: flex-end; gap: 6px; padding-left: 4px; }
 .agent-quote .msg-quote { max-width: 420px; margin: 0; }
 .agent-quote .quote-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.cite-curve { flex: none; width: 12px; height: 10px; margin-bottom: -6px; border-left: 1.5px solid var(--line-soft); border-top: 1.5px solid var(--line-soft); border-top-left-radius: 8px; align-self: flex-end; }
+.cite-curve { flex: none; width: 12px; height: 10px; margin-bottom: -6px; border-left: 1.5px solid var(--line-soft); border-top: 1.5px solid var(--line-soft); border-top-left-radius: var(--radius-sm); align-self: flex-end; }
 .msg-on .cite-curve { align-self: auto; margin: 6px 0 0; }
 .msg-replies { align-self: flex-end; margin-top: 2px; padding: 0 4px; border: 0; background: none; color: var(--ink-faint); font-size: var(--fs-xs); cursor: pointer; }
 .msg-replies:hover { color: var(--ink); text-decoration: underline; }

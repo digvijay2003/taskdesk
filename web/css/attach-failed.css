@@ -1,0 +1,4 @@
+/* Reason lines below the reply box's attachment tiles when one or more dropped/picked files fail to upload. */
+.attach-failed { flex: 1 0 100%; display: flex; flex-direction: column; gap: 2px; padding-left: 4px; font-size: var(--fs-xs); line-height: 1.4; color: var(--danger); }
+.attach-failed-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.attach-failed .attach-retry { height: auto; padding: 0 4px; margin-left: -4px; font-size: inherit; font-weight: 500; color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-faint); text-underline-offset: 3px; }

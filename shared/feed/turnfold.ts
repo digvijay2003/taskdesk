@@ -2,7 +2,7 @@
 // one line "Worked for 2m 3s" (or "Stopped after 1m"), all steps show, or only messages and cards. Pure; the phone
 // apps port it (TurnFold.swift, TurnFold.kt) and all three run shared/feed/turnfold.cases.json.
 //
-// A turn starts at a message of the person (or Taskdesk, a coordinator, another task): every row up to the next one
+// A turn starts at a message of the person (or Dreamshift, a coordinator, another task): every row up to the next one
 // belongs to it. A queued message (sent while the agent works, not read yet) and a question on a card start none.
 // What folds: tool calls and commands (except a running subagent), orchestrator notes, status lines whose notice `tone`
 // is not `warn` or `danger`, the "Stopped" row and the agent's short texts on the way ("Checking the tests."). Texts
@@ -118,7 +118,7 @@ const isSentNow = (r: FoldRow) => r.kind === 'activity' && r.act === 'stop' && (
 const isStop = (r: FoldRow) => r.kind === 'activity' && r.act === 'stop' && !isSentNow(r);
 const folds = (r: FoldRow) => (isStep(r) && !r.running) || (r.kind === 'status' && !toneWarns(r.tone)) || isStop(r) || isSentNow(r);
 const lastAt = (r: FoldRow) => r.end ?? r.at ?? 0;
-/** A row of the agent's work, for the turn's time: not the person's own commands, not Taskdesk's status lines (a
+/** A row of the agent's work, for the turn's time: not the person's own commands, not Dreamshift's status lines (a
  *  usage limit, a folder choice) or activity rows (a reminder, a rename, a reply hours later), not messages. A Stop
  *  counts: the turn ended there. */
 const works = (r: FoldRow) => r.kind !== 'user' && r.kind !== 'status' && r.kind !== 'command' && !(r.kind === 'activity' && !isStop(r)) && !(r.kind === 'tools' && r.by === 'you');

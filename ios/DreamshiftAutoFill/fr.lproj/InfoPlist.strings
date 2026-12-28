@@ -1,0 +1,2 @@
+/* The permission prompts in French: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSFaceIDUsageDescription" = "Face ID ouvre l’identifiant choisi avant que Dreamshift ne le remplisse.";

@@ -135,7 +135,7 @@ test('a server this app created: its menu items and dialogs in German', () => {
   assert.equal(de('Delete This Server at {provider}…', { provider: 'Hetzner' }), 'Diesen Server bei Hetzner löschen …');
   assert.equal(de('Server at {provider} Not Joined ({server})…', { provider: 'Hetzner', server: 'taskdesk' }), 'Server bei Hetzner nicht verbunden (taskdesk) …');
   assert.match(de('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: '1.1.2027', id: '42', provider: 'Hetzner' }), /Datei › Neuen Server einrichten …/);
-  assert.equal(de('Your Taskdesk server is ready'), 'Dein Taskdesk-Server ist bereit');
+  assert.equal(de('Your Dreamshift server is ready'), 'Dein Dreamshift-Server ist bereit');
 });
 
 test('Spanish keeps every placeholder and covers every key the app uses', () => {
@@ -156,4 +156,11 @@ test('French keeps every placeholder and covers every key the app uses', () => {
   assert.deepEqual([...new Set(missing)], []);
   assert.equal(i18n.langOf('fr'), 'fr');
   assert.equal(i18n.tr('fr', 'Settings…'), 'Paramètres…');
+});
+
+test('the Hostinger cleanup note names the setup script as Hostinger lists it, in every language', () => {
+  // cloudcreate.cjs names the post-install script "Dreamshift setup <request>"; a translation with another name sends
+  // the person looking for a script (holding a setup token) that is not there.
+  const key = 'Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.';
+  for (const lang of ['de', 'es', 'fr']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
 });

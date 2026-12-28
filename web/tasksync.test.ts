@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
+import { forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
 
 const t = (id: string, createdAt: number, updatedAt: number, status = 'input') => ({ id, createdAt, updatedAt, status });
 
@@ -87,4 +87,14 @@ test('mergeLoaded and mergeSome deduplicate ids including cross-list archived/lo
 
   const paged = mergeSome([...merged, t('arch', 1, 4, 'archived')], [t('c', 1, 3, 'archived'), t('c', 1, 2, 'archived'), t('a', 1, 1, 'archived')]);
   assert.deepEqual(paged.map((x) => `${x.id}:${x.updatedAt}`), ['arch:5', 'a:10', 'b:7', 'c:3']);
+});
+
+test('a fork keeps its marker, and a whole emoji, at the title limit', () => {
+  assert.equal(forkedTitle('Fix login'), 'Fix login (fork)');
+  // A title longer than the limit: the marker stays (at most 90 characters).
+  assert.equal(forkedTitle('a'.repeat(120)), `${'a'.repeat(83)} (fork)`);
+  // The limit inside an emoji: one character fewer, never half a surrogate pair.
+  const cut = forkedTitle(`${'a'.repeat(82)}📅rest`);
+  assert.equal(cut, `${'a'.repeat(82)} (fork)`);
+  assert.ok(!/[\uD800-\uDBFF]/.test(cut));
 });

@@ -1,21 +1,21 @@
-// Who may do what to a task (multiplayer). Single-user Taskdesk (no people.json): everything, as before.
+// Who may do what to a task (multiplayer). Single-user Dreamshift (no people.json): everything, as before.
 //
 // Both people see all tasks. A teammate may read a task, reply, answer its question cards, pick a next step, tick a
-// to-do, stop and resume it, and refresh its brief; what they did is recorded with their name. Everything that
+// to-do, stop and resume it, and refresh its brief; what they did is recorded with their name. What would start or
+// feed a turn (a reply, an answer, a next step, Resume, …) waits for the owner's OK first (teammatemsg.ts). Everything that
 // changes the task itself or runs code in the owner's account is the owner's alone: archive, unarchive, delete,
 // rename, remind, schedule, model and place, command cards, terminals and "Open in Claude Code".
 // A task without an owner (written before multiplayer and not migrated yet) is shared; its owner-only actions are
 // the admin's.
 //
-// Also here: the per-task tokens of the /mcp endpoint (Codex tasks reach the Taskdesk tools over HTTP on 127.0.0.1;
+// Also here: the per-task tokens of the /mcp endpoint (Codex tasks reach the Dreamshift tools over HTTP on 127.0.0.1;
 // any local user can connect there, so the request must carry the token of its task), the terminals' owners, and
 // which live messages a WebSocket client gets.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
-import { isServer } from './mode.ts';
-import { getPerson, isMultiplayer, type Person } from './people.ts';
+import { getPerson, type Person } from './people.ts';
 
 export type Action =
   | 'read'
@@ -123,7 +123,7 @@ export function realPlace(dir: string): string | null {
 }
 
 /** A folder inside the person's home (where their tasks may run), by where it really is: a symlink in the home that
- *  points out of it (another home, Taskdesk's data) is outside. */
+ *  points out of it (another home, Dreamshift's data) is outside. */
 export const insideHome = (p: Pick<Person, 'linuxUser'>, dir: string): boolean => insideReal(personHome(p), dir);
 
 /** `p` really is `root` or below it (both by realPlace). */
@@ -213,14 +213,9 @@ export function turnMcpTokenOk(taskId: string, given: unknown): boolean {
   return ok;
 }
 
-/** The service and its engine clients agree when a task token is required. */
-export const requiresMcpToken = () => isServer() || isMultiplayer();
-
-/** When a client sends a token, it must belong to this task. */
-export function mcpAllowed(taskId: string, given: unknown): boolean {
-  if (given !== undefined) return mcpTokenOk(taskId, given);
-  return !requiresMcpToken();
-}
+/** A request to the task's /mcp or /vaultmcp endpoint carries the task's token, on every install: any local process
+ *  can connect to 127.0.0.1, and the token is what makes it that chat's session (its tools, its vault approvals). */
+export const mcpAllowed = (taskId: string, given: unknown): boolean => mcpTokenOk(taskId, given);
 
 // --- terminals ----------------------------------------------------------------------------------------------------
 

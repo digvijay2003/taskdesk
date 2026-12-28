@@ -361,7 +361,7 @@ test('the one computer of before several computers moves into the list once, and
   sl.migrateComputers(both as never);
   assert.equal(both.computers.length, 1);
   assert.equal(both.vaults[0].sealedComputers.length, 1);
-  // The keep copies of Taskdesk's own vaults the same way.
+  // The keep copies of Dreamshift's own vaults the same way.
   const stored = { keepMac: box } as { keepMac?: unknown; keepComputers?: unknown[] };
   assert.equal(pw.migrateKeep(stored as never), true);
   assert.deepEqual(stored.keepComputers, [box]);

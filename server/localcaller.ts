@@ -10,15 +10,15 @@
 //   terminal. Except a terminal the person opened in the app (`personTerminals`): that is the person's own shell.
 // - carries TASKDESK_TASK=<a task of this service> (runner.ts gives it to every session; children inherit it, also
 //   across setsid and daemons): that task's agent.
-// - a Chrome that Taskdesk runs for agents (its --user-data-dir is one of `agentDirs`: the server browser, the Mac's
-//   Taskdesk Chrome, the re-login Chrome): an agent, even when it shows the app's own page.
+// - a Chrome that Dreamshift runs for agents (its --user-data-dir is one of `agentDirs`: the server browser, the Mac's
+//   Dreamshift Chrome, the re-login Chrome): an agent, even when it shows the app's own page.
 // - Linux, the service started by systemd: a process in the service's own cgroup (or the browser host's) was started
-//   by Taskdesk even when it left the tree (double fork) and dropped the variable.
+//   by Dreamshift even when it left the tree (double fork) and dropped the variable.
 // - none of these: the person (the desktop app, a browser, their own terminal, a launchd job of theirs).
 // - no process found (another Unix user, it went away, the lookup failed or took too long): an agent for this
 //   request only, not kept for the connection (callerOf). Fails closed.
 //
-// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one the Taskdesk network
+// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one the Dreamshift network
 // node's serve forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
 // There the kernel names the connecting process too (SO_PEERCRED), and a process of the service's own user is judged
 // by the rules above; a process of another user (the network node, the admin's `sudo` scripts) is not one of ours.
@@ -27,6 +27,7 @@
 import { execFile, spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import type net from 'node:net';
+import { tcpHex } from '../kit/lib/loopowner.mjs';
 
 export type ProcInfo = {
   pid: number;
@@ -52,9 +53,9 @@ export type Rules = {
   personTerminals: ReadonlySet<number>;
   /** Is this a task of this service? A TASKDESK_TASK of another instance (an agent trying a test instance) does not count. */
   knownTask: (id: string) => boolean;
-  /** --user-data-dir folders of the browsers Taskdesk runs for agents (and everything below them). */
+  /** --user-data-dir folders of the browsers Dreamshift runs for agents (and everything below them). */
   agentDirs: readonly string[];
-  /** Linux: cgroups whose processes Taskdesk started (the service's own unit, the browser host's). */
+  /** Linux: cgroups whose processes Dreamshift started (the service's own unit, the browser host's). */
   agentCgroups?: readonly string[];
 };
 
@@ -84,15 +85,15 @@ export function classifyOne(pid: number, procs: ReadonlyMap<number, ProcInfo>, r
   let task: string | null = null;
   const seen = new Set<number>();
   for (let p: ProcInfo | undefined = start, depth = 0; p && depth < MAX_DEPTH; p = procs.get(p.ppid), depth++) {
-    if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Taskdesk', pid };
+    if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Dreamshift', pid };
     if (r.personTerminals.has(p.pid)) return { kind: 'person', pid };
     if (!task && p.task && r.knownTask(p.task)) task = p.task;
-    if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Taskdesk runs for agents', pid };
+    if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Dreamshift runs for agents', pid };
     seen.add(p.pid);
     if (p.ppid <= 1 || seen.has(p.ppid)) break;
   }
   if (task) return { kind: 'agent', task, why: 'it carries the TASKDESK_TASK of a task', pid };
-  if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Taskdesk's own cgroup", pid };
+  if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Dreamshift's own cgroup", pid };
   return { kind: 'person', pid };
 }
 
@@ -105,13 +106,8 @@ export function classify(peers: readonly number[], procs: ReadonlyMap<number, Pr
 
 // --- Linux ---------------------------------------------------------------------------------------------------------
 
-/** An IPv4 address and port as /proc/net/tcp writes them (address in host byte order, little endian here). */
-export function tcpHex(ip: string, port: number): string | null {
-  const m = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
-  if (!m) return null;
-  const bytes = [m[4], m[3], m[2], m[1]].map((b) => Number(b).toString(16).padStart(2, '0'));
-  return `${bytes.join('')}:${port.toString(16).padStart(4, '0')}`.toUpperCase();
-}
+// tcpHex: the kit's (kit/lib/loopowner.mjs), which also checks who holds a loopback port before a key goes there.
+export { tcpHex };
 
 /** The socket of the connection from `local` to `remote` (both in tcpHex form) in /proc/net/tcp: its owner uid and inode. */
 export function findTcp(table: string, local: string, remote: string): { uid: number; inode: number } | null {
@@ -250,7 +246,8 @@ const run = (file: string, args: string[], timeout = 5000) =>
     });
   });
 
-type MacSnap = { at: number; ports: Map<number, number[]>; procs: Map<number, ProcInfo> };
+/** `tasks`: the TASKDESK_TASK of the processes asked for so far (null: none; undefined: the process is gone). */
+type MacSnap = { at: number; ports: Map<number, number[]>; procs: Map<number, ProcInfo>; tasks?: Map<number, Promise<string | null | undefined>> };
 let current: { at: number; p: Promise<MacSnap>; done: boolean } | null = null;
 let next: Promise<MacSnap> | null = null;
 
@@ -287,6 +284,25 @@ const takeMac = (servicePort: number) => async (): Promise<MacSnap> => {
   return { at, ports: parseLsof(lsof, servicePort), procs: parsePsAll(ps) };
 };
 
+/** One process's TASKDESK_TASK, read once per snapshot (so after the connection opened, like the snapshot itself). One
+ *  `ps` per process: with a list of pids macOS's ps takes 50 times as long, and several at once slow each other down. */
+export function macTask(snap: MacSnap, pid: number, ask = run): Promise<string | null | undefined> {
+  const tasks = (snap.tasks ??= new Map());
+  let t = tasks.get(pid);
+  if (!t) {
+    t = ask('/bin/ps', ['-Eww', '-o', 'pid=,ppid=,command=', '-p', String(pid)]).then(
+      (out) => parsePsAll(out).get(pid)?.task,
+      (e: { code?: unknown }) => {
+        if (e.code === 1) return undefined; // ps ran and found no such process
+        tasks.delete(pid); // a failed run is not kept: the next try asks again
+        throw e;
+      },
+    );
+    tasks.set(pid, t);
+  }
+  return t;
+}
+
 async function lookupMac(remotePort: number, localPort: number, since: number) {
   let snap = await macSnapshot(since, takeMac(localPort));
   // Not in it (lsof ran a moment too early): one newer snapshot, shared with whoever else waits now.
@@ -297,8 +313,9 @@ async function lookupMac(remotePort: number, localPort: number, since: number) {
   for (const peer of peers) for (let p = snap.procs.get(peer), d = 0; p && p.pid > 1 && !chain.has(p.pid) && d < MAX_DEPTH; p = snap.procs.get(p.ppid), d++) chain.add(p.pid);
   const procs = new Map(snap.procs);
   if (chain.size) {
-    const env = parsePsAll(await run('/bin/ps', ['-Eww', '-o', 'pid=,ppid=,command=', '-p', [...chain].join(',')]));
-    for (const [pid, p] of env) if (procs.has(pid)) procs.set(pid, { ...procs.get(pid)!, task: p.task });
+    const env = await Promise.all([...chain].map(async (pid) => [pid, await macTask(snap, pid)] as const));
+    if (env.every(([, task]) => task === undefined)) throw new Error('the callers are gone');
+    for (const [pid, task] of env) if (task !== undefined && procs.has(pid)) procs.set(pid, { ...procs.get(pid)!, task });
   }
   return { peers, procs };
 }
@@ -338,7 +355,7 @@ export function callerOf(
     // The service runs on macOS and Linux only; anywhere else the old rule (no lookup there).
     if (!found) return { kind: 'person', pid: 0 };
     // Nobody of this user holds it (another user, or it went away): no answer to keep, the next request looks again.
-    // Only the phone listener trusts root on a server (its Taskdesk network node): root can already read the token.
+    // Only the phone listener trusts root on a server (its Dreamshift network node): root can already read the token.
     if (!found.peers.length) {
       if (o.trustRoot && found.owner === 0) return { kind: 'person', pid: 0 };
       throw new Error(noPeerWhy(found.owner, process.getuid?.()));
@@ -457,8 +474,8 @@ export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform
 /** The answer of unixCallerOf for this connection, once it is there (undefined before, and off Linux). */
 export const unixCallerKnown = (sock: net.Socket): UnixCaller | undefined => unixKnown.get(sock);
 
-/** Did an agent open this unix connection (a process of the service's own user that Taskdesk started or that carries a
- *  task, or one the lookup could not name)? Then it did not come through the Taskdesk network. */
+/** Did an agent open this unix connection (a process of the service's own user that Dreamshift started or that carries a
+ *  task, or one the lookup could not name)? Then it did not come through the Dreamshift network. */
 export function agentPeer(sock: net.Socket): boolean {
   return unixKnown.get(sock)?.kind === 'agent';
 }

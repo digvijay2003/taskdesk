@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Browser exits (optional): where Taskdesk's server browser appears to be on the internet. Each exit is a local proxy on
+# Browser exits (optional): where Dreamshift's server browser appears to be on the internet. Each exit is a local proxy on
 # 127.0.0.1 that only the server browser uses (server/browsernet.ts); the service, agents and deploys keep the server's
 # own connection. Run as root:
 #
@@ -18,7 +18,7 @@
 #
 # <name>: lower-case letters, digits, "-". <port>: a free port; it listens on 127.0.0.1 only.
 # The script does not change /etc/taskdesk/env: at the end it prints the lines to add there (an exit is used only once
-# Taskdesk names it), for example
+# Dreamshift names it), for example
 #   TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344           every site through this exit
 #   TASKDESK_BROWSER_EXITS=careful=http://127.0.0.1:25346     named exits sites can be moved to (careful = careful mode)
 # SETUP.md "Server browser" explains the routing options (_PROXY_SITES, _PROXY_ROUTES, _PROXY_NAME, _TZ, _LANG).
@@ -158,7 +158,7 @@ esac
 
 cat <<NEXT
 
-  The exit is $url. Taskdesk uses it once /etc/taskdesk/env names it (sudoedit /etc/taskdesk/env), for example:
+  The exit is $url. Dreamshift uses it once /etc/taskdesk/env names it (sudoedit /etc/taskdesk/env), for example:
     TASKDESK_BROWSER_PROXY=$url                 every site of the server browser through it, or
     TASKDESK_BROWSER_EXITS=$name=$url           a named exit sites can be moved to ("careful" = careful mode)
   and, matching the exit's country: TASKDESK_BROWSER_TZ=<Area/City>, TASKDESK_BROWSER_LANG=<lang>.

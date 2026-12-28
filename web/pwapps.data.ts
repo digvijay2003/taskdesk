@@ -1,5 +1,5 @@
 // The password managers Settings › Passwords and keys › Import offers (web/PasswordVaults.tsx ImportFile, the phone
-// apps' import: ios/Taskdesk/PwApps.swift, android/…/ui/PwApps.kt, kept the same by web/pwapps.test.ts): a logo, the
+// apps' import: ios/Dreamshift/PwApps.swift, android/…/ui/PwApps.kt, kept the same by web/pwapps.test.ts): a logo, the
 // formats server/pwimport.ts reads from it (the first is the one the steps describe) and how to get the export file.
 // Logos: Simple Icons (https://simpleicons.org, CC0), shown only to name the app; apps without one get a letter.
 

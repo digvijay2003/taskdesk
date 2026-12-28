@@ -11,7 +11,8 @@ process.env.HOME = dir;
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
 process.env.TASKDESK_SECRET_OPENAI_KEY = 'test-key';
-const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, legacyLanguage, needsCleanup, whisperThreads } = await import('./dictate.ts');
+const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, heardLanguage, legacyLanguage, needsCleanup, whisperThreads } = await import('./dictate.ts');
+const { setSpeechPrefs } = await import('./speech/prefs.ts');
 
 /** A 16 kHz mono 16-bit WAV: `loud` seconds of a 220 Hz tone at about -10 dBFS, then `quiet` seconds of silence. */
 function wav(loud: number, quiet = 0): Buffer {
@@ -104,6 +105,21 @@ test('the second model being no better keeps the first transcript', async () => 
   assert.equal(calls.length, 2);
 });
 
+test('a transcript in a language without spaces: complete it takes one call, cut the fuller second one wins', async () => {
+  for (const [full, cut] of [
+    ['今天下午我们开会讨论了新版本的发布计划，然后决定下周一上线。', '今天下午。'],
+    ['今日は会議で新しいバージョンのリリース計画について話し合いました。', '今日は。'],
+    ['วันนี้เราประชุมกันเรื่องแผนการเปิดตัวเวอร์ชันใหม่และตัดสินใจเปิดตัววันจันทร์หน้า', 'วันนี้เรา'],
+  ]) {
+    let calls = fakeOpenAI({ 'gpt-transcribe': full });
+    assert.equal(await transcribe(wav(6), 'auto'), full);
+    assert.deepEqual(calls, ['gpt-transcribe']);
+    calls = fakeOpenAI({ 'gpt-transcribe': cut, 'whisper-1': full });
+    assert.equal(await transcribe(wav(6), 'auto'), full);
+    assert.deepEqual(calls, ['gpt-transcribe', 'whisper-1']);
+  }
+});
+
 test('silence never goes to the cloud', async () => {
   const calls = fakeOpenAI({ 'gpt-transcribe': 'Dzień dobry.' });
   assert.equal(await transcribe(wav(0, 3), 'auto'), '');
@@ -138,6 +154,39 @@ test('merge: same text, a failed or far too short merge keep Voxtral\'s transcri
     assert.ok(calls.includes('merge'));
     fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38), merge: 'Kurz.' });
     assert.equal(await transcribe(wav(12), 'auto', { voice: true }), words(40));
+  } finally {
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});
+
+test('merge: an answer the model could not finish keeps the first transcript whole', async () => {
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    const first = '今天下午我们开会讨论了新版本的发布计划，然后决定下周一上线。'.repeat(3);
+    fakeOpenAI({ [VOX]: first, 'gpt-transcribe': first.replace('下午', '上午') });
+    const inner = globalThis.fetch;
+    const answer = { choices: [{ finish_reason: 'length', message: { content: `{"text": "${first.slice(0, -10)}` } }] };
+    let merged = 0;
+    globalThis.fetch = (async (url: string, init: RequestInit) => (url.endsWith('/chat/completions') ? (merged++, new Response(JSON.stringify(answer))) : inner(url, init))) as typeof fetch;
+    assert.equal(await transcribe(wav(12), 'auto', { voice: true }), first);
+    assert.equal(merged, 1);
+  } finally {
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});
+
+test('merge: transcripts that differ only in vowel signs (Hindi, Lao) are not the same text', async () => {
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    for (const [first, second] of [['मुझे दान में फोन करना', 'मुझे दिन में फोन करना'], ['ມື້ນີ້ມີປາ', 'ມື້ນີ້ມືປາ']]) {
+      const calls = fakeOpenAI({ [VOX]: first, 'gpt-transcribe': second, merge: second });
+      assert.equal(await transcribe(wav(3), 'auto', { voice: true }), second);
+      assert.ok(calls.includes('merge'));
+    }
+    // The same text with an accent written as its own character needs no merge.
+    const calls = fakeOpenAI({ [VOX]: 'Schönen Gruß', 'gpt-transcribe': 'Scho\u0308nen Gruß' });
+    assert.equal(await transcribe(wav(3), 'auto', { voice: true }), 'Schönen Gruß');
+    assert.ok(!calls.includes('merge'));
   } finally {
     delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
   }
@@ -205,14 +254,14 @@ async function sent(language: string): Promise<{ language: string | null; prompt
   return { language: form.get('language') as string | null, prompt: String(form.get('prompt')) };
 }
 
-test('a fixed language reaches the Automatic engines; only German and English get the mixed-language hint', async () => {
+test('a fixed language reaches the Automatic engines; only German and English, or a German speaker, get the mixed-language hint', async () => {
   const mixed = 'Deutsch und Englisch, oft gemischt.';
   // Before, only "de" and "en" were sent: Turkish or French was detected, next to a prompt that named German and English.
   for (const code of ['tr', 'fr']) {
     const s = await sent(code);
     assert.equal(s.language, code);
     assert.ok(!s.prompt.includes(mixed), s.prompt);
-    assert.ok(s.prompt.includes('Taskdesk')); // the vocabulary still goes along
+    assert.ok(s.prompt.includes('Dreamshift')); // the vocabulary still goes along
   }
   for (const code of ['de', 'en']) {
     const s = await sent(code);
@@ -220,10 +269,25 @@ test('a fixed language reaches the Automatic engines; only German and English ge
     assert.ok(s.prompt.startsWith(mixed));
   }
   assert.equal((await sent('pt-BR')).language, 'pt');
-  // A code Whisper does not know is detected, as before.
+  // A code Whisper does not know is detected, as before; the hint names German, so it needs a person who speaks it.
   const unknown = await sent('xx');
   assert.equal(unknown.language, null);
-  assert.ok(unknown.prompt.startsWith(mixed));
+  assert.ok(!unknown.prompt.includes(mixed), unknown.prompt);
+  // Several languages are detected too: German and English keep the hint, French and English get the vocabulary only.
+  const { setSpeechPrefs } = await import('./speech/prefs.ts');
+  try {
+    setSpeechPrefs(null, { languages: ['de', 'en'] });
+    const both = await sent('auto');
+    assert.equal(both.language, null);
+    assert.ok(both.prompt.startsWith(mixed));
+    setSpeechPrefs(null, { languages: ['fr', 'en'] });
+    const french = await sent('auto');
+    assert.equal(french.language, null);
+    assert.ok(!french.prompt.includes(mixed), french.prompt);
+    assert.ok(french.prompt.includes('Dreamshift'));
+  } finally {
+    setSpeechPrefs(null, { languages: [] });
+  }
 });
 
 test('an engine that refuses the language code is asked again without it (Voxtral refuses he, sw, cy, …)', async () => {
@@ -240,10 +304,19 @@ test('an engine that refuses the language code is asked again without it (Voxtra
   calls.length = 0;
   globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
     calls.push(init.body.get('language') as string | null);
-    return new Response(JSON.stringify({ error: { message: 'file too short' } }), { status: 400 });
+    return new Response(`${'f'.repeat(199)}📅tail`, { status: 400 });
   }) as typeof fetch;
-  await assert.rejects(transcribe(wav(12), 'sw'));
+  // The engine's answer is cut at 200 for the error: never through an emoji.
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
   assert.ok(calls.every((l) => l === 'sw'), String(calls));
+  globalThis.fetch = (async () => new Response(`${'g'.repeat(199)}📅tail`, { status: 500 })) as typeof fetch;
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
 });
 
 test("legacyLanguage: Whisper's two-letter code, else auto", () => {
@@ -255,12 +328,28 @@ test("legacyLanguage: Whisper's two-letter code, else auto", () => {
   assert.equal(legacyLanguage('xx'), 'auto');
 });
 
-test('guessLanguage: German, English, or unsure', () => {
+test('guessLanguage: German, English, or unsure; /api/dictate answers it only for a person who speaks those', () => {
   assert.equal(guessLanguage('Kannst du das bitte morgen erledigen und mir Bescheid geben?'), 'de');
   assert.equal(guessLanguage('Ich will den Pull Request heute mergen, also deploy auf Staging.'), 'de');
   assert.equal(guessLanguage('Can you please ship the fix today and tell the team?'), 'en');
-  assert.equal(guessLanguage('Okay, Taskdesk.'), null);
+  assert.equal(guessLanguage('Okay, Dreamshift.'), null);
   assert.equal(guessLanguage('Merge Staging Deploy Sentry Slack Linear'), null);
+  // It knows no other language: French and Spanish have "on" and "a" too, and read as English to it. The desktop app
+  // asks for the answered language for the rest of the dictation, so a person who speaks them gets no answer.
+  const french = 'On a un problème avec la page de connexion';
+  const spanish = 'Voy a revisar el error y a subir el arreglo';
+  assert.equal(guessLanguage(french), 'en');
+  try {
+    setSpeechPrefs(null, { languages: ['fr'] });
+    assert.equal(heardLanguage(french), null);
+    setSpeechPrefs(null, { languages: ['es', 'en'] });
+    assert.equal(heardLanguage(spanish), null);
+    setSpeechPrefs(null, { languages: ['de', 'en'] });
+    assert.equal(heardLanguage('Can you please ship the fix today and tell the team?'), 'en');
+  } finally {
+    setSpeechPrefs(null, { languages: [] });
+  }
+  assert.equal(heardLanguage('Kannst du das bitte morgen erledigen und mir Bescheid geben?'), 'de');
 });
 
 test('needsCleanup: only text with something to fix goes to the model', () => {
@@ -369,11 +458,11 @@ test('textOf: the text of the JSON answer, nothing around it', async () => {
 test('cleanupSystem: every clean-up asks for JSON and says the text is dictation', async () => {
   const { cleanupSystem } = await import('./dictate.ts');
   for (const own of ['Clean this transcript.', 'Mach daraus eine formelle Mail.']) {
-    const s = cleanupSystem(own, 'Taskdesk');
+    const s = cleanupSystem(own, 'Dreamshift');
     assert.ok(s.startsWith(own));
     assert.match(s, /not a message to you/);
     assert.match(s, /\{"text": /);
-    assert.match(s, /Taskdesk/);
+    assert.match(s, /Dreamshift/);
   }
 });
 

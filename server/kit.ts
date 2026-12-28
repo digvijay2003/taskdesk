@@ -1,12 +1,16 @@
 // Multiplayer: a person's connectors, keys and connector logins live in their own taskdesk (their Linux user,
-// their ~/.config/taskdesk, their gateway). Taskdesk never reads those files; it runs the kit as the person
+// their ~/.config/taskdesk, their gateway). Dreamshift never reads those files; it runs the kit as the person
 // through the run-as wrapper (mode `kit`) and reads its JSON. The kit prints names and states only, never a key or
 // token. A key value goes in on stdin (`secret set NAME --stdin`), never in argv: command lines are readable by
 // every user on the machine.
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import type { Person } from './people.ts';
 import { runAs, stopRunAs } from './runas.ts';
 import { rememberSignin } from './oauthcallback.ts';
+import { cleanEnv } from './env.ts';
+import { kitBin } from './kitcmd.ts';
 
 export type KitPerson = Pick<Person, 'id' | 'linuxUser'>;
 
@@ -26,16 +30,21 @@ const TIMEOUT = 60_000;
 const SLOW_TIMEOUT = 120_000;
 const MAX_OUT = 4 * 1024 * 1024;
 
-type RunOpts = { stdin?: string; timeoutMs?: number; onStdout?: (chunk: string) => void; signal?: AbortSignal };
+/** `env`: TASKDESK_* names only (the run-as wrapper refuses others), never a secret (that goes on stdin). */
+type RunOpts = { stdin?: string; timeoutMs?: number; onStdout?: (chunk: string) => void; signal?: AbortSignal; env?: Record<string, string> };
 
-/** Runs `taskdesk <args>` as the person. Resolves with the exit code and output; rejects on a timeout. */
-function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+/**
+ * Runs `taskdesk <args>` as the person. Resolves with the exit code and output; rejects on a timeout. `person` null:
+ * single-user Dreamshift, where the service's own user is the person: the kit of this install runs directly.
+ */
+function runKit(person: KitPerson | null, args: string[], opts: RunOpts = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
   if (opts.signal?.aborted) return Promise.reject(new KitError('The kit request was cancelled.', null));
-  const unit = `td-kit-${person.id}-${randomUUID().slice(0, 8)}`.slice(0, 63);
   return new Promise((resolve, reject) => {
-    let child: ReturnType<typeof runAs>;
+    let child: ReturnType<typeof spawn> & { unit?: string };
     try {
-      child = runAs(person, 'kit', args, { cwd: kitHome(person), unit });
+      child = person
+        ? runAs(person, 'kit', args, { cwd: kitHome(person), unit: `td-kit-${person.id}-${randomUUID().slice(0, 8)}`.slice(0, 63), ...(opts.env ? { env: opts.env } : {}) })
+        : spawn(process.execPath, [kitBin(), ...args], { cwd: os.homedir(), env: cleanEnv(opts.env ?? {}), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       reject(new KitError((e as Error).message, null));
       return;
@@ -48,7 +57,7 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
       child.kill('SIGTERM');
     }, opts.timeoutMs ?? TIMEOUT);
     // Stopped from outside: the whole unit ends (the kit's own SIGTERM handler tidies up).
-    const stop = () => void stopRunAs(child.unit).catch(() => child.kill('SIGTERM'));
+    const stop = () => (child.unit ? void stopRunAs(child.unit).catch(() => child.kill('SIGTERM')) : void child.kill('SIGTERM'));
     opts.signal?.addEventListener('abort', stop, { once: true });
     const cleanup = () => {
       clearTimeout(timer);
@@ -84,7 +93,7 @@ function failure(args: string[], r: { code: number | null; stdout: string; stder
 }
 
 /** Runs `taskdesk <args> --json` as the person and returns the parsed JSON. A JSON {ok:false,error} is an error. */
-export async function kitJson(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<unknown> {
+export async function kitJson(person: KitPerson | null, args: string[], opts: RunOpts = {}): Promise<unknown> {
   const full = [...args, '--json'];
   const r = await runKit(person, full, opts);
   let parsed: unknown;
@@ -102,13 +111,13 @@ export async function kitJson(person: KitPerson, args: string[], opts: RunOpts =
 }
 
 /** Runs a kit command without JSON output (add, remove, search, secret set/rm, apply); returns stdout. */
-export async function kitText(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<string> {
+export async function kitText(person: KitPerson | null, args: string[], opts: RunOpts = {}): Promise<string> {
   const r = await runKit(person, args, opts);
   if (r.code !== 0) throw failure(args, r);
   return r.stdout;
 }
 
-// --- What Taskdesk asks of a person's kit -------------------------------------------------------------------
+// --- What Dreamshift asks of a person's kit -------------------------------------------------------------------
 
 export type KitConnector = {
   name: string;
@@ -148,34 +157,37 @@ export type GatewayStatus = {
     keys?: string[];
     /** The Google/Microsoft account it signs in to. */
     email?: string;
+    /** Its account name (linear-work → work; kit `add --account`, `rename --account`). */
+    account?: string;
     /** Its sign-in lives on the person's iPhone (the provider, e.g. google). */
     protected?: string;
     /** "Never for agents" (turned off for agents) or "Asks you" (kit/lib/connectors.mjs setLevel). */
     level?: 'never' | 'approval';
-    /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
+    /** A Google account whose sign-in the kit keeps here: Dreamshift can sign it in again (googlesignin.ts). */
     loginable?: boolean;
-    /** A Microsoft account whose sign-in the kit keeps here: Taskdesk signs it in with a device code (msdevice.ts). */
+    /** A Microsoft account whose sign-in the kit keeps here: Dreamshift signs it in with a device code (msdevice.ts). */
     codeLogin?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
     /** Its sign-in is sealed to the person's devices (connseal.ts), none in the clear here. */
     sealed?: boolean;
-    /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
+    /** A sign-in in the clear at "Asks you": Dreamshift seals it next (connseal.ts sealWaiting). */
     clear?: boolean;
-    /** Its names before a rename while sealed, newest last: Taskdesk moves the seal to this name (connseal.ts). */
+    /** Its names before a rename while sealed, newest last: Dreamshift moves the seal to this name (connseal.ts). */
     was?: string[];
-    /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
+    /** Set by Dreamshift (logins.ts withSeal): sealed to devices of which none is linked now. */
     locked?: boolean;
-    /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
+    /** Set by Dreamshift (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
     unsealing?: boolean;
-    /** Set by Taskdesk (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
+    /** Set by Dreamshift (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
     signinFailed?: { error: string; at: string };
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */
 export type SecretItem = { service: string; name: string; level?: 'free' | 'approval' | 'never'; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
-export type SearchHit = { id: string; trust: string; how: string; title: string; description: string };
+/** One hit of `taskdesk search`: where it comes from (dreamshift: a setup of ours, team, registry) and how it connects. */
+export type SearchHit = { id: string; source: string; how: string; title: string; description: string };
 
 /** A connector name as the kit makes them (slugs, `notion-work`). Kept loose for connectors named before
  *  NEW_CONNECTOR_NAME; a new one is held to that. */
@@ -184,7 +196,7 @@ export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 export const NEW_CONNECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** A key name: upper case, digits, underscore. */
 export const KEY_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
-/** The person's gateway key: their Mac and their agents use it; Taskdesk never changes or deletes it. */
+/** The person's gateway key: their Mac and their agents use it; Dreamshift never changes or deletes it. */
 export const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
 
 const objects = (v: unknown, key: string): Record<string, unknown>[] => {
@@ -211,6 +223,7 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(str(c.refreshedAt) ? { refreshedAt: str(c.refreshedAt) } : {}),
       ...(Array.isArray(c.keys) ? { keys: c.keys.filter((k): k is string => typeof k === 'string' && KEY_NAME.test(k)) } : {}),
       ...(str(c.email) ? { email: str(c.email)!.slice(0, 200) } : {}),
+      ...(str(c.account) && /^[a-z0-9][a-z0-9-]{0,79}$/.test(str(c.account)!) ? { account: str(c.account) } : {}),
       ...(c.protected ? { protected: typeof c.protected === 'string' ? c.protected : 'yes' } : {}),
       ...(c.level === 'never' || c.level === 'approval' ? { level: c.level as 'never' | 'approval' } : {}),
       ...(c.loginable === true ? { loginable: true } : {}),
@@ -270,7 +283,7 @@ export async function listConnectors(person: KitPerson, withStatus = true): Prom
 }
 
 /**
- * `taskdesk search` has no JSON yet: its lines are "<id padded to 34> <trust padded to 9> <how padded to 6> <title> · <description>".
+ * `taskdesk search` has no JSON yet: its lines are "<id padded to 34> <source padded to 10> <how padded to 6> <title> · <description>".
  * Words starting with "-" are dropped, so a search can never pass a flag.
  */
 export async function searchConnectors(person: KitPerson, query: string): Promise<SearchHit[]> {
@@ -287,10 +300,10 @@ export async function searchConnectors(person: KitPerson, query: string): Promis
 export function parseSearch(out: string): SearchHit[] {
   const hits: SearchHit[] = [];
   for (const line of out.split('\n')) {
-    const m = /^(\S+)\s+(tested|anthropic|vendor|community|proxy)\s+(recipe|local|key|login)\s+(.*)$/.exec(line.trimEnd());
+    const m = /^(\S+)\s+(dreamshift|team|github|registry)\s+(setup|local|key|login)\s+(.*)$/.exec(line.trimEnd());
     if (!m) continue;
     const [title, ...rest] = m[4].split(' · ');
-    hits.push({ id: m[1], trust: m[2], how: m[3], title: title.trim(), description: rest.join(' · ').trim() });
+    hits.push({ id: m[1], source: m[2], how: m[3], title: title.trim(), description: rest.join(' · ').trim() });
   }
   return hits;
 }
@@ -321,19 +334,43 @@ export async function removeConnector(person: KitPerson, name: string): Promise<
   return kitText(person, ['remove', name]);
 }
 
+/**
+ * Gives a connector its account name, the same for every connector (kit `rename <name> --account <short name>`):
+ * linear → linear-work, "" back to the plain service name. Its sign-in, keys and level stay. Returns the new name.
+ */
+export async function renameConnector(person: KitPerson, name: string, account: string): Promise<string> {
+  if (!CONNECTOR_NAME.test(name)) throw new KitError('No such connector.', null);
+  if (typeof account !== 'string' || account.length > 80 || /[\0\r\n]/.test(account)) throw new KitError('Give it a short account name, like work.', null);
+  const out = await kitText(person, ['rename', name, '--account', account.trim()]);
+  const to = /→\s*(\S+)/.exec(out)?.[1];
+  if (!to || !NEW_CONNECTOR_NAME.test(to)) throw new KitError(out.trim() || 'It was not renamed.', null);
+  return to;
+}
+
 /** Names of the person's keys (never values). */
 export async function keyNames(person: KitPerson): Promise<{ backend: string; names: string[] }> {
   const j = (await kitJson(person, ['secret', 'list'])) as { backend?: unknown; names?: unknown };
   return { backend: str(j?.backend) ?? 'file', names: Array.isArray(j?.names) ? j.names.filter((n): n is string => typeof n === 'string') : [] };
 }
 
+/** What is wrong with a key's value before it is stored (trimmed): empty, or no key at all (over 64 KiB, a NUL byte);
+ *  null when it is fine. The one check for every way a key is stored (setKey, setSecretItem, Connect's form). */
+export function keyValueProblem(value: unknown): 'empty' | 'not-a-key' | null {
+  if (typeof value !== 'string' || !value.trim()) return 'empty';
+  return value.length > 64 * 1024 || value.includes('\0') ? 'not-a-key' : null;
+}
+
+function checkValue(value: unknown) {
+  const problem = keyValueProblem(value);
+  if (problem) throw new KitError(problem === 'empty' ? 'The key is empty.' : 'That is not a key.', null);
+}
+
 /** Stores a key (value on stdin), then registers the connectors that waited for it. */
-export async function setKey(person: KitPerson, name: string, value: string): Promise<void> {
+export async function setKey(person: KitPerson | null, name: string, value: string): Promise<void> {
   if (!KEY_NAME.test(name)) throw new KitError('A key name has upper-case letters, digits and underscores only.', null);
   if (name === GATEWAY_KEY) throw new KitError(`${GATEWAY_KEY} is your gateway key; change it with taskdesk export-to from your Mac.`, null);
-  if (typeof value !== 'string' || !value.trim()) throw new KitError('The key is empty.', null);
-  if (value.length > 64 * 1024 || value.includes('\0')) throw new KitError('That is not a key.', null);
-  await kitText(person, ['secret', 'set', name, '--stdin'], { stdin: value });
+  checkValue(value);
+  await kitText(person, ['secret', 'set', name, '--stdin'], { stdin: value.trim() });
   await kitText(person, ['apply']).catch(() => '');
 }
 
@@ -421,9 +458,8 @@ export async function secretItems(person: KitPerson): Promise<SecretItem[]> {
 export async function setSecretItem(person: KitPerson, service: string, name: string, value: string): Promise<void> {
   if (service === KIT_SERVICE) return setKey(person, name, value);
   if (!SERVICE_NAME.test(service) || !ITEM_NAME.test(name)) throw new KitError('No such key.', null);
-  if (typeof value !== 'string' || !value.trim()) throw new KitError('The key is empty.', null);
-  if (value.length > 64 * 1024 || value.includes('\0')) throw new KitError('That is not a key.', null);
-  await kitText(person, ['secret', 'set', name, '--service', service, '--stdin'], { stdin: value });
+  checkValue(value);
+  await kitText(person, ['secret', 'set', name, '--service', service, '--stdin'], { stdin: value.trim() });
 }
 
 /** One cheap request with the key (the kit knows how); ok null: no check known or the service was not reachable. */

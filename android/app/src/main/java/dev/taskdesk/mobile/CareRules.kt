@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** GET /api/devices (server/devices.ts `SeenDevice`): one device of the person, its Taskdesk version and channel;
+/** GET /api/devices (server/devices.ts `SeenDevice`): one device of the person, its Dreamshift version and channel;
  *  `channels`: where a phone build can be when it is not known for sure. */
 @Serializable data class SeenDevice(
     val id: String = "",
@@ -65,7 +65,7 @@ object CareRules {
 
     /** id, label, tip; the web's REPORT_CHOICES. Label and tip in the app's language (a getter: they follow a change). */
     val reports: List<Triple<String, String, String>> get() = listOf(
-        Triple("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
+        Triple("issue", tr("Issue"), tr("A GitHub issue for each problem in Dreamshift itself, masked, after a search for the same one (default)")),
         Triple("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
     )
 
@@ -96,7 +96,7 @@ object CareRules {
         if (server && u.auto == false) return Line(tr("Automatic updates are off"), true)
         val b = u.version?.behind
         if (b != null && b.commits > 0) {
-            val gap = if (b.commits == 1) tr("{n} change behind", "n" to b.commits) else tr("{n} changes behind", "n" to b.commits)
+            val gap = plural("{n} change behind", "{n} changes behind", b.commits)
             return Line(if (server) gap else tr("{gap}; this computer updates within 5 minutes", "gap" to gap), b.stale == true)
         }
         if (server && !u.channel.isNullOrEmpty()) return Line(tr("Up to date · automatic · {channel}", "channel" to ServerInfo.channelName(u.channel).lowercase()), false)
@@ -105,11 +105,15 @@ object CareRules {
 
     /** What the last nightly care run did, in one line. `now` in milliseconds. */
     fun nightlyLine(n: CareStatus.Nightly, now: Double = System.currentTimeMillis().toDouble()): String {
-        if (!n.available) return n.why ?: tr("Not on this install")
+        if (!n.available) return n.why?.let { tr(it) } ?: tr("Not on this install")
         if (!n.on) return tr("Off")
+        // The words of every "how long ago" on the web (agoText in web/ago.ts): minutes, hours up to two days, then days.
         fun whenOf(t: Double): String {
-            val h = ((now - t) / 3_600_000).roundToInt()
-            return if (h < 1) tr("less than an hour ago") else if (h < 48) tr("{h} h ago", "h" to h) else tr("{n} days ago", "n" to (h / 24.0).roundToInt())
+            val m = ((now - t) / 60_000).roundToInt()
+            if (m < 1) return tr("just now")
+            if (m < 60) return tr("{n} min ago", "n" to m)
+            val h = (m / 60.0).roundToInt()
+            return if (h < 48) tr("{n} h ago", "n" to h) else tr("{n} days ago", "n" to (m / 1440.0).roundToInt())
         }
         if (!n.summary.isNullOrEmpty() && n.summaryAt != null && n.summaryAt != 0.0) return "${whenOf(n.summaryAt)}: ${n.summary}"
         if (n.lastRunAt != null && n.lastRunAt != 0.0) return whenOf(n.lastRunAt) + (n.last?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: "")
@@ -182,7 +186,7 @@ object CareRules {
         "app" -> tr("Building the desktop app again…")
         "finishing" -> tr("Setting up connectors and tools…")
         "ready" -> tr("The new version is installed")
-        "latest" -> tr("Taskdesk is up to date")
+        "latest" -> tr("Dreamshift is up to date")
         else -> tr("The update stopped")
     }
 
@@ -217,7 +221,7 @@ object CareRules {
         if (f.phase in ENDED) {
             val done = f.phase != "failed"
             val title = if (f.phase == "latest") tr("Up to date") else if (done) tr("Updated{version}", "version" to version) else tr("Update failed")
-            val text = if (f.phase == "latest") (if (server) tr("Taskdesk is up to date on this server") else tr("Taskdesk is up to date on this computer"))
+            val text = if (f.phase == "latest") (if (server) tr("Dreamshift is up to date on this server") else tr("Dreamshift is up to date on this computer"))
                 else if (done) (if (f.where == "windows") tr("Restarting into the new version…") else tr("The new version loads in a moment")) else lineOf("failed")
             return UpdateProgressView(title, text, f.message, 100.0, false, if (done) "done" else "failed", steps.map { UpdateProgressView.Step(stepLabel(it.first), if (done) "done" else "todo") })
         }
@@ -253,8 +257,8 @@ object CareRules {
         if (wasRunning != null && s.running != null && s.running != wasRunning && (s.state == "updated" || s.state == "current")) return UpdateFeed("server", "ready", message = s.message)
         if (s.state == "waiting") {
             val parts = mutableListOf<String>()
-            s.working?.takeIf { it != 0 }?.let { parts += if (it == 1) tr("{n} chat working", "n" to it) else tr("{n} chats working", "n" to it) }
-            s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
+            s.working?.takeIf { it != 0 }?.let { parts += plural("{n} chat working", "{n} chats working", it) }
+            s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong()))) }
             return UpdateFeed("server", "waiting", message = if (parts.isEmpty()) s.message else parts.joinToString(" · "))
         }
         if (s.state == "updating") return UpdateFeed("server", "installing", message = s.message)

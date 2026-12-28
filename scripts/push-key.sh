@@ -2,7 +2,7 @@
 # Turns on push notifications for the iPhone and iPad app on a server (server/push.ts). Asks for the APNs auth key
 # from developer.apple.com (Certificates, Identifiers & Profiles › Keys › "+" › Apple Push Notifications service):
 # its Key ID, your Team ID and the text of the AuthKey_<id>.p8 file (paste it). Writes them to /etc/taskdesk/env
-# (the key as TASKDESK_SECRET_APNS_KEY, base64) and restarts Taskdesk. Run as root: sudo ./scripts/push-key.sh
+# (the key as TASKDESK_SECRET_APNS_KEY, base64) and restarts Dreamshift. Run as root: sudo ./scripts/push-key.sh
 set -euo pipefail
 ENV_FILE="${TASKDESK_ENV_FILE:-/etc/taskdesk/env}"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }

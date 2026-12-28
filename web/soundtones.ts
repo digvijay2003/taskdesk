@@ -1,6 +1,6 @@
 // The built-in sounds of "Sound when a chat needs you" (Settings › Notifications), as tones: the web plays them with Web
 // Audio (sound.ts); the phone apps play the same sounds from WAV files made from these tones (soundwav.ts,
-// scripts/phone-sounds.ts writes ios/Taskdesk/Sounds and android's res/raw). Change a tone here, then run
+// scripts/phone-sounds.ts writes ios/Dreamshift/Sounds and android's res/raw). Change a tone here, then run
 // `node scripts/phone-sounds.ts`: web/soundwav.test.ts fails while the files differ.
 export type SoundTone = { freq: number; at: number; dur: number; type?: "sine" | "triangle"; to?: number; vol?: number };
 

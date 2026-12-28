@@ -1,5 +1,5 @@
 // The chat's typed item (shared/contracts/chatitem.schema.json) of one stored event: `toItem(event)`. Pure, never
-// throws, for every event kind Taskdesk ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
+// throws, for every event kind Dreamshift ever stored (also old shapes, and the phone's slim events of server/mobile.ts).
 // The server sends it as the event's `item`, next to the event's older fields (dual-write on the wire); stored events
 // never change on disk. Old events get it on read from what they hold (labels from toolItem/noteItem/stepNote/
 // activityItem, the same rules as the older fields); new events also carry what the engines say where they are made
@@ -8,11 +8,12 @@
 import type { Action, ChatItem, ItemStatus, Origin, OriginKind, Part, Phase, RequestStatus, Tone } from '../contracts/chatitem.gen.ts';
 import { ACTION_KEY_VALUES, ITEM_STATUS_VALUES, ORIGIN_KIND_VALUES, PHASE_VALUES, TONE_VALUES } from '../contracts/chatitem.gen.ts';
 import { parseInput, splitMcp, toolArgs, toolItem, type ToolItem } from './toolitem.ts';
-import { noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
+import { fillNoteEnglish, noteDef, noteItem, pickNoteVars, type NotePart } from './noteitem.ts';
 import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
+import { infoSummary } from './infosummary.ts';
 import { THINK_MAX } from './thinking.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
@@ -220,7 +221,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
   }
 }
 
-/** The label fields of a note (status line, error, Taskdesk's message): by key when stored (direct tone/icon lookup,
+/** The label fields of a note (status line, error, Dreamshift's message): by key when stored (direct tone/icon lookup,
  *  no English regex), else English-match backfill (`noteItem`) for old stored events. */
 function noteLabel(ev: ItemEvent) {
   const text = str(ev.text) ?? '';
@@ -243,6 +244,16 @@ function noteLabel(ev: ItemEvent) {
   return { tone, label: clean({ labelKey: n.labelKey, vars: n.labelVars && Object.keys(n.labelVars).length ? n.labelVars : undefined, subs: partMap(n.labelSubs as Record<string, NotePart> | undefined), label: text || undefined, icon }) };
 }
 
+function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone, action?: string) {
+  const { labelKey, vars, subs } = label;
+  const detail = kind === 'user' ? text.split('\n')[0].trim() : text.trim();
+  const shown = labelKey ? fillNoteEnglish(labelKey, vars, subs) : detail;
+  return {
+    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone, action }),
+    detail: shown !== detail && detail ? detail : undefined,
+  };
+}
+
 /** A notice's optional button action, validated against the contract. */
 function actionOf(x: unknown): Action | undefined {
   if (!isObj(x)) return undefined;
@@ -253,7 +264,8 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Taskdesk: a scheduled run\b|\[Taskdesk care:|\[Taskdesk Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+// Messages from before the rename (#4736) open with "[Taskdesk".
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[(?:Dreamshift|Taskdesk)(?:: a scheduled run\b| care:| Inbox:)|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {
@@ -290,8 +302,10 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
   switch (ev.kind) {
     case 'user': {
       const origin = originOf(ev);
-      const note = origin.kind === 'taskdesk' ? noteLabel(ev).label : {};
-      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note, label: undefined, text: str(ev.text) ?? '', origin, queued: ev.queued === true || undefined });
+      const note = origin.kind === 'taskdesk' ? noteLabel(ev) : undefined;
+      const text = str(ev.text) ?? '';
+      const presentation = note ? noticePresentation('user', text, note.label, note.tone) : undefined;
+      return clean({ ...base(ev, 'user_message', ev.queued === true ? 'pending' : 'completed'), ...note?.label, ...presentation, label: undefined, text, origin, queued: ev.queued === true || undefined });
     }
     case 'assistant':
       return clean({ ...base(ev, 'assistant_message', 'completed'), text: str(ev.text) ?? '', phase: valid<Phase>(PHASE_VALUES, ev.phase) });
@@ -325,12 +339,15 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     }
     case 'status': {
       const n = noteLabel(ev);
-      const action = actionOf(ev.action) ?? (n.label.labelKey === 'Waiting for room: {reason}.' ? { key: 'prioritize' as const } : undefined);
-      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, tone: n.tone, text: str(ev.text) ?? '', action });
+      const text = str(ev.text) ?? '';
+      const given = actionOf(ev.action);
+      const presentation = noticePresentation('status', text, n.label, n.tone, given?.key);
+      const action = given ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
+      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, ...presentation, tone: n.tone, text, action });
     }
     case 'error': {
       const n = noteLabel(ev);
-      return clean({ ...base(ev, 'error', 'completed'), ...n.label, text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
+      return clean({ ...base(ev, 'error', 'completed'), ...n.label, summaryKey: infoSummary('error', str(ev.text) ?? '', { labelKey: n.label.labelKey }), text: str(ev.text) ?? '', failure: str(ev.failure), retry: typeof ev.retry === 'boolean' ? ev.retry : undefined });
     }
     case 'compact': {
       const step = typeof ev.labelKey === 'string' ? { labelKey: ev.labelKey, icon: str(ev.icon), sizeKey: str(ev.sizeKey), sizeVars: strMap(ev.sizeVars) } : stepNote(ev as Parameters<typeof stepNote>[0]);
@@ -356,6 +373,7 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return clean({
         ...base(ev, 'activity', 'completed'),
         labelKey: a.labelKey,
+        summaryKey: infoSummary('activity', str(ev.text) ?? '', { act: str(ev.act) }),
         vars: a.labelVars && Object.keys(a.labelVars).length ? a.labelVars : undefined,
         subs: partMap(a.labelSubs),
         icon: a.icon,
@@ -377,8 +395,9 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return request(ev, 'ask', rs, str(ev.question), str(ev.closed));
     }
     case 'done': {
-      const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-      return request(ev, 'done', chosen ? 'answered' : 'pending', str(ev.summary));
+      const closed = str(ev.closed);
+      const rs: RequestStatus = closed ? 'closed' : doneChosen(ev) ? 'answered' : 'pending';
+      return request(ev, 'done', rs, str(ev.summary), closed);
     }
     case 'stack': {
       const cards = Array.isArray(ev.cards) ? ev.cards.filter(isObj) : [];
@@ -436,6 +455,9 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
   return [];
 }
 
+const doneChosen = (ev: ItemEvent) =>
+  num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -461,8 +483,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       if (ev.hidden) continue;
       if (movesOn(ev)) break;
       if (ev.kind === 'done') {
-        const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-        if (!chosen) openDone = i;
+        if (!doneChosen(ev) && !str(ev.closed)) openDone = i;
         break;
       }
     }
@@ -479,7 +500,8 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       else if (archived || (!ev.proposal && newestOpenAsk >= 0 && i !== newestOpenAsk)) rs = 'closed';
       else rs = 'pending';
     } else if (it.requestKind === 'done') {
-      if (it.requestStatus === 'answered') rs = 'answered';
+      if (str(ev.closed)) rs = 'closed';
+      else if (it.requestStatus === 'answered') rs = 'answered';
       else rs = i === openDone ? 'pending' : 'closed';
     } else if (it.requestKind === 'stack') {
       if (str(ev.closed)) rs = 'closed';
@@ -583,6 +605,10 @@ export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}):
 export type FoldStubEvent = {
   id: string;
   at: number;
+  /** When its earliest and its latest step happened (a clock that went back can make them other than the first and the
+   *  last): a later change of an event in between that the client does not have is one of its steps. */
+  start: number;
+  end: number;
   kind: 'fold';
   foldId: string;
   ms: number | null;
@@ -611,9 +637,12 @@ export function foldEventsForWire<E extends object>(list: (E & { item?: ChatItem
       const files = new Set<string>();
       for (const i of x.rows) for (const f of rows[i].files ?? []) if (f) files.add(f);
       const firstId = str(firstEv.id) ?? String(x.rows[0]);
+      const times = x.rows.map((i) => num(evs[visibleIdx[i]].at) ?? 0);
       result.push({
         id: x.id,
         at: num(firstEv.at) ?? 0,
+        start: times.reduce((a, b) => Math.min(a, b)),
+        end: times.reduce((a, b) => Math.max(a, b)),
         kind: 'fold',
         foldId: firstId,
         ms: x.ms,

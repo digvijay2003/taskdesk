@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/modelpicker.cases.json (the test resources include web/), the cases web/modelpicker.test.ts and
- *  ios/TaskdeskTests/ModelRowsTests.swift run too. */
+ *  ios/DreamshiftTests/ModelRowsTests.swift run too. */
 class ModelRowsTest {
     @Serializable data class Input(
         val models: List<ModelRows.Model>,

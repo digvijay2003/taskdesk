@@ -30,6 +30,7 @@ import { extractLoginUrl, extractToken, isClaudeToken, lastOutputLine, setupCode
 import { PS_PATH, claudeStatus } from './computerimport.ts';
 import type { ClaudeThere } from './claudethere.ts';
 import type { ComputerPlatform } from '../web/device.ts';
+import { clip } from '../web/imagerefs.ts';
 
 /** POSIX sh, fed to `/bin/sh -s` on a Mac or Linux computer (any login shell starts it). Prints `td-auth<TAB><json>`
  *  (`claude auth status`: which account; no secret), then runs `claude setup-token` in a pseudo-terminal with a
@@ -194,7 +195,7 @@ export function startKeyFlow(person: string, computer: { id: string; name: strin
           end(f, 'done', 'done');
         })
         .catch((e) => {
-          end(f, 'failed', 'saveFailed', String((e as Error).message).slice(0, 300));
+          end(f, 'failed', 'saveFailed', clip(String((e as Error).message), 300));
         });
       return;
     }
@@ -206,9 +207,10 @@ export function startKeyFlow(person: string, computer: { id: string; name: strin
   proc.onExit((why) => {
     if (!live(f) || f.state === 'saving') return;
     if (noClaude(f.out)) return end(f, 'failed', 'noClaude');
-    if (why && !f.out) return end(f, 'failed', 'refused', why.slice(0, 300));
-    const last = lastOutputLine(f.out, f.code);
-    end(f, 'failed', 'ended', (why || last || null)?.slice(0, 300) ?? null);
+    // clip, not slice: the line shown in the app never ends in half an emoji.
+    if (why && !f.out) return end(f, 'failed', 'refused', clip(why, 300));
+    const said = why || lastOutputLine(f.out, f.code);
+    end(f, 'failed', 'ended', said ? clip(said, 300) : null);
   });
   if (run.via === 'spawn') proc.write(run.stdin);
   return view(f);

@@ -13,7 +13,7 @@ import dev.taskdesk.mobile.SearchMatch
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -261,12 +261,11 @@ internal fun ProfilePictureRow(load: (suspend () -> ProfilePicture)?, save: (sus
 
 /** The picked image cropped to a square of 256 px as a data URL (what the web sends: WebP, else PNG); null when it is no image. */
 private fun squarePicture(ctx: Context, uri: Uri): String? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
-    val src = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+    val src = uprightPicture(ImageDecoder.createSource(ctx.contentResolver, uri), { ctx.contentResolver.openInputStream(uri) }) { width, height ->
+        var sample = 1
+        while (minOf(width, height) / (sample * 2) >= 256) sample *= 2
+        sample
+    } ?: return null
     val side = minOf(src.width, src.height)
     val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
     val out = Bitmap.createScaledBitmap(square, 256, 256, true)
@@ -349,7 +348,7 @@ internal fun rememberSpeechSettings(actions: SettingsActions): SpeechSettings {
     return s
 }
 
-/** Test dictation: record a few words and see the text Taskdesk makes of them, the same path as the mic in the reply box,
+/** Test dictation: record a few words and see the text Dreamshift makes of them, the same path as the mic in the reply box,
  *  with the details the web shows: the text before the clean-up, the engine, the language and how long each part took. */
 @Composable
 internal fun TestDictationRow(test: (suspend (ByteArray) -> SpeechTestResult)?, offline: Boolean, cleanup: Boolean = true) {
@@ -397,7 +396,7 @@ internal fun TestDictationRow(test: (suspend (ByteArray) -> SpeechTestResult)?, 
     }
 }
 
-/** Languages: the ones you speak. None picked: only the app's language; several: Taskdesk detects which one you speak.
+/** Languages: the ones you speak. None picked: only the app's language; several: Dreamshift detects which one you speak.
  *  The row opens [LanguagesPage], which searches every language the speech engines know. */
 @Composable
 internal fun LanguagesRow(s: SpeechSettings, offline: Boolean, open: () -> Unit) {
@@ -406,11 +405,11 @@ internal fun LanguagesRow(s: SpeechSettings, offline: Boolean, open: () -> Unit)
     SettingsRow(tr(SettingsTree.Voice.LANGUAGES), value = mine.joinToString(", ") { LanguageAdd.nameOf(it) }, enabled = s.ready && !offline, chevron = true, onClick = open)
     SetFoot(
         if (mine.size == 1) tr("Always transcribed as {lang}. Add a language if you also speak another one.", "lang" to LanguageAdd.nameOf(mine[0]))
-        else tr("Taskdesk detects which of these languages you speak."),
+        else tr("Dreamshift detects which of these languages you speak."),
     )
 }
 
-/** Your dictionary: names and terms to spell your way; words corrected after dictating are added by Taskdesk itself. */
+/** Your dictionary: names and terms to spell your way; words corrected after dictating are added by Dreamshift itself. */
 @Composable
 internal fun DictionaryBlock(s: SpeechSettings, offline: Boolean) {
     val scope = rememberCoroutineScope()

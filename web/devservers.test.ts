@@ -82,6 +82,8 @@ test('shareErrorDetail keeps short plain-text proxy errors and ignores HTML or o
   assert.equal(shareErrorDetail('<!doctype html><html><body>502 Bad Gateway</body></html>'), '');
   assert.equal(shareErrorDetail('<html><body>err</body></html>'), '');
   assert.equal(shareErrorDetail('x'.repeat(600)), '');
+  // A body cut at 240 keeps a whole emoji: half a surrogate is invalid text for the agent and the page.
+  assert.equal(shareErrorDetail(`${'a'.repeat(238)}📅tail`), `${'a'.repeat(238)}…`);
   assert.equal(isNotListeningDetail('Nothing is listening on port 5412.'), true);
   assert.equal(isNotListeningDetail('The server on port 5412 returned an invalid or broken response.'), false);
 });

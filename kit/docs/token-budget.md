@@ -87,7 +87,7 @@ Not covered: claude.ai connectors (strict mode turns those off), plugin MCP serv
 
 ### `taskdesk doctor`, "Token budget"
 
-CLAUDE.md with its imports and MEMORY.md (lines, KB, a warning above 200 lines / 25 KB), the MCP servers on and off, whether `status-reminder` and `pre-compact` are on, the auto-compact setting, and a check of the last sessions: a session that went more than 10 points past the threshold without compacting is listed, because the override was probably ignored there.
+CLAUDE.md with its imports (`@path` anywhere in the text, as Claude Code reads them, none in code) and MEMORY.md (lines, KB, a warning above 200 lines / 25 KB), the MCP servers on and off, whether `status-reminder` and `pre-compact` are on, the auto-compact setting, and a check of the last sessions: a session that went more than 10 points past the threshold without compacting is listed, because the override was probably ignored there.
 
 ### Settings
 

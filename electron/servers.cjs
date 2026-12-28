@@ -7,6 +7,14 @@ const DEFAULT_PORT = { 'https:': '443', 'http:': '80' };
 const LOCAL_ID = 'local';
 const LOCAL_URL = 'http://127.0.0.1:5270';
 
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji (the lone surrogate shows as a broken
+ *  character; web/imagerefs.ts `clip` is the same rule for the TypeScript side). */
+const cut = (s, n) => {
+  if (s.length <= n) return s;
+  const c = s.charCodeAt(n - 1);
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+};
+
 /** A server's key from its address: lowercase, no path, no default port; an address without a scheme is https. */
 function serverKey(address) {
   let s = String(address ?? '').trim();
@@ -56,7 +64,7 @@ const isLocalUrl = (url) => {
   }
 };
 
-/** The id of a saved server: "net:<control host>" on the Taskdesk network, "local" for the app's own, else its key. */
+/** The id of a saved server: "net:<control host>" on the Dreamshift network, "local" for the app's own, else its key. */
 function idOf({ url, mesh }) {
   if (mesh?.control) {
     try {
@@ -90,7 +98,7 @@ function entryOfTop(json) {
 /** A saved entry as it may be trusted from the file: id, name, url and the optional mesh and cloud. */
 function cleanEntry(e) {
   if (!e || typeof e !== 'object' || typeof e.url !== 'string' || !/^https?:\/\/[^/]+$/.test(e.url)) return null;
-  const out = { id: idOf(e), name: typeof e.name === 'string' ? e.name.slice(0, 80) : '', url: e.url };
+  const out = { id: idOf(e), name: typeof e.name === 'string' ? cut(e.name, 80) : '', url: e.url };
   if (e.mesh && typeof e.mesh === 'object') out.mesh = e.mesh;
   if (e.cloud && typeof e.cloud === 'object') out.cloud = e.cloud;
   return out;
@@ -168,7 +176,7 @@ function view(json, { local = false, localName = 'This computer' } = {}) {
 /** A name for the current server (the server's own, GET /api/setup's hub): kept in its entry. */
 function named(json, name, opts = {}) {
   const top = entryOfTop(json);
-  const clean = String(name || '').trim().slice(0, 80);
+  const clean = cut(String(name || '').trim(), 80);
   if (!top || !clean) return json;
   const list = listOf(json, opts);
   if (list.find((s) => s.id === top.id)?.name === clean) return json;

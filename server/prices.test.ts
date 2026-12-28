@@ -37,7 +37,16 @@ test('a row model finds its list entry: Claude Code ids, dated ids, OpenRouter i
   close(priceIn(l, 'claude-opus-5-5')!.o, 20);
   close(priceIn(l, 'moonshotai/kimi-k3.1-pro')!.i, 0.253);
   close(priceIn(l, 'kimi-k3.1-pro')!.i, 0.253);
+  close(priceIn(l, ' kimi-k3.1-pro[1m] ')!.i, 0.253);
   assert.equal(priceIn(l, 'abliterated-model'), null);
+});
+
+test('an OpenRouter :free model costs nothing, also when the paid model of the same name is listed', () => {
+  const l = parseOpenRouter(sample);
+  for (const list of [l, null]) assert.deepEqual(priceIn(list, 'moonshotai/kimi-k3.1-pro:free'), { i: 0, o: 0, cr: 0, cw: 0, c1: 0 });
+  assert.equal(priceIn(l, 'kimi-k3.1-pro:free')!.o, 0, 'under the model name alone too');
+  close(priceIn(l, 'moonshotai/kimi-k3.1-pro:nitro')!.i, 0.253);
+  close(priceIn(l, 'moonshotai/kimi-k3.1-pro')!.i, 0.253);
 });
 
 test('long prompts: the override price from its threshold on', () => {
@@ -48,6 +57,7 @@ test('long prompts: the override price from its threshold on', () => {
 
 test('without a list: built-in Claude prices, nothing for other models', () => {
   close(priceIn(null, 'claude-fable-5-2')!.o, 40);
+  close(priceIn(null, 'Claude-Opus-5-5')!.o, 20);
   close(priceIn(null, 'claude-sonnet-5-5')!.cr, 0.1);
   assert.equal(priceIn(null, 'deepseek/deepseek-v4-pro'), null);
 });

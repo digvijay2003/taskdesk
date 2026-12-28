@@ -11,6 +11,8 @@
 //
 // Orphaned (stopped by --clean) means one of: the worktree is gone, its branch's PR is merged or
 // closed, or its remote branch was deleted; or a scratchpad process older than `scratchpadHours`.
+// The PR counts only when it holds every commit of the worktree: a fork's PR can have the same
+// branch name, and a branch can go on after its PR.
 // A branch whose commits are all on the trunk but has no PR and still has its remote branch (a fresh
 // branch looks the same) is "check manually", never cleaned. Protected items (config `protect`, every
 // launchd job and its children, this command's own process tree) are never touched.
@@ -150,7 +152,7 @@ export function parseRefs(out) {
   return refs
 }
 
-/** `gh pr list --json number,state,headRefName` → Map branch → newest { number, state }. */
+/** `gh pr list --json number,state,headRefName,headRefOid` → Map branch → newest { number, state, head }. */
 export function parsePrs(out) {
   const prs = new Map()
   let list = []
@@ -159,7 +161,7 @@ export function parsePrs(out) {
   } catch {}
   for (const p of Array.isArray(list) ? list : []) {
     const had = prs.get(p.headRefName)
-    if (!had || p.number > had.number) prs.set(p.headRefName, { number: p.number, state: p.state })
+    if (!had || p.number > had.number) prs.set(p.headRefName, { number: p.number, state: p.state, head: p.headRefOid ?? null })
   }
   return prs
 }
@@ -208,7 +210,7 @@ export function repoState(repo, { sh = defaultSh, exists = defaultExists, offlin
   // PR states: gh when online (one call per repo), else the last known ones (at most a day old).
   let prList = null
   if (!offline) {
-    const r = sh('gh', ['pr', 'list', '--state', 'all', '--limit', '300', '--json', 'number,state,headRefName'], { cwd: repo.path, timeout: 8000 })
+    const r = sh('gh', ['pr', 'list', '--state', 'all', '--limit', '300', '--json', 'number,state,headRefName,headRefOid'], { cwd: repo.path, timeout: 8000 })
     if (r.ok) prList = r.out
   }
   if (prList == null && cached.prs && now - (cached.at ?? 0) < 864e5) prList = cached.prs
@@ -233,8 +235,13 @@ export function repoState(repo, { sh = defaultSh, exists = defaultExists, offlin
     const pr = wt.branch ? prs.get(wt.branch) : undefined
     const ref = wt.branch ? refs.get(wt.branch) : undefined
     const contained = trunk ? git(['merge-base', '--is-ancestor', 'HEAD', trunk], wt.path).ok : false
-    if (pr?.state === 'MERGED') [wt.state, wt.reason] = ['merged', `PR #${pr.number} merged`]
-    else if (pr?.state === 'CLOSED') [wt.state, wt.reason] = ['closed', `PR #${pr.number} closed`]
+    const ended = pr && pr.state !== 'OPEN' && pr.head ? pr.head : null
+    const inPr = ended ? git(['merge-base', '--is-ancestor', 'HEAD', ended], wt.path).ok : false
+    // The PR's last commit is here, but the worktree has commits on top of it (without it here, git cannot tell).
+    const after = ended && !inPr ? git(['cat-file', '-e', `${ended}^{commit}`], wt.path).ok : false
+    if (inPr && pr.state === 'MERGED') [wt.state, wt.reason] = ['merged', `PR #${pr.number} merged`]
+    else if (inPr) [wt.state, wt.reason] = ['closed', `PR #${pr.number} closed`]
+    else if (after) [wt.state, wt.reason] = ['active', `commits after PR #${pr.number}`]
     else if (ref?.gone) [wt.state, wt.reason] = ['remote-deleted', 'remote branch deleted']
     else if (pr?.state === 'OPEN') [wt.state, wt.reason] = ['open', `PR #${pr.number} open`]
     else if (contained) [wt.state, wt.reason] = ['contained', `all commits on ${trunk}, no merged PR`]
@@ -423,11 +430,13 @@ export function classify(snap, config, { now = Date.now() } = {}) {
       items.push({ ...base, class: 'manual', reason: 'matches a container pattern, no worktree to compare' })
       continue
     }
-    const wt = linked.find(w => {
+    const matches = linked.filter(w => {
       const b = path.basename(w.path)
       const br = w.branch ?? ''
       return b === slug || b.endsWith(`-${slug}`) || br === slug || br.endsWith(`/${slug}`) || br.endsWith(`-${slug}`)
     })
+    // "login" also matches the worktree "fix-login": one still in use keeps the container running.
+    const wt = matches.find(w => fromWorktree(w).class !== 'orphan') ?? matches[0]
     if (wt) items.push({ ...base, worktree: wt.path, ...fromWorktree(wt) })
     else if (snap.repos.length) items.push({ ...base, class: 'orphan', reason: `no worktree for "${slug}" any more` })
     else items.push({ ...base, class: 'manual', reason: `no repo configured to look for a "${slug}" worktree` })
@@ -597,6 +606,12 @@ export function clean(items, { config = DEFAULTS, sh = defaultSh, stop = stopPid
     const r = sh('docker', ['stop', i.name], { timeout: 30000 })
     out.push(`  container ${i.name}: ${r.ok ? 'stopped' : 'docker stop failed'}`)
   }
+  const stillIn = wtPath =>
+    uniq(
+      orphans
+        .filter(x => x.kind === 'process' && (x.worktree === wtPath || (x.cwd && within(x.cwd, wtPath))))
+        .flatMap(x => x.pids.filter(pid => failedPids.has(pid))),
+    )
   const pruned = new Set()
   for (const i of orphans.filter(x => x.kind === 'worktree')) {
     if (i.action === 'prune') {
@@ -605,6 +620,11 @@ export function clean(items, { config = DEFAULTS, sh = defaultSh, stop = stopPid
         pruned.add(i.repo)
         out.push(`  ${tilde(i.repo)}: git worktree prune ${r.ok ? 'done' : 'failed'}`)
       }
+      continue
+    }
+    const still = stillIn(i.path)
+    if (still.length) {
+      out.push(`  worktree ${tilde(i.path)}: skipped, process ${still.join(', ')} was not stopped`)
       continue
     }
     const r = sh('git', ['-C', i.repo, 'worktree', 'remove', i.path], { timeout: 30000 })

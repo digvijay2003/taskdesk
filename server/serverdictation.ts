@@ -7,12 +7,12 @@
 //   A path unit (deploy/taskdesk-dictation.path) starts deploy/taskdesk-dictation.service, which runs
 //   scripts/server/dictation.sh --from-request as root; it reads the word, checks it against its own list and deletes
 //   the file. It builds whisper.cpp from a pinned release, downloads the model (both checked by SHA-256), sets
-//   TASKDESK_DICTATION=1 in /etc/taskdesk/env and restarts Taskdesk only when that was 0 before (dictate.ts looks for
+//   TASKDESK_DICTATION=1 in /etc/taskdesk/env and restarts Dreamshift only when that was 0 before (dictate.ts looks for
 //   whisper-server at each use, so otherwise the mic shows without a restart).
 // - the state, written by dictation.sh into /var/lib/taskdesk-dictation/status.json (root-owned, readable here).
 //
 // Who: an admin, by their own click. An agent that asks only puts a card up (`proposeDictation`, proposal kind
-// `dictation`), which Taskdesk applies on an admin's click (routes/tasks.ts).
+// `dictation`), which Dreamshift applies on an admin's click (routes/tasks.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { caps } from './mode.ts';
@@ -96,7 +96,7 @@ export function proposeDictation(taskId: string): string {
   addEvent(taskId, {
     kind: 'ask',
     question: 'Install local speech to text on this server?',
-    context: 'Taskdesk builds whisper.cpp and downloads its model (about 600 MB, a few minutes) as root, then the mic works in every app without a key. If speech to text was turned off here, Taskdesk restarts once; working chats resume.',
+    context: 'Dreamshift builds whisper.cpp and downloads its model (about 600 MB, a few minutes) as root, then the mic works in every app without a key. If speech to text was turned off here, Dreamshift restarts once; working chats resume.',
     options: [
       { label: 'Install it', reply: 'dictation-yes' },
       { label: 'Not now', reply: 'dictation-no' },
@@ -105,5 +105,5 @@ export function proposeDictation(taskId: string): string {
     commands: [],
     proposal: { kind: 'dictation' },
   });
-  return 'Only an admin decides this: Taskdesk put a card up for it in this chat. Do not ask again; Taskdesk tells you the answer.';
+  return 'Only an admin decides this: Dreamshift put a card up for it in this chat. Do not ask again; Dreamshift tells you the answer.';
 }

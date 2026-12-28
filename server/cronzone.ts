@@ -68,18 +68,11 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const domAny = anyDay(f[2]);
   const dowAny = anyDay(f[4]);
   const zone = zoneOrNull(tz) ?? undefined;
-  // Walk the wall clock (a UTC date whose fields are the zone's), then turn the match into an instant.
-  const wall = wallOf(from, zone);
-  // Right after the clock jumped forward, the times it skipped still run (2:30 at 3:30, #2468). `jump`: how far it
-  // went forward in the last day. For that long the walk starts on the clock from before the jump; a skipped time's
-  // run waits in `beforeWall`, and the earlier of it and the first match after `wall` is next.
-  const jump = wall - wallOf(from - DAY, zone) - DAY;
-  // A wildcard or step in the time fields is a cadence; explicit times stay fixed.
-  const interval = (min.size > 1 && /[*\/]/.test(f[0])) || (hour.size > 1 && /[*\/]/.test(f[1]));
-  // Before a fall-back, a wall time at or before the current clock can still be ahead in real time.
-  const repeat = interval ? Math.max(0, wall + DAY - wallOf(from + DAY, zone)) : 0;
-  const d = new Date(jump > 0 ? wallOf(from - jump, zone) + jump : wall - repeat);
-  let beforeWall = Infinity;
+  // Walk the wall clock (a UTC date whose fields are the zone's) from now on and turn the first match into an instant.
+  // Daylight saving time needs no rule of its own: a time the clock skips runs when the clock skipped to (2:30 at 3:30)
+  // if it is still ahead, else the next day; a time the clock shows twice runs at its first one only, so neither a fixed
+  // time nor an interval job runs again in the repeated hour.
+  const d = new Date(wallOf(from, zone));
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
   for (let i = 0; i < 200_000; i++) {
@@ -102,12 +95,8 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       d.setUTCMinutes(d.getUTCMinutes() + 1, 0, 0);
       continue;
     }
-    // Fixed times use their first occurrence, even if the scheduler checks again after the clock went back.
-    const at = instantOf(d.getTime(), !interval && jump < 0 ? -Infinity : from, zone);
-    if (at !== null && at > from) {
-      if (d.getTime() > wall) return Math.min(at, beforeWall);
-      beforeWall = Math.min(at, beforeWall);
-    }
+    const at = instantOf(d.getTime(), -Infinity, zone);
+    if (at !== null && at > from) return at;
     d.setUTCMinutes(d.getUTCMinutes() + 1, 0, 0);
   }
   return null;
@@ -141,17 +130,30 @@ export function jobZone(task: { owner?: string | null }, job: { tz?: string | nu
   return zoneOrNull(job.tz) ?? personZone(task.owner);
 }
 
+/** The zone of a job that is made or gets a new time, one rule for every way in (addJob, Edit schedule; #1170, #2386,
+ *  #3964, #7992): a zone the app sends wins; `null` follows the person (nothing is kept with the job, so its time moves
+ *  with them); none keeps the job's own, and a new job gets the person's current one. `tz` is what the job keeps
+ *  (undefined: none), `run` the zone its next run is reckoned in. */
+export function zoneForEdit(owner: string | null | undefined, job: { tz?: string | null } | undefined, requested: unknown): { tz: string | undefined; run: string | null } {
+  if (requested === null) return { tz: undefined, run: personZone(owner) };
+  const own = zoneOrNull(requested) ?? (job ? zoneOrNull(job.tz) : personZone(owner));
+  return { tz: own ?? undefined, run: own ?? personZone(owner) };
+}
+
 /** A clock time for an activity row or a message to the agent: "09:00", in `tz`, else the server's zone. */
 export function clockLabel(at: number, tz?: unknown): string {
   const zone = zoneOrNull(tz);
   return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
 }
 
-/** A time for an activity row: "Mon 21 Nov, 09:00", in `tz`, else the server's zone. */
-export function timeLabel(at: number, tz?: unknown): string {
-  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+/** A time for an activity row: "Mon 21 Nov, 09:00", in `tz`, else the server's zone. A day in another year names it
+ *  ("Fri, 17 Dec 2027, 09:00"): a yearly job's next run never reads as yesterday. */
+export function timeLabel(at: number, tz?: unknown, now = Date.now()): string {
   const zone = zoneOrNull(tz);
-  return new Date(at).toLocaleString('en-GB', zone ? { ...opts, timeZone: zone } : opts);
+  const inZone: Intl.DateTimeFormatOptions = zone ? { timeZone: zone } : {};
+  const year = (t: number) => new Date(t).toLocaleString('en-GB', { year: 'numeric', ...inZone });
+  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', ...(year(at) !== year(now) ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit', ...inZone };
+  return new Date(at).toLocaleString('en-GB', opts);
 }
 
 /**

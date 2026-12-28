@@ -78,8 +78,49 @@ test('a handover drops the old owner\'s kept routines', async () => {
   await post(id, 'archive', { endJobs: true });
   await post(id, 'bot', { owner: 'bob' });
   await post(id, 'take-bot', {}, ctx('bob'));
-  assert.equal(store.getTask(id)!.endedJobs, null);
+  assert.equal(store.getTask(id)!.undo?.jobs, undefined);
   await undo(id, ctx('bob'));
   assert.deepEqual(jobs(id), []);
 });
 
+test('Restore Bot brings an ended Bot\'s routines back, and its Undo ends it again', async () => {
+  // Given: ann's Bot with two routines, the first paused, ended by ann
+  const id = await makeBot();
+  const before = structuredClone(jobs(id));
+  await post(id, 'archive', { endJobs: true });
+  // When: Restore Bot
+  await post(id, 'unarchive', {});
+  // Then
+  assert.equal(store.getTask(id)!.status, 'input');
+  assert.deepEqual(jobs(id), before);
+  assert.equal(store.getTask(id)!.undo?.jobs, undefined);
+  // When: its Undo
+  await post(id, 'restore', { status: 'archived', pending: null });
+  // Then
+  assert.deepEqual(jobs(id), []);
+  assert.equal(store.getTask(id)!.undo?.jobs?.length, 2);
+});
+
+test('a teammate\'s Restore Bot does not start the owner\'s routines', async () => {
+  // Given: ann's Bot with bob on its team, ended by ann
+  const id = await makeBot();
+  await post(id, 'bot', { team: ['bob'] });
+  await post(id, 'archive', { endJobs: true });
+  // When
+  await post(id, 'unarchive', {}, ctx('bob'));
+  // Then
+  assert.deepEqual(jobs(id), []);
+  assert.equal(store.getTask(id)!.undo?.jobs?.length, 2);
+});
+
+test('End Bot again after a message to the ended Bot keeps the routines for Restore Bot', async () => {
+  // Given: ann's Bot with two routines, ended, written to, and ended again
+  const id = await makeBot();
+  await post(id, 'archive', { endJobs: true });
+  store.updateTask(id, { status: 'input', pending: 'reply' }); // a message takes it out of Ended Bots; its routines stay kept
+  await post(id, 'archive', { endJobs: true });
+  // When: Restore Bot
+  await post(id, 'unarchive', {});
+  // Then
+  assert.deepEqual(jobs(id).map((j) => j.title).sort(), ['Issue watch', 'Morning']);
+});

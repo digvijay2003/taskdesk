@@ -1,7 +1,7 @@
 # Connector logos
 
-Brand logos for the Connectors page (`web/connectorCatalog.ts`, `logoOf`). Each logo is the trademark of its owner
-and is shown only to name that service.
+Brand logos of our setups (`kit/connectors/*.json` `icons`, served from here: `BUILTIN_ICONS` in `kit/lib/manifest.mjs`).
+Each logo is the trademark of its owner and is shown only to name that service.
 
 - svgl (MIT, github.com/pheralb/svgl): google, ms365 (Microsoft), slack, notion, atlassian, todoist, canva,
   github, linear, gitlab, sentry, vercel, cloudflare, supabase, posthog, attio, brave, clickup, datadog,
@@ -12,5 +12,5 @@ and is shown only to name that service.
 - context7.png, exa.svg, apify.svg, tavily.svg: the service's own site icon.
 - monday.svg, zapier.svg: drawn after the monday.com and Zapier marks.
 
-A new service: add `<id>.svg` here (or set `logo` on its catalog entry); `connectorCatalog.test.ts` checks that
-every entry has its file.
+A new setup's icon: add `<id>.svg` here and point its `icons` at it; `kit/test/manifests.test.mjs` checks that every
+setup's icon has its file.

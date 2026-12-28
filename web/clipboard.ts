@@ -1,4 +1,6 @@
 // clipboard_set in the window (server/clipboard.ts): which window acts, and what the toast says. Pure, tested.
+import { clip, clipDots } from '../shared/text/clip.ts';
+
 export const CLIP_EVENT = 'taskdesk:clipboard';
 /** How often a used window tells the server (a click or a key starts it; quiet windows send nothing). */
 export const HERE_EVERY = 15_000;
@@ -34,7 +36,7 @@ export const hereDue = (last: number, now: number) => now - last >= HERE_EVERY;
 /** The toast's line: the note, else the first words (never the whole text, it may be long). */
 export function clipLine(c: { text: string; note?: string }): string {
   const note = c.note?.trim();
-  if (note) return note.slice(0, 80);
+  if (note) return clip(note, 80);
   const first = c.text.trim().split('\n')[0] ?? '';
-  return first.length > 40 ? `${first.slice(0, 39)}…` : first;
+  return clipDots(first, 40);
 }

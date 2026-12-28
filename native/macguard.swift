@@ -1,4 +1,4 @@
-// Taskdesk Mac guard helper: asks the person at this Mac to approve a request of the Taskdesk server, with Touch ID
+// Dreamshift Mac guard helper: asks the person at this Mac to approve a request of the Dreamshift server, with Touch ID
 // (or the Mac's password). Started by the service (server/macguardmac.ts), one request at a time; SIGTERM closes it.
 //
 //   taskdesk-guard --title T --info I [--window M]     a Mac request: macOS's Touch ID sheet at once, for M minutes
@@ -18,7 +18,7 @@ signal(SIGTERM) { _ in
   exit(0)
 }
 
-var title = "Taskdesk"
+var title = "Dreamshift"
 var info = ""
 var window = 120
 var confirm: String?
@@ -47,7 +47,7 @@ app.setActivationPolicy(.accessory)
 app.activate(ignoringOtherApps: true)
 
 if confirm != nil {
-  let step = title.replacingOccurrences(of: "Taskdesk: ", with: "").trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?")))
+  let step = title.replacingOccurrences(of: "Dreamshift: ", with: "").trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?")))
   let action = step.isEmpty ? "confirm this change" : step.prefix(1).lowercased() + String(step.dropFirst())
   var text = info.trimmingCharacters(in: .whitespacesAndNewlines)
   while text.hasSuffix(".") { text.removeLast() }

@@ -1,13 +1,14 @@
 // Live text on the web (Settings › Voice › Live text): a quick preview of the words while you speak, made by the
 // browser's own speech recognition, and only when it runs on this computer (`processLocally`, the on-device Web Speech
 // API: Chrome and Edge from 139, Firefox from 160). Safari's and the older Chrome recognition may send the audio to
-// Apple's or Google's servers, so they never get it: Taskdesk is self-hosted and the final text stays the one
-// Taskdesk makes (voicetext.ts), the preview only stands in until then. The phones have the same setting
-// (ios/Taskdesk/LiveText.swift, android/…/LiveText.kt): the language of the preview, kept per device as `liveLocale`.
+// Apple's or Google's servers, so they never get it: Dreamshift is self-hosted and the final text stays the one
+// Dreamshift makes (voicetext.ts), the preview only stands in until then. The phones have the same setting
+// (ios/Dreamshift/LiveText.swift, android/…/LiveText.kt): the language of the preview, kept per device as `liveLocale`.
 
-/** Settings › Voice › Live text: "auto" (this browser's language when it is German or English, else English), "de-DE" or "en-US". */
-export type LiveLanguage = 'auto' | 'de-DE' | 'en-US';
-export const LIVE_LANGUAGES: readonly LiveLanguage[] = ['auto', 'de-DE', 'en-US'];
+/** Settings › Voice › Live text: "auto" (this browser's language when it is one the app speaks, else English) or one
+ *  of the app's languages (web/i18n.ts). */
+export type LiveLanguage = 'auto' | 'de-DE' | 'en-US' | 'es-ES' | 'fr-FR';
+export const LIVE_LANGUAGES: readonly LiveLanguage[] = ['auto', 'de-DE', 'en-US', 'es-ES', 'fr-FR'];
 /** The key in this browser's storage, the same name the phones use. */
 export const LIVE_KEY = 'liveLocale';
 
@@ -32,9 +33,13 @@ export function saveLiveLanguage(id: LiveLanguage): void {
 }
 
 /** The recognizer's language (one at a time, as on Android: SettingsRules.liveLocale). */
-export function liveLocale(setting: LiveLanguage, browserLanguage: string): 'de-DE' | 'en-US' {
+export function liveLocale(setting: LiveLanguage, browserLanguage: string): Exclude<LiveLanguage, 'auto'> {
   if (setting !== 'auto') return setting;
-  return browserLanguage.toLowerCase().startsWith('de') ? 'de-DE' : 'en-US';
+  const language = browserLanguage.toLowerCase();
+  if (language.startsWith('de')) return 'de-DE';
+  if (language.startsWith('es')) return 'es-ES';
+  if (language.startsWith('fr')) return 'fr-FR';
+  return 'en-US';
 }
 
 /** The text of the live preview: the finished pieces and the current guess (Android's liveJoin). */

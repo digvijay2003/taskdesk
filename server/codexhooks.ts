@@ -1,9 +1,9 @@
-// Taskdesk's checks before a Codex tool call (parity with Claude Code's PreToolUse hooks; tests codexhooks.test.ts).
+// Dreamshift's checks before a Codex tool call (parity with Claude Code's PreToolUse hooks; tests codexhooks.test.ts).
 // Codex runs hooks of Claude Code's shape (`hooks.PreToolUse`: matcher, command hooks, the call as JSON on stdin, exit
 // 2 refuses with the reason on stderr), but only hooks it was told to trust. Each Codex turn gets one hook in its config,
 // kit/hooks/engine-guard.mjs (the Bot's level, then the person's and the project's Claude Code PreToolUse hooks), and
 // the CLI's `--dangerously-bypass-hook-trust`, so it runs without a trust prompt nobody could answer in a background
-// turn. That trusts the hooks a repository brings (its .codex/hooks.json) the way Claude Code in Taskdesk trusts the
+// turn. That trusts the hooks a repository brings (its .codex/hooks.json) the way Claude Code in Dreamshift trusts the
 // project's .claude/settings.json. The SDK has no option for the flag: codexas.ts (shared server) and codexlocal.ts
 // (this computer) put it after `exec` (or before `app-server`) when TASKDESK_CODEX_HOOKS=1.
 // The app-server ignores that flag: a turn there (codexturn.ts) trusts the hooks in its config instead, by their hash

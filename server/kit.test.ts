@@ -22,7 +22,7 @@ const [user, ...args] = process.argv.slice(2);
 const file = process.env.KIT_DIR + '/' + user + '.json';
 const st = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { connectors: { notion: { kind: 'login', state: 'registered' }, slack: { kind: 'local', state: 'registered' } }, secrets: ['TASKDESK_KIT_GATEWAY_TOKEN'], logins: {} };
 const save = () => fs.writeFileSync(file, JSON.stringify(st));
-const pos = args.filter((a, i) => !a.startsWith('--') && !['--name', '--redirect', '--finish', '--service', '--client-id'].includes(args[i - 1]));
+const pos = args.filter((a, i) => !a.startsWith('--') && !['--name', '--redirect', '--finish', '--service', '--client-id', '--account'].includes(args[i - 1]));
 const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
 const [cmd, sub, name] = pos;
 const out = (o) => process.stdout.write(JSON.stringify(o));
@@ -41,9 +41,10 @@ else if (cmd === 'gateway' && sub === 'check') { out({ name, ok: false, error: n
 else if (cmd === 'secret' && sub === 'set') { const v = fs.readFileSync(0, 'utf8'); st.secrets.push(name); st.values = { ...st.values, [name]: v }; save(); console.log('Stored ' + name + '.'); }
 else if (cmd === 'secret' && sub === 'rm') { st.secrets = st.secrets.filter((s) => s !== name); save(); console.log('Deleted ' + name); }
 else if (cmd === 'apply') { for (const c of Object.values(st.connectors)) if (c.state === 'waiting') c.state = 'registered'; save(); }
-else if (cmd === 'search') console.log(['linear                             tested    key    Linear · Issues and projects', 'notion                             anthropic login  Notion', '… 3 more'].join('\\n'));
+else if (cmd === 'search') console.log(['linear                             dreamshift key    Linear · Issues and projects', 'com.notion/mcp                     registry   login  Notion', '… 3 more'].join('\\n'));
 else if (cmd === 'add') { if (sub === 'nope') { console.error('Error: No connector "nope" (or more than one).'); process.exit(1); } st.connectors[opt('--name') ?? sub] = { kind: 'key', state: 'waiting', waitsFor: ['LINEAR_API_KEY'] }; save(); console.log('+ ' + sub); }
 else if (cmd === 'remove') { delete st.connectors[sub]; save(); console.log('- ' + sub); }
+else if (cmd === 'rename') { const acc = opt('--account'); const base = sub.replace(/-[a-z0-9-]+$/, (m) => (st.connectors[sub]?.account ? '' : m)); const to = acc ? base + '-' + acc.toLowerCase().replace(/[^a-z0-9]+/g, '-') : base; st.connectors[to] = { ...st.connectors[sub], ...(acc ? { account: acc } : {}) }; if (!acc) delete st.connectors[to].account; if (to !== sub) delete st.connectors[sub]; save(); console.log(sub + ' → ' + to + ' (login kept)'); }
 else if (cmd === 'hang') setTimeout(() => {}, 60000);
 else if (cmd === 'garbage') console.log('not json');
 else { console.error('taskdesk: unknown command'); process.exit(1); }
@@ -90,7 +91,7 @@ KIT_DIR='${dir}' exec '${process.execPath}' '${dir}/kit.cjs' "$user" "$@" "fake-
     accountOrder: [],
     allowAgentWake: 'no',
   });
-  fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('alice', 7391), person('bob', 7392)] }));
+  fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('alice', 7391), person('bob', 7392), person('carol', 7393)] }));
   kit = await import('./kit.ts');
   mcp = await import('./mcp.ts');
   const { Router } = await import('./routes/router.ts');
@@ -173,7 +174,7 @@ test('setKey: the value goes on stdin, never into argv; the gateway key is off l
 
 test('search parses the kit lines and never passes a flag', async () => {
   const hits = await kit.searchConnectors(alice, 'linear --all -x');
-  assert.deepEqual(hits[0], { id: 'linear', trust: 'tested', how: 'key', title: 'Linear', description: 'Issues and projects' });
+  assert.deepEqual(hits[0], { id: 'linear', source: 'dreamshift', how: 'key', title: 'Linear', description: 'Issues and projects' });
   assert.equal(hits[1].how, 'login');
   assert.equal(hits.length, 2);
   assert.match(argvLog(), /-- search linear$/m);
@@ -276,7 +277,7 @@ test('logins: the page, a key of another service on stdin, checks, and a sign-in
   assert.equal(again.location, '/?connectorLogin=notion&ok=1', 'the app return is used once');
 });
 
-test('a desktop app on the Taskdesk network signs in through its own loopback listener', async () => {
+test('a desktop app on the Dreamshift network signs in through its own loopback listener', async () => {
   // A mesh-only server (the install script's default): no name a browser can come back to.
   const hosts = process.env.TASKDESK_PUBLIC_HOSTS;
   process.env.TASKDESK_PUBLIC_HOSTS = '';
@@ -284,7 +285,7 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
     const none = await call('alice', 'POST', '/api/logins/login', { name: 'notion' });
     assert.equal(none.status, 400);
     assert.match(String(none.json.error), /sign in from the desktop app/i);
-    // Only http://127.0.0.1:<port>/oauth/cb, never Taskdesk's own ports or another host.
+    // Only http://127.0.0.1:<port>/oauth/cb, never Dreamshift's own ports or another host.
     for (const redirect of ['https://evil.example.com/oauth/cb', 'http://127.0.0.1:5270/oauth/cb', 'http://localhost:43210/oauth/cb', 'http://127.0.0.1:43210/x'])
       assert.equal((await call('alice', 'POST', '/api/logins/login', { name: 'notion', redirect })).status, 400, redirect);
     const redirect = 'http://127.0.0.1:43210/oauth/cb';
@@ -338,6 +339,45 @@ test('both /api/connectors/login and /api/logins/login pass the hosted CIMD clie
   }
 });
 
+test('rename: the account name, the same for every connector; folder rules and a failed sign-in go along', async () => {
+  await call('carol', 'POST', '/api/connectors', { rules: [{ folder: '~/Source/site', servers: ['notion', 'slack'] }], default: ['notion'] });
+  const { noteSignin, signinFailedOf } = await import('./logins.ts');
+  noteSignin('carol', 'notion', 'Google said no');
+  assert.equal((await call(null, 'POST', '/api/connectors/rename', { name: 'notion', account: 'work' })).status, 403);
+  const r = await call('carol', 'POST', '/api/connectors/rename', { name: 'notion', account: 'Work' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.name, 'notion-work');
+  assert.deepEqual((r.json.connectors as { name: string }[]).map((c) => c.name).sort(), ['notion-work', 'slack']);
+  assert.ok(argvLog().split('\n').some((l) => l.startsWith('td-carol') && l.includes('rename notion --account Work')));
+  const rules = (await call('carol', 'GET', '/api/connectors')).json;
+  assert.deepEqual(rules.rules, [{ folder: '~/Source/site', servers: ['notion-work', 'slack'] }]);
+  assert.deepEqual(rules.default, ['notion-work']);
+  assert.equal(signinFailedOf('carol', 'notion'), null);
+  assert.equal(signinFailedOf('carol', 'notion-work')?.error, 'Google said no');
+  // Back to the plain service name.
+  assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'notion-work', account: '' })).json.name, 'notion');
+  assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'nope', account: 'x' })).status, 404);
+  assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'notion', account: 'a\nb' })).status, 400);
+});
+
+test('rename: a scheduled chat whose runs name the connector keeps it', async () => {
+  const { createTask, getTask, updateTask } = await import('./store.ts');
+  const { id } = createTask({ prompt: 'New Notion pages', cwd: os.tmpdir(), model: 'sonnet' });
+  updateTask(id, { owner: 'carol', workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: 'New Notion pages', nextRunAt: Date.now() + 3_600_000, fresh: true, connectors: ['notion', 'browser'] }] } });
+  assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'notion', account: 'acme' })).json.name, 'notion-acme');
+  assert.deepEqual(getTask(id)?.workflow?.jobs[0].connectors, ['notion-acme', 'browser']);
+});
+
+test('rename: an Inbox channel read through the connector keeps it', async () => {
+  const { addSource, readInbox } = await import('./inbox.ts');
+  const { connectors } = (await call('carol', 'GET', '/api/connectors/list')).json as { connectors: { name: string }[] };
+  const name = connectors.find((c) => c.name.startsWith('notion'))!.name;
+  addSource('carol', { channel: 'email', account: 'carol@example.com', connector: name });
+  const to = (await call('carol', 'POST', '/api/connectors/rename', { name, account: 'mail' })).json.name;
+  assert.equal(to, 'notion-mail');
+  assert.equal(readInbox('carol').sources[0].connector, to);
+});
+
 test('folder rules are per person; a session gets its own gateway only under a limit', async () => {
   const saved = await call('alice', 'POST', '/api/connectors', { rules: [{ folder: '~/Source/site', servers: ['notion', 'missing'] }], default: null });
   assert.equal(saved.status, 200);
@@ -354,7 +394,7 @@ test('folder rules are per person; a session gets its own gateway only under a l
   assert.equal(limited.strict, true);
   assert.equal(limited.pick.rule, '~/Source/site');
   assert.deepEqual(limited.servers, {
-    notion: { type: 'http', url: 'http://127.0.0.1:7391/u/alice/mcp/notion', headersHelper: '/home/td-alice/.local/bin/taskdesk headers notion --gateway' },
+    notion: { type: 'http', url: 'http://127.0.0.1:7391/u/alice/mcp/notion', headersHelper: `${(await import('./kitcmd.ts')).kitBin()} headers notion --gateway` },
   });
   // The service's own connectors never reach a session in multiplayer.
   assert.deepEqual(mcp.pickServers('/home/td-alice/Source/site'), { rule: null, servers: {} });
@@ -411,13 +451,50 @@ test('gatewayStatus preserves sealed and clear flags for connseal', async () => 
 });
 
 test("the phones' Connect a service says how each service connects and what to add (as the web's Connect)", async () => {
+  // The catalog's most popular entries from our setups and the registry index (here two registry entries: notion and
+  // context7), ranked by the reach of the service behind each.
+  const { ConnectorIndex, setConnectorIndex } = await import('./connectorindex.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-picks-'));
+  const file = path.join(dir, 'connector-index.json');
+  const notionEntry = { id: 'notion', title: 'Notion', about: 'Pages', registryName: 'com.notion/mcp', server: { transport: 'http', url: 'https://mcp.notion.com/mcp' }, auth: { kind: 'oauth' }, source: 'registry' };
+  const context7 = { id: 'context7', title: 'Context7', about: 'Docs', registryName: 'io.github.upstash/context7', server: { transport: 'http', url: 'https://mcp.context7.com/mcp' }, auth: { kind: 'oauth' }, source: 'registry' };
+  fs.writeFileSync(file, JSON.stringify({ v: 2, fullAt: null, startedAt: null, entries: [notionEntry, context7] }));
+  const index = new ConnectorIndex({ file, network: false });
+  await index.load();
+  setConnectorIndex(index);
+  // The services' reach: a ranking of their domains (one per line, in rank order), no network.
+  const { PopularityData, setPopularityData } = await import('./connectorpopularity.ts');
+  fs.writeFileSync(path.join(dir, 'connector-domain-ranks.txt'), ['google.com', 'office.com', 'github.com', 'zoom.us', 'slack.com', 'hubspot.com', 'cloudflare.com', 'notion.com', 'box.com', 'mailchimp.com', 'asana.com', 'cal.com'].join('\n') + '\n');
+  const pop = new PopularityData({ dir, network: false });
+  await pop.load();
+  setPopularityData(pop);
+  after(() => {
+    setConnectorIndex(null);
+    setPopularityData(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   const { catalogFor } = await import('./routes/logins.ts');
-  const list = catalogFor(['notion']);
-  const notion = list.find((e) => e.id === 'notion');
-  assert.deepEqual({ how: notion?.how, add: notion?.add, connected: notion?.connected }, { how: 'login', add: 'com.notion/mcp', connected: 'notion' });
-  const slack = list.find((e) => e.id === 'slack');
-  assert.equal(slack?.how, 'key');
-  assert.equal(slack?.connected, null);
+  const list = catalogFor(['notion', 'google-work']);
+  assert.equal(list.find((e) => e.id === 'google')?.how, 'account');
+  assert.equal(list.find((e) => e.id === 'google')?.connected, 'google-work');
+  const { findPick } = await import('./connectorpicks.ts');
+  assert.equal(findPick('com.notion/mcp')?.id, 'notion');
+  assert.equal(findPick('hubspot')?.how, 'key');
+  assert.equal(findPick('nothing-here'), null);
+  assert.equal(findPick('slack')?.how, 'key', 'a setup outside the short list is still found');
+  assert.deepEqual(list.slice(0, 3).map((e) => e.id), ['google', 'ms365', 'github'], 'the most used services first');
+  assert.ok(list.length <= 10, 'never more than 10');
+  assert.ok(!list.some((e) => e.id === 'context7' || e.id === 'notion'), 'registry-only entries are not offered first');
+  assert.equal(findPick('io.github.upstash/context7')?.id, 'context7', 'any registry name still has a brief');
+  assert.deepEqual(
+    { how: findPick('com.notion/mcp')?.how, add: findPick('com.notion/mcp')?.add },
+    { how: 'login', add: 'com.notion/mcp' },
+  );
+  // A setup for another computer is skipped and the next one comes up; never more than 10.
+  const { popularPicks } = await import('./connectorpicks.ts');
+  assert.ok(!popularPicks('linux').some((p) => p.id === 'cua-driver'));
+  assert.equal(popularPicks('linux').length, 10);
+  assert.equal(popularPicks('darwin').length, 10);
 });
 
 test('gateway sign-in on the own address: the kit gets the client metadata document as --client-id', async () => {
@@ -436,4 +513,12 @@ test('gateway sign-in on the own address: the kit gets the client metadata docum
   } finally {
     S.setSigninReturn(null);
   }
+});
+
+test('a key value is checked once for every way a key is stored', () => {
+  assert.equal(kit.keyValueProblem('  sk-live-1 \n'), null);
+  assert.equal(kit.keyValueProblem(' \t '), 'empty');
+  assert.equal(kit.keyValueProblem(undefined), 'empty');
+  assert.equal(kit.keyValueProblem('a\0b'), 'not-a-key');
+  assert.equal(kit.keyValueProblem('x'.repeat(64 * 1024 + 1)), 'not-a-key');
 });

@@ -5,12 +5,12 @@
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import type { Router } from './router.ts';
 import { json, jsonGz, readBody, route } from './router.ts';
-import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
+import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Picks, type Sub } from '../fees.ts';
 import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, listProviders, type Kind } from '../providers.ts';
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
-import { planTokenOf } from '../accounts.ts';
-import { DATA_DIR, listTasks } from '../store.ts';
+import { claudeSubscriptions, planTokenOf } from '../accounts.ts';
+import { DATA_DIR, getTask, listTasks, ownerOnlyTask } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
 import type { Ctx } from '../ctx.ts';
 import { isAdmin } from '../authz.ts';
@@ -18,7 +18,8 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
 import { userName } from '../settings.ts';
 import { personZone } from '../cronzone.ts';
-import { categoryFor, classifyMissing, costSplit, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
+import { categoryFor, classifyMissing, costSplit, loadLedgerRows, summarize, titleOf, unsortedTasks, usageDay } from '../usagelog.ts';
+import { instantOf } from '../../web/wallclock.ts';
 
 const KEY = 'OPENROUTER_API_KEY';
 
@@ -34,12 +35,31 @@ function classifierKey(person: string | null): string | null {
 }
 
 /** The Claude accounts whose fees count for this person: on a shared server the registry's (admins: all, others: their
- *  own), elsewhere the one Claude login. */
+ *  own), elsewhere each Claude account listed on AI providers (a single one keeps the id "claude"). */
 function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner?: string }[] {
-  if (!isMultiplayer()) return [{ id: 'claude', label: 'Claude subscription' }];
+  if (!isMultiplayer()) {
+    const own = claudeSubscriptions();
+    return own.length > 1 ? own : [{ id: 'claude', label: 'Claude subscription' }];
+  }
   return loadRegistry()
     .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
     .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
+}
+
+/** Accounts with the same email (a shared account and the `-connectors` login next to it) are one Claude subscription:
+ *  one fee on the account whose plan is known (Anthropic's profile, else a pick, else the first), carried by all their calls. */
+function perSubscription(accounts: ReturnType<typeof feeAccounts>, detected: Record<string, string | null>, picks: Picks): Sub[] {
+  const groups = new Map<string, ReturnType<typeof feeAccounts>>();
+  for (const a of accounts) {
+    const key = a.label.includes('@') ? `email:${a.label.toLowerCase()}` : `id:${a.id}`;
+    const g = groups.get(key);
+    if (g) g.push(a);
+    else groups.set(key, [a]);
+  }
+  return [...groups.values()].map((g) => {
+    const chosen = g.find((a) => detected[a.id]) ?? g.find((a) => picks[a.id]) ?? g[0];
+    return g.length > 1 ? { ...chosen, ids: g.map((a) => a.id) } : chosen;
+  });
 }
 
 /** The ChatGPT and Google AI plans behind Codex and Antigravity: each person's own sign-in (admins: everyone's), only
@@ -162,14 +182,18 @@ export function register(router: Router) {
       return json(res, 200, { ok: true });
     }
     if (parts.length !== 2 || method !== 'GET') return false;
-    // `month=YYYY-MM` (UTC, like the ledger's days): that whole calendar month, up to now for the current one.
+    // The days are the viewer's own (their zone in Settings, else the server's), as the night share is each person's:
+    // work at 02:00 in India is on that day, not on the UTC day before.
+    const tz = personZone(ctx.person) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // `month=YYYY-MM`: that whole calendar month in that zone, up to now for the current one.
     const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(url.searchParams.get('month') ?? '');
     const days = Math.min(60, Math.max(1, Number(url.searchParams.get('days')) || 7));
-    const from = month ? Date.UTC(Number(month[1]), Number(month[2]) - 1, 1) : Date.now() - days * 86_400_000;
-    const to = month ? Math.min(Date.now(), Date.UTC(Number(month[1]), Number(month[2]), 1) - 1) : Date.now();
+    const midnight = (y: number, m: number) => instantOf(Date.UTC(y, m - 1, 1), Date.UTC(y, m - 1, 1) - 2 * 86_400_000, tz) ?? Date.UTC(y, m - 1, 1);
+    const from = month ? midnight(Number(month[1]), Number(month[2])) : Date.now() - days * 86_400_000;
+    const to = month ? Math.min(Date.now(), midnight(Number(month[1]), Number(month[2]) + 1) - 1) : Date.now();
     // The days the period covers (the subscriptions are spread over them): the month's days up to now, else `days`.
-    const now = new Date();
-    const span = !month ? days : Number(month[1]) === now.getUTCFullYear() && Number(month[2]) === now.getUTCMonth() + 1 ? now.getUTCDate() : new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).getUTCDate();
+    const today = usageDay(Date.now(), tz);
+    const span = !month ? days : today.slice(0, 7) === month[0] ? Number(today.slice(8)) : new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).getUTCDate();
     const all = isAdmin(ctx);
     const compact = url.searchParams.get('report') === '1';
     const accounts = feeAccounts(ctx, all);
@@ -190,16 +214,24 @@ export function register(router: Router) {
       antigravity.turns++;
       antigravity.tokens += r.antigravityTokens;
     }
+    // Another person's Inbox or assistant chat stays theirs in the cost report too: no title, no classifier call.
+    const hidden = (id: string) => {
+      const t = ctx.person && !id.startsWith('s:') && !id.startsWith('k:') ? getTask(id) : undefined;
+      return !!t && ownerOnlyTask(t) && t.owner !== ctx.person;
+    };
+    const titleFor = (id: string) => (hidden(id) ? 'Private chat' : titleOf(id));
     const names = (id: string) => getPerson(id)?.name ?? (id === 'unknown' ? (isMultiplayer() ? 'Unknown' : userName()) : id);
     const { detected, engines } = snapshot;
     const loading = plansLoading(snapshot);
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
-    const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
-    const split = costSplit(rows, fees, { from, to, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
+    const picks = loadPicks(DATA_DIR);
+    const fees: FeeRow[] = feeRows([...perSubscription(accounts, detected, picks), ...engines], detected, picks, Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
+    const split = costSplit(rows, fees, { from, to, tz, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleFor });
     const report = {
       ...split,
       from,
       to,
+      today,
       otherAgents: otherAgents(ctx, all, from, to),
       antigravity,
       days: span,
@@ -219,14 +251,15 @@ export function register(router: Router) {
         plansLoading: loading,
       });
     }
-    void classifyMissing(unsortedTasks(rows), classifierKey(ctx.person));
+    void classifyMissing(unsortedTasks(rows).filter((id) => !hidden(id)), classifierKey(ctx.person));
     const zones = new Map<string, string | null>();
     const categories = new Map<string, ReturnType<typeof categoryFor>>();
     const summary = summarize(rows, {
       from,
       to,
+      tz,
       names,
-      title: titleOf,
+      title: titleFor,
       category: (id) => {
         if (!categories.has(id)) categories.set(id, categoryFor(id));
         return categories.get(id);

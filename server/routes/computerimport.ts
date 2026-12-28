@@ -22,7 +22,7 @@
 import type http from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
 import { broadcast } from '../store.ts';
@@ -61,7 +61,7 @@ const keyOf = (person: string | null) => person ?? '';
 
 /** The person behind a request, or why not (agents never; several people: a person of this server). */
 function whoOf(ctx: Ctx): { person: string | null } | { status: number; error: string } {
-  if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, error: 'Import from your computer is your own click (Settings › Import from your computer); an agent cannot start it.' };
+  if (byAgent(ctx)) return { status: 403, error: 'Import from your computer is your own click (Settings › Import from your computer); an agent cannot start it.' };
   if (!isMultiplayer()) return { person: null };
   const p = actingPerson(ctx);
   return p ? { person: p.id } : { status: 403, error: 'You are not a person of this server.' };
@@ -171,7 +171,7 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
     const r = await shOnComputer(person, s.computer.id, collectScript(kitParts, parts.includes('claudeMd')), `Import from your computer: ${[...kitParts, ...(parts.includes('claudeMd') ? ['CLAUDE.md'] : [])].join(', ')}`, 300_000);
     if (r.code !== 0) for (const p of [...kitParts, 'claudeMd' as const]) missing[p] = `Could not read it: ${reason(r)}`;
     else ({ bundle, claudeMd } = parseCollect(r.out));
-    if (r.code === 0 && kitParts.length && !bundle) for (const p of kitParts) missing[p] = 'Taskdesk’s command line on your computer gave no answer; update Taskdesk there and try again';
+    if (r.code === 0 && kitParts.length && !bundle) for (const p of kitParts) missing[p] = 'Dreamshift’s command line on your computer gave no answer; update Dreamshift there and try again';
   }
   const input = kitInput({ from: s.computer.name, parts, bundle, claudeMd, raw: s.raw });
   bundle = null;
@@ -232,7 +232,7 @@ async function importPasswords(person: string | null, s: Scanned, pick: unknown)
     const r = parseImport(f.name.slice(0, 200), f.data, undefined);
     const done = importItems(pw, vault.slug, r.items, r.format, false);
     broadcast({ type: 'site-logins', ...(pw ? { person: pw } : {}) });
-    return { id: 'passwords', state: done.added || done.updated ? 'done' : 'skipped', detail: `${file.name} into ${vault.name}: ${done.added} added, ${done.updated} updated${done.failed ? `, ${done.failed} failed` : ''}. Delete the file on your computer now.` };
+    return { id: 'passwords', state: done.added || done.updated ? 'done' : 'skipped', detail: `${file.name} into ${vault.name}: ${done.added} added, ${done.updated} updated${done.failed ? `, ${done.failed} failed` : ''}. ${r.warnings.length ? `Keep the file until what was left out is safe elsewhere: ${r.warnings.join(' ')}` : 'Delete the file on your computer now.'}` };
   } catch (e) {
     return fail((e as Error).message.slice(0, 300));
   }
@@ -327,7 +327,7 @@ async function signinRoute(ctx: Ctx, person: string | null, method: string, req:
     url = found.url;
     code = found.code;
   }
-  if (!url) throw new Error('That is not a sign-in page Taskdesk opens on your computer.');
+  if (!url) throw new Error('That is not a sign-in page Dreamshift opens on your computer.');
   const r = await runOnMac(person, SIGNIN_TASK, { command: openCommand(computer.platform, url), timeoutMs: 2 * 60_000, mac: computer.id, purpose: SIGNIN_PURPOSE[provider] }, SIGNIN_BY);
   const why = openFailure(r, computer.name);
   if (why) throw new Error(why);
@@ -338,10 +338,10 @@ export function register(router: Router) {
   router.add(async (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'import-computer' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'claude')) return false;
-    if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Taskdesk server.' });
+    if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Dreamshift server.' });
     if (parts.length === 3 && parts[2] === 'open' && method === 'POST') {
       broadcast({ type: 'import-computer-open', ...(ctx.person ? { person: ctx.person } : {}) });
-      return json(res, 200, { ok: true, note: 'The open Taskdesk windows now show Settings › Import from your computer. The person scans, ticks and presses Import there; the import marks the setup item.' });
+      return json(res, 200, { ok: true, note: 'The open Dreamshift windows now show Settings › Import from your computer. The person scans, ticks and presses Import there; the import marks the setup item.' });
     }
     const w = whoOf(ctx);
     if ('error' in w) return json(res, w.status, { error: w.error });

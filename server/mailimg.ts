@@ -1,4 +1,4 @@
-// Remote images of mail in the Inbox load through Taskdesk, like Gmail's image proxy (docs/inbox.md, "Reading mail"):
+// Remote images of mail in the Inbox load through Dreamshift, like Gmail's image proxy (docs/inbox.md, "Reading mail"):
 // the sender never sees the person's address, browser or cookies; the fetches come from this server. The browser
 // caches each proxied image, but the mail's CSS can still ask for a different image on hover, on opening the quoted
 // text or at another width, so a sender can learn when the mail was opened and roughly what was done with it, as
@@ -6,8 +6,8 @@
 //
 // Only addresses found in a mail the person opened are fetched: the mail route signs each one for that person
 // (`imageLinks`), and `/mailimg/<sig>/<address>` serves only a valid signature (an open proxy on the person's
-// Taskdesk address would let any website make this server fetch for it). The fetch reaches only public internet
-// addresses (never this server, its network or the Taskdesk network, also not through a redirect or a DNS answer), takes
+// Dreamshift address would let any website make this server fetch for it). The fetch reaches only public internet
+// addresses (never this server, its network or the Dreamshift network, also not through a redirect or a DNS answer), takes
 // only raster images (no SVG: it could run script when opened on its own) up to MAX_BYTES, and sends no cookie and
 // no referrer. At most MAX_ACTIVE fetches run at once (PER_PERSON per person), each ends after DEADLINE in all and
 // when the browser goes away, so a mail full of slow images cannot hold the server's sockets or memory.
@@ -18,7 +18,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { internalAddress } from './email.ts';
+import { internalAddress } from './netaddr.ts';
 
 export const MAIL_IMG = '/mailimg/';
 export const MAX_BYTES = 8 * 1024 * 1024;
@@ -86,20 +86,39 @@ export function blocked(ip: string): boolean {
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', '#38': '&', '#x26': '&', '#39': "'", '#34': '"' };
 const unentity = (s: string) => s.replace(/&(amp|quot|apos|lt|gt|#38|#x26|#39|#34);/gi, (_, e: string) => ENTITIES[e.toLowerCase()] ?? _);
 
+/** URLs from an HTML `srcset` value, keeping commas inside CDN paths (e.g. `w_400,q_80/hero.jpg 400w`). */
+function srcsetUrls(value: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < value.length) {
+    while (i < value.length && /[\s,]/.test(value[i])) i++;
+    if (i >= value.length) break;
+    const start = i;
+    while (i < value.length && !/\s/.test(value[i])) i++;
+    const token = value.slice(start, i);
+    const url = token.replace(/,+$/, '');
+    if (url) out.push(url);
+    if (url !== token) continue;
+    while (i < value.length && value[i] !== ',') i++;
+    if (i < value.length) i++;
+  }
+  return out;
+}
+
 /** Every http(s) image address in a mail's HTML (src, srcset, background, CSS url()), as the page's DOM reads it
- *  (entities decoded), each with its signed path. Pure but for the key; tested. */
+ *  (entities decoded), each with its signed path; one without a scheme (`//cdn…`) is https. Pure but for the key; tested. */
 export function imageLinks(person: string | null, html: string): Record<string, string> {
   const found = new Set<string>();
   const add = (raw: string) => {
     const a = unentity(raw.trim());
-    if (/^https?:\/\//i.test(a) && a.length <= 4000) found.add(a);
+    if (/^(https?:)?\/\//i.test(a) && a.length <= 4000) found.add(a);
   };
   html = html.replace(/<!--[\s\S]*?-->/g, ''); // never what a comment holds
   for (const m of html.matchAll(/\b(?:src|background|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) add(m[1] ?? m[2] ?? m[3] ?? '');
-  for (const m of html.matchAll(/\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) for (const part of (m[1] ?? m[2] ?? '').split(',')) add(part.trim().split(/\s+/)[0] ?? '');
-  for (const m of html.matchAll(/url\(\s*(?:&quot;|["'])?\s*(https?:[^)"'\s]+?)\s*(?:&quot;|["'])?\s*\)/gi)) add(m[1]);
+  for (const m of html.matchAll(/\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) for (const u of srcsetUrls(m[1] ?? m[2] ?? '')) add(u);
+  for (const m of html.matchAll(/url\(\s*(?:&quot;|&#34;|&apos;|&#39;|["'])?\s*((?:https?:)?\/\/(?:[^()"'\s]|\([^()"'\s]*\))+?)\s*(?:&quot;|&#34;|&apos;|&#39;|["'])?\s*\)/gi)) add(m[1]);
   const out: Record<string, string> = {};
-  for (const a of [...found].slice(0, MAX_LINKS)) out[a] = imagePath(person, a);
+  for (const a of [...found].slice(0, MAX_LINKS)) out[a] = imagePath(person, a.startsWith('//') ? `https:${a}` : a);
   return out;
 }
 

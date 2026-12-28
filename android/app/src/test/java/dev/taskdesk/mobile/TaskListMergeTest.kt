@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ArchivePage
+import dev.taskdesk.mobile.api.ListDelta
 import dev.taskdesk.mobile.api.TaskItem
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -22,6 +23,14 @@ class TaskListMergeTest {
         val out = TaskListMerge.some(have, listOf(t("a", "archived", 6.0), t("b", "archived", 2.0), t("c", "archived", 1.0)))
         assertEquals(listOf("a:6", "b:9", "c:1"), out.map { "${it.id}:${it.updatedAt.toInt()}" })
         assertEquals(have, TaskListMerge.some(have, emptyList()))
+    }
+
+    @Test fun deltaReplacesAddsAndRemoves() {
+        val have = listOf(t("a", "input", 1.0), t("b", "working", 1.0), t("c", "input", 1.0))
+        val json = Json { ignoreUnknownKeys = true }
+        val d = json.decodeFromString(ListDelta.serializer(), """{"changed":[{"id":"new","status":"working","updatedAt":3},{"id":"b","status":"input","updatedAt":2}],"gone":["c","x"]}""")
+        assertEquals(listOf("new:working", "a:input", "b:input"), TaskListMerge.applying(d, have).map { "${it.id}:${it.status}" })
+        assertEquals(listOf("a", "b", "c"), TaskListMerge.applying(ListDelta(), have).map { it.id })
     }
 
     @Test fun archivePageDecodes() {

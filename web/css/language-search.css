@@ -1,0 +1,3 @@
+/* The search field on top of the Language side menu (AccountRow, docs/search.md). */
+.acct-menu-search { padding: 4px; }
+.acct-menu-none { padding: 6px 8px; font-size: var(--fs-sm); color: var(--ink-faint); }

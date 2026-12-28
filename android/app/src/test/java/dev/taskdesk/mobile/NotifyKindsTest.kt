@@ -32,8 +32,8 @@ class NotifyKindsTest {
     }
 
     @Test fun `the test result`() {
-        assertEquals("Taskdesk is not reachable.", NotifyKinds.testResult(null, null))
-        assertTrue(NotifyKinds.testResult(0, false).startsWith("Taskdesk cannot reach"))
+        assertEquals("Dreamshift is not reachable.", NotifyKinds.testResult(null, null))
+        assertTrue(NotifyKinds.testResult(0, false).startsWith("Dreamshift cannot reach"))
         assertTrue(NotifyKinds.testResult(1, true).startsWith("Sent."))
         assertTrue(NotifyKinds.testResult(0, true).startsWith("Not sent"))
     }

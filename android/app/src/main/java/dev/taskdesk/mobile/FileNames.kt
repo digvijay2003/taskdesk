@@ -11,7 +11,7 @@ import android.webkit.MimeTypeMap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The name a shared or picked file shows with (chips, "Share to…") and is saved under on the Taskdesk. A content:// URI's
+ * The name a shared or picked file shows with (chips, "Share to…") and is saved under on the Dreamshift. A content:// URI's
  * last path segment is often no name at all: gallery apps share `content://media/…/831846508`, so the name comes from
  * the provider's `OpenableColumns.DISPLAY_NAME`, else a plain name with the extension of the file's type ("image.png").
  * Names are kept per URI: a share's read grant can end with the activity that got it, so MainActivity asks right when
@@ -35,6 +35,13 @@ object FileNames {
         val e = ext?.trim()?.trimStart('.')?.lowercase()?.takeIf { it.isNotEmpty() }
         return if (e != null) "$base.$e" else base
     }
+
+    /** A file already on the Dreamshift, back in the reply box with its message (Fork, Rewind, Edit): its place among the picked files. */
+    fun serverUri(path: String): Uri = Uri.Builder().scheme(SERVER).path(path).build()
+
+    /** The Dreamshift path of a `serverUri`, else null. */
+    fun serverPath(uri: Uri): String? = uri.path?.takeIf { uri.scheme == SERVER }
+    private const val SERVER = "taskdesk-file"
 
     /** The name of `uri` (asked once, then from memory). */
     fun of(ctx: Context, uri: Uri): String = known[uri] ?: resolve(ctx, uri).also { known[uri] = it }

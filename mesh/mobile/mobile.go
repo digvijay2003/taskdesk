@@ -1,4 +1,4 @@
-// Package mobile is the Taskdesk network for the phone apps, built with gomobile (an .xcframework for iOS, an .aar for
+// Package mobile is the Dreamshift network for the phone apps, built with gomobile (an .xcframework for iOS, an .aar for
 // Android). Only simple types cross the boundary. The app keeps the returned secret in memory and sends it as the
 // X-Taskdesk-Net header on every request to the returned local address. No VPN profile or entitlement: the node is
 // userspace and carries only the app's own traffic.
@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
+	"github.com/dreamshiftdev/dreamshift/mesh/meshclient"
 )
 
 var (
@@ -34,6 +34,38 @@ func Start(controlURL, authKey, stateDir, hostname, target string) (string, erro
 	out, _ := json.Marshal(map[string]string{"listen": node.Addr, "secret": node.Secret, "ip": node.IP()})
 	return string(out), nil
 }
+
+// preview owns the loopback listeners of the phone's local browser (meshclient/preview.go). They belong to the
+// process, not to the node: a node that stops and starts again keeps their ports.
+var preview = meshclient.NewPreview(func() *meshclient.Node {
+	mu.Lock()
+	defer mu.Unlock()
+	return node
+})
+
+// PreviewFiles returns the port of the loopback listener for a task's files (`/local-browser/<token>/…`): the web view
+// loads `http://127.0.0.1:<port>/local-browser/…` itself. bearer is the person's token for the server.
+func PreviewFiles(bearer string) (int, error) {
+	p, err := preview.Files(bearer)
+	return p, err
+}
+
+// PreviewShare returns {"port":…,"token":…} for a share's own loopback listener. The web view first opens
+// `http://127.0.0.1:<port>/__td/open/<token>?to=<path>` once, which sets the cookie the listener asks for.
+func PreviewShare(shareID, bearer string) (string, error) {
+	port, token, err := preview.Share(shareID, bearer)
+	if err != nil {
+		return "", err
+	}
+	out, _ := json.Marshal(map[string]any{"port": port, "token": token})
+	return string(out), nil
+}
+
+// PreviewCloseShare ends a share's listener.
+func PreviewCloseShare(shareID string) { preview.CloseShare(shareID) }
+
+// PreviewClose ends every preview listener (the person leaves the server).
+func PreviewClose() { preview.Close() }
 
 // Stop ends the node (the app goes to the background for long, or the person leaves the server).
 func Stop() {

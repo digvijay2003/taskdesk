@@ -32,7 +32,7 @@ export const STEP_NOTE_KEYS = [...new Set(Object.values(ORCH_KEYS)), ...Object.v
 export const CMD_MAX = 120;
 
 /** A token count as the chat shows it: "12k", "1.2M" (web/md.tsx kTok). */
-export const tokens = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)}M` : `${Math.round(x / 1000)}k`);
+export const tokens = (x: number) => (x >= 999_500 ? `${(x / 1_000_000).toFixed(1)}M` : `${Math.round(x / 1000)}k`);
 
 /** Cut a text to `max` UTF-16 units without splitting a surrogate pair, with "…" when cut. */
 function cut(s: string, max: number): string {

@@ -1,8 +1,9 @@
 export type Engine = 'claude' | 'codex' | 'antigravity';
 export type SessionMeta = { engine: Engine; id: string; cwd: string | null; title: string; at: number; messages?: number };
 export type SessionMessage = { role: 'user' | 'assistant'; text: string; at: number };
-export type SessionFull = SessionMeta & { home: string; messages: SessionMessage[]; cut: number };
+export type SessionFull = SessionMeta & { home: string; messages: SessionMessage[]; cut: number; keptFirst?: boolean };
 export const ENGINES: Engine[];
+export function selectMessages(messages: SessionMessage[], max?: number): { messages: SessionMessage[]; cut: number; keptFirst: boolean };
 export function textOf(content: unknown): string;
 export function readClaude(lines: string[], id: string): { meta: SessionMeta; messages: SessionMessage[] } | null;
 export function readCodex(lines: string[]): { meta: SessionMeta; messages: SessionMessage[] } | null;

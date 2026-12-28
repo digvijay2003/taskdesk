@@ -137,6 +137,18 @@
 .sk-mp-list { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
 .sk-mp-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
 
+/* Local browser preview page skeleton (web/Artifact.tsx) */
+.sk-pv { width: 100%; height: 100%; padding: 24px 20px; overflow: hidden; }
+.sk-pv-inner { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.sk-pv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.sk-pv-brand { width: 112px; height: 14px; }
+.sk-pv-nav { display: flex; align-items: center; gap: 8px; }
+.sk-pv-pill { width: 52px; height: 12px; border-radius: 999px; }
+.sk-pv-hero { display: flex; flex-direction: column; gap: 10px; }
+.sk-pv-h1 { width: 56%; max-width: 280px; height: 22px; border-radius: var(--radius-xs); }
+.sk-pv-card { width: 100%; height: 168px; border-radius: var(--radius-md); }
+.sk-pv-lines { display: flex; flex-direction: column; gap: 9px; }
+
 /* Design gallery skeleton showcase */
 .dg-skel-card { width: 100%; max-width: 520px; }
 .sk-bot-spent { width: 88px; height: 30px; margin: 0 auto; }

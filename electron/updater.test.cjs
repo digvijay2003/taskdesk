@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
-const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('Windows installer hooks exit before loading normal desktop modules', () => {
   const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
@@ -46,6 +46,84 @@ test('repairMissingShortcuts recreates shortcuts the cancelled install hook did 
   assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe', '--squirrel-firstrun'] }), true);
   assert.deepEqual(calls, [[updateExe(execPath), ['--createShortcut=Taskdesk.exe', '--shortcut-locations=StartMenu,Desktop']]]);
   assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe'] }), false); // once per version
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a start replaces the Taskdesk shortcuts an update hook left with Dreamshift ones', () => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'td-replace-'));
+  const appDir = path.join(root, 'taskdesk', 'app-0.6.1');
+  const programs = path.join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const desktop = path.join(root, 'desktop');
+  const pinned = path.join(root, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar');
+  for (const d of [appDir, path.join(programs, 'Taskdesk'), desktop, pinned]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(root, 'taskdesk', 'Update.exe'), '');
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(pinned, 'Taskdesk.lnk'), '');
+  const execPath = path.join(appDir, 'Taskdesk.exe');
+  const app = { getPath: (w) => path.join(root, w), getVersion: () => '0.6.1' };
+  // The marker says this version already started: a Taskdesk.lnk is not the app's shortcut, the swap still runs.
+  fs.mkdirSync(path.join(root, 'userData'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'userData', 'shortcut-repair'), '0.6.1\n');
+  let calls = [];
+  let close = null;
+  const spawnFn = (file, args) => (calls.push([file, args]), { on: (ev, fn) => ev === 'close' && (close = fn) });
+  const opts = { execPath, env: { APPDATA: root }, spawnFn, argv: ['Taskdesk.exe'] };
+  assert.equal(repairMissingShortcuts(app, opts), true);
+  assert.deepEqual(calls, [[updateExe(execPath), ['--createShortcut=Taskdesk.exe', '--shortcut-locations=StartMenu,Desktop']]]);
+  // Update.exe failed: the old ones stay, so the app keeps a shortcut.
+  close(1);
+  assert.equal(fs.existsSync(path.join(desktop, 'Taskdesk.lnk')), true);
+  // It worked: the Dreamshift ones are there, the Taskdesk ones go, the taskbar pin stays.
+  fs.mkdirSync(path.join(programs, 'Dreamshift'));
+  fs.writeFileSync(path.join(programs, 'Dreamshift', 'Dreamshift.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Dreamshift.lnk'), '');
+  close(0);
+  assert.deepEqual(fs.readdirSync(desktop), ['Dreamshift.lnk']);
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk')), false);
+  assert.equal(fs.existsSync(path.join(pinned, 'Taskdesk.lnk')), true);
+  // Nothing left to replace: the next start does nothing.
+  calls = [];
+  assert.equal(repairMissingShortcuts(app, opts), false);
+  assert.deepEqual(calls, []);
+  // Only the Start menu one left over, next to a Dreamshift one (the hook made them, then was ended): it just goes.
+  fs.mkdirSync(path.join(programs, 'Taskdesk'));
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'), '');
+  assert.equal(repairMissingShortcuts(app, opts), false);
+  assert.deepEqual(calls, []);
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk')), false);
+  // A person who deleted the desktop shortcut: only the Start menu one is made.
+  fs.rmSync(path.join(programs, 'Dreamshift'), { recursive: true });
+  fs.rmSync(path.join(desktop, 'Dreamshift.lnk'));
+  fs.mkdirSync(path.join(programs, 'Taskdesk'));
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'), '');
+  assert.equal(repairMissingShortcuts(app, opts), true);
+  assert.deepEqual(calls, [[updateExe(execPath), ['--createShortcut=Taskdesk.exe', '--shortcut-locations=StartMenu']]]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('an install from before the rename keeps its Taskdesk shortcuts until its update made the Dreamshift ones', () => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'td-legacy-'));
+  const programs = path.join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const desktop = path.join(root, 'desktop');
+  fs.mkdirSync(path.join(programs, 'Taskdesk'), { recursive: true });
+  fs.mkdirSync(path.join(programs, 'Dreamshift'), { recursive: true });
+  fs.mkdirSync(desktop, { recursive: true });
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(programs, 'Dreamshift', 'Dreamshift.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Dreamshift.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Taskdesk notes.txt'), '');
+  assert.deepEqual(legacyShortcuts({ APPDATA: root }, desktop).files, [path.join(desktop, 'Taskdesk.lnk'), path.join(programs, 'Taskdesk', 'Taskdesk.lnk')]);
+  removeLegacyShortcuts({ getPath: () => desktop }, { APPDATA: root });
+  assert.deepEqual(fs.readdirSync(desktop).sort(), ['Dreamshift.lnk', 'Taskdesk notes.txt']);
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk')), false, 'the empty Start menu folder goes too');
+  assert.equal(fs.existsSync(path.join(programs, 'Dreamshift', 'Dreamshift.lnk')), true);
+  // A folder that still holds something of the person's stays.
+  fs.mkdirSync(path.join(programs, 'Taskdesk'));
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'mine.lnk'), '');
+  removeLegacyShortcuts({ getPath: () => desktop }, { APPDATA: root });
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk', 'mine.lnk')), true);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -92,7 +170,7 @@ test('the sign-in entry: Update.exe gets the bare exe name, Electron quotes the 
   const argv = (line) => [...line.matchAll(/(?:\\"|"(?:\\"|[^"])*"|[^\s"])+/g)].map((m) => m[0].replace(/\\"|"/g, (q) => (q === '"' ? '' : '"')));
   assert.deepEqual(argv(runKey(item.args)), ['--processStart', 'Taskdesk.exe']);
   // Quoted by hand, as before: the Run key said --processStart "\"Taskdesk.exe\"", Update.exe got the name with its
-  // quotes and failed with "Illegal characters in path", so Taskdesk never started at sign-in.
+  // quotes and failed with "Illegal characters in path", so Dreamshift never started at sign-in.
   const before = ['--processStart', '"Taskdesk.exe"'];
   assert.equal(runKey(before), '--processStart "\\"Taskdesk.exe\\""');
   assert.deepEqual(argv(runKey(before)), before);
@@ -219,7 +297,7 @@ test('windowsIdentity: installed by Squirrel, the shortcuts’ id and the instal
     appIconPath: path.resolve('/x', 'taskdesk', 'Taskdesk.exe'), // the stub, not app-0.2.7\ (an update deletes it)
     appIconIndex: 0,
     relaunchCommand: `"${path.resolve('/x', 'taskdesk', 'Update.exe')}" --processStart "Taskdesk.exe"`,
-    relaunchDisplayName: 'Taskdesk',
+    relaunchDisplayName: 'Dreamshift',
   });
 });
 
@@ -229,7 +307,7 @@ test('windowsIdentity: the zip (no Update.exe) never claims the Squirrel id', ()
   assert.equal(id.installed, false);
   assert.notEqual(id.appId, SQUIRREL_ID);
   assert.match(id.appId, /^Taskdesk\.Desktop\.Portable\.[0-9a-f]{10}$/);
-  assert.deepEqual(id.details, { appId: id.appId, appIconPath: exe, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'Taskdesk' });
+  assert.deepEqual(id.details, { appId: id.appId, appIconPath: exe, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'Dreamshift' });
   // The same folder keeps its id; another copy gets its own.
   assert.equal(windowsIdentity(exe, () => false).appId, id.appId);
   assert.notEqual(windowsIdentity(path.join('/y', 'Taskdesk-win32-x64', 'Taskdesk.exe'), () => false).appId, id.appId);
@@ -381,6 +459,40 @@ test('pickMacRelease: the newest release with this architecture\'s Mac zip and f
   assert.equal(pickMacRelease(releases, '0.3.3', undefined, 'x64'), null);
   assert.equal(pickMacRelease(releases, '0.3.2', undefined, 'arm64'), null);
   assert.equal(pickMacRelease(null, '0.0.1'), null);
+});
+
+test('macFallbackChannel: an Intel app on edge reads beta, since edge builds carry only the Apple silicon app', () => {
+  const { macFallbackChannel } = require('./updater.cjs');
+  assert.equal(macFallbackChannel('edge', 'x64'), 'beta');
+  assert.equal(macFallbackChannel('edge', 'arm64'), null);
+  assert.equal(macFallbackChannel('beta', 'x64'), null);
+  assert.equal(macFallbackChannel('stable', 'x64'), null);
+});
+
+test('setup (Mac): an Intel app on edge updates from the newest beta; edge first when it has a newer Intel app', async () => {
+  const { EventEmitter } = require('node:events');
+  const { setup } = require('./updater.cjs');
+  const mac = (a) => [`Taskdesk-darwin-${a}.zip`, `RELEASES-darwin-${a}.json`];
+  const edgeOnlyArm = { tag_name: 'desktop-edge', prerelease: true, body: '<!-- desktop: desktop-v0.6.420 -->', assets: mac('arm64').map((name) => ({ name, size: 10 })) };
+  const beta = { tag_name: 'v0.6.3-beta.1', prerelease: true, body: 'Notes\n\n<!-- desktop: desktop-v0.6.410 -->', assets: [...mac('arm64'), ...mac('x64')].map((name) => ({ name, size: 10 })) };
+  const run = async ({ arch, edge, current = '0.6.400' }) => {
+    const feeds = [];
+    const autoUpdater = Object.assign(new EventEmitter(), { setFeedURL: (o) => feeds.push(o.url), checkForUpdates: () => {}, quitAndInstall: () => {} });
+    const app = { getVersion: () => current, getPath: () => os.tmpdir() };
+    const net = { fetch: async (u) => ({ ok: true, status: 200, headers: new Headers(), json: async () => (u.endsWith('/releases/tags/desktop-edge') ? edge : [beta]) }) };
+    const u = setup({ app, autoUpdater, net, repo: 'o/r', mac: true, arch, isInstalled: true, channel: async () => 'edge', firstAfter: null, every: null, log: () => {} });
+    const state = await u.now();
+    return { state, feeds };
+  };
+  // Intel on edge, edge without an Intel app: the beta's Intel feed.
+  assert.deepEqual(await run({ arch: 'x64', edge: edgeOnlyArm }), { state: 'downloading', feeds: ['https://github.com/o/r/releases/download/v0.6.3-beta.1/RELEASES-darwin-x64.json'] });
+  // Apple silicon on edge stays on edge.
+  assert.deepEqual(await run({ arch: 'arm64', edge: edgeOnlyArm }), { state: 'downloading', feeds: ['https://github.com/o/r/releases/download/desktop-edge/RELEASES-darwin-arm64.json'] });
+  // An edge build with its Intel app (run by hand with `intel`) wins over the older beta.
+  const edgeBoth = { ...edgeOnlyArm, assets: [...mac('arm64'), ...mac('x64')].map((name) => ({ name, size: 10 })) };
+  assert.deepEqual((await run({ arch: 'x64', edge: edgeBoth })).feeds, ['https://github.com/o/r/releases/download/desktop-edge/RELEASES-darwin-x64.json']);
+  // Already at the beta's build: nothing newer anywhere.
+  assert.equal((await run({ arch: 'x64', edge: edgeOnlyArm, current: '0.6.410' })).state, 'latest');
 });
 
 test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2026-12-20', () => {
@@ -607,21 +719,21 @@ test('ownChannel: a new beta install hands on beta before its first update check
   assert.equal(await hung.get(), 'stable');
 });
 
-test('a release shows the name a person reads: the Taskdesk version and the build, not the updaters\' number', () => {
+test('a release shows the name a person reads: the Dreamshift version and the build, not the updaters\' number', () => {
   const { shownOf, pickRelease } = require('./updater.cjs');
-  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
-  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
+  assert.equal(shownOf({ name: 'Dreamshift desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
+  assert.equal(shownOf({ name: 'Dreamshift desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
   assert.equal(shownOf({ name: 'something else' }, '0.3.95'), '0.3.95');
   assert.equal(shownOf(null, '0.3.95'), '0.3.95');
   // The order stays the technical version's: desktop-v0.3.195 (shown 0.3.3) is newer than an install at 0.3.94.
-  const list = [rel('desktop-v0.3.195', { name: 'Taskdesk desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Taskdesk desktop 0.3.94' })];
+  const list = [rel('desktop-v0.3.195', { name: 'Dreamshift desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Dreamshift desktop 0.3.94' })];
   const p = pickRelease(list, '0.3.94', 'o/r');
   assert.equal(p.version, '0.3.195');
   assert.equal(p.shown, '0.3.3 (build 195)');
   // A beta or a release names its own version and the build; the rolling edge release its title.
   assert.equal(shownOf({ tag_name: 'v0.5.0-beta.2' }, '0.5.210'), '0.5.0-beta.2 (build 210)');
   assert.equal(shownOf({ tag_name: 'v0.5.0' }, '0.5.210'), '0.5.0 (build 210)');
-  assert.equal(shownOf({ tag_name: 'desktop-edge', name: 'Taskdesk edge 0.5.0 (build 212)' }, '0.5.212'), '0.5.0 (build 212)');
+  assert.equal(shownOf({ tag_name: 'desktop-edge', name: 'Dreamshift edge 0.5.0 (build 212)' }, '0.5.212'), '0.5.0 (build 212)');
 });
 
 test('reading the channel at start writes nothing, so a new Beta install still starts on beta (#1099)', async () => {
@@ -780,8 +892,9 @@ test('the uninstall hook takes the taskdesk:// handler back, like the sign-in en
     removeAsDefaultProtocolClient: (scheme) => (calls.push(['link', scheme]), true),
   };
   const log = await uninstallHook(app);
-  assert.deepEqual(calls, [['sign-in', false], ['link', 'taskdesk']]);
+  assert.deepEqual(calls, [['sign-in', false], ['link', 'taskdesk'], ['link', 'dreamshift']]);
   assert.match(log, /taskdesk:\/\/ handler removed: true/);
+  assert.match(log, /dreamshift:\/\/ handler removed: true/);
   // It fails: written down, and the uninstall goes on (the app still quits).
   const failing = await uninstallHook({
     setLoginItemSettings: () => {},
@@ -850,4 +963,85 @@ test('setup: a failed Update Now does not force-restart on a later background do
   assert.equal(c.installs(), 1);
   c.autoUpdater.emit('update-downloaded');
   assert.equal(c.installs(), 1);
+});
+
+test('windowsHomeFiles: the Dreamshift folder once moved, and the old name as the junction to take away last', () => {
+  const os = require('node:os');
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ds-win-')));
+  fs.mkdirSync(path.join(home, '.taskdesk'));
+  assert.deepEqual(windowsHomeFiles(home).dir, path.join(home, '.taskdesk'));
+  assert.equal(windowsHomeFiles(home).link, null);
+  fs.renameSync(path.join(home, '.taskdesk'), path.join(home, '.dreamshift'));
+  fs.symlinkSync('.dreamshift', path.join(home, '.taskdesk'));
+  const h = windowsHomeFiles(home);
+  assert.equal(h.dir, path.join(home, '.dreamshift'));
+  assert.equal(h.link, path.join(home, '.taskdesk'));
+  assert.ok(h.files.every((f) => f.startsWith(h.dir)));
+  const exe = path.join('C:', 'Users', 'a', 'AppData', 'Local', 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  const c = uninstallCleanup({ execPath: exe, exists: () => true, settings: 'S', homeFiles: h.files, homeDir: h.dir, homeLink: h.link, parentPid: 1 });
+  const lines = c.script.split('\n');
+  const junction = lines.findIndex((l) => l.includes("LinkType -eq 'Junction'"));
+  assert.ok(junction > lines.findIndex((l) => l.includes('Get-ChildItem')), 'the junction goes after its folder');
+  assert.match(lines[junction], /\[IO\.Directory\]::Delete/);
+  assert.doesNotMatch(lines[junction], /-Recurse/);
+  fs.rmSync(home, { recursive: true });
+});
+
+test('refreshInstalledIcon: an install from before the rename gets Dreamshift.ico as its Installed apps icon (#5202)', () => {
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-icon-'));
+  try {
+    const install = path.join(root, 'taskdesk');
+    const exe = path.join(install, 'app-0.6.328', 'Taskdesk.exe');
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.writeFileSync(path.join(install, 'Update.exe'), '');
+    const icon = path.join(root, 'Dreamshift.ico');
+    fs.writeFileSync(icon, 'dreamshift');
+    const target = path.join(install, 'app.ico');
+    fs.writeFileSync(target, 'taskdesk ring');
+    const named = [];
+    const reg = (p) => named.push(p);
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg }), true);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'dreamshift');
+    // Already the same: nothing is written again.
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg }), false);
+    // The Uninstall key is asked to name app.ico on every start of the install, also when the file was right.
+    assert.deepEqual(named, [target, target]);
+    // No temp file is left behind.
+    assert.deepEqual(fs.readdirSync(install).sort(), ['Update.exe', 'app-0.6.328', 'app.ico']);
+    // The zip (no Update.exe next to it) has no Installed apps entry: nothing is written.
+    const zipExe = path.join(root, 'zip', 'app-0.6.328', 'Taskdesk.exe');
+    fs.mkdirSync(path.dirname(zipExe), { recursive: true });
+    assert.equal(refreshInstalledIcon(icon, { execPath: zipExe, reg }), false);
+    assert.equal(fs.existsSync(path.join(root, 'zip', 'app.ico')), false);
+    assert.equal(named.length, 2);
+    // A missing icon file never throws.
+    assert.equal(refreshInstalledIcon(path.join(root, 'nope.ico'), { execPath: exe, reg }), false);
+    // A reg.exe that throws never stops the start either.
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg: () => { throw new Error('no reg.exe'); } }), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('regDisplayIcon: a fresh install whose first start wrote app.ico before Squirrel still gets its Installed apps icon', () => {
+  const calls = [];
+  const fake = (has) => (cmd, args, opts, cb) => {
+    calls.push([cmd, ...args]);
+    assert.equal(opts.windowsHide, true);
+    cb(args[0] === 'query' && !has ? new Error('ERROR: The system was unable to find the specified registry key or value.') : null);
+  };
+  const ico = 'C:\\Users\\alex\\AppData\\Local\\taskdesk\\app.ico';
+  // Squirrel skipped DisplayIcon: it is added.
+  regDisplayIcon(ico, fake(false));
+  assert.deepEqual(calls, [
+    ['reg', 'query', UNINSTALL_KEY, '/v', 'DisplayIcon'],
+    ['reg', 'add', UNINSTALL_KEY, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', ico, '/f'],
+  ]);
+  // The key already names one: it is left alone.
+  calls.length = 0;
+  regDisplayIcon(ico, fake(true));
+  assert.deepEqual(calls, [['reg', 'query', UNINSTALL_KEY, '/v', 'DisplayIcon']]);
+  // Squirrel's id, never the product name.
+  assert.match(UNINSTALL_KEY, /\\Uninstall\\taskdesk$/);
 });

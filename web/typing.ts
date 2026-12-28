@@ -1,7 +1,7 @@
-// One rule for every key handler of the app: a key typed into a field is text, never a Taskdesk shortcut.
+// One rule for every key handler of the app: a key typed into a field is text, never a Dreamshift shortcut.
 // A field is a text input, a text area, a select, anything editable, the terminal, and an embedded page (the preview's
 // iframe or the desktop app's <webview>, a widget's frame): its keys are its own. The desktop app passes keys the
-// preview's page did not handle on to Taskdesk's page with `document.body` as the target and the <webview> as the
+// preview's page did not handle on to Dreamshift's page with `document.body` as the target and the <webview> as the
 // focused element, so the check looks at the focus too, not only at the event's target.
 
 const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable='false']), .term, .xterm, iframe, webview";
@@ -28,6 +28,21 @@ export function inOverlay(e?: Event | null): boolean {
   if (inside(e?.target, OVERLAY) || (typeof document !== "undefined" && inside(document.activeElement, OVERLAY))) return true;
   const key = (e as KeyboardEvent | null | undefined)?.key;
   return !!key && OPEN_KEYS.has(key) && (inside(e?.target, OPENER) || (typeof document !== "undefined" && inside(document.activeElement, OPENER)));
+}
+
+/** Esc in a field that cancels by itself (`data-own-esc`: a new group or a tag, which save when they lose the focus).
+ *  A handler in the capture phase runs before the field, so it leaves this key alone. */
+export function ownEsc(e: KeyboardEvent): boolean {
+  return e.key === "Escape" && e.target instanceof Element && !!e.target.closest("[data-own-esc]");
+}
+
+/** An Escape a handler acted on (closed, cancelled, cleared, went back) is used up: preventDefault, so Safari does not
+ *  also leave full screen, and no handler further up (App's Escape chain, a page under a sheet) closes a second thing.
+ *  A window or document listener also stops the others on the same target; a React handler stops the bubbling. */
+export function escUsed(e: Event | { preventDefault(): void; stopPropagation(): void }): void {
+  e.preventDefault();
+  if (typeof Event !== "undefined" && e instanceof Event) e.stopImmediatePropagation();
+  else e.stopPropagation();
 }
 
 /** Whether a key now is typing: the event's target or the focused element is a field or an embedded page. */

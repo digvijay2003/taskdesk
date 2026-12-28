@@ -155,3 +155,56 @@ test('rejects private or non-IP metadata payloads and falls back cleanly on unre
   assert.equal(closed.status, 0, closed.stderr)
   assert.equal(closed.stdout, '|0.0.0.0')
 })
+
+test('Oracle Cloud IMDSv2 falls back to IPv4 echo lookup and binds 0.0.0.0', async () => {
+  let echoHits = 0
+  await withServer((_req, res) => {
+    echoHits += 1
+    res.writeHead(200).end('203.0.113.77\n')
+  }, async (echoUrl) => {
+    await withServer((req, res) => {
+      if (req.method === 'PUT' && req.url === '/latest/api/token') {
+        res.writeHead(405).end()
+        return
+      }
+      if (req.method === 'GET' && req.url === '/opc/v2/instance/' && req.headers.authorization === 'Bearer Oracle') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          id: 'ocid1.instance.oc1.eu-frankfurt-1.example',
+          availabilityDomain: 'AD-1',
+          compartmentId: 'ocid1.compartment.oc1..example',
+        }))
+        return
+      }
+      res.writeHead(404).end()
+    }, async (base) => {
+      const r = await runLib(`mesh_addresses '${base}' '${echoUrl}'`, { routeSrc: '10.0.0.12' })
+      assert.equal(r.status, 0, r.stderr)
+      assert.equal(r.stdout, '203.0.113.77|0.0.0.0')
+      assert.equal(echoHits, 1)
+    })
+  })
+})
+
+test('does not run IPv4 echo lookup when no cloud IMDS answers (home NAT)', async () => {
+  let echoHits = 0
+  await withServer((_req, res) => {
+    echoHits += 1
+    res.writeHead(200).end('203.0.113.88\n')
+  }, async (echoUrl) => {
+    // Unreachable metadata endpoint (home/office NAT host): echo endpoint must never be contacted.
+    const unreachable = await runLib(`mesh_addresses 'http://127.0.0.1:1' '${echoUrl}' || true`, { routeSrc: '192.168.1.50' })
+    assert.equal(unreachable.status, 0, unreachable.stderr)
+    assert.equal(unreachable.stdout, '|0.0.0.0')
+    assert.equal(echoHits, 0)
+
+    // Non-OCI HTTP server on metadata port: echo endpoint must also not be contacted.
+    await withServer((_req, res) => {
+      res.writeHead(404).end()
+    }, async (base) => {
+      const notOci = await runLib(`mesh_addresses '${base}' '${echoUrl}' || true`, { routeSrc: '192.168.1.50' })
+      assert.equal(notOci.status, 0, notOci.stderr)
+      assert.equal(notOci.stdout, '|0.0.0.0')
+      assert.equal(echoHits, 0)
+    })
+  })
+})

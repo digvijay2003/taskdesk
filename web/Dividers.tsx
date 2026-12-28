@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { PANES, OLD_DOCK_KEY, dragWidth, giveOf, keyWidth, readWidth, type PaneId } from "./panes.ts";
 import { useT } from "./i18n.ts";
 
@@ -89,7 +89,7 @@ export function resetWidths() {
   for (const id of ORDER) setWidth(id, null);
 }
 
-export function Dividers() {
+export const Dividers = memo(function Dividers() {
   const tr = useT();
   const [list, setList] = useState<Edge[]>([]);
   const [drag, setDrag] = useState<PaneId | null>(null);
@@ -218,4 +218,4 @@ export function Dividers() {
       })}
     </>
   );
-}
+});

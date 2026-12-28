@@ -28,7 +28,6 @@ export function SlackReactPicker({ onPick, map, custom, small }: { onPick: (name
   useEffect(() => setAt(0), [q]);
   const pick = (n: string) => {
     setOpen(false);
-    setQ("");
     onPick(n);
   };
   // The field keeps the focus; the arrows move in the grid, ↵ picks (Esc and a click outside: Radix closes it).
@@ -41,8 +40,9 @@ export function SlackReactPicker({ onPick, map, custom, small }: { onPick: (name
       setAt((a) => Math.min(list.length - 1, Math.max(0, a + move[e.key])));
     }
   };
+  // The search is cleared when the picker opens, not when it closes: the grid keeps what it showed while it fades out.
   return (
-    <Popover open={open} onOpenChange={(o) => (setOpen(o), o || setQ(""))}>
+    <Popover open={open} onOpenChange={(o) => (o && setQ(""), setOpen(o))}>
       <PopoverTrigger asChild>
         <IconButton size="sm" label={tr("Add a reaction")} tip={tr("Add a reaction")} className={small ? "sl-react-add" : undefined}>
           <I.react />

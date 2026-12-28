@@ -17,9 +17,9 @@ import dev.taskdesk.mobile.vault.PwMatch
 import java.security.MessageDigest
 
 /**
- * Taskdesk as the phone's autofill service (docs/passwords.md, "On the phone"). It answers from the phone's copy of
+ * Dreamshift as the phone's autofill service (docs/passwords.md, "On the phone"). It answers from the phone's copy of
  * the vaults at once, without the network and without opening anything: the logins that fit the page (a known
- * browser's address) or the app (`androidapp://` in the login), plus "Pick a Taskdesk login". Each suggestion is
+ * browser's address) or the app (`androidapp://` in the login), plus "Pick a Dreamshift login". Each suggestion is
  * locked; choosing it opens FillActivity, which asks for the approval and only then opens the vault and fills. A
  * screen with a password field also offers to save what was typed (SaveActivity).
  */
@@ -27,7 +27,7 @@ class TaskdeskAutofill : AutofillService() {
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val f = trusted(Fields.parse(structure))
-        // Never into Taskdesk itself, and nothing without fields or without vaults this phone can open.
+        // Never into Dreamshift itself, and nothing without fields or without vaults this phone can open.
         if (!f.fillable || f.pkg == packageName || !Passwords.usable()) return callback.onSuccess(null)
         Passwords.load(this)
         val vaults = Passwords.list.value?.vaults.orEmpty()
@@ -50,7 +50,7 @@ class TaskdeskAutofill : AutofillService() {
             r.addDataset(d.build())
         }
         @Suppress("DEPRECATION")
-        val pick = Dataset.Builder(FillActivity.row(this, "Taskdesk", tr("Pick a login")))
+        val pick = Dataset.Builder(FillActivity.row(this, "Dreamshift", tr("Pick a login")))
         @Suppress("DEPRECATION") f.all.forEach { pick.setValue(it, null) }
         pick.setAuthentication(FillActivity.autofill(this, f, target, null, 99).intentSender)
         r.addDataset(pick.build())

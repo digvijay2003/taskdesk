@@ -55,8 +55,8 @@ def svg(kind):
             f'stroke-dasharray="{arc:.2f} {2 * math.pi * R - arc:.2f}" transform="rotate({START} 24 24)"/>'
             f'<circle cx="{DOT[0]:.2f}" cy="{DOT[1]:.2f}" r="{DOT_R}" fill="#4ADE80"/>')
     if kind == 'mark':
-        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><title>Taskdesk</title>{ring}</svg>\n'
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>Taskdesk</title>'
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><title>Dreamshift</title>{ring}</svg>\n'
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>Dreamshift</title>'
             '<rect width="512" height="512" rx="112.64" fill="#1C1917"/>'
             f'<g transform="translate(58.88 58.88) scale(8.2133)">{ring}</g></svg>\n')
 

@@ -31,6 +31,11 @@
     { "n": 2, "want": "2 new messages" },
     { "n": 3, "want": "3 new messages" }
   ],
+  "showsJumpDown": [
+    { "name": "at the bottom: no button", "atEnd": true, "newCount": 0, "want": false },
+    { "name": "scrolled up: the button", "atEnd": false, "newCount": 0, "want": true },
+    { "name": "scrolled up with new messages: the pill instead", "atEnd": false, "newCount": 2, "want": false }
+  ],
   "cardTop": [
     { "name": "fits: keep the bottom", "offsetTop": 1500, "height": 300, "clientHeight": 600, "want": null },
     { "name": "taller than the chat: its top", "offsetTop": 1500, "height": 900, "clientHeight": 600, "want": 1488 },

@@ -1,4 +1,4 @@
-// shadcn's ContextMenu on Taskdesk's tokens: a right-click menu at the pointer, the same look and keys as
+// shadcn's ContextMenu on Dreamshift's tokens: a right-click menu at the pointer, the same look and keys as
 // DropdownMenu (./dropdown-menu.tsx).
 import type { ComponentProps } from "react";
 import { ContextMenu as MenuPrimitive } from "radix-ui";

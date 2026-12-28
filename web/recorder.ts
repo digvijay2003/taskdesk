@@ -3,7 +3,7 @@
 // a turn that ends, the reply box closing or remounting, another task, a page or the preview never stop it. Only the
 // person stops it (✓, ↵, Send, the mic key) or deletes it (×, esc). The boxes are views on it (useVoice in Voice.tsx),
 // and while no box shows it, App shows a recording pill (RecordingPill in Voice.tsx). Tests: web/recorder.test.ts.
-import type { Recording } from './voice.ts';
+import { micProblem, type MicProblem, type Recording } from './voice.ts';
 
 /** What the store needs of a microphone recorder (web/voice.ts Recorder; a fake in the tests). */
 export type Mic = {
@@ -43,15 +43,16 @@ let mic: MicFactory | null = null;
 let speech: () => LiveSpeech | null = () => null;
 let current: Session | null = null;
 const errors = new Map<string, string>();
+const errorProblems = new Map<string, MicProblem>();
 /** Each box's own handler while it is mounted (useVoice): it knows the cursor. */
 const handlers = new Map<string, Deliver>();
 /** How many recording bars show each box's recording: none, and App shows the pill. */
 const shown = new Map<string, number>();
 const listeners = new Set<() => void>();
-let snapshot: { rec: RecordingState | null; errors: ReadonlyMap<string, string>; shown: ReadonlyMap<string, number> } = { rec: null, errors, shown };
+let snapshot: { rec: RecordingState | null; errors: ReadonlyMap<string, string>; errorProblems: ReadonlyMap<string, MicProblem>; shown: ReadonlyMap<string, number> } = { rec: null, errors, errorProblems, shown };
 
 function changed() {
-  snapshot = { rec: current && current.started ? { box: current.box, label: current.label, started: current.started, levels: current.levels, live: current.live } : null, errors: new Map(errors), shown: new Map(shown) };
+  snapshot = { rec: current && current.started ? { box: current.box, label: current.label, started: current.started, levels: current.levels, live: current.live } : null, errors: new Map(errors), errorProblems: new Map(errorProblems), shown: new Map(shown) };
   for (const l of [...listeners]) l();
 }
 
@@ -75,6 +76,13 @@ export const recordingIn = (box: string) => current?.box === box;
 /** Another box records: this one's mic waits (one microphone). */
 export const busyElsewhere = (box: string) => !!current && current.box !== box;
 export const errorOf = (box: string) => errors.get(box) ?? null;
+export const errorProblemOf = (box: string) => errorProblems.get(box) ?? null;
+export function clearError(box: string) {
+  if (!errors.has(box) && !errorProblems.has(box)) return;
+  errors.delete(box);
+  errorProblems.delete(box);
+  changed();
+}
 /** The recording runs and no box shows it: App shows the pill. */
 export const needsPill = () => !!snapshot.rec && !(shown.get(snapshot.rec.box) ?? 0);
 
@@ -103,6 +111,7 @@ export function show(box: string): () => void {
 export async function start(box: string, opts: { label?: string; fallback: Deliver; micError: (e: unknown) => string }): Promise<void> {
   if (current || !mic) return;
   errors.delete(box);
+  errorProblems.delete(box);
   const live = speech();
   const s: Session = { box, label: opts.label ?? '', started: 0, levels: [], live: '', mic: null as unknown as Mic, fallback: opts.fallback, liveId: null, liveGen: 0, liveBuf: [] };
   s.mic = mic(
@@ -151,6 +160,7 @@ export async function start(box: string, opts: { label?: string; fallback: Deliv
     if (current !== s) return;
     current = null;
     errors.set(box, opts.micError(e));
+    errorProblems.set(box, micProblem(e));
     changed();
   }
 }
@@ -183,7 +193,7 @@ export async function stop(box: string): Promise<Recording | null> {
   const liveStopped = endLive(s);
   const out = await s.mic.stop();
   if (!out.heard && !heardLive) return null;
-  return out.seconds >= 0.5 ? { ...out, live: heardLive || undefined, liveStopped } : null;
+  return { ...out, live: heardLive || undefined, liveStopped };
 }
 
 /** Stops the box's recording and gives it to the box (its handler, else the fallback from the start). */
@@ -209,6 +219,7 @@ export function resetForTests() {
   current?.mic.cancel();
   current = null;
   errors.clear();
+  errorProblems.clear();
   handlers.clear();
   shown.clear();
   changed();

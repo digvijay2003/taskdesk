@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Taskdesk"
+rootProject.name = "Dreamshift"
 include(":app")
