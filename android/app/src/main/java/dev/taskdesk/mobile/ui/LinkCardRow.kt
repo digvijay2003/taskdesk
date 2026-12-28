@@ -36,7 +36,7 @@ private fun cardTime(ms: Double): String {
     val at = Calendar.getInstance().apply { timeInMillis = ms.toLong() }
     val now = Calendar.getInstance()
     val today = at.get(Calendar.YEAR) == now.get(Calendar.YEAR) && at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
-    val f = if (today) DateFormat.getTimeInstance(DateFormat.SHORT) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+    val f = if (today) DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale)
     return f.format(Date(ms.toLong()))
 }
 

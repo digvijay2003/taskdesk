@@ -86,7 +86,7 @@ else
 fi
 # Several people (people.json): the TCP port refuses every request without a person's identity. The API checks then
 # go over TASKDESK_ADMIN_SOCKET (env file or unit), as the first admin in people.json.
-API=(curl -fs -H 'x-taskdesk: 1')
+API=(curl -fs -m 10 -H 'x-taskdesk: 1')
 NOAPI=""
 if [ -f "$DATA/people.json" ]; then
   ADMIN_SOCK="$(envval TASKDESK_ADMIN_SOCKET)"
@@ -113,7 +113,8 @@ elif [ -n "$NOAPI" ]; then
 else
   bad "the API does not answer on $URL"
 fi
-code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+# With a time limit, as every check here: a port systemd holds but nobody serves takes the connection and never answers.
+code() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code "$URL/api/setup")" = 403 ] && ok "the API refuses calls without the x-taskdesk header" || bad "the API answers without the x-taskdesk header"
 [ "$(code -H 'x-taskdesk: 1' -H 'Host: evil.example' "$URL/api/setup")" = 403 ] && ok "the API refuses an unknown Host" || bad "the API answers to an unknown Host"
 [ "$(code -H 'Host: evil.example' "$URL/")" = 403 ] && ok "the web UI refuses an unknown Host" || bad "the web UI answers to an unknown Host"
@@ -175,6 +176,10 @@ MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 echo "Dreamshift network"
 if [ -z "$MESH_CONTROL" ]; then
   bad "not set up: no device can reach this server. sudo scripts/server/mesh-first.sh (docs/mesh.md)"
+  # Why the automatic switch (mesh-auto.sh, every update) failed: the app shows it too, but the admins of a server from
+  # before the network may have no way into the app until it is up.
+  MESH_TRY="$(jq -r 'select(.ok == false) | "\(.reason // "failed"): \(.detail // "")"' /var/lib/taskdesk-update/mesh.json 2>/dev/null || true)"
+  [ -n "$MESH_TRY" ] && warn "the automatic switch failed ($MESH_TRY); sudo scripts/server/mesh-auto.sh --now tries again"
 else
   for unit in taskdesk-headscale taskdesk-mesh; do
     if systemctl is-active -q "$unit" 2>/dev/null; then ok "$unit is running"; else bad "$unit is not running: sudo systemctl restart $unit (or sudo scripts/server/mesh.sh)"; fi
@@ -278,8 +283,9 @@ else
 fi
 if have sshd; then
   # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
+  # Pass -C connection values so Match blocks (e.g. Match LocalPort in sshd_config.d) do not make sshd -T exit 255.
   [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
-  eff="$(sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
+  eff="$(sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
   case "$eff" in *"permitrootlogin no"*"passwordauthentication no"*) ok "sshd: keys only, no root" ;; *) warn "sshd allows ${eff:-?} (harden.sh)" ;; esac
 fi
 systemctl is-enabled -q unattended-upgrades 2>/dev/null && ok "unattended-upgrades on" || warn "unattended-upgrades is off (harden.sh)"

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeGoal, goalRun, reached, trackingJob } from './botgoal.ts';
+import { formatGoalChange, formatGoalValue } from './goaltypes.ts';
 
 const proposal = { action: 'propose', metric: 'Duration', target: 5, direction: 'down', source: 'CI · 24 h', unit: 'min', value: 13 };
 const ok = (result: ReturnType<typeof changeGoal>) => {
@@ -50,6 +51,15 @@ test('reject invalid baselines, keep zero, bound history and preserve first samp
   assert.equal(g.readings.length, 90);
   assert.equal(g.readings[0].value, 0);
   assert.equal(reached(g), true);
+});
+
+test('a failed check after the target is met keeps the goal reached and allows no new attempts', () => {
+  const tracked = ok(changeGoal(undefined, [], { ...proposal, tracking: true }, true, 'UTC')).goal!;
+  const id = tracked.id;
+  const met = ok(changeGoal(tracked, [], { action: 'read', id, value: 5 }, false, 'UTC')).goal!;
+  const failed = ok(changeGoal(met, [], { action: 'read', id, value: null, note: 'source offline' }, false, 'UTC')).goal!;
+  assert.equal(reached(failed), true);
+  assert.ok('error' in changeGoal(failed, [], { action: 'approve', id }, true, 'UTC'));
 });
 
 test('the Bot can restyle a metric without touching measurements, schedules or permissions', () => {
@@ -245,4 +255,58 @@ test('propose and history accept chronological historical readings, validate tim
   // Pending null baseline rejects history until measured.
   const pending = ok(changeGoal(undefined, [], { ...proposal, value: null, note: 'No runs yet' }, false, 'UTC', now)).goal!;
   assert.ok('error' in changeGoal(pending, [], { action: 'history', id: pending.id, readings: [{ at: d1, value: 10 }] }, false, 'UTC', now));
+});
+
+test('the tracking job title cut at 48 keeps a whole emoji', () => {
+  const now = Date.now();
+  const g = ok(changeGoal(undefined, [], { ...proposal, metric: `${'m'.repeat(47)}📅` }, false, 'UTC', now)).goal!;
+  const job = trackingJob(g, [], true, 'UTC', now);
+  assert.ok(!('error' in job));
+  assert.equal(job.title, 'm'.repeat(47));
+});
+
+test('goal text limits keep whole emoji after normalizing whitespace', () => {
+  const crossing = (limit: number) => 'x'.repeat(limit - 1) + '📅';
+  const input = { ...proposal, metric: crossing(80), unit: crossing(16), source: crossing(240), description: crossing(240), note: crossing(180) };
+  const g = ok(changeGoal(undefined, [], input, false, 'UTC')).goal!;
+  assert.equal(g.metric, 'x'.repeat(79));
+  assert.equal(g.unit, 'x'.repeat(15));
+  assert.equal(g.source, 'x'.repeat(239));
+  assert.equal(g.description, 'x'.repeat(239));
+  assert.equal(g.readings[0].note, 'x'.repeat(179));
+
+  const exact = 'x'.repeat(13) + ' 📅';
+  const fit = ok(changeGoal(undefined, [], { ...proposal, unit: '  ' + 'x'.repeat(13) + '   📅  ' }, false, 'UTC')).goal!;
+  assert.equal(fit.unit, exact);
+});
+
+test('a percent goal keeps up to two decimals, so its text matches its status', () => {
+  assert.equal(formatGoalValue(0.9, '%'), '0.9%');
+  assert.equal(formatGoalValue(2.3456, '%'), '2.35%');
+  assert.equal(formatGoalValue(2, '%'), '2%');
+});
+
+test('a goal value that rounds to one uses the singular unit', () => {
+  assert.equal(formatGoalValue(1, 'runs'), '1 run');
+  assert.equal(formatGoalValue(0.96, 'runs'), '1 run');
+  assert.equal(formatGoalValue(1.04, 'runs'), '1 run');
+  assert.equal(formatGoalValue(-1, 'runs'), '-1 run');
+  assert.equal(formatGoalValue(-0.96, 'runs'), '-1 run');
+  assert.equal(formatGoalValue(1.5, 'runs'), '1.5 runs');
+  assert.equal(formatGoalValue(2, 'runs'), '2 runs');
+  assert.equal(formatGoalValue(0, 'runs'), '0 runs');
+  assert.equal(formatGoalValue(-1.5, 'runs'), '-1.5 runs');
+});
+
+test('the change of a goal keeps its cents and small percents', () => {
+  assert.equal(formatGoalChange(2.65 - 2.4, '$'), '$0.25');
+  assert.equal(formatGoalChange(2.65 - 2.61, '$', true), '$0.04');
+  assert.equal(formatGoalChange(0.08 - 0.12, '%'), '0.04%');
+});
+
+test('a negative dollar goal puts the minus before the dollar sign and drops negative zero', () => {
+  assert.equal(formatGoalValue(-12.5, '$'), '-$12.50');
+  assert.equal(formatGoalValue(-0.5, '$', true), '-$0.50');
+  assert.equal(formatGoalValue(-0.001, '$'), '$0.00');
+  assert.equal(formatGoalValue(12.5, '$'), '$12.50');
 });

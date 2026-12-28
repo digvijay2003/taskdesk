@@ -2,7 +2,7 @@
 
 # Server / Linux
 
-The same Claude setup on a Dreamshift server, for each person's own Linux user `td-<person>` (the agents of [Dreamshift](https://github.com/taskdeskdev/taskdesk) on your server), and the server as the **one owner of every connector**: its keys and logins live there, and the Mac reaches the connectors through the server's **connector gateway**. So only the server ever renews a login; no refresh token is used in two places.
+The same Claude setup on a Dreamshift server, for each person's own Linux user `td-<person>` (the agents of [Dreamshift](https://github.com/dreamshiftdev/dreamshift) on your server), and the server as the **one owner of every connector**: its keys and logins live there, and the Mac reaches the connectors through the server's **connector gateway**. So only the server ever renews a login; no refresh token is used in two places.
 
 ```bash
 taskdesk export-to myserver --use-server    # into td-<your login name>: copy everything once, start the gateway, switch this Mac to it
@@ -15,7 +15,7 @@ taskdesk use-local                        # this Mac back to its own connectors
 
 Into the person's own user `td-<person>` ([One Linux user per person](#one-linux-user-per-person)): `--user td-<person>`, else `td-<--person>`, else `td-<this Mac's login name>`. The server needs Dreamshift (`scripts/install-server.sh`), which brings the kit and the gateway unit.
 
-1. **Kit:** `taskdesk` on the user's PATH points to the server's kit `/opt/taskdesk/kit` ([below](#on-a-taskdesk-server-since-20112026)); nothing is copied. uv too, when a connector needs `uvx` (Google).
+1. **Kit:** `taskdesk` on the user's PATH points to the server's kit `/opt/taskdesk/kit` ([below](#on-a-dreamshift-server-since-20112026)); nothing is copied. uv too, when a connector needs `uvx` (Google).
 2. **Your folder on the server** (see [One Linux user per person](#one-linux-user-per-person)), one JSON stream over ssh's stdin, never as an argument and never on the screen:
    - `connectors.json`, plus HTTP connectors registered in Claude Code by hand (e.g. a second Stripe login).
    - Every key the connectors need, from the Keychain into `secrets.json` (600), and the gateway key `TASKDESK_KIT_GATEWAY_TOKEN` (made on the Mac once, kept in its Keychain and on the server).
@@ -23,7 +23,7 @@ Into the person's own user `td-<person>` ([One Linux user per person](#one-linux
    - Claude Code's connector logins (`mcpOAuth` from the Keychain item "Claude Code-credentials") into the gateway's `gateway-logins.json`.
    - A login or Google file the server has already is **kept**: the server renews them, the Mac's copies are older (`--force` overwrites).
 3. **Your agents on the server** (`--no-agents` skips this): `~/.claude/CLAUDE.md` = the Mac's plus the line `@/opt/taskdesk/kit/assets/server-claude.md` (an import of [`assets/server-claude.md`](../assets/server-claude.md) from the server's kit, so a kit update reaches it without an export); `settings.json` gets `permissions`, `enabledPlugins`, `extraKnownMarketplaces` and `autoMemoryDirectory: ~/.taskdesk/memory` (hooks are not copied: focus and awake are macOS-only); the plugins; the skills from `~/.claude/skills` (not `synced`, the desktop app's, and not `ui-walkthrough`, Dreamshift's): the kit's own skills (links into the kit on the Mac) become links into the server's kit, the others are copied; the computer's Dreamshift memory (`~/.taskdesk/memory`, with Claude Code's own memory imported first; or `--memory <dir>`) **merged** with the server's `~/.taskdesk/memory`, the one folder every session there uses and the main copy ([Memory](#memory-the-server-is-the-main-copy)): nothing there is overwritten blindly, and from then on the Mac's sync job keeps both the same; and every connector in `~/.claude.json`, through the gateway on 127.0.0.1. Dreamshift reads `~/.claude.json` for each new session, so it needs no restart (`--restart` restarts it anyway).
-4. **Gateway:** `taskdesk-gateway@td-<person>` (Dreamshift's unit, [below](#on-a-taskdesk-server-since-20112026)), enabled and restarted; it prints where it listens.
+4. **Gateway:** `taskdesk-gateway@td-<person>` (Dreamshift's unit, [below](#on-a-dreamshift-server-since-20112026)), enabled and restarted; it prints where it listens.
 5. **`--use-server`:** the Mac switches to it (below).
 
 Connectors with no login on the Mac to copy are listed at the end. Sign in to those once on the server, in a Dreamshift terminal (or `ssh myserver`, `sudo -u td-<you> -i`): `taskdesk gateway login <name>`. It prints a link; sign in, and paste the address the browser ends on (a `localhost` page that does not load). `taskdesk gateway status` lists the logins and until when their tokens run (no values).
@@ -65,7 +65,7 @@ The agents on the server write memory all day, so the server's Dreamshift memory
 - **`MEMORY.md` is merged**, not copied: the server's lines in the server's order (for a file whose line differs, the newer side's line), then the lines only the Mac has, appended. No line twice for the same file.
 - **A forgotten note goes on both sides.** A note forgotten in Dreamshift (Settings › Memory, `memory_forget`, the nightly run) leaves a tombstone; the sync moves the other side's copy to its trash too, unless that copy changed after the forget (then it is copied back, so no edit is lost). A file deleted by hand without a tombstone is only logged once (`deleted on the Mac, NOT deleted on the other side …`) and stays on the other side.
 - **Server not reachable** (no network, or the desktop app not running): skipped quietly; the next run catches up.
-- **The host** is the server's name on the Dreamshift network ([docs/mesh.md](../../docs/mesh.md)) (Settings › Environments › Dreamshift network shows it, e.g. `td-alice@taskdesk.mesh.internal`). While the desktop app runs, ssh goes through its loopback SSH forward (`lib/meshlive.mjs` reads the app's `mesh-live.json` and trusts it only while that app still runs; the forward's port changes per start, so the name is the known_hosts alias). The server's own host keys come with it and are pinned in `~/.config/taskdesk/mesh-known-hosts` (`StrictHostKeyChecking=yes`, never on first use). A Host block of yours for that name that sends it elsewhere (HostName, ProxyJump, ProxyCommand) wins; otherwise your User, IdentityFile … still apply. The person needs an SSH key on the server.
+- **The host** is the server's name on the Dreamshift network ([docs/mesh.md](../../docs/mesh.md)) (Settings › Environments shows it, e.g. `td-alice@taskdesk.mesh.internal`). While the desktop app runs, ssh goes through its loopback SSH forward (`lib/meshlive.mjs` reads the app's `mesh-live.json` and trusts it only while that app still runs; the forward's port changes per start, so the name is the known_hosts alias). The server's own host keys come with it and are pinned in `~/.config/taskdesk/mesh-known-hosts` (`StrictHostKeyChecking=yes`, never on first use). A Host block of yours for that name that sends it elsewhere (HostName, ProxyJump, ProxyCommand) wins; otherwise your User, IdentityFile … still apply. The person needs an SSH key on the server.
 - The server side needs no kit update: memsync sends [`lib/memory-io.mjs`](../lib/memory-io.mjs) to `node -e` over ssh, as the server user (`sudo -u`).
 - State (known files, last sync, deletions already logged) in `~/.config/taskdesk/memory-sync-state.json` on the Mac; the log is the sync job's (`~/Library/Logs/taskdesk-sync.log`, lines `memory: …`).
 
@@ -79,7 +79,7 @@ taskdesk memory off                                    # stop (nothing deleted)
 
 ## On a Dreamshift server (since 20.11.2026)
 
-The kit is part of Dreamshift (`kit/` in taskdeskdev/taskdesk). Dreamshift's `scripts/install-server.sh` (every deploy, `sudo /opt/taskdesk-deploy/scripts/update-server.sh`) copies it to **`/opt/taskdesk/kit`** (root-owned, readable for every person's user), links `/usr/local/bin/taskdesk` to it, installs the gateway unit **`taskdesk-gateway@.service`** (Dreamshift's `deploy/`) and restarts the running gateways when the kit changed.
+The kit is part of Dreamshift (`kit/` in dreamshiftdev/dreamshift). Dreamshift's `scripts/install-server.sh` (every deploy, `sudo /opt/taskdesk-deploy/scripts/update-server.sh`) copies it to **`/opt/taskdesk/kit`** (root-owned, readable for every person's user), links `/usr/local/bin/taskdesk` to it, installs the gateway unit **`taskdesk-gateway@.service`** (Dreamshift's `deploy/`) and restarts the running gateways when the kit changed.
 
 Each person is set up with `sudo scripts/person-gateway.sh td-<person>` (`add-person.sh` runs it and adds a line `td-<person>` to `/etc/taskdesk/kit.people`; every deploy runs it again for each line):
 
@@ -99,7 +99,7 @@ On a single-person server the agents run as the service's own user `taskdesk` an
 | HTTP with a key (Linear, GitHub) | passed through, headers filled in from the person's keys |
 | HTTP with a login (Notion, Vercel, Stripe, Canva, Lovable, Supabase, Qonto …) | passed through with the server's login; renewed by the gateway only (a rotated refresh token is saved at once); a login the service refuses comes back as an error naming `taskdesk gateway login`, never as a 401 (that would start a login against the gateway) |
 
-**Port:** `--port`, else `TASKDESK_KIT_GATEWAY_PORT` (e.g. in `~/.config/taskdesk/gateway.env`, which the template unit reads), else `port` in `~/.config/taskdesk/gateway.json`, else 7391.
+**Port:** `--port`, else `TASKDESK_KIT_GATEWAY_PORT` (e.g. in `~/.config/taskdesk/gateway.env`, which the gateway reads itself, as the person), else `port` in `~/.config/taskdesk/gateway.json`, else 7391.
 
 **Access:** it listens on `127.0.0.1` only, never on a network address; check with `ss -ltn 'sport = :<port>'`. A computer reaches it through Dreamshift itself, over the desktop app's proxy on the Dreamshift network: `http://127.0.0.1:<the desktop app's proxy port>/gateway/u/<person>/…` (`server/gatewayroute.ts` forwards only `/u/<person>/connectors` and `/u/<person>/mcp/<name>`, only for the person the request comes from, to their port in `people.json`, or `TASKDESK_KIT_GATEWAY_PORT`/7391 on a server of one person). Every request needs `Authorization: Bearer <that person's TASKDESK_KIT_GATEWAY_TOKEN>`; a wrong key, an unknown person and a wrong path all get the same 403. `/health` answers without a key and says nothing else.
 
@@ -131,7 +131,7 @@ Dreamshift multiplayer: each person has a Linux user `td-<person>` on the server
   .claude.json                           their connectors, through their gateway
 ```
 
-- **Gateway:** `taskdesk-gateway@td-<person>.service` (Dreamshift's `deploy/`, [above](#on-a-taskdesk-server-since-20112026)), home `/home/<user>` (export-to checks it). It serves only `/u/<person>/…` from that folder; any other person gets 403.
+- **Gateway:** `taskdesk-gateway@td-<person>.service` (Dreamshift's `deploy/`, [above](#on-a-dreamshift-server-since-20112026)), home `/home/<user>` (export-to checks it). It serves only `/u/<person>/…` from that folder; any other person gets 403.
 - **Port:** one per person. `--port n`, else the port in their `gateway.json`, else the first free one from 7391 (export-to asks the server with `ss`). Dreamshift keeps the same number in `people.json` (`gateway.port`).
 - **Kit commands** as that user need no `--person` and no `TASKDESK_KIT_HOME` (`sudo -u td-alice taskdesk gateway status --json`); `--person` for someone else is refused.
 - **The agents** of that user are always that person's; skills and memory always go there.

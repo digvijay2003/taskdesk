@@ -1,16 +1,16 @@
-// The setup progress' "Copy the problem for my coding agent" (the wizard's S5, web/ServerWizard.tsx): the problem as a
-// prompt for a coding agent, in English like every prompt. electron/setupprompt.cjs keeps a copy of these builders;
+// The setup progress' "Copy the problem for my AI agent" (the wizard's S5, web/ServerWizard.tsx): the problem as a
+// prompt for an AI agent, in English like every prompt. electron/setupprompt.cjs keeps a copy of these builders;
 // web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
 import type { CreateView, SetupModel, SetupView } from './setupapp.ts';
 import type { ScreenId } from './setupflow.ts';
 
-/** For a coding agent: the failed step and the server's log, to find out what went wrong. */
+/** For an AI agent: the failed step and the server's log, to find out what went wrong. */
 export function failurePrompt(v: SetupView): string {
   const failed = v.steps.find((s) => s.status === 'failed');
   return [
     `My new Dreamshift server's setup stopped${failed ? ` at "${failed.label}"` : ''}${failed?.text ? `: ${failed.text}` : '.'}`,
     v.server.ip ? `The server: ${[v.server.ip, v.server.meshHost, v.server.providerName].filter(Boolean).join(' · ')} (Ubuntu 24.04).` : '',
-    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://taskdesk.dev/install.sh; running it again on the server goes on where it stopped.',
+    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://dreamshift.dev/install.sh; running it again on the server goes on where it stopped.',
     '',
     'What the server logged:',
     '```',
@@ -22,7 +22,7 @@ export function failurePrompt(v: SetupView): string {
     .join('\n');
 }
 
-/** For a coding agent: the server is not reachable (firewall) or the watch shows an error; what to open and where. */
+/** For an AI agent: the server is not reachable (firewall) or the watch shows an error; what to open and where. */
 export function fixPrompt(v: SetupView): string {
   const where = [v.server.ip, v.server.meshHost, v.server.provider !== 'other' ? v.server.providerName : ''].filter(Boolean).join(' · ');
   const port = (x?: string) => (x === 'ok' ? 'open' : x === 'fail' ? 'closed' : 'not checked yet');
@@ -72,7 +72,7 @@ export type AgentPromptContext = {
 };
 
 /**
- * Tailored prompt for the top-right "Copy prompt & set up with my AI agent" button on any server-phase screen.
+ * Tailored prompt for the "Prefer to use your AI agent? Copy prompt" line under the footer of the server-phase screens.
  * Uses the real setup token, cloud-config, one-line installer, and per-provider prompts from electron/setupclaim.cjs.
  */
 export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): string {
@@ -289,7 +289,7 @@ export function troubleshootProgressPrompt(model: SetupModel | null, v: SetupVie
     `   - ${OPEN_JOIN_STEPS[1]}`,
     ...OPEN_JOIN_STEPS.slice(2).map((l) => `     ${l}`),
     `3. If firewall ports are blocked, open ${PORTS} inbound from anywhere in the provider's cloud firewall / security group (use my existing CLI login or tell me where to click; never ask me to paste an API token into the chat).`,
-    '4. If the install never started or failed mid-way: fix the root cause and run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify progress in `/var/log/taskdesk-bootstrap.log`. Re-running https://taskdesk.dev/install.sh resumes where it stopped.',
+    '4. If the install never started or failed mid-way: fix the root cause and run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify progress in `/var/log/taskdesk-bootstrap.log`. Re-running https://dreamshift.dev/install.sh resumes where it stopped.',
     '5. If no server exists yet, help me create an Ubuntu 24.04 server (4 CPUs, 8 GB RAM, public IPv4) using my existing cloud CLI login (confirm plan and monthly price before creating anything billable) with "The user data (cloud-config)" below unchanged.',
     '',
     'Important rules:',

@@ -21,18 +21,23 @@
 // which the service writes (people.ts setAdmin).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spellLetters } from '../kit/lib/letters.mjs';
-import { meshLogin } from './mesh.ts';
+import { asciiFold } from '../kit/lib/letters.mjs';
+import { meshLogin, SOLO_USER } from './mesh.ts';
 import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
+import { secretsDir } from './tokenstore.ts';
 import { canonicalLink } from '../web/deeplink.ts';
+import { clip } from '../web/imagerefs.ts';
+import reserved from '../shared/people/reserved-ids.json' with { type: 'json' };
 
 export const PEOPLE_STATUS = process.env.TASKDESK_PEOPLE_STATUS ?? '/var/lib/taskdesk-people/status.json';
 export const PEOPLE_DIR = path.join(DATA_DIR, 'people');
 export const REQUEST_FILE = path.join(PEOPLE_DIR, 'request.json');
 
-/** Ids nobody takes: they are words Dreamshift itself uses for something else. */
-export const RESERVED_IDS = ['company', 'agent', 'all', 'me', 'owner', 'nobody', 'system', 'taskdesk', 'admin'];
+/** Ids the app never gives a new person, from shared/people/reserved-ids.json (the root scripts read the same file):
+ *  `never` is no person's id at all, not even one root picks ('local' is the single person's folder key, channels.ts
+ *  keyOf); `app` are words Dreamshift itself uses for something else (root may still pick one, like the first person's 'owner'). */
+export const RESERVED_IDS: readonly string[] = [...reserved.never, ...reserved.app];
 const ID = /^[a-z][a-z0-9-]{0,29}$/;
 
 export type NewPerson = { name: string; admin?: boolean };
@@ -61,9 +66,7 @@ export function checkRemove(me: string, id: string, people: Member[]): string | 
 
 /** A display name as an id: ASCII letters and digits, dashes between words, starting with a letter. '' when nothing is left. Pure. */
 export function idFromName(name: string): string {
-  const base = spellLetters(name)
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
+  const base = asciiFold(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -105,6 +108,44 @@ export function checkNewPerson(
   return { ok: true, request: { rid, id, name, login: meshLogin(id), admin: input.admin === true, mesh } };
 }
 
+/** Where a person's things stay after they are removed: folders whose entries are person ids (their data, keys,
+ *  passwords, uploads, messenger links), their homes (td-<id>) and root's accounts folder, which the service may only
+ *  ask for one name (0711). */
+function personDirs() {
+  const keys = secretsDir();
+  let channels: string[] = [];
+  try {
+    channels = fs.readdirSync(path.join(DATA_DIR, 'channels')).map((c) => path.join(DATA_DIR, 'channels', c));
+  } catch {
+    /* no messenger links */
+  }
+  const folders = [PEOPLE_DIR, path.join(DATA_DIR, 'passwords'), path.join(DATA_DIR, 'uploads', 'people'), path.join(keys, 'providers'), path.join(keys, 'onepassword'), ...channels];
+  return { homes: process.env.TASKDESK_PEOPLE_HOME ?? '/home', accounts: '/var/lib/taskdesk-accounts', folders };
+}
+
+/** The ids of people removed earlier: a new person never gets one of them, so never what is left of theirs ("Ana" then
+ *  becomes ana-2). Their home (/home/td-<id>, kept as an archive by scripts/remove-person.sh) may be gone (an admin's
+ *  userdel -r) while their chats and the rest stay. `base`: the id a new name starts from (idFromName), for the
+ *  accounts folder. Taken ids only, no name. scripts/server/people-request.sh checks again as root. */
+export function removedIds(now: Set<string>, owners: Iterable<string | null | undefined>, base = '', dirs = personDirs()): { id: string; name: string }[] {
+  const ids = new Set<string>();
+  for (const o of owners) if (o) ids.add(o);
+  for (const [dir, prefix] of [[dirs.homes, 'td-'] as const, ...dirs.folders.map((d) => [d, ''] as const)]) {
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      /* nothing to read */
+    }
+    for (const n of names) if (n.startsWith(prefix)) ids.add(n.slice(prefix.length));
+  }
+  for (let i = 1; base && i < 100; i++) {
+    const id = i === 1 ? base : `${base}-${i}`;
+    if (fs.existsSync(path.join(dirs.accounts, `td-${id}`))) ids.add(id);
+  }
+  return [...ids].filter((id) => ID.test(id) && !now.has(id)).map((id) => ({ id, name: '' }));
+}
+
 export type AddState = 'running' | 'done' | 'failed';
 export type AddStatus = {
   /** The root side is set up on this server (install-server.sh has run since it existed). */
@@ -139,7 +180,7 @@ export function parseAddStatus(text: string | null): AddStatus {
     return { installed: true };
   }
   const out: AddStatus = { installed: true };
-  const str = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v ? clip(v, max) : undefined);
   const rid = str(raw.rid, 32);
   if (rid && /^[0-9a-f]{8,32}$/.test(rid)) out.rid = rid;
   if (raw.kind === 'add' || raw.kind === 'remove') out.kind = raw.kind;
@@ -180,4 +221,26 @@ export function writeRequest(req: PersonRequest | RemoveRequest): void {
   const tmp = `${REQUEST_FILE}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(req)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, REQUEST_FILE);
+}
+
+/** The way from a server for one person (no people.json) to a team server: the commands an admin runs once over SSH.
+ *  Settings › Team shows them as copy lines on every app (SETUP.md, "From a server for one person"). Pure, tested.
+ *
+ *  1. `mesh-first.sh` with the person id `owner`: the Dreamshift network (set up, or kept as it is), the person as the
+ *     first admin (`add-person.sh owner --admin`, Linux user td-owner), several-people mode and a restart. `owner` is
+ *     the network user of the one person of such a server (SOLO_USER in mesh.ts), so the devices that are in already
+ *     sign in as that admin. At its start the service gives every chat and the settings to them (migrate.ts).
+ *     WITH_HARDEN=0: only this change, no firewall or SSH change on the side.
+ *  2. The repos: the agents ran as the service user (its home `home`) and from now on run as td-owner, who cannot read
+ *     that home. Connectors, keys and sign-ins stay there too; the page says to set them up again. */
+export function soloToTeamCommands(o: { name: string; home: string; deployDir?: string }): string[] {
+  const dir = o.deployDir ?? '/opt/taskdesk-deploy';
+  // The name goes into a shell line: letters (with their vowel signs, \p{M}: "अमित", not "अमत"), digits, spaces, dots
+  // and dashes only, in single quotes.
+  const clean = clip(o.name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} .-]/gu, '').replace(/\s+/g, ' ').trim(), 40).trim();
+  const user = `td-${SOLO_USER}`;
+  return [
+    `sudo TASKDESK_OWNER_ID=${SOLO_USER}${clean ? ` TASKDESK_OWNER_NAME='${clean}'` : ''} WITH_HARDEN=0 ${dir}/scripts/server/mesh-first.sh`,
+    `sudo cp -R ${o.home}/Source/. /home/${user}/Source/ && sudo chown -R ${user}:${user} /home/${user}/Source`,
+  ];
 }

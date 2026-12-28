@@ -10,7 +10,7 @@ test("the web's kinds are the server's NOTIFY_KINDS, in its order", () => {
 });
 
 test("the titles are the phones' labels", () => {
-  const ios = fs.readFileSync(new URL("../ios/Taskdesk/Push.swift", import.meta.url), "utf8");
+  const ios = fs.readFileSync(new URL("../ios/Dreamshift/Push.swift", import.meta.url), "utf8");
   for (const k of NOTIFY_KINDS) assert.ok(ios.includes(`Kind(id: "${k.id}", title: tr("${k.title}")`), `${k.id}: “${k.title}” as on the iPhone`);
 });
 

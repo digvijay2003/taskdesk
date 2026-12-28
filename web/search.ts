@@ -1,6 +1,6 @@
 // One search rule for every list in Dreamshift (docs/search.md): how a query is folded, cut into terms, matched,
 // ranked and highlighted. The cases are in web/search.cases.json, run here (search.test.ts), on the iPhone
-// (ios/Taskdesk/SearchMatch.swift, SearchMatchTests) and on Android (SearchMatch.kt, SearchMatchTest): change the
+// (ios/Dreamshift/SearchMatch.swift, SearchMatchTests) and on Android (SearchMatch.kt, SearchMatchTest): change the
 // three together. Offsets are UTF-16 units (JavaScript and Kotlin strings, Swift's `utf16` view).
 
 /** The fields of one row: the first is its title (ranks highest), the rest are searched too (notes, folder, key…). */
@@ -9,72 +9,14 @@ export type Fields = string | readonly (string | null | undefined)[];
 /** A highlight: [start, end) in the original text. */
 export type Range = [number, number];
 
-/** Letters that do not come apart under NFD, and the final sigma. Both cases, so the order with lower case does not matter. */
-const SPECIAL: Readonly<Record<string, string>> = {
-  ß: "ss", ẞ: "ss", æ: "ae", Æ: "ae", œ: "oe", Œ: "oe", ø: "o", Ø: "o", ł: "l", Ł: "l",
-  đ: "d", Đ: "d", ð: "d", Ð: "d", þ: "th", Þ: "th", ı: "i", İ: "i", ς: "σ",
-};
-
-/** The combining accents NFD splits off Latin, Greek and Cyrillic letters (U+0300–U+036F). Only these are dropped:
- *  the kana's voicing marks and other scripts' signs change the letter, so they stay. */
-const isAccent = (u: number) => u >= 0x300 && u <= 0x36f;
-
-/** Whitespace, the same list on every platform (JavaScript's \s and Kotlin's isWhitespace differ on no-break spaces). */
-export function isSpace(u: number): boolean {
-  return u === 0x20 || (u >= 0x09 && u <= 0x0d) || u === 0x85 || u === 0xa0 || u === 0x1680 || (u >= 0x2000 && u <= 0x200a) ||
-    u === 0x2028 || u === 0x2029 || u === 0x202f || u === 0x205f || u === 0x3000 || u === 0xfeff;
-}
+// How text is folded (case, accents, compatibility forms, special letters) lives in kit/lib/fold.mjs, shared with
+// the memory search and the kit.
+import { fold, foldMap } from "../kit/lib/fold.mjs";
+export { fold, foldMap };
+export type { FoldMap } from "../kit/lib/fold.mjs";
 
 /** Quote marks that make a phrase: the plain one and the ones a phone keyboard types (“ ” „). */
 const isQuote = (c: string) => c === '"' || c === "“" || c === "”" || c === "„";
-
-/** One character (a code point) folded: accents off, special letters spelled out, lower case. */
-function foldChar(ch: string): string {
-  const sp = SPECIAL[ch];
-  if (sp !== undefined) return sp;
-  if (isSpace(ch.codePointAt(0)!)) return " ";
-  const d = ch.normalize("NFD");
-  let bare = "";
-  for (const c of d) if (!isAccent(c.codePointAt(0)!)) bare += c;
-  const base = bare.length === d.length ? ch : bare;
-  let out = "";
-  for (const c of base) out += SPECIAL[c] ?? c.toLowerCase();
-  return out;
-}
-
-/** The folded text and, for every UTF-16 unit of it, where its original character starts and ends. */
-export type FoldMap = { text: string; from: number[]; to: number[] };
-
-/** `fold` with the way back to the original: a highlight in the folded text covers whole original characters (the
- *  "ss" of "ß" both point at the ß; an accent typed as its own character goes with the letter before it). */
-export function foldMap(s: string, collapseSpaces = false): FoldMap {
-  let text = "";
-  const from: number[] = [];
-  const to: number[] = [];
-  for (let i = 0; i < s.length; ) {
-    const ch = String.fromCodePoint(s.codePointAt(i)!);
-    const end = i + ch.length;
-    const out = foldChar(ch);
-    if (!out) {
-      // A lone accent: it belongs to the letter before it.
-      const last = from.length - 1;
-      for (let k = last; k >= 0 && from[k] === from[last]; k--) to[k] = end;
-    } else if (collapseSpaces && out === " " && text.endsWith(" ")) {
-      to[to.length - 1] = end;
-    } else {
-      for (let k = 0; k < out.length; k++) (from.push(i), to.push(end));
-      text += out;
-    }
-    i = end;
-  }
-  return { text, from, to };
-}
-
-/** Case- and accent-insensitive form: NFD without accents, ß→ss, æ→ae, œ→oe, ø→o, ł→l, đ/ð→d, þ→th, ı/İ→i, lower
- *  case, every whitespace a plain space. Compare only folded text with folded text. */
-export const fold = (s: string): string => s.replace(SLOW, foldChar).toLowerCase();
-/** What `fold` changes beyond ASCII lower case: every character past ASCII, and the ASCII whitespace that is not a space. */
-const SLOW = /[^\x00-\x7f]|[\t-\r]/gu;
 
 let lastQ: string | null = null;
 let lastTerms: string[] = [];

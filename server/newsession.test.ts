@@ -92,7 +92,7 @@ test('/clear after a rewind reset the session: the next session hears nothing fr
 test('a fork without a session copy hands the conversation over once', async () => {
   // No session to copy (a shared server, another place, Antigravity, ACP agents, a loop session after a compaction):
   // the fork's first turn starts a new session, and only runTurn's new-session handover gives it the conversation.
-  const t = store.createTask({ prompt: 'Plan the PARSNIP launch', cwd: dir, model: 'opus', title: 'Launch' });
+  const t = store.createTask({ prompt: 'Plan the PARSNIP launch', cwd: dir, model: 'opus', title: `${'a'.repeat(82)}📅Launch` });
   store.addEvent(t.id, { kind: 'user', text: 'Plan the PARSNIP launch', by: 'person', mode: 'continue' });
   store.addEvent(t.id, { kind: 'assistant', text: 'Here is the PARSNIP plan.' });
   const at = store.addEvent(t.id, { kind: 'user', text: 'Now the budget', by: 'person', mode: 'continue' });
@@ -100,8 +100,19 @@ test('a fork without a session copy hands the conversation over once', async () 
   assert.equal(r.status, 200);
   const fork = (r.body as { newTaskId: string }).newTaskId;
   const f = store.getTask(fork)!;
+  assert.equal(f.title, `${'a'.repeat(82)} (fork)`);
   assert.equal(f.sessionId ?? null, null, 'no session copy');
   const next = store.addEvent(fork, { kind: 'user', text: 'Now the budget, in euros', by: 'person', mode: 'continue' });
   const copies = [...(f.notes ?? []), unseenConversation(fork, [next.id], 'Now the budget, in euros')].filter((x) => x.includes('Here is the PARSNIP plan.')).length;
   assert.equal(copies, 1, `the conversation goes ${copies} times into the fork's first message`);
+});
+
+test('a fork keeps the reasoning, Automatic and context window picked for the chat', async () => {
+  const t = store.createTask({ prompt: 'Plan the launch', cwd: dir, model: 'opus' });
+  const picked = { traits: { effort: 'max' }, route: { pick: 'opus' as const, mode: 'quality' as const }, contextWindow: 1_000_000 };
+  store.updateTask(t.id, picked);
+  const at = store.addEvent(t.id, { kind: 'user', text: 'Now the budget', by: 'person', mode: 'continue' });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/fork`, { eventId: at.id });
+  const { traits, route, contextWindow } = store.getTask((r.body as { newTaskId: string }).newTaskId)!;
+  assert.deepEqual({ traits, route, contextWindow }, picked);
 });

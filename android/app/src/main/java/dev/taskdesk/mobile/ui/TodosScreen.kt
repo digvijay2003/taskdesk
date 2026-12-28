@@ -135,8 +135,8 @@ fun TodosScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     var newGroup by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<TodoGroup?>(null) }
-    var editing by remember { mutableStateOf<TodoRules.Entry?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<TodoRules.Entry?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = p.bg,
         topBar = { TopAppBar(title = { Text(tr("To-dos"), fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
@@ -149,7 +149,7 @@ fun TodosScreen(
                 groups.forEach { g -> GroupChip(g, filter == g.id, onClick = { filter = if (filter == g.id) null else g.id }, onLongClick = if (offline) null else ({ removing = g })) }
                 if (!offline) Chip(on = false, onClick = { newGroup = true }, label = null, role = androidx.compose.ui.semantics.Role.Button, leading = { Icon(Icons.Filled.Add, tr("New group"), Modifier.size(IconSize.inline)) })
             }
-            if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (offline) OfflineLine()
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val shown = entries.filter { filter == null || it.group == filter }
             val doneRows = done(filter)
@@ -330,11 +330,11 @@ private fun TodoEditor(
     onSave: (text: String, notes: String?, group: String?, due: String?, remind: List<Int>) -> Unit,
 ) {
     val p = LocalPalette.current
-    var text by remember { mutableStateOf(e?.text.orEmpty()) }
-    var notes by remember { mutableStateOf(e?.notes.orEmpty()) }
-    var group by remember { mutableStateOf(e?.group) }
-    var due by remember { mutableStateOf(e?.due) }
-    var remind by remember { mutableStateOf(e?.remind.orEmpty().toSet()) }
+    var text by rememberSaveable { mutableStateOf(e?.text.orEmpty()) }
+    var notes by rememberSaveable { mutableStateOf(e?.notes.orEmpty()) }
+    var group by rememberSaveable { mutableStateOf(e?.group) }
+    var due by rememberSaveable { mutableStateOf(e?.due) }
+    var remind by rememberSaveable { mutableStateOf(e?.remind.orEmpty().toSet()) }
     var newGroup by remember { mutableStateOf(false) }
     // A group made here shows at once, before the list loads again.
     var made by remember { mutableStateOf<List<TodoGroup>>(emptyList()) }

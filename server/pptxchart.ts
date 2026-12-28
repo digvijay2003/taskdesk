@@ -3,14 +3,17 @@
 // (clustered, stacked, 100 %), line, area, pie, doughnut and scatter; one value axis with gridlines, category labels,
 // a title and a legend. Other kinds (3D surfaces, radar, bubble, stock) draw what they can as columns or say so.
 // Pure: the file's text only goes into the SVG escaped, colours only through the caller's checked `color`.
-import { child, find, findAll, kids, type XmlNode } from './officezip.ts';
+import { child, find, findAll, isOn, kids, type XmlNode } from './officezip.ts';
+import { clip as cutAt } from '../web/imagerefs.ts';
+import { shortCount } from '../kit/lib/count.mjs';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 type Kind = 'bar' | 'line' | 'area' | 'pie' | 'doughnut' | 'scatter';
 export type Series = { name: string; cats: string[]; vals: (number | null)[]; xs?: (number | null)[]; color?: string; points: Map<number, string>; noLine?: boolean; noMarker?: boolean };
-export type Group = { kind: Kind; horizontal: boolean; grouping: string; series: Series[]; hole?: number };
-export type Chart = { title?: string; groups: Group[]; legend?: string };
+/** `reversed`: the category or scatter x axis runs the other way ("Categories in reverse order"). */
+export type Group = { kind: Kind; horizontal: boolean; reversed?: boolean; valueReversed?: boolean; grouping: string; series: Series[]; hole?: number; firstSliceAngle?: number };
+export type Chart = { title?: string; groups: Group[]; legend?: string; displayBlanksAs?: 'gap' | 'span' | 'zero' };
 
 const KINDS: Record<string, Kind> = {
   barChart: 'bar', bar3DChart: 'bar', lineChart: 'line', line3DChart: 'line', stockChart: 'line', radarChart: 'line',
@@ -18,37 +21,59 @@ const KINDS: Record<string, Kind> = {
   scatterChart: 'scatter', bubbleChart: 'scatter',
 };
 
-/** Points of a str/num cache (or a ref holding one), by their idx; `ptCount` sets the length. */
-function cache(n: XmlNode | undefined): { pts: Map<number, string>; count: number } {
+/** A number as its Excel format shows it (docview.ts `formatNumber`). */
+export type NumberFormat = (v: number, code: string, date1904: boolean) => string;
+
+/** Points of a str/num cache (or a ref holding one), by their idx; `ptCount` sets the length. `format`: a number is
+ *  shown with its point's format, else the cache's. */
+function cache(n: XmlNode | undefined, format?: (v: number, code: string) => string): { pts: Map<number, string>; count: number } {
   const c = find(n, 'numCache') ?? find(n, 'strCache') ?? find(n, 'numLit') ?? find(n, 'strLit') ?? find(n, 'lvl');
   const pts = new Map<number, string>();
-  for (const pt of findAll(c, 'pt')) pts.set(Number(pt.attrs.idx) || 0, child(pt, 'v')?.text ?? '');
+  const common = child(c, 'formatCode')?.text;
+  for (const pt of findAll(c, 'pt')) {
+    const raw = child(pt, 'v')?.text ?? '';
+    const code = pt.attrs.formatCode ?? common;
+    // Excel keeps a format to 255 characters; a longer one is no spreadsheet app's.
+    const shown = format && code && code.length <= 255 && !/^general$/i.test(code) && raw.trim() && Number.isFinite(Number(raw));
+    pts.set(Number(pt.attrs.idx) || 0, shown ? format(Number(raw), code) : raw);
+  }
   const count = Math.min(5000, Number(child(c, 'ptCount')?.attrs.val) || (pts.size ? Math.max(...pts.keys()) + 1 : 0));
   return { pts, count };
 }
 
 const text = (n: XmlNode | undefined): string => findAll(n, 't').map((t) => t.text).join('');
 
-/** Reads a chart part. `color` turns an spPr (or anything with a solidFill) into a checked colour. Pure. */
-export function readChart(tree: XmlNode, color: (n: XmlNode | undefined) => string | undefined): Chart | undefined {
+/** Reads a chart part. `color` turns an spPr (or anything with a solidFill) into a checked colour; `format` writes the
+ *  numbers of a category axis (dates are serial numbers in the file). Pure. */
+export function readChart(tree: XmlNode, color: (n: XmlNode | undefined) => string | undefined, format?: NumberFormat): Chart | undefined {
   const plot = find(tree, 'plotArea');
   if (!plot) return undefined;
+  const chart = find(tree, 'chart');
+  const blanks = child(chart, 'dispBlanksAs')?.attrs.val;
+  const displayBlanksAs = blanks === 'span' || blanks === 'zero' ? blanks : 'gap';
+  const epoch = child(find(tree, 'chartSpace'), 'date1904');
+  const date1904 = !!epoch && isOn(epoch.attrs.val, true);
+  const label = format && ((v: number, code: string) => format(v, code, date1904));
   const groups: Group[] = [];
   for (const g of plot.children) {
     const kind = KINDS[g.name];
     if (!kind) continue;
+    const zeroBlanks = displayBlanksAs === 'zero' && (kind === 'line' || kind === 'scatter');
     const series: Series[] = [];
     for (const s of kids(g, 'ser')) {
       const tx = child(s, 'tx');
-      const name = cache(tx).pts.get(0) ?? (text(tx) || `Series ${series.length + 1}`);
+      const name = child(tx, 'v')?.text ?? cache(tx).pts.get(0) ?? (text(tx) || `Series ${series.length + 1}`);
       const catN = child(s, 'cat') ?? child(s, 'xVal');
       const valN = child(s, 'val') ?? child(s, 'yVal');
-      const c = cache(catN);
+      const c = cache(catN, kind === 'scatter' ? undefined : label); // a scatter's x values are places on its axis
       const v = cache(valN);
       const len = Math.max(c.count, v.count);
       const num = (x: string | undefined) => (x === undefined || x.trim() === '' || !Number.isFinite(Number(x)) ? null : Number(x));
       const cats = Array.from({ length: len }, (_, i) => c.pts.get(i) ?? String(i + 1));
-      const vals = Array.from({ length: len }, (_, i) => num(v.pts.get(i)));
+      const vals = Array.from({ length: len }, (_, i) => {
+        const value = v.pts.get(i);
+        return zeroBlanks && v.count > 0 && !value?.trim() ? 0 : num(value);
+      });
       const points = new Map<number, string>();
       for (const d of kids(s, 'dPt')) {
         const pc = color(child(d, 'spPr'));
@@ -60,20 +85,31 @@ export function readChart(tree: XmlNode, color: (n: XmlNode | undefined) => stri
       // No line: an outline without fill (a scatter of dots), or the scatter style "marker"; no dots: marker symbol none.
       const noLine = !!child(child(sp, 'ln'), 'noFill') || child(g, 'scatterStyle')?.attrs.val === 'marker';
       const noMarker = child(child(s, 'marker'), 'symbol')?.attrs.val === 'none';
-      series.push({ name, cats, vals, xs: g.name === 'scatterChart' || g.name === 'bubbleChart' ? cats.map((x) => num(x)) : undefined, color: col, points, noLine, noMarker });
+      const xs = kind === 'scatter' ? cats.map((_, i) => catN ? num(c.pts.get(i)) : i + 1) : undefined;
+      series.push({ name, cats, vals, xs, color: col, points, noLine, noMarker });
     }
     if (!series.length) continue;
     const grouping = child(g, 'grouping')?.attrs.val ?? (kind === 'bar' ? 'clustered' : 'standard');
-    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined });
+    const axes = kids(g, 'axId').map((a) => a.attrs.val ?? '');
+    const linked = plot.children.filter((a) => axes.includes(child(a, 'axId')?.attrs.val ?? '-'));
+    const isReversed = (axis?: XmlNode) => child(child(axis, 'scaling'), 'orientation')?.attrs.val === 'maxMin';
+    // Scatter charts have two numeric axes. Their positions distinguish x from y regardless of XML order.
+    const xAxis = kind === 'scatter'
+      ? linked.find((a) => a.name === 'valAx' && ['b', 't'].includes(child(a, 'axPos')?.attrs.val ?? ''))
+      : linked.find((a) => a.name === 'catAx' || a.name === 'dateAx');
+    const valueAxis = linked.find((a) => a.name === 'valAx' && a !== xAxis);
+    const reversed = isReversed(xAxis);
+    const valueReversed = isReversed(valueAxis);
+    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', reversed, valueReversed, grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined, firstSliceAngle: Number(child(g, 'firstSliceAng')?.attrs.val) || undefined });
   }
   if (!groups.length) return undefined;
-  const t = child(find(tree, 'chart'), 'title');
-  const deleted = child(find(tree, 'chart'), 'autoTitleDeleted')?.attrs.val;
+  const t = child(chart, 'title');
+  const deleted = child(chart, 'autoTitleDeleted')?.attrs.val;
   const all = groups.flatMap((g) => g.series);
-  let title = t ? text(t) || (all.length === 1 ? all[0]!.name : undefined) : undefined;
-  if (!t && deleted !== '1' && deleted !== 'true' && all.length === 1) title = all[0]!.name;
-  const lg = child(find(tree, 'chart'), 'legend');
-  return { title: title?.trim() || undefined, groups, legend: lg ? (child(lg, 'legendPos')?.attrs.val ?? 'r') : undefined };
+  let title = t ? cache(child(t, 'tx')).pts.get(0) || text(t) || (all.length === 1 ? all[0]!.name : undefined) : undefined;
+  if (!t && !isOn(deleted) && all.length === 1) title = all[0]!.name;
+  const lg = child(chart, 'legend');
+  return { title: title?.trim() || undefined, groups, legend: lg ? (child(lg, 'legendPos')?.attrs.val ?? 'r') : undefined, displayBlanksAs };
 }
 
 /** A round step for about `n` ticks between lo and hi. Pure. */
@@ -88,19 +124,27 @@ export function niceTicks(lo: number, hi: number, n = 5): number[] {
   return out;
 }
 
-/** A short number for an axis label: 1,200 / 1.5k / 2.3M / 0.25. Pure. */
-export function shortNum(v: number, pct = false): string {
+/** Decimals that write `s` exactly, up to twelve (a step of 2.5 needs one, 0.25 two, 0.00001 five). */
+const places = (s: number) => {
+  for (let d = 0; d < 12; d++) if (Math.abs(Number(s.toFixed(d)) - s) < 1e-6 * Math.abs(s)) return d;
+  return 12;
+};
+
+/**
+ * A short number for an axis label: 0.25 / 1,200 / 1.5k / 2.3M. From 10,000 on it is the one rule of every count
+ * (kit/lib/count.mjs shortCount); below that an axis writes the number out, so ticks like 1,012.5 hPa or a price near
+ * 2,000 stay readable. `step` is the axis' tick step: the label then keeps enough decimals to tell two ticks apart
+ * (122.5k, not 123k). Pure.
+ */
+export function shortNum(v: number, pct = false, step?: number): string {
   if (pct) return `${Math.round(v)}%`;
   const a = Math.abs(v);
-  const r = (x: number) => String(Number(x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2)));
-  if (a >= 1e9) return `${r(v / 1e9)}B`;
-  if (a >= 1e6) return `${r(v / 1e6)}M`;
-  if (a >= 1e4) return `${r(v / 1e3)}k`;
-  if (a >= 1000) return Math.round(v).toLocaleString('en-US');
-  return String(Number(v.toFixed(a >= 10 ? 1 : 2)));
+  if (a < 1000) return String(Number(v.toFixed(step ? places(step) : a >= 10 ? 1 : 2)));
+  if (a < 1e4) return step ? Number(v.toFixed(places(step))).toLocaleString('en-US', { maximumFractionDigits: 12 }) : Math.round(v).toLocaleString('en-US');
+  return shortCount(v, step ? { places: (unit) => places(step / unit) } : {});
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number) => (s.length > n ? `${cutAt(s, n - 1)}…` : s);
 
 /** The chart as an SVG that fills a box of `w`×`h` (any unit: only the ratio counts). `palette`: the theme's accents. Pure. */
 export function chartSvg(chart: Chart, w: number, h: number, palette: string[]): string {
@@ -159,7 +203,8 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
     const cy = (top + bottom) / 2;
     const r = Math.max(10, Math.min(right0 - left0, bottom - top) / 2 - fs * 0.5);
     const hole = first.kind === 'doughnut' ? r * Math.min(0.9, Math.max(0.1, (first.hole ?? 50) / 100)) : 0;
-    let a = -Math.PI / 2;
+    // Office measures the angle clockwise from the top of the chart.
+    let a = ((first.firstSliceAngle ?? 0) - 90) * Math.PI / 180;
     if (sum > 0) {
       vals.forEach((v, i) => {
         if (!v) return;
@@ -185,8 +230,11 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
   // Axes charts: every group shares the value axis; the first group says whether bars lie horizontally.
   const horizontal = first.kind === 'bar' && first.horizontal;
   const scatter = first.kind === 'scatter';
-  const cats = first.series[0]!.cats;
-  const n = Math.max(1, ...chart.groups.flatMap((g) => g.series.map((s) => s.vals.length)));
+  const series = chart.groups.flatMap((group) => group.series);
+  const cats: string[] = [];
+  // A longer series can name categories beyond the labels supplied by earlier series.
+  for (const s of series) cats.push(...s.cats.slice(cats.length));
+  const n = Math.max(1, ...series.map((s) => s.vals.length));
   const pctAll = chart.groups.every((g) => g.grouping === 'percentStacked');
   // Per group: each series' drawn values (stacked groups: their running totals).
   const drawn = chart.groups.map((g) => {
@@ -197,7 +245,7 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
     return g.series.map((s) =>
       Array.from({ length: n }, (_, i) => {
         let v = s.vals[i];
-        if (v == null) return null;
+        if (v == null || (g.kind === 'scatter' && s.xs?.[i] == null)) return null;
         if (g.grouping === 'percentStacked') v = totals[i] ? (v / totals[i]!) * 100 : 0;
         if (!stacked) return { lo: 0, hi: v };
         const base = v >= 0 ? pos[i] : neg[i];
@@ -210,16 +258,18 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
   const values = drawn.flat(2).flatMap((d) => (d ? [d.lo, d.hi] : []));
   let lo = Math.min(0, ...values);
   let hi = Math.max(0, ...values);
-  if (scatter || first.kind === 'line') {
-    const vs = values.length ? values : [0];
-    lo = Math.min(...vs.filter((_, i) => i % 2 === 1));
-    hi = Math.max(...vs.filter((_, i) => i % 2 === 1));
+  // Use a tighter scale only when no group draws from a baseline (columns or filled areas).
+  if (values.length && chart.groups.every((g) => g.kind === 'line' || g.kind === 'scatter')) {
+    const highs = values.filter((_, i) => i % 2 === 1);
+    lo = Math.min(...highs);
+    hi = Math.max(...highs);
     if (lo > 0 && lo < hi * 0.5) lo = 0;
   }
   const ticks = niceTicks(lo, hi);
+  const tickStep = ticks.length > 1 ? Math.abs(ticks[1]! - ticks[0]!) : 0;
   const vMin = ticks[0]!;
   const vMax = ticks[ticks.length - 1]!;
-  const tickW = Math.max(...ticks.map((t) => shortNum(t, pctAll).length)) * fs * 0.58 + fs * 0.6;
+  const tickW = Math.max(...ticks.map((t) => shortNum(t, pctAll, tickStep).length)) * fs * 0.58 + fs * 0.6;
   const catW = horizontal ? Math.min((right0 - left0) * 0.3, Math.max(...cats.map((c) => clip(c, 18).length)) * fs * 0.55 + fs * 0.6) : 0;
   const L = left0 + (horizontal ? catW : tickW);
   const R = right0 - fs * 0.5;
@@ -227,24 +277,33 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
   const B = bottom - fs * 1.6;
   if (R - L < 20 || B - T < 20) return wrap(svg, W, H);
   // Value → position on the value axis, index → band on the category axis.
-  const vPos = (v: number) => (horizontal ? L + ((v - vMin) / (vMax - vMin)) * (R - L) : B - ((v - vMin) / (vMax - vMin)) * (B - T));
+  const fraction = (v: number, min: number, max: number, reversed = false) =>
+    (reversed ? max - v : v - min) / (max - min);
+  const vPos = (v: number) => {
+    const f = fraction(v, vMin, vMax, first.valueReversed);
+    return horizontal ? L + f * (R - L) : B - f * (B - T);
+  };
   const band = (horizontal ? B - T : R - L) / n;
-  const cPos = (i: number) => (horizontal ? T + band * (i + 0.5) : L + band * (i + 0.5));
+  // The first category is next to the axis' start: at the left of columns, at the bottom of lying bars, as in
+  // PowerPoint; a reversed axis turns either around. The series of one category follow the same way.
+  const fromEnd = horizontal !== !!first.reversed;
+  const cPos = (i: number) => (horizontal ? T : L) + band * ((fromEnd ? n - 1 - i : i) + 0.5);
   // Scatter: x values on their own axis.
-  const xsAll = scatter ? first.series.flatMap((s) => (s.xs ?? []).filter((x): x is number => x != null)) : [];
-  const xTicks = scatter && xsAll.length && xsAll.every((x) => x != null) ? niceTicks(Math.min(...xsAll), Math.max(...xsAll)) : undefined;
-  const xPos = (x: number) => L + ((x - xTicks![0]!) / (xTicks![xTicks!.length - 1]! - xTicks![0]!)) * (R - L);
+  const xsAll = scatter ? first.series.flatMap((s) => (s.xs ?? []).filter((x, i): x is number => x != null && s.vals[i] != null)) : [];
+  const xTicks = xsAll.length ? niceTicks(Math.min(...xsAll), Math.max(...xsAll)) : undefined;
+  const xStep = xTicks && xTicks.length > 1 ? Math.abs(xTicks[1]! - xTicks[0]!) : 0;
+  const xPos = (x: number) => L + fraction(x, xTicks![0]!, xTicks![xTicks!.length - 1]!, first.reversed) * (R - L);
 
   // Gridlines and value labels.
   for (const t of ticks) {
     const p = vPos(t);
     svg += horizontal
-      ? `<line x1="${p}" y1="${T}" x2="${p}" y2="${B}" stroke="#d9d9d9" stroke-width="1"/><text x="${p}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll))}</text>`
-      : `<line x1="${L}" y1="${p}" x2="${R}" y2="${p}" stroke="#d9d9d9" stroke-width="1"/><text x="${L - fs * 0.4}" y="${p + fs * 0.3}" text-anchor="end" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll))}</text>`;
+      ? `<line x1="${p}" y1="${T}" x2="${p}" y2="${B}" stroke="#d9d9d9" stroke-width="1"/><text x="${p}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll, tickStep))}</text>`
+      : `<line x1="${L}" y1="${p}" x2="${R}" y2="${p}" stroke="#d9d9d9" stroke-width="1"/><text x="${L - fs * 0.4}" y="${p + fs * 0.3}" text-anchor="end" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, pctAll, tickStep))}</text>`;
   }
   // Category labels (or the scatter's x values), thinned so they do not overlap.
   if (xTicks) {
-    for (const t of xTicks) svg += `<text x="${xPos(t)}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t))}</text>`;
+    for (const t of xTicks) svg += `<text x="${xPos(t)}" y="${B + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.85}" fill="#595959">${esc(shortNum(t, false, xStep))}</text>`;
   } else {
     const room = horizontal ? fs * 1.1 : Math.max(...cats.map((c) => clip(c, 14).length), 1) * fs * 0.5 + fs * 0.4;
     const every = Math.max(1, Math.ceil(room / Math.max(1, band)));
@@ -271,7 +330,7 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
         const lw = inner / lanes;
         d.forEach((v, i) => {
           if (!v) return;
-          const c0 = cPos(i) - inner / 2 + (stacked ? 0 : k * lw);
+          const c0 = cPos(i) - inner / 2 + (stacked ? 0 : (fromEnd ? lanes - 1 - k : k) * lw);
           const a = vPos(v.lo);
           const b = vPos(v.hi);
           const fill = esc(s.points.get(i) ?? s.color ?? colorAt(si - 1));
@@ -281,11 +340,16 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
         });
         return;
       }
-      const pts = d
-        .map((v, i) => (v ? [scatter && xTicks && s.xs?.[i] != null ? xPos(s.xs[i]!) : cPos(i), vPos(v.hi)] : null))
-        .filter((p): p is number[] => !!p);
+      const samples = d.map((v, i) => {
+        if (!v) return null;
+        const x = s.xs?.[i];
+        if (scatter && (!xTicks || x == null)) return null;
+        return [scatter && xTicks && x != null ? xPos(x) : cPos(i), vPos(v.hi)];
+      });
+      const pts = samples.filter((p): p is number[] => !!p);
       if (!pts.length) return;
-      const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]!.toFixed(2)} ${p[1]!.toFixed(2)}`).join(' ');
+      const pathPoints = g.kind === 'area' || chart.displayBlanksAs === 'span' ? pts : samples;
+      const line = pathPoints.map((p, i) => p ? `${pathPoints[i - 1] ? 'L' : 'M'}${p[0]!.toFixed(2)} ${p[1]!.toFixed(2)}` : '').filter(Boolean).join(' ');
       if (g.kind === 'area') {
         const base = d.map((v, i) => (v ? [cPos(i), vPos(v.lo)] : null)).filter((p): p is number[] => !!p).reverse();
         svg += `<path d="${line} ${base.map((p) => `L${p[0]!.toFixed(2)} ${p[1]!.toFixed(2)}`).join(' ')}Z" fill="${col}" fill-opacity="${stacked ? 1 : 0.75}"/>`;

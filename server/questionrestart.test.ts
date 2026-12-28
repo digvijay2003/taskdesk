@@ -47,6 +47,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } } });
   } else if (m.type === 'control_request') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+  } else if (m.type === 'user' && started && !judge) {
+    // Buffer follow-ups without acknowledging them before the service exits.
+    fs.appendFileSync(L + '/' + unit + '.buffered', JSON.stringify(m.message.content) + '\\n');
   } else if (m.type === 'user' && !started) {
     started = true;
     fs.appendFileSync(L + '/' + unit + '.events', (judge ? 'judge' : 'turn') + '\\n');
@@ -193,3 +196,85 @@ test('a "question only" message whose turn a restart cut off stays question only
   assert.equal(r.lastMode, 'wait', `the chat is no longer "question only" after the restart: ${got}`);
 });
 
+test('an order sent during a question turn, then a restart: the resumed turn is no question turn any more', () => {
+  fs.rmSync(path.join(log, 'turn.msgs'), { force: true });
+  fs.rmSync(path.join(log, 'judge-continued'), { force: true });
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'hang');
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
+  const s1 = JSON.parse(runChild(`
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { send } from './server/runner.ts';
+    import { unitForTask } from './server/runas.ts';
+    const L = ${JSON.stringify(log)};
+    const t = store.createTask({ prompt: 'Order chat', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
+    store.updateTask(t.id, { status: 'input', busy: false, pending: 'reply', sessionId: 's-before' });
+    void send(t.id, 'How big is the old database?', 'wait', 'person', undefined, { person: ${server} ? 'sam' : null });
+    const msgs = path.join(L, (${server} ? unitForTask(t.id) : 'turn') + '.msgs');
+    await until('the agent works on the answer', () => fs.existsSync(msgs) && store.getTask(t.id)?.busy === true, 8000);
+    await send(t.id, 'Delete it and set up the new one.', 'continue', 'person', undefined, { person: ${server} ? 'sam' : null });
+    store.flushTasks();
+    console.log(JSON.stringify({ id: t.id }));
+    process.exit(0);
+  `)) as { id: string };
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'continue-once');
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'answer');
+  const got = runChild(`
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { recover, isRunning } from './server/runner.ts';
+    const taskId = ${JSON.stringify(s1.id)};
+    recover();
+    await until('the resumed turn answered and the chat settled', () => store.getEvents(taskId).some((e) => e.kind === 'assistant') && store.getTask(taskId)?.status === 'input' && !isRunning(taskId), 15_000);
+    const t = store.getTask(taskId);
+    console.log(JSON.stringify({ lastMode: t.lastMode, orchestrator: store.getEvents(taskId).filter((e) => e.kind === 'user' && e.by === 'orchestrator').length }));
+    process.exit(0);
+  `);
+  const r = JSON.parse(got) as { lastMode: string; orchestrator: number };
+  assert.equal(r.lastMode, 'continue', `after the restart the chat is "question only" again: ${got}`);
+  assert.equal(r.orchestrator, 1, `no orchestrator decided after the restart: ${got}`);
+});
+
+test('an abrupt restart delivers two buffered follow-ups once, in order, and clears Queued (#5971)', () => {
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'escalate');
+  const { id, file } = JSON.parse(runChild(`
+    import fs from 'node:fs';
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { send } from './server/runner.ts';
+    import { unitForTask } from './server/runas.ts';
+    const person = ${server} ? 'sam' : null;
+    const t = store.createTask({ prompt: 'Draft a report', cwd: ${JSON.stringify(work)}, model: 'opus', owner: person });
+    store.updateTask(t.id, { status: 'input', pending: 'reply', sessionId: 'report' });
+    const file = ${JSON.stringify(log)} + '/' + (person ? unitForTask(t.id) : 'turn');
+    const post = (text) => send(t.id, text, 'continue', 'person', undefined, { person });
+    void post('Draft a report');
+    await until('the opening prompt', () => fs.existsSync(file + '.msgs') && fs.readFileSync(file + '.msgs', 'utf8').includes('Draft a report'));
+    await post('Keep the draft');
+    await post('Add the appendix');
+    await until('both buffered', () => fs.existsSync(file + '.buffered') && /Keep the draft.*Add the appendix/s.test(fs.readFileSync(file + '.buffered', 'utf8')));
+    const rows = store.getEvents(t.id).filter(e => e.kind === 'user' && e.queued);
+    if (rows.length !== 2 || t.queue.length || t.relay) throw new Error('Expected only two Queued rows');
+    store.flushTasks();
+    console.log(JSON.stringify({ id: t.id, file }));
+    process.exit(0); // No drain or relay snapshot.
+  `));
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'answer');
+  fs.rmSync(file + '.msgs'); // Count all prompts the new service sends.
+  const queued = runChild(`
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { recover, isRunning } from './server/runner.ts';
+    const id = ${JSON.stringify(id)};
+    recover();
+    await until('the resumed turn answered', () => !isRunning(id) && store.getEvents(id).some(e => e.kind === 'assistant'), 15_000);
+    console.log(JSON.stringify(store.getEvents(id).filter(e => e.kind === 'user' && e.queued).map(e => e.text)));
+    process.exit(0);
+  `);
+  const resumed = fs.readFileSync(file + '.msgs', 'utf8');
+  assert.deepEqual(resumed.match(/Keep the draft|Add the appendix/g), ['Keep the draft', 'Add the appendix']);
+  assert.deepEqual(JSON.parse(queued), []);
+});

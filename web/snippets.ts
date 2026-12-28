@@ -4,7 +4,8 @@
 // to the next. The rules here are pure and shared with the server (server/snippets.ts checks with `cleanSnippet`);
 // tested in snippets.test.ts. The picker and the page are web/Snippets.tsx.
 import { fold, score, terms } from "./search.ts";
-import { parseAddrs, formatAddr } from "./mailview.ts";
+import { triggerAt } from "./textin.ts";
+import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
 
 export type Snippet = {
   id: string;
@@ -53,7 +54,7 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
     if (v == null || v === "") continue;
     if (typeof v !== "string") return { error: `${f} must be text` };
     if (v.length > LIMITS.rcpt) return { error: `${f} is too long (at most ${LIMITS.rcpt} characters)` };
-    const clean = v.replace(/[\r\n]+/g, " ").trim().replace(/,\s*$/, "");
+    const clean = v.replace(/[\r\n]+/g, " ").trim().replace(/[,;]\s*$/, "");
     if (clean) out[f] = clean;
   }
   if (!out.body && !out.subject) return { error: "The snippet has no text." };
@@ -61,12 +62,20 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
 }
 
 /** Titles before a name, with or without the dot: English and German, and the unambiguous Portuguese, Spanish,
- *  French and Italian ones ("Sr.", "Dra.", "Prof.ª", "Mme", "Dott.ssa"). "Eng.", "Ing." and "Sig." count only with
- *  the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
+ *  French and Italian ones ("Sr.", "Dra.", "Prof.ª", "Mme", "Dott.ssa"). "Eng.", "Ing.", "Sig." and the Austrian
+ *  "Mag." (also "Mag.a") count only with the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
 const TITLES =
-  /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig)\.(?:(?:ª|º|ra|ssa)(?:\.\s*|\s+|$)|\s*))+/iu;
-/** A faculty or subject after Dr./Prof. ("Dr. med.", "Dr. rer. nat.", "Dr. h.c."), always with its dot so names like "Dr. Phil" stay intact. */
-const ACADEMIC = /^(?:(?:med|dent|jur|iur|phil|habil|ing)\.(?:\s*|$)|rer\.\s*(?:nat|soc|pol|hum)\.(?:\s*|$)|h\.\s*c\.(?:\s*|$))/i;
+  /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig|mag)\.(?:(?:ª|º|ra|ssa|a)(?:\.\s*|\s+|$)|\s*))+/iu;
+/** Arabic titles: Dr., Eng. and Prof. as one letter with a dot or slash ("د.", "م/", "أ.د.") or as a word, with or without
+ *  the article ("دكتور", "المهندسة"). "السيد" (Mr.) stays: it is a first name too. */
+const ARABIC_TITLES = /^(?:[أادم]\s*[./]\s*|(?:ال)?(?:دكتور|مهندس|[أا]ستاذ)ة?(?:\s*\/\s*|\s+|$))+/u;
+/** A German diploma title, always with its dots: "Dipl.-Ing.", "Dipl.-Kfm.", "Dipl.-Wirt.-Ing.", "Dipl. Ing.", with the
+ *  school after it ("Dipl.-Ing. (FH)"). A subject has at least two letters, so an initial after it stays ("Dipl. J. Smith"). */
+const DIPLOMA = /^dipl\.(?:\s*-?\s*\p{L}{2,}\.)*(?:\s*\((?:fh|ba|th|tu|univ\.?)\))?(?:\s+|$)/iu;
+/** A faculty or subject after Dr./Prof. ("Dr. med.", "Dr. med. vet.", "Dr. techn.", "Dr. rer. nat.", "Dr. sc. techn.", "Dr. h.c."),
+ *  and the "-Ing." of "Dr.-Ing." (also "Dr.-Ing. E. h."), always with its dot so names like "Dr. Phil" stay intact. */
+const ACADEMIC =
+  /^(?:(?:med|dent|vet|jur|iur|phil|habil|ing|techn|theol|oec|pharm|agr|paed)\.(?:\s*|$)|-\s*ing\.(?:\s*e\.\s*h\.)?(?:\s*|$)|rer\.\s*(?:nat|soc|pol|hum)\.(?:\s*|$)|sc\.\s*(?:nat|techn|hum|math)\.(?:\s*|$)|h\.\s*c\.(?:\s*|$))/i;
 
 /** A degree or suffix, which may follow a name after a comma. */
 const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|m\.d|d\.d\.s|d\.v\.m|j\.d|m\.b\.a|m\.eng|b\.eng|ll\.m|m\.a|m\.s|b\.a|b\.s|jr|sr)\.?$/i;
@@ -79,12 +88,13 @@ function dropSuffixes(name: string): string {
     .join(",");
 }
 
-/** "Dr. med. Hans Weber" → "Hans Weber": strip titles and the faculty after Dr./Prof. */
+/** "Dr. med. Hans Weber" → "Hans Weber", "Prof. Dr.-Ing. Max Bauer" → "Max Bauer": strip titles, diplomas and the
+ *  faculty after Dr./Prof. */
 function stripTitles(part: string): string {
   let s = part.trim();
   let titled = false;
   for (;;) {
-    const m = TITLES.exec(s);
+    const m = TITLES.exec(s) ?? DIPLOMA.exec(s) ?? ARABIC_TITLES.exec(s);
     if (m) {
       s = s.slice(m[0].length);
       titled = true;
@@ -137,7 +147,7 @@ export function fullNameOf(who: string): string {
 
 /** The variables of a compose: the first person it goes to, the person's own name and today's date. */
 export function varsFor(to: string, myName: string, now = new Date(), locale?: string): Vars {
-  const first = to.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).find(Boolean) ?? "";
+  const first = splitAddressList(to).find((entry) => entry.trim()) ?? "";
   const v: Vars = { date: now.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }) };
   if (myName.trim()) v.my_name = myName.trim();
   if (first) {
@@ -159,7 +169,8 @@ export function varsIn(text: string): string[] {
 /** A text with the known variables filled in; a variable without a value and every field stay as {word}. */
 export function fillText(text: string, vars: Vars): string {
   return text.replace(VAR, (all, k: string) => {
-    const v = vars[k.toLowerCase() as keyof Vars];
+    const key = k.toLowerCase() as keyof Vars;
+    const v = Object.hasOwn(vars, key) ? vars[key] : undefined;
     return v ? v : all;
   });
 }
@@ -182,12 +193,11 @@ export function nextField(text: string, from: number, fields: string[], back = f
   return hits.find(([a]) => a >= from) ?? hits[0];
 }
 
-/** ";name" typed right before the cursor, at the start of a word: where it starts and what is typed after the ";". */
-export function triggerAt(text: string, caret: number): { start: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const m = /(^|\s);([\p{L}\p{N}_-]{0,40})$/u.exec(before);
-  if (!m) return null;
-  return { start: caret - m[2].length - 1, query: m[2] };
+/** ";name" typed right before the cursor, at the start of a word (also "；", and after Chinese or Japanese text without a
+ *  space: textin.ts): where it starts and what is typed after the ";". Vowel signs, separate accents and the invisible
+ *  joiners inside a word belong to the name. */
+export function snippetTrigger(text: string, caret: number): { start: number; query: string } | null {
+  return triggerAt(text, caret, ";");
 }
 
 /** How well a snippet fits (0: no match). Shared search ranks name matches first. A single-term
@@ -233,7 +243,7 @@ export function addRecipients(field: string, more: string | undefined): string {
   const seen = new Set(have.map((a) => a.email.toLowerCase()));
   const add = parseAddrs(more).filter((a) => a.email && !seen.has(a.email.toLowerCase()) && (seen.add(a.email.toLowerCase()), true));
   if (!add.length) return field;
-  const base = field.trim().replace(/,\s*$/, "");
+  const base = field.trim().replace(/[,;]\s*$/, "");
   return [base, ...add.map((a) => formatAddr(a))].filter(Boolean).join(", ");
 }
 

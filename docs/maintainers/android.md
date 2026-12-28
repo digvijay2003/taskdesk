@@ -5,7 +5,7 @@ everyone: [../android.md](../android.md).
 
 ## iPhone app vs. Android: what maps to what
 
-| iPhone (`ios/Taskdesk`) | Android | Notes |
+| iPhone (`ios/Dreamshift`) | Android | Notes |
 | --- | --- | --- |
 | `API.swift` (models, `Pairing`, client) | `api/` (kotlinx.serialization models, OkHttp client) | Same JSON, unknown fields ignored. |
 | Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
@@ -74,7 +74,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Task list: Chats splits into "Needs you · n" and "Working · n" while something works; swipe left archives (To
   Scheduled for a scheduled chat, Unarchive in Archived), swipe right reminds in 1 hour (Unremind in Later), both with Undo
   in the toast, and a long press shows the same as a menu (owner's tasks only); pull to refresh; shadow rows on the
-  first load and an "Updating…" line while the list is read after coming to the front.
+  first load and, while the list is read after coming to the front, a small sync mark once it takes longer than 800 ms (`ListStatus.kt`).
 - Chat menu: Later › At… (date, then time), Unremind, Compact session (a Claude session while idle), Runs on (the
   places but Auto, when there is a choice; never incognito). A queued message shows Queued · Send now · Cancel. A Bot's
   chat starts with its tiles (Outcome, Shipped, Spend, Next; a tap opens its Bot sheet). Rules in `ui/ChatExtras.kt`
@@ -90,7 +90,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - To-dos: own to-dos and the open to-dos of done cards in one list by due day (Overdue, Today, Next 7 days, Later, No
   date), group chips to filter (+ makes a group, a long press removes one; "New group…" in the editor too), bucket
   heads that fold (kept on this phone), a folded "Done n" section where a tap makes a to-do open again, an editor for
-  text, notes, group and due day (`TodoRules.kt`, the rules of `web/todos.ts` and `ios/Taskdesk/Todos.swift`,
+  text, notes, group and due day (`TodoRules.kt`, the rules of `web/todos.ts` and `ios/Dreamshift/Todos.swift`,
   tested). A done card's to-do opens its task.
 - New chat: the Automatic folder by default, Incognito when the server has it (`/api/me` `incognito`), and the task
   opens at once: the app picks its id (`NewTaskRules.kt`) and shows it while it uploads and starts; a failure takes it
@@ -125,8 +125,8 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Dictation: the text from `/api/dictate` goes through `/api/dictate/cleanup` (the raw text wins when that fails).
   Live text (Android 13 and later): while recording, the phone's own speech recognizer gets the same audio through a
   pipe (`EXTRA_AUDIO_SOURCE`, on-device when the phone has it) and shows what it hears above the recording bar; only a
-  preview, the text that goes in still comes from the server. Language: German + English (the phone's language, German
-  or English), German or English. Older phones show no preview.
+  preview, the text that goes in still comes from the server. Language: the phone's language (when it is German,
+  Spanish or French, else English), German, English, Spanish or French. Older phones show no preview.
 - Usage: Claude accounts in their order with badges (In use, Limited, Skipped, Token rejected), "N chats running",
   when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
 - Offline: when the Dreamshift does not answer, the app shows what it has and sends nothing ("Offline · view only").
@@ -147,7 +147,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 ## Local browser
 
-The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`) show like on the iPhone: the chat's Local browser button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the local browser stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the local browser on the other, else a window from 600 dp wide goes side by side, else the local browser is full screen. A task's files load on the WebView's own origin `https://preview.taskdesk.invalid`, which never goes to the network: `shouldInterceptRequest` (`ui/LocalBrowserScreen.kt`) answers each request through `Api.previewFile` with the bearer token and, on the Dreamshift network, the node's secret; a redirect becomes a page that goes on (a WebView takes no 3xx there). Rules in `LocalBrowser.kt` (`LocalBrowserTest`).
+The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`) show like on the iPhone: the chat's Local browser button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the local browser stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the local browser on the other, else a window from 600 dp wide goes side by side, else the local browser is full screen. A task's files load from the node's loopback listener (`PreviewSession.kt`), whose bearer token the WebView never sees. Rules in `LocalBrowser.kt` (`LocalBrowserTest`).
 
 ## Decisions taken in phase 4 (Protected)
 
@@ -275,10 +275,14 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   https://play.google.com/apps/testing/dev.dreamshift.mobile) is `beta`, production is `stable`. A build moves on only
   through [Promote](../RELEASING.md#review-the-github-release-notes-before-publishing), which makes the
   newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
-  Developer API edits, status completed, the release notes it had on internal). The service account may only
-  release to testing tracks: production gets a 403 until it also has "Release to production, exclude devices, and use
-  Play App Signing" (Play Console › Users and permissions); the step then says so and the other platforms go on. By
-  hand: Testing › Open testing › Promote release › Production in the Play Console.
+  Developer API edits, status completed, the release notes it had on internal, committed with
+  `changesInReviewBehavior=ERROR_IF_IN_REVIEW`). It runs before the tag: while Google reviews earlier changes Play
+  refuses, nothing changes, the job says "Android held" and nothing is tagged (promote again after the review, or
+  without Android). The service account needs "Release to production, exclude devices, and use Play App Signing"
+  (Play Console › Users and permissions) for production; without it the step says so and nothing is tagged either.
+  Avoid releasing in the Play Console by hand: sending changes there restarts a running review too
+  (docs/RELEASING.md, "Hold Android"). Public on Google Play means `scripts/play-public.mjs` says so (store page 200),
+  checked every 3 hours by `.github/workflows/play-public.yml` against `PLAY_PUBLIC` in `web/phoneapp.ts`.
 - Secrets in the GitHub environment `play` (used by `android-release.yml` and the Android job of `promote.yml`): `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
   `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`. The Play upload uses no key at all: Workload Identity
   Federation (`google-github-actions/auth`) lets only this repository's `play` environment act as a Google Cloud

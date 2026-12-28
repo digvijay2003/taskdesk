@@ -53,6 +53,16 @@ test('quit guard: a page cannot cancel a quit that began, but may before it', ()
   assert.equal(prevented, 1, 'quitting: the unload goes through');
 });
 
+test('quit guard: a page with unsaved changes may be left when the person says Leave', () => {
+  const g = createQuitGuard({ timers: fakeTimers() });
+  let prevented = 0;
+  const ev = { preventDefault: () => prevented++ };
+  g.willPreventUnload(ev, () => false);
+  assert.equal(prevented, 0, 'Stay: the page stays');
+  g.willPreventUnload(ev, () => true);
+  assert.equal(prevented, 1, 'Leave: the page goes');
+});
+
 // The updater's wiring on the Mac: beforeInstall right before quitAndInstall, installFailed when an error follows it.
 function macUpdater(calls) {
   const au = new EventEmitter();
@@ -102,6 +112,6 @@ test('the wiring in main.cjs: before-quit, exit, the updater hooks and will-prev
   assert.match(src, /process\.on\('exit', \(\) => \{\s*quitGuard\.begin\(/);
   assert.match(src, /beforeInstall: \(\) => quitGuard\.begin\(/);
   assert.match(src, /installFailed: \(\) => quitGuard\.cancel\(/);
-  assert.match(src, /contents\.on\('will-prevent-unload', \(ev\) => quitGuard\.willPreventUnload\(ev\)\)/);
+  assert.match(src, /contents\.on\('will-prevent-unload', \(ev\) =>\s*quitGuard\.willPreventUnload\(ev,/);
   assert.match(src, /mesh\.portPlan\(\{ free: await mesh\.waitPortFree\(MESH\.port\), quitting: quitting\(\) \}\)/);
 });

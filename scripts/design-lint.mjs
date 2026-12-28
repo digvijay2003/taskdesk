@@ -46,6 +46,12 @@
 //                   or `ToolbarItem`, where iOS 26 already wraps every item in Liquid Glass chrome and a filled style
 //                   draws a button inside a pill; Android: `Button`/`FilledTonalButton`/`ElevatedButton`/`OutlinedButton`
 //                   inside `TopAppBar`/`ColumnPage` `actions`, where `TextButton`/`IconButton` belong)
+//   ink-raw         a hand-made primary (ink) button on the phones: iPhone `.background(Palette.ink, in: RoundedRectangle|Capsule…)`
+//                   outside Theme.swift (use InkButtonStyle in content, a plain ToolbarItem in the navigation bar);
+//                   Android `ButtonDefaults.buttonColors(containerColor = p.ink …)` (a page's add goes into the top bar's
+//                   `actions` as an IconButton/TextButton; Material's own Button already takes the ink as its primary)
+//   ime-own-check   an `isComposing` check in a web key handler: guardComposing (web/typing.ts, started in
+//                   web/main.tsx and web/where.tsx) already stops every key of a composition on the window
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -79,6 +85,7 @@ export const EXEMPT = {
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'control-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/, /^web\/components\/ui\//],
   'part-raw': [/\/Parts\.(swift|kt)$/],
+  'ink-raw': [/\/Theme\.swift$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
 }
 
@@ -259,6 +266,7 @@ export function lintText(file, text, defined = null) {
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
+      if (/\bisComposing\b/.test(l)) hit('ime-own-check', i)
       if (/<kbd[\s>]/.test(l)) hit('kbd-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {
@@ -282,6 +290,7 @@ export function lintText(file, text, defined = null) {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
       if (/\.borderedProminent\b/.test(l)) hit('prominent-raw', i)
       if (swiftToolbar.has(i) && /\.buttonStyle\s*\(/.test(l)) hit('toolbar-button', i)
+      if (/\.background\(\s*Palette\.ink\b(?:\.opacity\([^)]*\))?\s*,\s*in:\s*(?:RoundedRectangle|Capsule)\b/.test(l)) hit('ink-raw', i)
       // Waiting is a shimmer on the phones too (Loading.swift): no indeterminate ProgressView, no plain "Loading…".
       if (/\bProgressView\b(?!\s*\(\s*value\s*:)/.test(l) && !/\bstruct\s+ProgressView\b/.test(l)) hit('spinner', i)
       // A skeleton's VoiceOver name (`.accessibilityLabel(Text(tr("Loading…")))`) is read, not shown: not a static text.
@@ -292,6 +301,7 @@ export function lintText(file, text, defined = null) {
         if (/\.padding\(top\s*=\s*[1-4]\.dp\)/.test(l)) hit('icon-offset', i)
       }
       if (/\bIconButton\(.*?Modifier\.size\([123]\d\.dp\)(?=[^{}]*(?:\)\s*\{|$))/.test(l)) hit('icon-size', i)
+      if (/\bbuttonColors\(\s*containerColor\s*=\s*(?:p|LocalPalette\.current)\.ink\b/.test(l)) hit('ink-raw', i)
       if (/\b(?:FilterChip|AssistChip|SuggestionChip)\(|\.size\((?:[5-9]|10)\.dp\)\.background\([^;]*,\s*CircleShape\)/.test(l)) hit('part-raw', i)
       if (KT_COLOR.test(l)) hit('color-raw', i)
       if (ktTopActions.has(i) && /\b(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton)\s*\(/.test(l)) hit('toolbar-button', i)
@@ -461,6 +471,25 @@ export function effectiveBaseline(baseline, baseCounts) {
   return out
 }
 
+/** The base commit's counts under today's file names: a file renamed since the base (git's rename detection, as
+ *  `git diff -M` shows it) keeps its count, so moving a folder is not new drift. `renames` maps old path → new path. */
+export function followRenames(baseCounts, renames) {
+  if (!baseCounts) return baseCounts
+  const out = {}
+  for (const [f, rules] of Object.entries(baseCounts)) out[renames[f] ?? f] = rules
+  return out
+}
+
+/** Files renamed between `ref` and the working tree: old path → new path. */
+export function renamesSince(ref, root = ROOT) {
+  let raw = ''
+  try { raw = execFileSync('git', ['-C', root, 'diff', '--name-status', '-M', '--diff-filter=R', '-z', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }) }
+  catch { return {} }
+  const parts = raw.split('\0'), out = {}
+  for (let i = 0; i + 2 < parts.length; i += 3) if (parts[i].startsWith('R')) out[parts[i + 1]] = parts[i + 2]
+  return out
+}
+
 /** Resolve the git base commit for ratcheting: explicit `--base <ref>`, else merge-base with origin/master, else HEAD. */
 export function resolveBaseRef(argv, root = ROOT) {
   const git = (...args) => {
@@ -514,7 +543,7 @@ function main(argv) {
   const baseRef = resolveBaseRef(argv)
   let baseCounts = null
   if (baseRef) {
-    try { baseCounts = countAllAtRef(baseRef).counts } catch { /* shallow or unreadable base: fall back to baseline file */ }
+    try { baseCounts = followRenames(countAllAtRef(baseRef).counts, renamesSince(baseRef)) } catch { /* shallow or unreadable base: fall back to baseline file */ }
   }
   const cap = effectiveBaseline(baseline, baseCounts)
   const { up } = compare(counts, cap)

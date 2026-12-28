@@ -37,8 +37,18 @@ test('paths and pages', () => {
   assert.equal(pagePath('/d', '/p/short/'), null);
   assert.equal(pagePath('/d', '/p/AAAAAAAAAAAAAAAAAAAAAA/v0'), null);
   assert.equal(pagePath('/d', '/p/AAAAAAAAAAAAAAAAAAAAAA/v2')?.file, '/d/AAAAAAAAAAAAAAAAAAAAAA/v2.html');
-  assert.equal(pageDoc('<html><body>x</body></html>'), '<html><body>x</body></html>');
+  assert.equal(pageDoc('<html><body>x</body></html>').replace(/<head><style>:root\{[^}]*\}<\/style><\/head>/, ''), '<html><body>x</body></html>');
   assert.match(pageDoc('<b>x</b>'), /^<!doctype html>.*<b>x<\/b><\/body><\/html>$/);
+});
+
+test("a page keeps the app's colors (the widget tool's CSS variables), after the page's own opening tags", () => {
+  const colors = /<style>:root\{--ink:#1c1917;--muted:#5c554f;--line:#e7e4de;--surface:#fff;--soft:#f4f3ef;--accent:#4a5f7a;--add:#15803d;--del:#b42318;color-scheme:light\}<\/style>/;
+  assert.match(pageDoc('<svg><polyline style="stroke:var(--accent)"/></svg>'), colors);
+  const page = '<!-- <head> --><!doctype html><html lang="en"><head><title>R</title></head><body>x</body></html>';
+  const doc = pageDoc(page);
+  assert.ok(doc.startsWith('<!-- <head> --><!doctype html><html lang="en"><head><style>:root{'), doc);
+  assert.equal(doc.replace(colors, ''), page);
+  assert.match(pageDoc('<!doctype html><p>x'), /^<!doctype html><head><style>:root\{/);
 });
 
 test('an autocert file splits into the key and the chain', () => {

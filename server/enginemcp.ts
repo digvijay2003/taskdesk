@@ -31,10 +31,13 @@ class Link implements Transport {
   }
   async start() {}
   async close() {
+    if (this.closed) return;
     this.closed = true;
     this.finishConnecting();
     for (const [, done] of this.waiting) done({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Dreamshift: the connector closed.' } });
     this.waiting.clear();
+    // The server's side ends too: mcpproxy.ts cancels the calls still running and lets go of the link.
+    this.onclose?.();
   }
   /** Answers from the server. */
   async send(m: JSONRPCMessage) {
@@ -103,9 +106,9 @@ const CALLER_TOOLS = [
 ];
 
 /** The taskdesk tools' own handler (handleMcp in runner.ts), set at startup; enginemcp.ts does not import runner.ts. */
-let taskdeskHandler: ((taskId: string, msg: Rpc) => Promise<unknown>) | null = null;
-export function setTaskdeskHandler(h: (taskId: string, msg: Rpc) => Promise<unknown>) {
-  taskdeskHandler = h;
+let dreamshiftHandler: ((taskId: string, msg: Rpc) => Promise<unknown>) | null = null;
+export function setDreamshiftHandler(h: (taskId: string, msg: Rpc) => Promise<unknown>) {
+  dreamshiftHandler = h;
 }
 
 async function callerAnswer(taskId: string, msg: Rpc): Promise<Answer> {
@@ -120,7 +123,7 @@ async function callerAnswer(taskId: string, msg: Rpc): Promise<Answer> {
   const a = p.arguments ?? {};
   const links = sets.get(taskId);
   // The taskdesk tools too: agy may not show ask_user or report_done (it shows only a few tools per server).
-  const own = a.server === 'taskdesk' && taskdeskHandler ? { request: (m: Rpc) => taskdeskHandler!(taskId, m) as Promise<Answer> } : null;
+  const own = a.server === 'taskdesk' && dreamshiftHandler ? { request: (m: Rpc) => dreamshiftHandler!(taskId, m) as Promise<Answer> } : null;
   const link = own ?? (a.server ? links?.get(a.server) : undefined);
   if (!link) return text(`No connector "${a.server ?? ''}" here. This chat's connectors: ${['taskdesk', ...(links?.keys() ?? [])].join(', ')}.`, true);
   if (p.name === 'list_tools' || (p.name === 'call_tool' && !a.tool)) {
@@ -153,61 +156,14 @@ export async function handleEngineMcp(taskId: string, server: string, msg: Rpc):
 }
 
 /**
- * Whether a JSON Schema regex is valid in Go's RE2 engine (used by Antigravity's draft-07 schema validator).
- * Rejects Perl/ECMA features RE2 refuses (lookaround, atomic/branch-reset/comment/recursion groups, numeric/named
- * backreferences, possessive quantifiers, unsupported escapes like \Z \G \K \k \C \R \X \h \H \N, unclosed classes or
- * a trailing escape) while respecting escapes and character classes `[...]`.
- */
-export function re2SafePattern(pattern: string): boolean {
-  let inClass = false;
-  let classStart = false;
-  let prev = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '\\') {
-      const next = pattern[i + 1] ?? '';
-      if (!next) return false;
-      if (!inClass && next >= '1' && next <= '9') return false;
-      if ('ZGKkCRXhHN'.includes(next)) return false;
-      i++;
-      prev = '';
-      classStart = false;
-      continue;
-    }
-    if (inClass) {
-      if (ch === ']' && !classStart) inClass = false;
-      else if (classStart && ch === '^') continue;
-      classStart = false;
-      continue;
-    }
-    if (ch === '[') {
-      inClass = true;
-      classStart = true;
-      prev = '';
-      continue;
-    }
-    if (ch === '(' && pattern[i + 1] === '?') {
-      const n2 = pattern[i + 2] ?? '';
-      const n3 = pattern[i + 3] ?? '';
-      if (!':imsU-<P'.includes(n2)) return false;
-      if (n2 === '<' && (n3 === '=' || n3 === '!')) return false;
-      // (?P<name>...) is the only named-group form Go's RE2 accepts; (?P=name) is a backreference.
-      if (n2 === 'P' && n3 !== '<') return false;
-    }
-    if (ch === '+' && (prev === '*' || prev === '+' || prev === '?' || prev === '}')) return false;
-    prev = ch;
-  }
-  return !inClass;
-}
-
-/**
  * A tool schema every engine's model API takes. Gemini (Antigravity) refuses the whole request, every tool of every
  * connector, when one array in one schema has no `items` ("…properties[values].items: missing field", HubSpot's
- * search-objects has one), and agy's Go draft-07 validator refuses the whole toolbox when a `pattern` uses Perl-only
- * regex syntax such as lookahead `(?!` (Canva's import-design-from-url has one). Such an array gets `items: {}`
- * (any value: what JSON Schema means without it) and an RE2-incompatible `pattern` / `patternProperties` entry is
- * omitted; everything else stays as the connector wrote it. Pure: a changed copy, the schema itself is never touched
- * (it is the connector's cached list).
+ * search-objects has one), and agy's Go draft-07 validator refuses the whole toolbox when a `pattern` is one Go cannot
+ * compile, such as a lookahead `(?!` (Canva's import-design-from-url has one). Such an array gets `items: {}`
+ * (any value: what JSON Schema means without it), and every `pattern` and `patternProperties` is left out: a regex is
+ * only a hint for the model (the connector checks its own arguments), and no list of what Go compiles has to keep up
+ * with JavaScript's regexes. Everything else stays as the connector wrote it. Pure: a changed copy, the schema itself
+ * is never touched (it is the connector's cached list).
  */
 export function engineSafeSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(engineSafeSchema);
@@ -218,12 +174,8 @@ export function engineSafeSchema(schema: unknown): unknown {
     // Maps of names to schemas: each value is a schema (a property may be called "items", "type" or "pattern").
     if ((k === 'properties' || k === '$defs' || k === 'definitions') && v && typeof v === 'object' && !Array.isArray(v))
       out[k] = Object.fromEntries(Object.entries(v).map(([name, sub]) => [name, engineSafeSchema(sub)]));
-    else if (k === 'patternProperties' && v && typeof v === 'object' && !Array.isArray(v)) {
-      const kept = Object.entries(v).filter(([re]) => re2SafePattern(re)).map(([re, sub]) => [re, engineSafeSchema(sub)] as const);
-      if (kept.length) out[k] = Object.fromEntries(kept);
-    } else if (k === 'pattern' && typeof v === 'string') {
-      if (re2SafePattern(v)) out[k] = v;
-    } else if (k === 'enum' || k === 'const' || k === 'default' || k === 'examples' || k === 'required') out[k] = v; // values, not schemas
+    else if (k === 'patternProperties' || (k === 'pattern' && typeof v === 'string')) continue;
+    else if (k === 'enum' || k === 'const' || k === 'default' || k === 'examples' || k === 'required') out[k] = v; // values, not schemas
     else out[k] = engineSafeSchema(v);
   }
   const types = Array.isArray(s.type) ? s.type : [s.type];
@@ -231,12 +183,24 @@ export function engineSafeSchema(schema: unknown): unknown {
   return out;
 }
 
+/** Top-level MCP tool `inputSchema`: always a JSON Schema object (`type: "object"`), even when a connector sets
+ *  `inputSchema: null` or omits `type` on an empty `{}` parameterless tool. */
+function engineSafeToolInput(schema: unknown): Record<string, unknown> {
+  const safe = engineSafeSchema(schema);
+  if (!safe || typeof safe !== 'object' || Array.isArray(safe)) return { type: 'object', properties: {} };
+  const obj = safe as Record<string, unknown>;
+  if (!('type' in obj) && !('anyOf' in obj) && !('oneOf' in obj) && !('allOf' in obj) && !('$ref' in obj)) {
+    return { type: 'object', ...('properties' in obj ? {} : { properties: {} }), ...obj };
+  }
+  return obj;
+}
+
 /** A tools/list answer with every tool's schema made safe for the engines (engineSafeSchema); any other answer as is. */
 export function engineSafeAnswer<T>(msg: { method?: string } | null | undefined, answer: T): T {
   if (msg?.method !== 'tools/list' || !answer || typeof answer !== 'object') return answer;
   const result = (answer as { result?: { tools?: unknown } }).result;
   if (!result || !Array.isArray(result.tools)) return answer;
-  const tools = result.tools.map((t) => (t && typeof t === 'object' && 'inputSchema' in t ? { ...t, inputSchema: engineSafeSchema((t as { inputSchema: unknown }).inputSchema) } : t));
+  const tools = result.tools.map((t) => (t && typeof t === 'object' && 'inputSchema' in t ? { ...t, inputSchema: engineSafeToolInput((t as { inputSchema: unknown }).inputSchema) } : t));
   return { ...answer, result: { ...result, tools } };
 }
 

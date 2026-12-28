@@ -144,4 +144,21 @@ function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || clai
   };
 }
 
-module.exports = { healthCheck, stunCheck, createWatcher };
+/**
+ * A server Dreamshift itself created at a hosting company (Create my server: the person picked it, paid for it and knows
+ * its address) joins as soon as its invite link is there, without asking again: a Cancel there would leave a new server
+ * nobody reaches. Only when the report names the provider's own IPv4 of that server (the watcher pins it too). A setup
+ * whose token came in a link, or a server set up by hand, keeps the question.
+ */
+function joinsAtOnce(made, view) {
+  const ip = made && made.ip;
+  return Boolean(ip && view && view.server && view.server.ip === ip && view.join && view.join.code);
+}
+
+/** A join is the setup's own only when its invite link is for the network host the watcher pinned for that server. */
+function joinIsSetups(view, code) {
+  const host = view && view.server && view.server.meshHost;
+  return Boolean(host && claim.joinHost(code) === String(host).toLowerCase());
+}
+
+module.exports = { healthCheck, stunCheck, createWatcher, joinsAtOnce, joinIsSetups };

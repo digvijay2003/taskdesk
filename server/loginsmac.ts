@@ -14,8 +14,10 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { slugOf } from './onepass.ts';
+import { clip } from '../web/imagerefs.ts';
 import { type Sealed, SEALED_V, aadFor, open, seal } from './sealed.ts';
 import { cardLine, loginLine, secretLine, sourceOf } from './macprompt.ts';
+import { homeData } from './datahome.ts';
 
 /** A sealed connector's approval on this Mac (docs/security-model.md "Connector sign-ins: the device mints the access
  *  token"): the same code as the desktop app's (electron/connmint.cjs). */
@@ -34,13 +36,13 @@ export const _setMintFetch = (f: typeof fetch) => void (minter = connmint.create
 
 /** The signed helper of a release (install.sh fetches it: TaskdeskLogins.app, whose keychain group binds the key to
  *  it; docs/logins.md "Bound to the signed helper"), else the one built on this Mac. */
-export const signedHelperPath = () => path.join(os.homedir(), '.taskdesk', 'bin', 'TaskdeskLogins.app', 'Contents', 'MacOS', 'taskdesk-logins');
+export const signedHelperPath = () => path.join(homeData(), 'bin', 'TaskdeskLogins.app', 'Contents', 'MacOS', 'taskdesk-logins');
 export const loginsHelperPath = () => {
   if (process.env.TASKDESK_LOGINS_HELPER) return process.env.TASKDESK_LOGINS_HELPER;
   const signed = signedHelperPath();
-  return fs.existsSync(signed) ? signed : path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-logins');
+  return fs.existsSync(signed) ? signed : path.join(homeData(), 'bin', 'taskdesk-logins');
 };
-export const loginsKeyFile = () => process.env.TASKDESK_LOGINS_KEY_FILE || path.join(os.homedir(), '.taskdesk', 'logins-key.json');
+export const loginsKeyFile = () => process.env.TASKDESK_LOGINS_KEY_FILE || path.join(homeData(), 'logins-key.json');
 export const hasLoginsHelper = () => fs.existsSync(loginsHelperPath());
 /** Whether the helper here carries the keychain group (the signed bundle of a release: a new key is bound to it), as
  *  its `pubkey` says; the hello then names `logins-bind`. Read once per connection (`refreshBind`). */
@@ -133,7 +135,7 @@ export type LoginsAnswer = { id: string; rev: number; ok: boolean; tokens?: Reco
 
 const ID = /^login_[a-f0-9]{12}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+const str = (v: unknown, n: number) => clip(String(v ?? ''), n);
 
 /** The request as the server sent it, checked (shape and sizes); null when it is not one. */
 export function readAsk(m: Record<string, unknown>): LoginsAsk | null {

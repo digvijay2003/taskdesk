@@ -27,7 +27,6 @@
 // on, else a small page that says how it went.
 import { X509Certificate, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type http from 'node:http';
 import https from 'node:https';
@@ -38,6 +37,9 @@ import { splitPem } from './pagesd.ts';
 import { gatewayCallback, gatewayRedirect, takeSignin } from './oauthcallback.ts';
 import { takeOpenRouterByState } from './openrouterlogin.ts';
 import { takePairCode } from './paircodes.ts';
+import { homeData } from './datahome.ts';
+import { ownAddresses } from './netaddr.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 export const DEFAULT_SIGNIN_PORT = 8444;
 export const DEFAULT_SIGNIN_CERT = '/var/lib/taskdesk-signin/cert.pem';
@@ -389,13 +391,11 @@ export type ListenerOpts = {
   onReached?: (ip: string) => void;
 };
 
-/** This machine's own addresses (a hairpin from the server browser is no sign that the port is open outside). */
-export function isLocalAddress(ip: string, own: () => string[] = ownAddresses): boolean {
-  const a = ip.replace(/^::ffff:/, '');
-  return a === '' || a === '::1' || a.startsWith('127.') || own().includes(a);
-}
-function ownAddresses(): string[] {
-  return Object.values(os.networkInterfaces()).flatMap((l) => (l ?? []).map((i) => i.address.replace(/^::ffff:/, '')));
+/** This machine itself or one of its own addresses (a hairpin from the server browser is no sign that the port is open
+ *  outside); an unknown address too. */
+export function isLocalAddress(ip: string, own: () => Iterable<string> = ownAddresses): boolean {
+  const a = ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, '');
+  return a === '' || isThisMachine(a) || new Set(own()).has(a);
 }
 
 /** Listens once the certificate loads, takes a renewed one without a restart, stops when it expires. */
@@ -500,7 +500,7 @@ let active: { cfg: SigninConfig; l: SigninListener } | null = null;
 let configProblem: string | null = null;
 /** When something outside this machine first reached the address (kept in <data>/signin-return.json per address). */
 let reachedAt: number | null = null;
-const reachFile = () => path.join(process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk'), 'signin-return.json');
+const reachFile = () => path.join(process.env.TASKDESK_DATA || homeData(), 'signin-return.json');
 
 /** Starts the listener when this server has the Dreamshift network and mesh.sh set up its sign-in address. */
 export function startSigninReturn(env: NodeJS.ProcessEnv = process.env): void {

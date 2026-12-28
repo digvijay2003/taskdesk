@@ -6,13 +6,15 @@
 // publictask.test.ts, which also fails when a new token-like field appears on Task without being listed here.
 
 /** Task fields only the service reads. Never in an API answer, a live message or an agent's `api` result. */
-export const INTERNAL_TASK_FIELDS = ['relay', 'judgingStop', 'questionTurn'] as const;
+export const INTERNAL_TASK_FIELDS = ['relay', 'judgingStop', 'questionTurn', 'undo', 'wakeups'] as const;
 
-/** A stored task or a copy of one (a list row, a live message's task): an object with the fields every task has. */
+/** A stored task or a copy of one (a list row, a live message's task): an object with the fields every task has.
+ *  Not `sessionId`: the phone list row (`phoneTask`, tasklist.ts) leaves it out, and its other internal fields must
+ *  still be stripped. */
 function isTaskLike(v: unknown): v is Record<string, unknown> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
-  return typeof o.id === 'string' && typeof o.cwd === 'string' && typeof o.status === 'string' && 'sessionId' in o;
+  return typeof o.id === 'string' && typeof o.cwd === 'string' && typeof o.status === 'string';
 }
 
 /** The task as clients see it: without INTERNAL_TASK_FIELDS. The same object when it has none of them. */

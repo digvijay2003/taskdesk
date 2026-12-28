@@ -3,6 +3,11 @@
 // the task's own tab for that site (the agent's tab with the captcha, not a fresh sign-up page), else a tab already on
 // that address, else reuses an empty tab, and only then opens a new one.
 
+/** The last tab list stays visible during reconnect. Only act on a list from the current open socket. */
+export function browserTabsReady(socket: Pick<WebSocket, 'readyState'> | null, tabsFrom: Pick<WebSocket, 'readyState'> | null): boolean {
+  return socket !== null && socket.readyState === WebSocket.OPEN && tabsFrom === socket;
+}
+
 /**
  * An empty tab: about:blank, Chrome's new tab page, or Google's start page with no search (the address a new tab of
  * the live view opens). Such a tab holds nothing: it is reused for the next new tab, never opened again after a

@@ -1,10 +1,12 @@
 // The demo in the page (web/demo.html): the app's calls to the service and its live connection are answered by
 // web/demo.ts instead of the network, so the real app runs with the sample tasks and nothing leaves the device.
 // Installed before the app loads (web/demo.tsx).
-import { finishWork, handle, nextFinish, seed, seedPractice, type DemoState } from './demo.ts';
+import { finishWork, handle, localize, nextFinish, seed, seedPractice, type DemoData, type DemoState } from './demo.ts';
 import { LANG_KEY } from './i18n.ts';
 
 let state: DemoState | null = null;
+/** web/demo.json in the person's language, made when the demo opens. */
+let words: DemoData | undefined;
 const sockets = new Set<DemoSocket>();
 /** What each task and chat looked like when the sockets last heard of it: only what changed goes out. */
 const sent = new Map<string, string>();
@@ -56,7 +58,7 @@ function schedule() {
   if (at === null) return;
   timer = setTimeout(() => {
     if (!state) return;
-    finishWork(state, Date.now());
+    finishWork(state, Date.now(), words);
     snapshot(state, true);
     changed();
     schedule();
@@ -125,7 +127,8 @@ class DemoSocket extends EventTarget {
 /** Puts the demo between the app and the network. Calls to anything but the service still go out (fonts, the app's
  *  own files); the service's calls (/api/…) and its live connection (/ws) never do. */
 export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
-  state = seed(now);
+  words = localize();
+  state = seed(now, words);
   if (opts.still) seedPractice(state, now);
   // The app's own memory (the open task, drafts, the tab) stays in the page too: the demo never touches what the
   // real app keeps on this device. Only the language comes along.
@@ -153,7 +156,7 @@ export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
     if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return realFetch(input, init);
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const body = await bodyOf(init);
-    const answer = handle(state!, method, url.pathname + url.search, body, Date.now());
+    const answer = handle(state!, method, url.pathname + url.search, body, Date.now(), words);
     if (answer.status === 404) console.debug('[demo] not in the demo:', method, url.pathname);
     snapshot(state!, true);
     schedule();

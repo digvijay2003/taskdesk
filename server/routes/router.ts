@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import type { Ctx } from '../ctx.ts';
 import { isServer, publicHosts } from '../mode.ts';
 import { toWire } from '../publictask.ts';
+import { collect, drain, tooLarge } from '../../kit/lib/reqbody.mjs';
 
 /** One route module's handler: true when it answered the request, false to let the next module try. */
 export type Route = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean> | boolean;
@@ -83,8 +84,10 @@ export const allowedOrigin = (origin: string) => originAllowed(origin, PUBLIC_HO
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const DIST = path.join(ROOT, 'dist');
 
-/** Always true, so a route can `return json(...)` to say it answered. */
+/** Always true, so a route can `return json(...)` to say it answered. A request whose JSON body was over its route's
+ *  limit (`readBody`) gets its 413 here, whichever catch answers the error. */
 export function json(res: http.ServerResponse, status: number, body: unknown): true {
+  if (res.req && overLimit.has(res.req)) return res.headersSent || tooLarge(res.req, res, TOO_LARGE);
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(toWire(body));
   return true;
@@ -238,9 +241,19 @@ function keepVersion(key: string, tag: string, ids: string[], hashes: string[]) 
  * every 3 s while agents work); now about one task.
  */
 export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, key: string, version: unknown, make: () => { id: string }[], delta: boolean, now = Date.now()): Promise<true> {
-  let body = bodies.get(key);
   // The first delta request of a list that keeps no versions yet builds it again, so it starts keeping them.
-  const keeps = delta || items.has(key);
+  const body = listBody(key, version, make, delta || items.has(key), now);
+  const asked = String(req.headers['if-none-match'] ?? '').trim();
+  // With `delta` the same URL answers a delta or the whole list for the same ETag: a cache must keep neither.
+  const cache = delta ? 'private, no-store' : undefined;
+  const text = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? deltaText(key, body.etag, asked) : null;
+  if (text === null) return sendCached(req, res, body, undefined, cache);
+  return sendCached(req, res, { text, etag: body.etag }, undefined, cache);
+}
+
+/** The list's body now (built again when `version` changed or it is old); `keeps`: it also keeps its versions. */
+function listBody(key: string, version: unknown, make: () => { id: string }[], keeps: boolean, now: number) {
+  let body = bodies.get(key);
   if (!body || body.version !== version || now - body.at > CACHED_BODY_MS || (keeps && !items.has(key))) {
     if (bodies.size >= 500) bodies.clear();
     const list = make();
@@ -261,12 +274,15 @@ export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, 
       keepVersion(key, bareTag(body.etag), ids, hashes);
     }
   }
-  const asked = String(req.headers['if-none-match'] ?? '').trim();
-  const had = delta && asked && !asked.includes(',') && bareTag(asked) !== bareTag(body.etag) ? snapshots.get(key)?.tags.get(bareTag(asked)) : undefined;
+  return body;
+}
+
+/** `{"changed":[…],"gone":[…]}` from the version `from` names to the list now (`etag`), or null: that version is not
+ *  kept any more, or the delta is bigger than half the list (it saves little; the whole list then). */
+function deltaText(key: string, etag: string, from: string): string | null {
+  const had = snapshots.get(key)?.tags.get(bareTag(from));
   const cur = items.get(key);
-  // With `delta` the same URL answers a delta or the whole list for the same ETag: a cache must keep neither.
-  const cache = delta ? 'private, no-store' : undefined;
-  if (!had || !cur || cur.etag !== body.etag) return sendCached(req, res, body, undefined, cache);
+  if (!had || !cur || cur.etag !== etag) return null;
   const changed: string[] = [];
   const here = new Set<string>();
   cur.ids.forEach((id, i) => {
@@ -274,9 +290,19 @@ export function jsonListBy(req: http.IncomingMessage, res: http.ServerResponse, 
     if (had.get(id) !== cur.hashes[i]) changed.push(cur.parts[i]);
   });
   const gone = [...had.keys()].filter((id) => !here.has(id));
-  // A delta bigger than half the list saves little: the whole list (the client handles both).
-  if (changed.length * 2 > cur.ids.length + 1) return sendCached(req, res, body, undefined, cache);
-  return sendCached(req, res, { text: `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`, etag: body.etag }, undefined, cache);
+  if (changed.length * 2 > cur.ids.length + 1) return null;
+  return `{"changed":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`;
+}
+
+/**
+ * The same list as `jsonListBy` with `delta`, for the phones' push stream (mobilestream.ts): what changed since the
+ * version `from` names, and the ETag of the list now. `same`: the list is still that one. `text`: the delta's JSON
+ * (`{"changed":[…],"gone":[…]}`), null when that version is not kept or the change is big (the phone loads the list).
+ */
+export function listDelta(key: string, version: unknown, make: () => { id: string }[], from: string, now = Date.now()): { etag: string; same: true } | { etag: string; same: false; text: string | null } {
+  const body = listBody(key, version, make, true, now);
+  if (bareTag(from) === bareTag(body.etag)) return { etag: body.etag, same: true };
+  return { etag: body.etag, same: false, text: deltaText(key, body.etag, from) };
 }
 
 const BODY_LIMIT = 1024 * 1024;
@@ -284,22 +310,25 @@ const BODY_LIMIT = 1024 * 1024;
 /** The caller's mistake: answered with 400. */
 class BadRequest extends Error {}
 
-/** Answers a route's error. */
-export const failed = (res: http.ServerResponse, err: unknown) => json(res, err instanceof BadRequest ? 400 : 500, { error: err instanceof Error ? err.message : String(err) });
+/** Requests whose JSON body was over its route's limit (`readBody`): `json` answers them with the 413. */
+const overLimit = new WeakSet<http.IncomingMessage>();
+const TOO_LARGE = 'The request is too large.';
 
+/** Answers a route's error. A URIError is a broken %-escape in the address (decodeURIComponent of a path part): the
+ *  caller's mistake too, in every route. */
+export const failed = (res: http.ServerResponse, err: unknown) => json(res, err instanceof BadRequest || err instanceof URIError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) });
+
+/** A JSON body (an object, or an array for the MCP endpoint's batch; {} for none). Not JSON: a 400 (`failed`). Over
+ *  `limit` bytes it throws too, and whatever answers the request then answers a 413 (`json`); what is still coming is
+ *  dropped unread (`drain`), so the answer reaches the client. */
 export async function readBody(req: http.IncomingMessage, limit = BODY_LIMIT): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of req) {
-    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-    bytes += buf.length;
-    if (bytes > limit) {
-      req.destroy();
-      throw new Error('The request is too large.');
-    }
-    chunks.push(buf);
+  const buf = await collect(req, limit);
+  if (!buf) {
+    overLimit.add(req);
+    drain(req);
+    throw new Error(TOO_LARGE);
   }
-  const raw = Buffer.concat(chunks).toString('utf8');
+  const raw = buf.toString('utf8');
   if (!raw) return {};
   let body: unknown;
   try {
@@ -311,6 +340,19 @@ export async function readBody(req: http.IncomingMessage, limit = BODY_LIMIT): P
   if (!body || typeof body !== 'object') throw new BadRequest('The request must be a JSON object.');
   return body as Record<string, unknown>;
 }
+
+/** A body a route may go without: {} for one that is not a JSON object. Over `limit` it throws like `readBody`. */
+export const readOptionalBody = (req: http.IncomingMessage, limit = BODY_LIMIT): Promise<Record<string, unknown>> =>
+  readBody(req, limit).catch((e: unknown) => {
+    if (e instanceof BadRequest) return {};
+    throw e;
+  });
+
+// The counting reader, the 413 and the drain are kit/lib/reqbody.mjs (the kit's gateway reads its bodies the same way).
+export { chunksOf, readCapped, tooLarge } from '../../kit/lib/reqbody.mjs';
+
+/** A voice recording or dictation as it comes in (routes/speech.ts, routes/system.ts). */
+export const RECORDING_LIMIT = 30 * 1024 * 1024;
 
 export function expandHome(p: string, home = os.homedir()) {
   return p.startsWith('~') ? path.join(home, p.slice(1)) : p;

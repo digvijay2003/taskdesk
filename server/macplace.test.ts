@@ -19,7 +19,10 @@ process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'homes');
-process.env.SHELL = '/bin/sh';
+// The agent runs `$SHELL -lc …`, and a login shell reads the system's profile, which can put an installed Claude Code
+// ahead of the fake `claude` (a Linux /etc/profile.d entry, macOS's path_helper): this SHELL drops the login flag.
+process.env.SHELL = path.join(dir, 'sh');
+fs.writeFileSync(process.env.SHELL, '#!/bin/sh\ncase $1 in -l) shift ;; -l?*) f=-${1#-l}; shift; set -- "$f" "$@" ;; esac\nexec /bin/sh "$@"\n', { mode: 0o755 });
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
@@ -160,6 +163,22 @@ test('the Mac going offline ends its sessions on both ends; offline it cannot st
   await until('back', () => mc.macCanSpawn('ann'));
 });
 
+test('a run that ends while the log cannot be written (a full disk) does not throw: in the channel that ends the service', () => {
+  const log = path.join(data, 'mac-log.jsonl');
+  const p = mc.spawnOnMac('ann', { argv: [], script: 'true', cwd: '~', taskId: 't3', label: 'x' });
+  // A folder in the log's place: the write fails, as on a full disk.
+  fs.renameSync(log, `${log}.kept`);
+  fs.mkdirSync(log);
+  try {
+    // What the channel calls when the process ends or the computer disconnects.
+    assert.doesNotThrow(() => p.finish(0, null));
+    assert.equal(p.exitCode, 0);
+  } finally {
+    fs.rmdirSync(log);
+    fs.renameSync(`${log}.kept`, log);
+  }
+});
+
 test('the folder: the same path below home on the Mac, made when it is missing', async () => {
   const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'proj');
   assert.equal(mp.macCwd('ann', serverCwd), path.join(dir, 'Source', 'proj'));
@@ -249,6 +268,19 @@ test('a voice message whose transcription failed: its audio goes to the Mac too,
   assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');
 });
 
+test('a server-browser download sent to the agent goes to the Mac like an upload, only from the person\'s own profile', async () => {
+  const dl = path.join(data, 'browser', 'downloads', 'ann', 'report.pdf');
+  const theirs = path.join(data, 'browser', 'downloads', 'bob', 'report.pdf');
+  for (const f of [dl, theirs]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'pdf');
+  }
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(dl));
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', `use ${dl}\nand ${theirs}`), `use ${onMac}\nand ${theirs}`, "another person's download keeps its path");
+  assert.equal(fs.readFileSync(onMac, 'utf8'), 'pdf');
+  assert.ok(!fs.existsSync(path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(theirs))));
+});
+
 test('an agent asks with a card; it is shown once', () => {
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
   const r = streams.proposeMacMove(task, 'anns-mac');
@@ -257,4 +289,24 @@ test('an agent asks with a card; it is shown once', () => {
   assert.deepEqual(card.proposal, { kind: 'move', place: mp.MAC_PLACE });
   assert.deepEqual(card.options.map((o) => o.reply), ['move', 'move-always', 'stay']);
   assert.equal(streams.proposeMacMove(task, 'anns-mac').ok, false);
+});
+
+// The Move card when the computer is no longer paired: the click fails (400), so the card stays open for a later try,
+// and "Always" turns nothing on.
+test('Move card with no paired computer: the card stays open, and Always leaves macAuto off', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { getSettings } = await import('./settings.ts');
+  // Bob has no paired computer (Ann's Mac is paired by the tests above).
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  for (const choice of ['move', 'move-always']) {
+    const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
+    store.addEvent(task.id, { kind: 'ask', question: 'Move this chat to your Mac?', options: [{ label: 'Move to my Mac', reply: 'move' }, { label: 'Always run on my Mac', reply: 'move-always' }, { label: 'Stay here', reply: 'stay' }], links: [], commands: [], proposal: { kind: 'move', place: mp.MAC_PLACE } });
+    const card = () => store.getEvents(task.id).find((e) => e.kind === 'ask') as { id: string; answered?: boolean };
+    const r1 = await callApi(bob, 'POST', `/api/tasks/${task.id}/reply`, { text: choice, askId: card().id, mode: 'continue' });
+    assert.equal(r1.status, 400, JSON.stringify(r1.body));
+    assert.ok(!card().answered, `${choice}: the card stays open`);
+    assert.equal(store.getTask(task.id)?.place, undefined);
+    store.updateTask(task.id, { status: 'archived' });
+  }
+  assert.notEqual(getSettings('bob').macAuto, true, 'Always on a failed move turns nothing on');
 });

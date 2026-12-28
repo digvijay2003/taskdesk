@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CdpCaller } from './cdpmux.ts';
 import { safeFileName } from './filenames.ts';
+import { DATA_DIR } from './store.ts';
+
+/** Where the server browser saves downloads: one folder per profile below it (in multiplayer the person's id). */
+export const downloadsRoot = () => path.join(DATA_DIR, 'browser', 'downloads');
 
 export type Download = {
   id: string;
@@ -26,10 +30,13 @@ const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** The newest downloads the view lists. */
 const LIST_MAX = 20;
 
-/** A safe file name, unique in dir. */
+/** The two extensions of a packed tar (".tar.gz"), which belong together, else '' (as in electron/downloads.cjs). */
+const packedTar = (name: string) => /[^.](\.tar\.(?:gz|bz2|xz|zst|lz|lzma|z))$/i.exec(name)?.[1] ?? '';
+
+/** A safe file name, unique in dir: a second logs.tar.gz is logs (2).tar.gz. */
 function freeName(dir: string, name: string): string {
   const safe = safeFileName(name, 'download', { parens: true });
-  const ext = path.extname(safe);
+  const ext = packedTar(safe) || path.extname(safe);
   const base = safe.slice(0, safe.length - ext.length);
   let out = safe;
   for (let i = 2; fs.existsSync(path.join(dir, out)); i++) out = `${base} (${i})${ext}`;
@@ -97,7 +104,7 @@ export async function watchDownloads(o: {
         } catch {
           if (fs.existsSync(src)) d.path = src;
         }
-        d.state = 'done';
+        d.state = d.path ? 'done' : 'canceled';
       } else if (p.state === 'canceled') {
         d.state = 'canceled';
       } else return changed(false);

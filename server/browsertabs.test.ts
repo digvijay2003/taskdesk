@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { BLANK_IDLE_MS, blankTab, CAP_IDLE_MS, keepTabs, keepable, LOOSE_IDLE_MS, MAX_KEPT_TABS, maxTabs, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToBlank, tabsToClose, tabsToKeep, IDLE_TASK_MS, SCHEDULED_IDLE_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { chromeBin, withChrome } from './testchrome.ts';
+import { until } from './testuntil.ts';
 
 test('only real web pages are kept', () => {
   assert.equal(keepable('https://intranet.example.com/prompt-map'), true);
@@ -62,7 +63,7 @@ test('a fresh Chrome gets the kept tabs back with their task; the list then foll
   assert.deepEqual(created, ['https://a.example/', 'https://b.example/x']);
   assert.deepEqual(claims, [['new1', 't1'], ['new2', undefined]]);
   ev.emit('event', 'Target.targetDestroyed', { targetId: 'new2' });
-  await new Promise((r) => setTimeout(r, 1_300));
+  await until('the kept list to drop the closed tab', () => readKept(file).length === 1);
   assert.deepEqual(readKept(file), [{ url: 'https://a.example/', task: 't1', at: 1 }]);
 });
 
@@ -75,12 +76,50 @@ test('a Chrome that already shows pages is left alone; a frozen list is not over
   await keepTabs({ cdp, file, taskOf: () => ({}), claim: () => {}, frozen: () => frozen, ignore: (u) => u === 'https://www.google.com/' });
   ev.emit('event', 'Target.targetCreated', { targetInfo: { targetId: 'g', type: 'page', url: 'https://www.google.com/' } });
   assert.deepEqual(created, []);
-  await new Promise((r) => setTimeout(r, 1_300));
+  await until('the save after start', () => readKept(file)[0]?.url === 'https://running.example/');
   frozen = true;
   ev.emit('event', 'Target.targetDestroyed', { targetId: 'p' });
   await new Promise((r) => setTimeout(r, 1_300));
   // The save right after start wrote the running page; the frozen close did not empty it.
   assert.deepEqual(readKept(file).map((t) => t.url), ['https://running.example/']);
+});
+
+test('a save puts the whole list in place in one step: a reader that holds the file from before still reads a whole list', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-tabs-'));
+  const file = path.join(dir, 'open-tabs.json');
+  fs.writeFileSync(file, JSON.stringify([{ url: 'https://a.example/' }]));
+  // A fresh Chrome reads the list like this (readKept) while the Chrome before it may still save.
+  const held = fs.openSync(file, 'r');
+  const { cdp } = fakeCdp([{ targetId: 'p', type: 'page', url: 'https://running.example/' }]);
+  await keepTabs({ cdp, file, taskOf: () => ({}), claim: () => {}, frozen: () => false });
+  await until('the save after start', () => readKept(file)[0]?.url === 'https://running.example/');
+  // Written in place, the held file would be the one the save emptied and filled; moved over it, it is the old list, whole.
+  assert.deepEqual(JSON.parse(fs.readFileSync(held, 'utf8')), [{ url: 'https://a.example/' }]);
+  fs.closeSync(held);
+  assert.deepEqual(fs.readdirSync(dir), ['open-tabs.json'], 'nothing left beside it');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test("the tabs' last-use times are saved the same way: a reader that holds the file from before still reads the whole old times", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-tabs-'));
+  const file = path.join(dir, 'tab-activity.json');
+  fs.writeFileSync(file, JSON.stringify({ old: 1_000 }));
+  const times = (from: fs.PathOrFileDescriptor): Record<string, number> => {
+    try {
+      return JSON.parse(fs.readFileSync(from, 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  // The next start of the service reads the times like this (the constructor) while this one may still save.
+  const held = fs.openSync(file, 'r');
+  new TabActivity(file).touch('fresh', 2_000);
+  await until('the save of the times', () => times(file).fresh === 2_000);
+  // Written in place, the held file would be the one the save emptied and filled; moved over it, it is the old times, whole.
+  assert.deepEqual(times(held), { old: 1_000 });
+  fs.closeSync(held);
+  assert.deepEqual(fs.readdirSync(dir), ['tab-activity.json'], 'nothing left beside it');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
 test("tabs of a done task close; a task's unused tabs close after a day, others sooner; a watched tab and the last tab stay", () => {
@@ -211,6 +250,21 @@ test('watchTabs follows use and closes what tabsToClose picks', async () => {
   activity.touch('mine', now - 2 * TAB_IDLE_MS);
   ev.emit('event', 'Target.targetInfoChanged', { targetInfo: { targetId: 'mine', type: 'page', url: 'https://mine.example/next' } });
   assert.equal(await sweep(), 0);
+});
+
+test('tabs already open when the watcher starts are not reported as newly opened', async () => {
+  const { cdp, ev } = fakeCdp([{ targetId: 'existing', type: 'page', url: 'https://a.example/' }]);
+  const call = cdp.call;
+  // Like Chrome: discovery reports the pages that were already open as targetCreated.
+  cdp.call = async (method: string, params?: any) => {
+    const r = await call(method, params);
+    if (method === 'Target.setDiscoverTargets') ev.emit('event', 'Target.targetCreated', { targetInfo: { targetId: 'existing', type: 'page', url: 'https://a.example/', openerId: 'task-tab' } });
+    return r;
+  };
+  const opened: [string, string | undefined][] = [];
+  await watchTabs({ cdp, activity: new TabActivity(null), taskOf: () => undefined, onOpened: (id, op) => opened.push([id, op]), taskDone: () => false, keep: () => [] });
+  ev.emit('event', 'Target.targetCreated', { targetInfo: { targetId: 'fresh', type: 'page', url: 'https://b.example/', openerId: 'existing' } });
+  assert.deepEqual(opened, [['fresh', 'existing']]);
 });
 
 test('a done task\'s tab that stays open (watched, or a running call\'s) goes blank and loses its task (#1185)', async () => {

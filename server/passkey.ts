@@ -12,8 +12,8 @@
 // Conditional requests (passkey autofill in a sign-in field) stay with the browser: they would wake the Mac on every
 // sign-in page.
 
-export const BINDING = '__taskdeskPasskey';
-export const DONE = '__taskdeskPasskeyDone';
+export const BINDING = '__dreamshiftPasskey';
+export const DONE = '__dreamshiftPasskeyDone';
 
 /** Buffers ⇄ {$b: base64url}, both in the page and on the Mac. A plain function source, used in both scripts. */
 const CODEC = `

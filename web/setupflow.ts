@@ -39,15 +39,15 @@ export type PhaseId = 'server' | 'you' | 'ai' | 'extras' | 'start';
 
 /** What is true for this person and this window. */
 export type Ctx = {
-  /** The desktop app can set a server up here (its setup calls are there): the server phase is shown. */
+  /** The desktop app: on its own computer it can set a server up here (its setup calls are there); on a server it went
+   *  through the server phase already. Either way the server phase is in the bar (ticked on a server). */
   app: boolean;
   /** This page belongs to a Dreamshift server (setup mode 'server'): the server phase is done. */
   onServer: boolean;
-  /** "Only on this computer" exists: the desktop app has a service of its own (not the Windows start page). */
-  canLocal: boolean;
   /** The computer-use question shows: the desktop app (a Mac on its own service, or any desktop app on a server). */
   computer: boolean;
-  /** The macOS permissions screen can follow a yes (the Mac app on its own service). */
+  /** The macOS permissions screen can follow a yes: the Mac app on its own service, or on a server when the app reads,
+   *  installs and allows Cua Driver on the Mac itself (web/AllowMac.tsx `canAllowMac`). */
   mac: boolean;
   /** There is something to bring over from this computer (sessions found, or a server's import from it). */
   bring: boolean;
@@ -57,22 +57,24 @@ export type Ctx = {
   hosted?: boolean;
 };
 
-// The menu skips initial setup, but a Mac connected to a server still uses that server's API.
-export function menuTourContext(mac: boolean, onServer: boolean): Ctx {
-  return { app: false, onServer, canLocal: false, computer: mac, mac, bring: false, keys: true };
+// The menu skips initial setup, but a Mac connected to a server still uses that server's API. `computer`: the
+// computer-use question shows where the first start asks it (a Mac on its own service, any desktop app on a server).
+export function menuTourContext(mac: boolean, onServer: boolean, computer: boolean = mac): Ctx {
+  return { app: false, onServer, computer, mac, bring: false, keys: true };
 }
 
 /** The person's answers. Each screen's forward sets its own answer, so a stale one from a path given up never counts. */
 export type Answers = {
-  /** S1: rent a new server, use a server the person already has, or only this computer. */
-  where?: 'rent' | 'existing' | 'local';
+  /** S1: rent a new server, or use a server the person already has. (The desktop app's first start has no "only this
+   *  computer": its agents need a server. Computers that already run Dreamshift on their own are left as they are.) */
+  where?: 'rent' | 'existing';
   /** S2b: on an existing server, whether Dreamshift needs to be installed or is already running. */
   ownServer?: 'install' | 'invite';
   /** S2: one of the hosting companies Dreamshift rents a server at (`RENT`), or 'other'. */
   host?: string;
   /** S3: "Create the server by hand instead". */
   byHand?: boolean;
-  /** S6: another hosting company's id (setup steps), or 'agent' (the coding agent's prompt). */
+  /** S6: another hosting company's id (setup steps), or 'agent' (the AI agent's prompt). */
   other?: string;
   /** S7 at Hostinger: set a VPS bought there up with an API key instead. */
   useKey?: boolean;
@@ -139,9 +141,8 @@ export const SCREENS: readonly ScreenDef[] = [
     next: [
       { to: 'host', when: (_, a) => (a.where ?? 'rent') === 'rent', via: 'Set up a server for me (recommended)' },
       { to: 'own-server', when: (_, a) => a.where === 'existing', via: 'I already have a server' },
-      { to: 'practice', when: (c, a) => a.where === 'local' && c.canLocal, via: 'Only on this computer', dialog: 'W1 Only on this computer? (Use this computer anyway)' },
     ],
-    choices: (c) => [{ where: 'rent' }, { where: 'existing' }, ...(c.canLocal ? [{ where: 'local' as const }] : [])],
+    choices: () => [{ where: 'rent' }, { where: 'existing' }],
   },
   {
     id: 'own-server',
@@ -201,7 +202,7 @@ export const SCREENS: readonly ScreenDef[] = [
     shown: (c) => c.app && !c.onServer,
     next: [
       { to: 'manual', when: (_, a) => a.other !== 'agent', via: 'AWS Lightsail, Hostinger, OVHcloud, Google Cloud, …' },
-      { to: 'agent', via: 'Let my coding agent do it' },
+      { to: 'agent', via: 'Let my AI agent do it' },
     ],
     choices: () => [{ other: 'lightsail' }, { other: 'hostinger' }, { other: 'agent' }],
   },
@@ -231,7 +232,7 @@ export const SCREENS: readonly ScreenDef[] = [
     id: 'agent',
     code: 'S9',
     phase: 'server',
-    title: 'Let your coding agent set it up', // i18n-ignore
+    title: 'Let your AI agent set it up', // i18n-ignore
     primary: 'I started my agent',
     shown: (c) => c.app && !c.onServer,
     next: [{ to: 'progress', via: 'I started my agent' }],
@@ -243,7 +244,7 @@ export const SCREENS: readonly ScreenDef[] = [
     title: 'Setting up your server', // i18n-ignore
     primary: 'Connect to my server',
     shown: (c) => c.app && !c.onServer,
-    next: [{ to: 'practice', via: 'Connect to my server', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…?' }],
+    next: [{ to: 'practice', via: 'Connect to my server', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…? (a server Dreamshift created joins without asking)' }],
   },
   {
     id: 'invite',
@@ -324,7 +325,7 @@ export const SCREENS: readonly ScreenDef[] = [
     title: 'Allow two macOS permissions', // i18n-ignore
     primary: 'Continue',
     optional: true,
-    shown: (c, a) => c.mac && c.computer && !c.onServer && a.computerUse !== false,
+    shown: (c, a) => c.mac && c.computer && a.computerUse !== false,
     next: [
       { to: 'practice', when: (c) => !!c.hosted && c.keys, via: 'Continue to the app tour' },
       { to: 'intro', via: 'Continue (or Skip: computer use stays off)' },
@@ -367,7 +368,7 @@ function firstShown(from: Target, c: Ctx, a: Answers): Target {
   return at;
 }
 
-/** The edge a screen goes along with these answers (null: none fits, e.g. "only this computer" where it does not exist). */
+/** The edge a screen goes along with these answers (null: none fits). */
 export function edgeOf(id: ScreenId, c: Ctx, a: Answers): Edge | null {
   return screenDef(id).next.find((e) => !e.when || e.when(c, a)) ?? null;
 }
@@ -402,6 +403,23 @@ export function jump(f: Flow, to: ScreenId, opts: { commit?: boolean } = {}): Fl
   return { ...f, at: to, history: opts.commit || f.at === END ? [] : [...f.history, f.at] };
 }
 
+/**
+ * Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did before
+ * the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead there, the
+ * history starts empty (as `jump` with commit).
+ */
+export function retrace(f: Flow, c: Ctx, to: ScreenId): Flow {
+  const history: ScreenId[] = [];
+  let at = begin(c, null, f.answers).at;
+  for (let n = 0; at !== END && at !== to && n <= SCREENS.length; n++) {
+    const e = edgeOf(at, c, f.answers);
+    if (!e || e.commit || e.connect) break;
+    history.push(at);
+    at = firstShown(e.to, c, f.answers);
+  }
+  return { ...f, at: to, history: at === to ? history : [] };
+}
+
 /** Back: exactly the screen shown before, with every answer kept. */
 export function back(f: Flow): Flow {
   if (!f.history.length) return f;
@@ -410,11 +428,13 @@ export function back(f: Flow): Flow {
 
 export const canBack = (f: Flow) => f.history.length > 0;
 
-/** "Finish later" (top right, Esc) on a screen: in the server phase the "Only on this computer?" warning (none on the
- *  first screen, or where this computer cannot run Taskdesk); after it setup closes with 'none', so no agent starts. */
-export function finishLater(at: Target, c: Ctx): 'warn' | 'none' | undefined {
-  if (at === END || at === 'where') return undefined;
-  if (screenDef(at).phase === 'server') return c.canLocal ? 'warn' : undefined;
+/** "Finish later" (top right, Esc) on a screen. In the server phase of the desktop app (S1 too) it pauses the setup
+ *  ('pause'): the window closes, and the next start opens S1 again, or S5 while a server is still being set up
+ *  (ServerWizard resumes it). Nothing is lost and nothing runs on this computer alone. After the server phase setup
+ *  closes with 'none', so no agent starts. */
+export function finishLater(at: Target, c: Ctx): 'pause' | 'none' | undefined {
+  if (at === END) return undefined;
+  if (screenDef(at).phase === 'server') return c.app && !c.onServer ? 'pause' : undefined;
   return 'none';
 }
 
@@ -447,15 +467,14 @@ export function company(f: Flow): string | undefined {
   return f.answers.host;
 }
 
-/** The phases the bar shows, in order: the server phase in the desktop app (named "This computer" after "Only on this
- *  computer", ticked from P1 on), Extras only when one of its screens applies. A browser has no server phase. */
+/** The phases the bar shows, in order: the server phase in the desktop app (ticked from P1 on, also once the app opened
+ *  the server's page, so the count goes on), Extras only when one of its screens applies. A browser has no server phase. */
 export function phasesOf(c: Ctx, a: Answers): { id: PhaseId; label: string }[] {
-  const onlyHere = !c.onServer && a.where === 'local';
   return PHASES.filter((p) => {
     if (p.id === 'server') return c.app;
     if (p.id === 'extras') return SCREENS.some((s) => s.phase === 'extras' && isShown(s.id, c, { ...a, computerUse: a.computerUse ?? true }));
     return true;
-  }).map((p) => (p.id === 'server' && onlyHere ? { ...p, label: 'This computer' } : p)); // i18n-ignore
+  });
 }
 
 /** Each phase of the bar: done (ticked), now, or still to come. On a server the server phase is done. */
@@ -488,11 +507,10 @@ export function decode(raw: string | null | undefined): Flow | null {
 /** Every context the flow can meet (for the walk and the doc). */
 export function allContexts(): Ctx[] {
   const out: Ctx[] = [];
-  for (let n = 0; n < 64; n++) {
+  for (let n = 0; n < 32; n++) {
     const b = (i: number) => !!(n & (1 << i));
-    const c: Ctx = { app: b(0), onServer: b(1), canLocal: b(2), computer: b(3), mac: b(4), bring: b(5), keys: true };
-    // "Only on this computer" needs the desktop app; the permissions screen needs the computer question.
-    if (c.canLocal && !c.app) continue;
+    const c: Ctx = { app: b(0), onServer: b(1), computer: b(2), mac: b(3), bring: b(4), keys: true };
+    // The permissions screen needs the computer question.
     if (c.mac && !c.computer) continue;
     out.push(c);
   }
@@ -549,7 +567,7 @@ export function flowMarkdown(): string {
     }
     lines.push('');
   }
-  lines.push('## Where it starts', '', '- On a server (the desktop app after Connect, or a browser): P0 (the practice). The browser has no server phase.', '- In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).', '- In a browser on a computer’s own service: P0 (no server phase).', '- “Only on this computer” (W1’s “Use this computer anyway”) goes on at P0; Back there returns to S1. Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).', '');
+  lines.push('## Where it starts', '', '- On a server (the desktop app after Connect, or a browser): P0 (the practice). The browser has no server phase.', '- In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).', '- In a browser on a computer’s own service: P0 (no server phase).', '- The desktop app’s first start has no “only this computer”: its agents run on a server. Finish later in the server phase (S1 too) asks first (“Finish setup later?”: Keep going is the default and Esc, Enter or ⌘↵ confirms), then pauses the setup: the window closes, and the next start opens S1 again, or S5 while a server is still being set up. A computer that already runs Dreamshift on its own (chats, no server) opens as before and never comes back here.', '- Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).', '');
   return lines.join('\n');
 }
 
@@ -586,25 +604,22 @@ const SHOWN_DOC: Partial<Record<ScreenId, string>> = {
   github: 'when the person also uses Dreamshift for code (P1)',
   bring: 'when there is something to bring: sessions of Claude Code, Codex or Antigravity, or on a server this computer’s setup',
   computer: 'in the desktop app (a Mac on its own service, or any desktop app on a server)',
-  access: 'in the Mac app on its own service, after a yes on P5',
+  access: 'in the Mac app (on its own service, or on a server when the app reads Cua Driver on the Mac itself), after a yes on P5',
 };
 
 // ---- The phone apps (web/setupflow.cases.json): the iPhone and Android app run this same wizard, without what a phone
-// cannot have. Their own copies of the flow (ios/Taskdesk/SetupFlow.swift, android/…/setup/SetupFlow.kt) are tested
+// cannot have. Their own copies of the flow (ios/Dreamshift/SetupFlow.swift, android/…/setup/SetupFlow.kt) are tested
 // against the cases file, as web/setupflow.test.ts tests it against this file (.claude/rules/setup-parity.md).
 
 /** The phone apps before they have a server: the server phase as in the desktop app, nothing of this computer. */
-export const PHONE: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: false };
+export const PHONE: Ctx = { app: true, onServer: false, computer: false, mac: false, bring: false, keys: false };
 
 /** Why a phone leaves a screen or answer out, or has one the desktop app has not (each phone-only difference). */
 export const PHONE_WHY: Record<string, string> = {
   practice: 'The practice teaches the keys of the desktop app; a phone has no keyboard.',
-  'where:local': 'Only on this computer: agents cannot run on a phone.',
   bring: 'Claude Code, Codex or Antigravity sessions and a computer’s setup are on a computer, not on the phone; the setup chat brings them from there.',
   computer: 'Computer use runs on a computer (Cua Driver); the setup checklist shows a join code for the desktop app.',
   access: 'The macOS permissions belong to the Mac app.',
-  'model:signin': 'ChatGPT and Google Gemini sign in with a terminal on the server, which the phone has not: the phone says where to do it and goes on by itself once a model is connected.',
-  'model:openrouter': 'OpenRouter is named alone: “or a model on this computer” would mean the phone; a local model on the server is set up in Settings › AI providers.',
   'invite:scan': 'Phone only: the invite link can also be scanned as a QR code (the phone has a camera).',
   'where:demo': 'Phone only: “Try the demo” below S1, a look at the app without a server (App Store and Play review, a first look).',
 };
@@ -621,15 +636,15 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   host: ['Another hosting company'],
   'host-key': ['API key', 'Create the server by hand instead'],
   'host-plan': ['Location', 'Size'],
-  'host-other': ['Any other hosting company', 'Let my coding agent do it'],
+  'host-other': ['Any other hosting company', 'Let my AI agent do it'],
   manual: ['Copy setup text'],
   command: ['Copy command'],
   agent: ['The prompt'],
   progress: ['Start over'],
   invite: ['Invite link'],
   practice: [],
-  hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Also for code'],
-  model: ['Claude', 'ChatGPT', 'Google Gemini', 'Sign in with ChatGPT', 'Sign in with Google'],
+  hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Coding'],
+  model: ['With your plan', 'More agents ({n})', 'Sign in with ChatGPT', 'Sign in with Google'],
   github: ['Skip for now'],
   bring: [],
   computer: [],

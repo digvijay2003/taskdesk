@@ -124,3 +124,13 @@ test('slimEvents strips object action on status notes while keeping item.action 
   assert.deepEqual(status.item?.action, { key: 'switchAccount' }, 'structured action stays on item');
   assert.equal(orch?.action, 'continue', 'orchestrator string action is preserved');
 });
+
+test('a long plan input cut for the phone keeps a whole emoji', () => {
+  const t = task();
+  const input = `${'p'.repeat(3999)}📅tail`;
+  store.addEvent(t.id, { kind: 'tool', name: 'TodoWrite', summary: 'plan', input });
+  const slim = slimEvents(store.getEvents(t.id)).find((e) => e.kind === 'tool') as { args?: string };
+  assert.equal(slim.args?.length, 4000);
+  assert.match(slim.args ?? '', /^p+…$/);
+  assert.ok(!/[\uD800-\uDBFF]/.test(slim.args ?? ''));
+});

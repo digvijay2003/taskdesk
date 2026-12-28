@@ -6,7 +6,7 @@ import { BUILTIN } from "./soundtones.ts";
 import { PEAK, SAMPLE_RATE, phoneSoundFile, phoneSounds, renderTones, wavOf } from "./soundwav.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const DIRS = ["ios/Taskdesk/Sounds", "android/app/src/main/res/raw"];
+const DIRS = ["ios/Dreamshift/Sounds", "android/app/src/main/res/raw"];
 
 test("a phone sound's file name works in Android's res/raw and on the iPhone", () => {
   for (const b of BUILTIN) assert.match(phoneSoundFile(b.id), /^[a-z][a-z0-9_]*\.wav$/);
@@ -57,7 +57,7 @@ test("the WAV files in both phone apps are the built-ins as rendered now (node s
 
 test("both phones offer the web's built-ins, in its order (PushSound.swift, NeedsYouSoundRules.kt)", () => {
   const ids = JSON.stringify(BUILTIN.map((b) => b.id));
-  const ios = readFileSync(`${root}ios/Taskdesk/PushSound.swift`, "utf8").match(/static let builtins = (\[[^\]]*\])/)?.[1];
+  const ios = readFileSync(`${root}ios/Dreamshift/PushSound.swift`, "utf8").match(/static let builtins = (\[[^\]]*\])/)?.[1];
   const android = readFileSync(`${root}android/app/src/main/java/dev/taskdesk/mobile/push/NeedsYouSoundRules.kt`, "utf8").match(/val builtins = listOf\(([^)]*)\)/)?.[1];
   assert.equal(ios && JSON.stringify(JSON.parse(ios)), ids);
   assert.equal(android && JSON.stringify(JSON.parse(`[${android}]`)), ids);

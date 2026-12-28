@@ -38,7 +38,8 @@ has room for one VM at a time next to one emulator.
 1. **Cut-off and freeze.** Decide what goes in. Then tell every agent and teammate that `master` is frozen, and name
    what breaks a release round: merging to `master` (moves the beta commit), running `promote.yml`, a manual Play
    release (restarts the store review), changing the release holds. Set the holds
-   `STABLE_PROMOTE=off` / `PLAY_PROMOTE=off` while nothing should go out.
+   `STABLE_PROMOTE=off` / `PLAY_PROMOTE=off` while nothing should go out. A running Google review needs no hold of its
+   own: `promote.yml` stops with "Android held" before tagging instead of cancelling it (RELEASING.md, "Hold Android").
 2. **The candidate beta.** Merge all fix PRs, then run the [release notes review](RELEASING.md#review-the-github-release-notes-before-publishing)
    and `promote.yml` (standing OK, no card unless it selects a phone). A beta needs the commit's own complete
    desktop build; when only server code changed after the last desktop build, `-f older_desktop=true`.
@@ -80,8 +81,8 @@ has room for one VM at a time next to one emulator.
 - **Fixes need a real-device check when they touch the service's start or update.** The launchd swap after a desktop
   update (#1422) passed every unit test with a fake `launchctl`; only the Mac VM showed EIO on `bootstrap` right after
   `bootout`. Plan such a case before the fix, not after.
-- **Server changes do not start a desktop build** (`desktop-release.yml` watches `electron/`, `mesh/`, `package.json`).
-  The Mac app carries its own service, so a server fix that matters on a fresh Mac needs
+- **A merge does not start a desktop build** (`desktop-release.yml` builds `master` once a night). The Mac app carries
+  its own service, so a fix that matters on a fresh Mac before the next night needs
   `gh workflow run desktop-release.yml --ref master -f force=true`. Mac signing and notarization take longest.
 - **Repository variables** can only be changed by an account with admin rights on them; an agent's GitHub App token
   gets 403. An organization-level `PLAY_PROMOTE` also skips the Android job when the repository's is gone.

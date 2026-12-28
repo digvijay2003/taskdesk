@@ -54,6 +54,9 @@ test('helper events: only known ones, kinds checked', () => {
   assert.deepEqual(p.parseEvent('{"event":"granted","kind":"accessibility"}\n'), { event: 'granted', kind: 'accessibility' });
   assert.deepEqual(p.parseEvent('{"event":"granted","kind":"camera"}'), { event: 'granted' });
   assert.deepEqual(p.parseEvent('{"event":"error","message":"no window"}'), { event: 'error', message: 'no window' });
+  // The helper's message is cut at 300: a whole emoji, never half of one.
+  const long = p.parseEvent(JSON.stringify({ event: 'error', message: `${'a'.repeat(299)}📅tail` }));
+  assert.equal(long.message, `${'a'.repeat(299)}📅`);
   assert.equal(p.parseEvent('{"event":"rm -rf"}'), null);
   assert.equal(p.parseEvent('garbage'), null);
   assert.equal(p.parseEvent(''), null);

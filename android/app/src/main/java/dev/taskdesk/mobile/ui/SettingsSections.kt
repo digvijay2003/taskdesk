@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.I18n
+import dev.taskdesk.mobile.firstChar
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.api.AdminPerson
 import dev.taskdesk.mobile.api.BrowserRoutes
@@ -84,6 +87,7 @@ import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.api.GithubAppRule
 import dev.taskdesk.mobile.api.GithubAppState
 import dev.taskdesk.mobile.api.GithubDevice
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.delay
@@ -228,7 +232,8 @@ private fun assistantInUse(wa: WhatsAppSummary?, chat: ChatSummary?): Boolean =
 private suspend fun featureInUse(call: SettingsCall, id: String, s: FeatureSettingsView): Boolean = when (id) {
     "inbox" -> s.inboxUsed == true
     "developer" -> s.gitSeen == true
-    "computerUse" -> true
+    // Off until the person says yes (only a yes installs Cua Driver), unless it is already there: agents may use it then.
+    "computerUse" -> s.cuaUsed == true
     "passwords" -> {
         val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
         pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"
@@ -259,8 +264,9 @@ internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onC
     val on = mine ?: used
     val state = when {
         mine != null -> tr("Set by you")
-        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); "computerUse" -> tr("On until you turn it off"); else -> tr("On by itself: in use") }
+        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); else -> tr("On by itself: in use") }
         id == "developer" -> tr("Off until a chat runs in a git folder")
+        id == "computerUse" -> tr("Off until you turn it on")
         else -> tr("Off until you use it")
     }
     SwitchRow(tr(label), "${tr(about)}. $state", on, !offline) { v ->
@@ -295,8 +301,7 @@ private fun kb(b: Long): String = if (b < 1024) "$b B" else if (b < 10240) Strin
 
 private fun shortDay(ms: Double): String {
     val d = java.time.Instant.ofEpochMilli(ms.toLong()).atZone(java.time.ZoneId.systemDefault())
-    val pattern = if (d.year == java.time.LocalDate.now().year) "d MMM" else "d MMM yyyy" // i18n-ignore: a date pattern
-    return java.time.format.DateTimeFormatter.ofPattern(pattern, I18n.locale).format(d)
+    return dev.taskdesk.mobile.DateText.day(d, d.year != java.time.LocalDate.now().year)
 }
 
 /**
@@ -311,8 +316,8 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var note by remember { mutableStateOf<Note?>(null) }
     var q by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("all") }
-    var open by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf<String?>(null) }
     suspend fun load() { runCatching { call.read<MemoryState>("/api/memory") }.onSuccess { state = it }.onFailure { note = failed(it) } }
@@ -371,7 +376,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
                 busy = true
                 scope.launch {
                     runCatching { call.send<MemoryImport>("/api/memory/import") }
-                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else if (k == 1) tr("{n} note imported from the models' own memories.", "n" to k) else tr("{n} notes imported from the models' own memories.", "n" to k)); load() }
+                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else plural("{n} note imported from the models' own memories.", "{n} notes imported from the models' own memories.", k)); load() }
                         .onFailure { note = failed(it) }
                     busy = false
                 }
@@ -379,7 +384,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
         val l = s.lint
         val issues = listOfNotNull(
-            l.duplicates.size.takeIf { it > 0 }?.let { if (it == 1) tr("{n} pair that look like duplicates", "n" to 1) else tr("{n} pairs that look like duplicates", "n" to it) },
+            l.duplicates.size.takeIf { it > 0 }?.let { plural("{n} pair that looks like duplicates", "{n} pairs that look like duplicates", it) },
             l.tooLong.size.takeIf { it > 0 }?.let { tr("{n} too long", "n" to it) },
             l.gonePaths.size.takeIf { it > 0 }?.let { tr("{n} with a path that is gone", "n" to it) },
             l.secrets?.size?.takeIf { it > 0 }?.let { tr("{n} with a secret", "n" to it) },
@@ -402,7 +407,7 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
     val p = LocalPalette.current
     var full by remember(n.name) { mutableStateOf<MemoryNote?>(null) }
     var loadingNote by remember(n.name) { mutableStateOf(false) }
-    var editing by remember(n.name) { mutableStateOf(false) }
+    var editing by rememberSaveable(n.name, key = "editing:${n.name}") { mutableStateOf(false) }
     LaunchedEffect(open, n.mtimeMs) {
         if (!open) { editing = false; return@LaunchedEffect }
         loadingNote = true
@@ -442,9 +447,11 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
 @Composable
 private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var type by remember { mutableStateOf(note?.type?.takeIf { it in MEMORY_TYPES } ?: "user") }
-    var description by remember { mutableStateOf(note?.description ?: "") }
-    var body by remember { mutableStateOf(note?.body ?: "") }
+    // Each note under its own key: after a turn the list loads again, and text must not land in another note.
+    val key = "note:${note?.name}"
+    var type by rememberSaveable(key = "$key:type") { mutableStateOf(note?.type?.takeIf { it in MEMORY_TYPES } ?: "user") }
+    var description by rememberSaveable(key = "$key:description") { mutableStateOf(note?.description ?: "") }
+    var body by rememberSaveable(key = "$key:body") { mutableStateOf(note?.body ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
     var similar by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -692,8 +699,6 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
                 val bot = spec.botWord(s.bot)
                 val first = when {
                     spec.email -> tr("From your own address, write a mail to {address} with this code (as the subject or the text):", "address" to bot)
-                    s.link != null && spec.linkTaps -> tr("Open {bot} in {name} and tap Start, or send it this code:", "bot" to bot, "name" to name)
-                    spec.linkTaps -> tr("Open {bot} in {name} or send it this code:", "bot" to bot, "name" to name)
                     else -> tr("Open {bot} in {name} and send it this code in a direct message:", "bot" to bot, "name" to name)
                 }
                 Steps(listOfNotNull(
@@ -877,7 +882,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
             }
         }
         if (s.line == null && linked && others.isNotEmpty()) ShareLine(call, s.number, others, offline)
-        if (s.line == null && (linked || s.allow.isNotEmpty())) {
+        if (s.line != null || linked || s.allow.isNotEmpty()) {
             Head(tr("Who may write to the assistant"))
             s.allow.forEach { n ->
                 LabeledRow("+$n", mono = true) { TextButton(onClick = { saveAllow(s.allow - n) }, enabled = !busy && !offline) { Text(tr("Remove")) } }
@@ -1003,7 +1008,7 @@ private fun UsedCell(r: SecretRow) {
             shown.forEach { u ->
                 val n = u.label.substringAfterLast("›").trim().ifEmpty { u.label }
                 Box(Modifier.size(20.dp).background(p.surfaceStrong, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
-                    Text(n.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
+                    Text(firstChar(n).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (r.usedBy.size > shown.size) Text("+${r.usedBy.size - shown.size}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted) // i18n-ignore: a count
@@ -1038,9 +1043,11 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         val failedMoves = p.move?.failed.orEmpty()
         val moveError = p.move?.error
         if (moveError != null) NoteRow(Note(false, tr("Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.", "why" to moveError)))
+        else if (failedMoves.size == 1) NoteRow(Note(false, tr("The key {name} could not move into the vaults yet. Dreamshift tries again at its next start; until then it works from where it was.", "name" to failedMoves[0].name)))
         else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
-        Field(q, { q = it }, tr("Filter {n} keys", "n" to p.secrets.size))
-        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs."))
+        // As on the iPhone: no filter over an empty list, and one key reads in the singular.
+        if (p.secrets.isNotEmpty()) Field(q, { q = it }, plural("Filter 1 key", "Filter {n} keys", p.secrets.size))
+        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
         val rows = sortSecrets(p.secrets.filter { r -> s.isEmpty() || (listOf(r.name, r.title, r.service) + r.usedBy.map { it.label }).any { it.lowercase().contains(s) } })
         if (rows.isEmpty() && p.secrets.isNotEmpty()) Plain(tr("Nothing matches “{q}”.", "q" to q.trim()))
@@ -1107,7 +1114,7 @@ private fun NewSecret(call: SettingsCall, devices: Boolean, offline: Boolean, on
 private fun LevelChips(level: String?, enabled: (String) -> Boolean, onPick: (String) -> Unit) {
     Text(tr("Level"), color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label)) }
+        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label), leading = { Icon(LineIcons.level(id), null, Modifier.size(16.dp)) }) }
     }
     LEVELS.firstOrNull { it.first == level }?.let { SetFoot(tr(it.third)) }
 }
@@ -1154,10 +1161,13 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
         if (r.level == "free" && !devices) SetFoot(tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first."))
         if (r.conflict != null) NoteRow(Note(false, tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")))
         if (r.serverCannot == true) NoteRow(Note(false, tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")))
-        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) })
+        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, icon = if (r.usedBy.isEmpty()) LineIcons.Terminal else null)
         if (r.missing != true) {
-            val (c, _) = checkText(r)
+            val (c, bad) = checkText(r)
+            val (checkIcon, checkTone, _) = checkCell(r, c, bad)
             LabeledRow(tr("Check"), c) {
+                // The check's sign from the list's column, beside its words.
+                IconCell(null, checkIcon, checkTone)
                 if (r.checkable) OutlinedButton(onClick = {
                     act("check") {
                         val x = call.send<SecretChecked>("/api/secrets/check", mapOf("name" to r.name, "service" to svc))
@@ -1210,6 +1220,10 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
 
 private fun curlExample(url: String) = "curl -X POST '$url' -H 'Content-Type: application/json' -d '{\"title\":\"CI failed\",\"text\":\"Build #42 failed on main\"}'" // i18n-ignore: a command
 
+/** The webhook just created, with its secret URL. In memory only, never in the saved state (the server keeps just its
+ *  hash): turning the phone keeps the page (the manifest's configChanges), leaving it does not bring the URL back. */
+private data class NewWebhook(val name: String, val url: String)
+
 /**
  * Settings › Webhooks (web WebhooksPane): the new URL once (Copy URL, Copy curl), the active webhooks with replies on or
  * off and Revoke, and Create webhook (name, default folder, may reply, the button that makes the secret token).
@@ -1222,11 +1236,11 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
     var items by remember { mutableStateOf<List<WebhookItem>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var privateBase by remember { mutableStateOf(false) }
-    var created by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var cwd by remember { mutableStateOf("") }
-    var allowReply by remember { mutableStateOf(false) }
+    var created by remember { mutableStateOf<NewWebhook?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var cwd by rememberSaveable { mutableStateOf("") }
+    var allowReply by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
@@ -1243,13 +1257,13 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         busy = true; error = null
         scope.launch {
             runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap { put("name", name.trim()); if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }) }
-                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = r.webhook.name to r.url; adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
+                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
                 .onFailure { error = it.message }
             busy = false
         }
     }
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
-        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
+        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI or Sentry on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
         created?.let { (n, url) ->
             Head(tr(W.NEW_URL))
@@ -1269,7 +1283,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             loadError != null -> LabeledRow(loadError!!) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } }
             list!!.isEmpty() -> InfoRow(tr("No incoming webhooks yet"), tr("Off"))
             else -> list.forEach { item ->
-                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${tr("{n} uses", "n" to item.useCount)}")
+                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${plural("1 use", "{n} uses", item.useCount)}")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         working = item.id
@@ -1293,7 +1307,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             }
         }
         if (!adding) SettingsRow(tr(W.NEW_WEBHOOK), enabled = !offline) { adding = true }
-        SetFoot(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
+        SetFoot(tr("Start a chat from CI, Sentry or any service that posts JSON. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
 
         if (adding) {
             Head(tr(W.CREATE))
@@ -1314,7 +1328,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
 // ---- GitHub ----
 
 /** Where self-hosters read how to register their own GitHub App (the web's GITHUB_APP_DOCS). */
-private const val GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blob/master/docs/github-app.md"
+private const val GITHUB_APP_DOCS = "https://github.com/dreamshiftdev/dreamshift/blob/master/docs/github-app.md"
 
 /**
  * Settings › GitHub (the web's `connector-github`, web/GithubSettings.tsx): the one GitHub sign-in of the person's agents
@@ -1563,8 +1577,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             val hip = homeIp
             val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
             val residential = if (hip == null || r == null) tr("Loading…") else (
-                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
-                    counts.entries.filter { it.key != "careful" }.map { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else plural("On for 1 site", "On for {n} sites", counts["careful"] ?: 0)) +
+                    counts.entries.filter { it.key != "careful" }.map { plural("1 site through {exit}", "{n} sites through {exit}", it.value, "exit" to exitName(it.key, true)) }
                 ).joinToString(" · ")
             SettingsRow(tr(B.RESIDENTIAL_IP), value = residential, loading = (hip == null || r == null) && error == null) { residentialOpen = true }
             NoteRow(note)
@@ -1575,7 +1589,7 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in."))
         }
         // Dreamshift Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
-        TaskdeskChromeRows(call, offline)
+        DreamshiftChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
             if (!server) NoteRow(note)
@@ -1824,7 +1838,9 @@ private fun PersonRow(
  * (top right) opens one row at the top of the list: name, Member or Admin, Add. A root unit makes their account in
  * seconds, without a restart; the new person shows at once with the step it is at, then Copy invite link (to the
  * Dreamshift network) with the time it is still valid. A server without the Dreamshift network cannot add anyone (people
- * join it with a code): Add person is off and a note says so, like the web and the iPhone.
+ * join it with a code): Add person is off and a note says so, like the web and the iPhone. A server for one person (the
+ * answer has `solo`): the person alone, no Add person, and how an admin makes it a team server, the commands the server
+ * gives as copy lines (`soloGuide`, the web's text in web/People.tsx).
  */
 @Composable
 internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit) {
@@ -1902,13 +1918,14 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
     }
     ColumnPage(tr(SettingsTree.section("people").key), onBack, actions = {
-        if (d != null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && mesh && !offline) { Text(tr("Add person")) }
+        if (d != null && d.solo == null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && mesh && !offline) { Text(tr("Add person")) }
     }) {
         SetFoot(tr("Everyone who can sign in to this server. Each person has their own chats, keys and connectors."))
         error?.let { NoteRow(Note(false, it)) }
         NoteRow(note)
-        if (d != null && st?.installed == false) NoteRow(Note(false, tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")))
-        if (d != null && st?.installed != false && !mesh) NoteRow(Note(false, tr("Set up the Dreamshift network on this server first: people join it with a code.")))
+        d?.solo?.let { solo -> Markdown(soloGuide(solo.commands), Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+        if (d != null && d.solo == null && st?.installed == false) NoteRow(Note(false, tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")))
+        if (d != null && d.solo == null && st?.installed != false && !mesh) NoteRow(Note(false, tr("Set up the Dreamshift network on this server first: people join it with a code.")))
         if (st?.state == "failed" && st.kind != "remove") NoteRow(Note(false, tr("{name} could not be added.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
         if (st?.state == "failed" && st.kind == "remove") NoteRow(Note(false, tr("Removing {name} did not finish.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
 
@@ -1935,3 +1952,10 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
     }
 }
+
+/** The guide of a server for one person as markdown, each command a copy line of its own (web/People.tsx soloGuide). */
+internal fun soloGuide(commands: List<String>): String =
+    (listOf(tr("Only you use this server. To work on it as a team, an admin runs these once on the server over SSH:")) +
+        commands.map { "`$it`" } +
+        tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `dreamshift export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here.")
+        ).joinToString("\n\n")

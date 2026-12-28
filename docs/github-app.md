@@ -56,4 +56,4 @@ Settings › Connectors › GitHub › **Sign out** (click it twice; ⌘K → Gi
 
 The phone apps have the same page (Settings › GitHub, also from Connectors' GitHub row): sign-in by device code, Sign out, Pick repositories (GitHub's install page in the phone's browser) and your own app.
 
-Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`, `logout`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app`, `POST /api/github/logout` (`server/routes/setup.ts`), `web/GithubSettings.tsx`, the phones' `ios/Taskdesk/GithubSettingsView.swift` and Android's `GithubPage` (`ui/SettingsSections.kt`). Tests: `kit/test/github.test.mjs`, `server/githublogout.test.ts`.
+Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`, `logout`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app`, `POST /api/github/logout` (`server/routes/setup.ts`), `web/GithubSettings.tsx`, the phones' `ios/Dreamshift/GithubSettingsView.swift` and Android's `GithubPage` (`ui/SettingsSections.kt`). Tests: `kit/test/github.test.mjs`, `server/githublogout.test.ts`.

@@ -12,7 +12,7 @@ wsl --install -d Ubuntu-24.04
 
 Restart Windows if it asks, then open Ubuntu from the Start menu and create your Linux user.
 
-Keep the code in Ubuntu's own folders (`~/…`), not under `/mnt/c/…`: there, `pnpm install` and the tests are much slower ([Microsoft's advice](https://learn.microsoft.com/windows/wsl/filesystems)).
+Keep the code in Ubuntu's own folders (`~/…`), not under `/mnt/c/…`: there, `pnpm install` and the tests are much slower ([Microsoft's advice](https://learn.microsoft.com/windows/wsl/filesystems)), and the Unix sockets the tests use do not work on a Windows-mounted drive, so many unrelated tests fail with "service did not start".
 
 ## 2. Install the tools
 
@@ -31,25 +31,27 @@ Clone the repository itself; no fork needed to run or try Dreamshift. Only to se
 your fork as a second remote (CONTRIBUTING.md).
 
 ```bash
-git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
+git clone https://github.com/dreamshiftdev/dreamshift && cd dreamshift
 nvm install        # the Node version in .nvmrc
 node -v            # must be 22.18 or newer
-corepack enable    # pnpm, in the version package.json names
+corepack enable pnpm   # pnpm, in the version package.json names
 pnpm install
 pnpm build         # the web UI into dist/
 ```
 
 If corepack asks to download pnpm, answer `Y`.
 
+If `corepack` is missing or `pnpm install` stops (for example with `node-gyp: command not found`), the fixes are under "First run" in [CONTRIBUTING.md](../CONTRIBUTING.md#first-run-linux-or-macos-about-5-minutes); they apply to WSL too.
+
 To edit from Windows, run `code .` in the folder: VS Code opens it through its WSL extension.
 
 ## 4. Start the server and open it in Windows
 
 ```bash
-env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
 ```
 
-Open http://127.0.0.1:5271 in your browser on Windows: WSL passes 127.0.0.1 through to Windows. Ctrl+C stops the server. `/tmp/td-dev` holds all data of this instance; delete it to start fresh.
+Open http://127.0.0.1:5271 in your browser on Windows: WSL passes 127.0.0.1 through to Windows. Ctrl+C stops the server. `/tmp/td-dev` holds all data of this instance; delete it to start fresh. `TASKDESK_REPORT_URL=off` keeps its bug reports on this computer, so a dev instance never sends one to the Dreamshift team (without a GitHub login, the nightly check-up sends failure reports there by itself: [care.md](care.md#4-report-upstream)).
 
 The `[push] no Apple push key` and `[push] no Firebase key` lines are normal here.
 
@@ -62,7 +64,7 @@ This is on purpose. A Windows program an agent starts (WSL can run Windows progr
 To try these actions on a throwaway dev instance, start it with the check off:
 
 ```bash
-env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_LOCAL_CALLERS=off TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK_LOCAL_CALLERS=off TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
 ```
 
 Then every local caller is the person, agents too. Use it only on an instance whose agents you don't run on anything that matters.
@@ -70,7 +72,7 @@ Then every local caller is the person, agents too. Use it only on an instance wh
 ## 5. What you can skip
 
 - **The welcome tour.** It installs Claude Code only when you pick Claude on "Connect your AI account", and the GitHub CLI only on "Connect GitHub"; only agents need them. Pick another AI account or Connect later (S), or press Esc to skip the whole tour. The UI, settings and most pages work without them.
-- **The Windows desktop app.** For now it connects to a Dreamshift server and asks for its join link. To develop, the browser is enough.
+- **The Windows desktop app.** It sets up a Dreamshift server for you or connects to one you have (see the README). To develop, the browser is enough.
 
 ## 6. Try a change
 

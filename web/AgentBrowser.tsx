@@ -49,11 +49,11 @@ export function AgentBrowserPage({ onOpenLive, onSignOut, onResidential }: { onO
   // server's own, if any, after it).
   const counts = new Map<string, number>();
   for (const exit of Object.values(routes?.sites ?? {})) counts.set(exit, (counts.get(exit) ?? 0) + 1);
-  const others = [...counts].filter(([exit]) => exit !== "careful").map(([exit, n]) => tr("{n} sites through {exit}", { n, exit: exitName(exit, true) }));
+  const others = [...counts].filter(([exit]) => exit !== "careful").map(([exit, n]) => (n === 1 ? tr("1 site through {exit}", { exit: exitName(exit, true) }) : tr("{n} sites through {exit}", { n, exit: exitName(exit, true) })));
   const residential = !homeIp || !routes
     ? <Shimmer>{tr("Loading…")}</Shimmer>
     : [
-        !homeIp.set ? tr("Not set up") : homeIp.always ? tr("On for every site") : tr("On for {n} sites", { n: counts.get("careful") ?? 0 }),
+        !homeIp.set ? tr("Not set up") : homeIp.always ? tr("On for every site") : counts.get("careful") === 1 ? tr("On for 1 site") : tr("On for {n} sites", { n: counts.get("careful") ?? 0 }),
         ...others,
       ].join(" · ");
   // One line for the sign-out row: how many sites are signed out after each task.

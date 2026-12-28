@@ -5,7 +5,7 @@
 # /var/lib/taskdesk-security/scan.json (sudo scripts/server/scan.sh --show).
 [Unit]
 Description=Taskdesk Server Security scan
-Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/docs/server-security.md
+Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/docs/server-security.md
 After=network-online.target
 Wants=network-online.target
 

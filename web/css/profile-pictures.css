@@ -7,3 +7,4 @@
 .srow-own .avatar { vertical-align: 0; }
 .pp-now { display: inline-flex; margin-right: 4px; }
 .pp-now .avatar { vertical-align: 0; box-shadow: none; }
+.pp-now .pp-me { width: 28px; height: 28px; font-size: var(--fs-md, 15px); }

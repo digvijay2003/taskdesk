@@ -47,8 +47,8 @@ function parseHdiutilInfo(text) {
   return out;
 }
 
-/** A disk image file that is ours by its name: Taskdesk.dmg, Taskdesk-arm64.dmg, Taskdesk-x64 (1).dmg … */
-const OUR_IMAGE = /(^|\/)Taskdesk(-[a-z0-9]+)?( \(\d+\))?\.dmg$/i;
+/** A disk image file that is ours by its name: Dreamshift-arm64.dmg (#5182), Taskdesk.dmg, Taskdesk-x64 (1).dmg … */
+const OUR_IMAGE = /(^|\/)(?:Dreamshift|Taskdesk)(-[a-z0-9]+)?( \(\d+\))?\.dmg$/i;
 
 /**
  * The volume to eject after the move, or null. The app ran from /Volumes/<name>/Taskdesk.app: that volume, when it is a

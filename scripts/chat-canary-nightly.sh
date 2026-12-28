@@ -60,7 +60,7 @@ ln -sfn "$OUT" "$REPORTS/latest"
 # Publish a GitHub commit status (`chat-canary`) on the tested commit when CANARY_PUBLISH_STATUS=1 so promote.yml on
 # GitHub Actions can verify the 24 h canary gate without reading this machine's filesystem.
 if [ "${CANARY_PUBLISH_STATUS:-0}" = "1" ] && [ -f "$OUT/result.json" ] && command -v gh >/dev/null 2>&1; then
-  REPO="${CANARY_ISSUE_REPO:-taskdeskdev/taskdesk}"
+  REPO="${CANARY_ISSUE_REPO:-dreamshiftdev/dreamshift}"
   mapfile -t _canary_meta < <(node -e '
     const fs = require("fs");
     const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));

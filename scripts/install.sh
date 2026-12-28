@@ -198,7 +198,7 @@ if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/de
   LNAME="TaskdeskLogins-$LOGINS_SHORT-darwin-$LARCH.zip"
   # The rolling edge release first (every master build's files, docs/RELEASING.md "The desktop app"), then the newest
   # releases (a beta or stable, and the desktop-v… releases from before).
-  LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases"
+  LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-dreamshiftdev/dreamshift}/releases"
   LURL="$( { curl -fsSL --max-time 20 "$LAPI/tags/desktop-edge"; curl -fsSL --max-time 20 "$LAPI?per_page=30"; } 2>/dev/null \
     | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
   if [ -n "$LURL" ]; then
@@ -297,10 +297,18 @@ fi
 # Sign with a stable identity: macOS then keeps the Accessibility and Input Monitoring permissions (window
 # tiling, fn key, paste) over updates. An ad-hoc signature is tied to the exact build, so after each app rebuild
 # the old entry in System Settings stays on but no longer matches, and macOS asks again. Without an Apple
-# certificate, a self-signed local one ("Dreamshift Local Signing" in the login keychain, made once) does the same:
-# the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
+# certificate, a self-signed local one ("Dreamshift Local Signing" in the login keychain, made once; an existing
+# "Taskdesk Local Signing" certificate from before the rename is reused so macOS keeps every permission across the
+# update) does the same: the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
 LOCAL_SIGN="Dreamshift Local Signing"
-local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
+LEGACY_LOCAL_SIGN="Taskdesk Local Signing"
+local_sign_id() {
+  local ids id
+  ids=$(security find-identity -p codesigning 2>/dev/null || true)
+  id=$(printf '%s\n' "$ids" | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}')
+  [ -n "$id" ] || id=$(printf '%s\n' "$ids" | awk -v n="\"$LEGACY_LOCAL_SIGN\"" 'index($0, n) {print $2; exit}')
+  printf '%s\n' "$id"
+}
 # An Apple certificate counts only while Apple has not revoked it: macOS moves an app signed with a revoked one to
 # the Trash as malware ("Malware removed and moved to the Trash"). `find-identity -v` still lists a revoked one as
 # valid, so each is checked with OCSP (offline the check passes, as before). "Apple Development: Created via API" are
@@ -343,6 +351,8 @@ APP_FILES=()
 for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
+# The UI language list (shared/i18n/languages.json), next to electron/i18n.cjs in the app.
+APP_FILES+=(shared/i18n/languages.json)
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Dreamshift network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go mesh/cmd/taskdesk-net/build-tags)
@@ -354,7 +364,7 @@ HAS_GO=0
 # The app's version is Dreamshift's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
 # rebuilds the app once and it never shows an old number.
 APP_VERSION="$(node -p "require('./package.json').version")"
-APP_STAMP="recipe 4 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 7 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -380,11 +390,24 @@ else
   fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"%s","main":"main.cjs"}\n' "$APP_VERSION" > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
-  cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
+  cp assets/Dreamshift.icns "$STAGE/Contents/Resources/electron.icns"  # the bundle icon is Dreamshift (scripts/desktop-mac.mjs)
+  # The v0.6.0 brand icons the app switches the Dock to after the reveal (electron/brand.cjs brandIconPath): main.cjs
+  # looks in <its folder>/../assets, which is Contents/Resources/assets here. Without them the Dock kept Taskdesk.
+  mkdir -p "$STAGE/Contents/Resources/assets"
+  cp assets/Taskdesk.png assets/Dreamshift.png "$STAGE/Contents/Resources/assets/"
   P="$STAGE/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Dreamshift" -c "Set :CFBundleDisplayName Dreamshift" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
+  # Shown as Dreamshift the way the release build does it (scripts/desktop-mac.mjs, infoPlistEdits, #5346): the
+  # unlocalized CFBundleName and CFBundleDisplayName stay Taskdesk, the file's name (Taskdesk.app); any other value
+  # makes Finder take the app for one the person renamed and show "Taskdesk". The name a person reads comes from each
+  # .lproj's InfoPlist.strings (localizedNames), which LSHasLocalizedDisplayName makes Finder, the Dock and the menu use.
+  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
-  # taskdesk:// links (invite links from Settings › Environments › Dreamshift network) open with this app (main.cjs, open-url),
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleAlternateNames" "$P" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :CFBundleAlternateNames array" -c "Add :CFBundleAlternateNames:0 string Dreamshift" "$P"
+  /usr/libexec/PlistBuddy -c "Add :LSHasLocalizedDisplayName bool true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSHasLocalizedDisplayName true" "$P"
+  NAMES="$(node --input-type=module -e 'import { localizedNames } from "./scripts/desktop-mac.mjs"; process.stdout.write(localizedNames())')"
+  for L in "$STAGE"/Contents/Resources/*.lproj; do [ -d "$L" ] && printf '%s\n' "$NAMES" > "$L/InfoPlist.strings"; done
+  # taskdesk:// links (invite links from Settings › Environments › Add) open with this app (main.cjs, open-url),
   # and dreamshift:// ones, the product's new name (electron/deeplink.cjs).
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Dreamshift" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" \
@@ -476,7 +499,7 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
-# A Dreamshift server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Dreamshift network, or
+# A Dreamshift server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Add › Add computer, or
 # `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
 # (open-url in electron/main.cjs), the same as pasting the link with File › Server › Add Server….
 JOINING=0
@@ -498,4 +521,4 @@ if [ "$JOINING" = 0 ]; then
   echo "Have a Dreamshift server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Dreamshift is already on my server", or File › Server › Add Server…"
 fi
 echo
-echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"
+echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/dreamshiftdev/dreamshift"

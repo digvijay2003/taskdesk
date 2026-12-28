@@ -7,6 +7,7 @@ package meshclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -91,8 +92,10 @@ unix_socket_permission: "0770"
 	must(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0o600))
 	relay := derpRelay(t)
 	must(t, os.WriteFile(filepath.Join(dir, "derp.yaml"), []byte(fmt.Sprintf("regions:\n  900:\n    regionid: 900\n    regioncode: t\n    regionname: T\n    nodes:\n      - name: 900a\n        regionid: 900\n        hostname: 127.0.0.1\n        ipv4: 127.0.0.1\n        stunport: -1\n        derpport: %d\n        insecurefortests: true\n", relay)), 0o600))
-	// The same rule as scripts/server/mesh.sh.
-	must(t, os.WriteFile(filepath.Join(dir, "policy.hujson"), []byte(`{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}`), 0o600))
+	// The rule every server has (scripts/server/mesh.sh writes it, mesh-auto.sh keeps it current).
+	policy, err := os.ReadFile(filepath.Join("..", "..", "deploy", "headscale-policy.hujson"))
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "policy.hujson"), policy, 0o600))
 	cmd := exec.Command(bin, "-c", filepath.Join(dir, "config.yaml"), "serve")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	must(t, cmd.Start())
@@ -281,5 +284,63 @@ func TestRejoinAsAnotherPerson(t *testing.T) {
 	}
 	if bob.IP() == "" {
 		t.Fatal("bob's node has no address")
+	}
+}
+
+// A device removed on the server (`headscale nodes delete`): while running, the proxy starts answering 502 with
+// X-Taskdesk-Net-Error: removed; on a fresh start without an AuthKey, Start fails fast with ErrRemoved instead of
+// waiting out tsnet.Up's 60 s timeout. A device still on the network still reconnects cleanly.
+func TestRemovedNode(t *testing.T) {
+	control, cli := headscale(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	dir := t.TempDir()
+	n, err := Start(ctx, Config{ControlURL: control, AuthKey: joinKey(t, cli, "alice@taskdesk.invalid"), StateDir: dir, Hostname: "alice-phone", Target: "taskdesk.mesh.internal:80"})
+	must(t, err)
+
+	// Reconnecting while still registered works cleanly without an AuthKey.
+	n.Close()
+	n, err = Start(ctx, Config{ControlURL: control, StateDir: dir, Hostname: "alice-phone", Target: "taskdesk.mesh.internal:80"})
+	must(t, err)
+
+	var nodes []struct {
+		ID json.Number `json:"id"`
+	}
+	must(t, json.Unmarshal(cli("nodes", "list"), &nodes))
+	if len(nodes) == 0 {
+		t.Fatal("no registered node found")
+	}
+	cli("nodes", "delete", "--identifier", nodes[0].ID.String())
+
+	// While running: the proxy must notice NeedsLogin and answer 502 with ErrorHeader "removed".
+	deadline := time.Now().Add(15 * time.Second)
+	gotRemoved := false
+	for time.Now().Before(deadline) {
+		req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+n.Addr+"/api/tasks", nil)
+		req.Header.Set(SecretName, n.Secret)
+		res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusBadGateway && res.Header.Get(ErrorHeader) == "removed" {
+				gotRemoved = true
+				break
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	n.Close()
+	if !gotRemoved {
+		t.Fatal("running proxy did not report removed after headscale deleted the node")
+	}
+
+	// Starting again without an AuthKey fails fast with ErrRemoved (well under ts.Up's 60 s timeout).
+	started := time.Now()
+	_, err = Start(ctx, Config{ControlURL: control, StateDir: dir, Hostname: "alice-phone", Target: "taskdesk.mesh.internal:80"})
+	if !errors.Is(err, ErrRemoved) {
+		t.Fatalf("Start after removal: got %v, want ErrRemoved", err)
+	}
+	if time.Since(started) > 20*time.Second {
+		t.Fatalf("Start after removal took %v, expected fast failure", time.Since(started))
 	}
 }

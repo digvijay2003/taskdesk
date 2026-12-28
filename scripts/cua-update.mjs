@@ -6,6 +6,9 @@
 // scripts/cua-update.test.mjs.
 //   node scripts/cua-update.mjs <installed version>   prints the version to install, or nothing
 
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
 const DAY = 24 * 3600_000
 export const MIN_AGE_MS = 3 * DAY
 
@@ -33,7 +36,7 @@ export function pickUpdate(releases, installed, now = Date.now()) {
   return best
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const installed = (process.argv[2] ?? '').replace(/^cua-driver\s+/, '')
   try {
     // trycua's monorepo publishes many kinds of releases (100 are about 10 days): up to 5 pages back.

@@ -1,11 +1,13 @@
+import { clipDots } from '../shared/text/clip.ts';
 // Element picker for the preview next to the chat, like the one of the Claude desktop app: the person points at an
 // element of the page, clicks it, and the reply box gets it as an image chip (its screenshot) plus a short description
 // the agent reads (selector, component and source file when the page tells, size, main styles, HTML).
 //
 // `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Dreamshift's
 // own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
-// no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
-// <style>: the overlay is styled through CSSOM and constructed style sheets).
+// no helpers outside its body (its text cuts are local copies, not the shared clipDots import), only DOM APIs that a
+// strict Content-Security-Policy allows (no innerHTML, no inline <style>: the overlay is styled through CSSOM and
+// constructed style sheets).
 //
 // The rest is pure and tested (picker.test.ts): the block in the message, and reading it back for the chat.
 
@@ -64,9 +66,9 @@ export type PickOptions = { stop?: boolean; accent?: string };
  * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
-  type W = Window & { __taskdeskPick?: { cancel: () => void } };
+  type W = Window & { __dreamshiftPick?: { cancel: () => void } };
   const w = window as W;
-  w.__taskdeskPick?.cancel();
+  w.__dreamshiftPick?.cancel();
   if (opts.stop) return Promise.resolve(null);
   const accent = opts.accent || '#2f6feb';
   const doc = document;
@@ -230,9 +232,19 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     return out.join(' > ');
   };
 
+  // Self-contained copies of shared/text/clip.ts: pickInPage is serialized with toString() and runs in the page,
+  // where module imports do not exist.
+  const cut = (s: string, max: number) => {
+    if (s.length <= max) return s;
+    if (max <= 0) return '';
+    const c = s.charCodeAt(max - 1);
+    return s.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+  };
+  const cutDots = (s: string, max: number) => (s.length <= max ? s : `${cut(s, max - 1).trimEnd()}…`);
+
   const textOf = (el: Element) => {
     const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+    return cutDots(t, 300);
   };
 
   const htmlOf = (el: Element) => {
@@ -242,7 +254,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const open = full.slice(0, full.indexOf('>') + 1);
     const n = el.children.length;
     const tagName = el.tagName.toLowerCase();
-    return `${open.length > 600 ? `${open.slice(0, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
+    return `${open.length > 600 ? `${cut(open, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
   };
 
   const STYLE_KEYS = [
@@ -262,7 +274,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (k === 'font-family') v = v.split(',')[0].replace(/["']/g, '').trim();
       if (k === 'opacity' && v === '1') continue;
       if (k === 'z-index' && v === 'auto') continue;
-      if (v.length > 120) v = `${v.slice(0, 120)}…`;
+      v = cutDots(v, 120);
       out[k] = v;
     }
     return out;
@@ -289,6 +301,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       const src = host._debugSource;
       // React 19 has no _debugSource: the stack of where the element was made (its first frame outside React). Its
       // place is in the served (compiled) module; describe() maps it back through the module's source map.
+      // The top frame is always React's own jsxDEV; its address does not say so in a Turbopack chunk.
       let file: string | undefined;
       let line: number | undefined;
       let column: number | undefined;
@@ -299,11 +312,11 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         column = src.columnNumber;
       } else {
         const stack = host._debugStack?.stack ?? '';
-        for (const l of stack.split('\n').slice(1)) {
-          const m = /\(?((?:https?|file|webpack[\w-]*):\/\/[^\s)]+?):(\d+):(\d+)\)?\s*$/.exec(l);
+        for (const l of stack.replace(/^Error.*\n/, '').split('\n').slice(1)) {
+          const m = /\(?((?:https?|file|webpack[\w-]*):\/\/\S+?):(\d+):(\d+)\)?\s*$/.exec(l);
           if (!m || /node_modules|react-dom|react\.development|jsx-runtime|jsx-dev-runtime|\/\.vite\/deps\//.test(m[1])) continue;
           at = m[1];
-          file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?)/, '').replace(/\?[^/]*$/, '');
+          file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?(?:\([\w-]+\)\/\.\/)?)/, '').replace(/\?[^/]*$/, '');
           line = Number(m[2]);
           column = Number(m[3]);
           break;
@@ -351,12 +364,20 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (code.length > 8_000_000) return null;
       const ref = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(code.slice(-2_000_000));
       if (!ref) return null;
-      let map: { sources?: string[]; sourceRoot?: string; mappings?: string };
+      type SourceMap = { sources?: string[]; sourceRoot?: string; mappings?: string; sections?: { offset: { line: number; column: number }; map: SourceMap }[] };
+      let map: SourceMap;
       if (ref[1].startsWith('data:')) {
         const b64 = ref[1].slice(ref[1].indexOf(',') + 1);
         const raw = ref[1].includes(';base64,') ? atob(b64) : decodeURIComponent(b64);
         map = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (ch) => ch.charCodeAt(0))));
       } else map = await (await get(new URL(ref[1], url).href)).json();
+      // Turbopack: one map per module of the chunk, each from its offset on. The last one that starts before the place.
+      const part = map.sections?.findLast(({ offset: o }) => o.line < line - 1 || (o.line === line - 1 && o.column < column));
+      if (part) {
+        if (part.offset.line === line - 1) column -= part.offset.column;
+        line -= part.offset.line;
+        map = part.map;
+      }
       const lines = (map.mappings ?? '').split(';');
       if (line < 1 || line > lines.length) return null;
       let src = 0;
@@ -397,6 +418,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       // Vite names the file by its path in the project (/src/x.tsx) or on disk; others relative to the map.
       let file = (map.sourceRoot ? `${map.sourceRoot.replace(/\/$/, '')}/` : '') + name;
       if (/^https?:/.test(file)) file = new URL(file).pathname;
+      else if (/^file:/.test(file)) file = decodeURI(new URL(file).pathname);
       else if (!file.startsWith('/') && !/^[a-z]+:/i.test(file)) file = new URL(file, url).pathname;
       return { file: file.replace(/^\/@fs\//, '/').replace(/^webpack:\/\/[^/]*\//, ''), line: best[1] + 1, column: best[2] + 1 };
     } catch {
@@ -623,11 +645,11 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       }
       host.remove();
       if (cursor) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== cursor);
-      if (w.__taskdeskPick === handle) delete w.__taskdeskPick;
+      if (w.__dreamshiftPick === handle) delete w.__dreamshiftPick;
       resolve(out);
     };
     const handle = { cancel: () => finish(null) };
-    w.__taskdeskPick = handle;
+    w.__dreamshiftPick = handle;
     for (const v of wins) {
       v.addEventListener('mousemove', onMove, true);
       v.addEventListener('click', onClick, true);
@@ -664,10 +686,8 @@ export function pickedHeadAt(text: string): { at: number; head: string } | null 
   return best;
 }
 
-const one = (s: string, max: number) => {
-  const t = s.replace(/\s+/g, ' ').trim();
-  return t.length > max ? `${t.slice(0, max)}…` : t;
-};
+/** `s` on one line, cut at `max` with "…" (never half an emoji: the picked block goes into the agent's message). */
+const one = (s: string, max: number) => clipDots(s.replace(/\s+/g, ' ').trim(), max);
 
 /** "web/Bots.tsx:120:7", the source of a component, or ''. */
 export function sourceOf(c: Component | undefined): string {
@@ -713,7 +733,7 @@ export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
 /** A picked element's short name for a chip: the last step of its selector ("div.card", "button#save"), cut to `max`. */
 export function pickName(selector: string, max = 28): string {
   const last = selector.split('>').pop()!.trim().replace(/:nth-(child|of-type)\(\d+\)/g, '') || selector.trim();
-  return last.length > max ? `${last.slice(0, max - 1)}…` : last;
+  return clipDots(last, max);
 }
 
 /** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */
@@ -722,7 +742,7 @@ export type PickedShown = { n: number; what: string; source: string; selector: s
 const ATTACHED = 'Attached files (open them with the Read tool):';
 
 /** A message's text without its block, and the elements in it. The phone apps read it back the same way: their
- *  cases are web/picker.cases.json (web/picker.test.ts, ios/TaskdeskTests/PicksTests.swift); change them together. */
+ *  cases are web/picker.cases.json (web/picker.test.ts, ios/DreamshiftTests/PicksTests.swift); change them together. */
 export function splitPicks(text: string): { body: string; picks: PickedShown[] } {
   const found = pickedHeadAt(text);
   if (!found) return { body: text, picks: [] };

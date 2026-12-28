@@ -1,6 +1,6 @@
 /**
  * The list a task shows in: one rule for the web and Mac app (App.tsx), the server's push and badge logic (push.ts),
- * and, written again, the iPhone app (`TaskItem.view` in ios/Taskdesk/API.swift) and the Android app (`ViewRule.kt`).
+ * and, written again, the iPhone app (`TaskItem.view` in ios/Dreamshift/API.swift) and the Android app (`ViewRule.kt`).
  * Change all of them together; the cases are in view.cases.json, run by view.test.ts, the iOS ViewTests and Android's
  * ViewRuleTest.
  */
@@ -30,7 +30,10 @@ export const needsYou = (t: ViewTask) =>
  * 3. Hidden until later: Reminders.
  * 4. Needs the person: Needs input (also a workflow, also while its agent works on with a card open).
  * 5. A task with a schedule, idle between its runs: Workflows. Not with a reply to read: a run or an answer that ended
- *    with something for the person shows under Needs input until they send it back (Archive).
+ *    with something for the person shows under Needs input until they send it back (Archive). A Bot that is not ended
+ *    counts as one even without routines: it wakes by itself (a scan, a message), and Archive on it is Back to Bots
+ *    (server bots.ts backToBots), which leaves it idle here; botAway then keeps it in the Bots section only. An archived
+ *    Bot without routines is an ended one (rule 1).
  * 6. Else: Needs input (a reply to read).
  */
 export function viewOf(t: ViewTask, now = Date.now()): View {
@@ -39,13 +42,13 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
   if (!t.asking && (t.busy || t.status === 'working')) return 'working';
   if (t.remindAt && t.remindAt > now) return 'reminders';
   if (needsYou(t)) return 'input';
-  if (workflow && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
+  if ((workflow || !!t.bot) && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
   return 'input';
 }
 
 /**
  * A Bot between its runs is not listed: it lives in the Bots section and leaves Workflows (the web, the Mac app and the
- * iPhone, `TaskItem.botAway` in ios/Taskdesk/API.swift). Whenever it works or needs the person it shows in Working or
+ * iPhone, `TaskItem.botAway` in ios/Dreamshift/API.swift). Whenever it works or needs the person it shows in Working or
  * Needs you like every task. `botsOn`: Bots are on for the person (`caps.bots`). The web lists it again while a search
  * runs. Cases: view.cases.json (`bot: true`, view "bots").
  */
@@ -70,6 +73,14 @@ export const quietAway = (t: ViewTask & { quiet?: boolean }, view: View) =>
 
 /** Needs the person in Scheduled (its badge and the sidebar's count): `needsYou`, without the nightly care task's quiet report. */
 export const needsYouShown = (t: ViewTask & { quiet?: boolean }, now = Date.now()) => needsYou(t) && !quietAway(t, viewOf(t, now));
+
+/**
+ * The chats on the Scheduled page and in its sidebar section (wide screen): every chat with a schedule, Bots aside,
+ * from whichever list it is in. A reminder moves a chat to Later, but its runs go on, so it stays listed here.
+ * `quiet`: the nightly care task, which the lists leave out.
+ */
+export const scheduledTasks = <T extends ViewTask>(lists: Record<Exclude<View, 'archived'>, T[]>, quiet: T[] = []): T[] =>
+  [...lists.workflows, ...lists.input, ...lists.working, ...lists.reminders, ...quiet].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i);
 
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
 export type PeopleTask = {

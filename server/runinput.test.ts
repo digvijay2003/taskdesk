@@ -13,9 +13,9 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const out = () => ({ ask: null, done: null });
-const tools = (id: string) => Object.fromEntries([...taskdeskTools(id, out)].map((t) => [t.name, t.handler]));
+const tools = (id: string) => Object.fromEntries([...dreamshiftTools(id, out)].map((t) => [t.name, t.handler]));
 const resultText = (r: unknown) => (r as { content: { text: string }[] }).content[0].text;
 
 test('run_input returns the input once, then points to the real next tool; a new run reads once again', async () => {

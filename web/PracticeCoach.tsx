@@ -2,7 +2,7 @@
 // time, and the short "All set!" at the end. It only reads: the demo's tasks (web/demomode.ts), the task open in the
 // app (OPEN_TASK_EVENT) and whether a field has the focus. The app itself does every step, so the practice is always
 // the interface people get. Rules: web/practice.ts. The tour around it (web/Practice.tsx) hears the end by message.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, Kbd } from './ui/parts.tsx';
 import { celebrate } from './StarPrompt.tsx';
@@ -10,8 +10,9 @@ import { MascotFace } from './Logo.tsx';
 import { useT } from './i18n.ts';
 import { demoTasks, onDemoChange } from './demomode.ts';
 import { OPEN_TASK_EVENT, PRACTICE_BOT_ID, PRACTICE_NAV_EVENT, type PracticeTarget } from './demolink.ts';
-import { coachFor, PRACTICE_MESSAGE, STEPS, type PracticeEnd } from './practice.ts';
+import { coachFor, coachSpot, PRACTICE_MESSAGE, STEPS, type PracticeEnd } from './practice.ts';
 import demoData from './demo.json' with { type: 'json' };
+import { isTyping } from './typing.ts';
 
 type Stage = 'chats' | 'bots' | 'todos' | 'shortcuts';
 
@@ -24,10 +25,38 @@ function tell(end: PracticeEnd) {
   if (window.parent !== window) window.parent.postMessage({ type: PRACTICE_MESSAGE, end }, location.origin);
 }
 
-const typingNow = () => {
-  const a = document.activeElement as HTMLElement | null;
-  return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
-};
+const typingNow = () => isTyping();
+
+/** The coach card steps aside while a dialog of the demo is open (Remind me at 1024x768 sat under it): its place from
+ *  `coachSpot`, looked at again whenever the page changes or the window resizes. */
+function useStepAside(): [RefObject<HTMLElement | null>, CSSProperties | undefined] {
+  const ref = useRef<HTMLElement | null>(null);
+  const [spot, setSpot] = useState<{ left: number; top: number; width: number } | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const look = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = ref.current;
+        // design-lint: allow reads the demo's open dialog to step aside, renders none
+        const dlg = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].find((d) => !el?.contains(d) && d.getClientRects().length > 0);
+        const r = dlg?.getBoundingClientRect();
+        const next = el ? coachSpot({ width: el.offsetWidth, height: el.offsetHeight }, r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null, window.innerWidth, window.innerHeight) : null;
+        setSpot((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+      });
+    };
+    const mo = new MutationObserver(look);
+    mo.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', look);
+    look();
+    return () => {
+      cancelAnimationFrame(frame);
+      mo.disconnect();
+      window.removeEventListener('resize', look);
+    };
+  }, []);
+  return [ref, spot ? { left: spot.left, top: spot.top, width: spot.width, right: 'auto', bottom: 'auto' } : undefined];
+}
 
 function Coach() {
   const tr = useT();
@@ -36,6 +65,7 @@ function Coach() {
   const [open, setOpen] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const zeroAt = useRef<HTMLDivElement>(null);
+  const [aside, asideStyle] = useStepAside();
 
   useEffect(() => {
     const again = () => bump((n) => n + 1);
@@ -94,9 +124,11 @@ function Coach() {
         ? { title: tr('Let Bots handle recurring work'), body: tr('Give a Bot a standing job and a schedule. This one checks for dependency updates every night.'), next: tr('Show To-dos'), go: 'todos' as const }
         : { title: tr('Keep track in To-dos'), body: tr('See what’s open, who owns it, and what’s due. Open a to-do to see its details and related chats.'), next: tr('Try shortcuts'), go: 'shortcuts' as const };
     return (
-      <section className="pr-coach pr-intro" aria-label={topic.title} key={stage}>
+      <section className="pr-coach pr-intro" aria-label={topic.title} key={stage} ref={aside} style={asideStyle}>
         <div className="pr-coach-head">
           <MascotFace size={46} />
+          {/* The demo looks like the real app: say so, and that the setup goes on after it (a fresh tester took it for the end of setup). */}
+          <span>{tr('Demo · setup continues after it')}</span>
           <Button size="sm" variant="ghost" onClick={() => tell('skip')} tip={tr('Skip the demo')}>{tr('Skip')}</Button>
         </div>
         <h2 className="pr-coach-say">{topic.title}</h2>
@@ -124,7 +156,7 @@ function Coach() {
     );
 
   return (
-    <section className="pr-coach" key={`${c.task}-${c.open}-${c.keys.join('')}`} aria-label={tr('Practice shortcuts')}>
+    <section className="pr-coach" key={`${c.task}-${c.open}-${c.keys.join('')}`} aria-label={tr('Practice shortcuts')} ref={aside} style={asideStyle}>
       <div className="pr-coach-head">
         <MascotFace size={46} />
         <span>{tr('Practice shortcuts')}</span>

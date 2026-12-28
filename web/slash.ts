@@ -4,6 +4,8 @@
 // runs it. The list comes from the task's session (`Task.commands`, Claude Code's supportedCommands, kept by
 // server/runner.ts); before a session has one, the built-in list below. Pure, tested in slash.test.ts; shared with
 // the server (`shownCommands`).
+import { plainInput, slashDraft } from "./textin.ts";
+import { clip } from "./imagerefs.ts";
 
 /** One command as Claude Code describes it (the SDK's SlashCommand). */
 export type SessionCommand = { name: string; description: string; argumentHint?: string; aliases?: string[]; builtin?: boolean };
@@ -58,8 +60,8 @@ export function shownCommands(list: SessionCommand[], terminal: string[] = []): 
     seen.add(name);
     out.push({
       name,
-      description: String(c.description ?? "").slice(0, 200),
-      ...(c.argumentHint ? { argumentHint: String(c.argumentHint).slice(0, 80) } : {}),
+      description: clip(String(c.description ?? ""), 200),
+      ...(c.argumentHint ? { argumentHint: clip(String(c.argumentHint), 80) } : {}),
       ...(c.aliases?.length ? { aliases: c.aliases.map(String) } : {}),
       ...(c.builtin ? { builtin: true } : {}),
     });
@@ -83,9 +85,10 @@ export function slashList(session: SessionCommand[] | null | undefined): Slash[]
   return out;
 }
 
-/** The command name being typed: the reply box holds only "/" and a name so far (no space yet), else null. */
+/** The command name being typed: the reply box holds only "/" and a name so far (no space yet), else null. The slash
+ *  and name as a Chinese or Japanese keyboard types them count too ("／ｍｏ", "・mo": textin.ts slashDraft). */
 export function slashQuery(draft: string): string | null {
-  const m = /^\/([\w:.-]*)$/.exec(draft);
+  const m = /^\/([\p{L}\p{M}\p{N}_:.-]*)$/u.exec(slashDraft(draft) ?? "");
   return m ? m[1] : null;
 }
 
@@ -111,8 +114,22 @@ export function matchSlash(query: string, list: Slash[]): Slash[] {
 
 /** A message that is a command: "/name args". */
 export function parseSlash(text: string): { name: string; args: string } | null {
-  const m = /^\/([\w:.-]+)(?:[ \t]+([\s\S]*))?$/.exec(text.trim());
+  // A trailing " (MCP)" is part of an MCP prompt's command name (the SDK's note).
+  // The name as a Chinese or Japanese keyboard types it ("／ｃｏｍｐａｃｔ") is the same command (textin.ts); the
+  // arguments stay as typed.
+  const m = /^\/([\p{L}\p{M}\p{N}_:.-]+(?: \(MCP\))?)(?:[ \t]+([\s\S]*))?$/u.exec(plainHead(text.trim()));
   return m ? { name: m[1], args: (m[2] ?? "").trim() } : null;
+}
+
+const plainHead = (t: string) => {
+  const head = /^\S+/.exec(t)?.[0] ?? "";
+  return plainInput(head) + t.slice(head.length);
+};
+
+/** A command as Claude Code reads it: its name in ASCII ("／ｃｏｍｐａｃｔ 要点" → "/compact 要点"), the rest as typed. Any
+ *  other text as it is. For the copy the agent gets; the chat shows what was typed. */
+export function commandText(text: string): string {
+  return parseSlash(text) ? plainHead(text.trim()) : text;
 }
 
 /** What sending `text` does: a Dreamshift action (with its command), or null (it goes to the agent as typed). */

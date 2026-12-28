@@ -4,7 +4,8 @@
 // - A Mac: `cua_mac`, as before (the desktop app, electron/cuadriver.cjs, or a checkout's install.sh installs the
 //   driver; it is assumed there, also while the Mac is away for a moment: its tool list comes from the cache).
 // - A Windows PC or a Linux desktop: `cua_pc`, only while it is connected and says Cua Driver is there (cap `cua`; the
-//   desktop app installs and updates it on Windows, electron/cuadriver.cjs).
+//   desktop app installs and updates it on Windows and Linux, electron/cuadriver.cjs; on Linux one the person installed
+//   is used instead).
 // Both only while the person lets their computer run without asking (`auto`): the tools then act at once, without a
 // card. The background-only rule (macpointer.ts, kit/lib/cuabackground.mjs) guards both.
 import type { ComputerPlatform } from '../web/device.ts';
@@ -50,7 +51,7 @@ export function spawnAllowed(caps: readonly string[], o: { argv: readonly string
 
 /**
  * A Mac's own service: may a task's session start this Mac's Cua Driver (the kit's `cua-driver` connector)? Its first
- * session starts the daemon (`serve --grant existing-profile`, kit/recipes.json), and a daemon without its two
+ * session starts the daemon (`serve --grant existing-profile`, kit/connectors/cua-driver.json), and a daemon without its two
  * permissions opens Cua Driver's setup window and the macOS Accessibility prompt, again after every kill or "Deny"
  * (#1373). So only once computer use is on and both permissions are granted (the permissions screen, the setup chat or
  * `cua-driver permissions grant` asks for them, never a session). `perms`: `cua-driver permissions status` (macperms.ts).

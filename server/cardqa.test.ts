@@ -16,7 +16,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
 const { addQuestion, answerFromChat, answerQuestion, hasOpenQuestion, MAX_QUESTIONS, defaultQuestion } = await import('./cardqa.ts');
-const { askOnCard, answerOnCard, fillFromChat, openQuestionsOf } = await import('./cardqaflow.ts');
+const { askOnCard, answerOnCard, fillFromChat, openQuestionsOf, stackTextAsks } = await import('./cardqaflow.ts');
 const { changeStack } = await import('./stackflow.ts');
 const { applyChange, stackSummary } = await import('./stack.ts');
 const { send, openAsks } = await import('./runner.ts');
@@ -38,14 +38,28 @@ test('addQuestion / answerQuestion: ids, option, cap, a second answer replaces t
   assert.equal(a[0].aAt, 9);
   assert.ok(!hasOpenQuestion(a));
   assert.equal(answerQuestion(a, question.id, { text: 'Better.' })![0].a, 'Better.');
+  // A long answer cut at 6,000 keeps a whole emoji: half a surrogate is invalid text for the apps.
+  assert.equal(answerQuestion(a, question.id, { text: `${'x'.repeat(5999)}📅tail` })![0].a, 'x'.repeat(5999));
   assert.equal(answerQuestion(a, 'nope', { text: 'x' }), null);
   assert.equal(addQuestion(undefined, { q: 'whole card', option: -1 }).question.option, undefined);
+  // A long question is cut at 2,000 keeping a whole emoji (the dedupe key is cut the same way).
+  const longQ = `${'a'.repeat(1999)}📅tail`;
+  const long = addQuestion(undefined, { q: longQ }, 5).question;
+  assert.equal(long.q, 'a'.repeat(1999));
+  assert.equal(addQuestion([long], { q: longQ }, 6).existing, true, 'the same long question is still one');
   assert.equal(answerFromChat(['Not logged in · Please run /login']), null, 'an engine error line is never an answer');
   assert.equal(answerFromChat(['API Error: 500', ' Yes. ']), 'Yes.');
   let many = list;
   for (let i = 0; i < MAX_QUESTIONS + 5; i++) many = addQuestion(many, { q: `q${i}` }).list;
   assert.equal(many.length, MAX_QUESTIONS);
   assert.equal(many.at(-1)!.q, `q${MAX_QUESTIONS + 4}`, 'the oldest go first');
+});
+
+test('a second answer without media drops the first answer\'s media and fromChat', () => {
+  const { list, question } = addQuestion(undefined, { q: 'Why?', by: 'ann' }, 5);
+  const first = answerQuestion(list, question.id, { text: 'Because.', media: ['/x/a.png'], fromChat: true }, 9)!;
+  const second = answerQuestion(first, question.id, { text: 'New.' }, 12)!;
+  assert.deepEqual(second[0], { id: question.id, q: 'Why?', by: 'ann', at: 5, a: 'New.', aAt: 12 });
 });
 
 test('a question on an option of a question card: stored on the card, sent as a question, the card stays open', async () => {
@@ -110,6 +124,47 @@ test('a question on a stack card: stored on the card, open in the summary, answe
   const bad = answerOnCard(t.id, 'q-nope', 'x');
   assert.ok(!bad.ok);
   assert.equal(askOnCard(t.id, { stack: st.id, card: 'nope' }, 'x', 'Ann'), null);
+});
+
+test('card_answer on a stack card: says whether the card still fits, updates or withdraws it in the same call', async () => {
+  const { dreamshiftTools } = await import('./tools.ts');
+  const t = task();
+  const ca = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'card_answer')!;
+  changeStack(t.id, { title: 'Inbox', add: [{ id: 'mail-1', question: 'Reply to Jo', context: 'Draft: old text', options: [{ label: 'Send draft' }, { label: 'Send + start bug chat' }] }] });
+  const st = store.getEvents(t.id).find((e) => e.kind === 'stack')!;
+  const card = () => {
+    const ev = store.getEvents(t.id).find((e) => e.id === st.id);
+    return ev?.kind === 'stack' ? ev.cards[0] : undefined;
+  };
+  const q1 = askOnCard(t.id, { stack: st.id, card: 'mail-1' }, 'Write: new text? And start a bug chat', 'Ann')!;
+  assert.match(q1.note, /update/);
+  assert.match(q1.note, /withdraw/);
+  // Neither still_fits nor a change: refused, nothing answered.
+  const none = await ca.handler({ question: q1.question.id, text: 'Done.' });
+  assert.ok(none.isError);
+  assert.match(none.content[0].text, /still_fits: true/);
+  assert.equal(card()?.qa?.[0].a, undefined);
+  // An update with the answer: the card shows what is true now and waits for the person again.
+  const up = await ca.handler({ question: q1.question.id, text: 'Done: draft changed, bug chat started.', update: { context: 'Draft: new text', options: [{ label: 'Send draft' }], why: 'Draft is your text; the bug chat runs' } });
+  assert.ok(!up.isError, up.content[0].text);
+  assert.match(up.content[0].text, /updated/);
+  assert.equal(card()?.context, 'Draft: new text');
+  assert.deepEqual(card()?.options.map((o) => o.label), ['Send draft']);
+  assert.equal(card()?.changed?.why, 'Draft is your text; the bug chat runs');
+  assert.equal(card()?.qa?.[0].a, 'Done: draft changed, bug chat started.');
+  // A plain answer: still_fits.
+  const q2 = askOnCard(t.id, { stack: st.id, card: 'mail-1' }, 'Who is Jo?', 'Ann')!;
+  assert.ok(!(await ca.handler({ question: q2.question.id, text: 'A tester.', still_fits: true })).isError);
+  // Withdraw: nothing left to decide.
+  const q3 = askOnCard(t.id, { stack: st.id, card: 'mail-1' }, 'Send it yourself and archive', 'Ann')!;
+  const w = await ca.handler({ question: q3.question.id, text: 'Sent.', withdraw: 'Sent and archived' });
+  assert.ok(!w.isError);
+  assert.equal(card()?.state, 'withdrawn');
+  // A question card needs none of it.
+  const a = ask(t.id);
+  const q4 = askOnCard(t.id, { cardId: a.id, index: 0 }, 'Why Postgres?', 'Ann')!;
+  assert.doesNotMatch(q4.note, /still_fits/);
+  assert.ok(!(await ca.handler({ question: q4.question.id, text: 'Managed.' })).isError);
 });
 
 test('stack media and captions: kept, replaced and removed without voiding a decision', () => {
@@ -218,8 +273,8 @@ test('deduplication: an identical open question on the same card and option is r
 });
 
 test('the tools and the prompt: card_answer, stack media, before and after', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
-  const tools = taskdeskTools('t1', () => ({ ask: null, done: null }));
+  const { dreamshiftTools } = await import('./tools.ts');
+  const tools = dreamshiftTools('t1', () => ({ ask: null, done: null }));
   const ca = tools.find((x) => x.name === 'card_answer');
   assert.ok(ca, 'card_answer is a tool');
   assert.match(ca!.description, /shows inside the card/);
@@ -228,4 +283,57 @@ test('the tools and the prompt: card_answer, stack media, before and after', asy
   const p = agentAppend('Ann');
   assert.match(p, /before and an after screenshot/);
   assert.match(p, /card_answer/);
+});
+
+test('askOnCard and answerOnCard keep emoji whole at done title and open question preview limits', () => {
+  const t = task();
+  const d = store.addEvent(t.id, { kind: 'done', summary: `${'s'.repeat(119)}😀rest`, links: [], nextSteps: [] });
+  const asked = askOnCard(t.id, { cardId: d.id }, `${'q'.repeat(79)}😀more`, 'Ann')!;
+  assert.ok(asked.note.includes(`"${'s'.repeat(119)}"`));
+  assert.ok(!asked.note.includes('\ud83d'));
+  const miss = answerOnCard(t.id, 'q-missing', 'ok');
+  assert.equal(miss.ok, false);
+  if (!miss.ok) {
+    assert.ok(miss.error.includes(`(${'q'.repeat(79)})`));
+    assert.ok(!miss.error.includes('\ud83d'));
+  }
+});
+
+test('text on a whole stack card: the small model reads question or decision in any language, also with a "?"', async () => {
+  const card = { question: 'Replace the question word list?', options: [{ label: 'With a model' }, { label: 'Later' }] };
+  const asked: string[] = [];
+  const says = (word: string) => async (_system: string, prompt: string) => (asked.push(prompt), word);
+  assert.equal(await stackTextAsks(card, 'Ja, dann mach bitte ohne Wortliste. Mit Model', says('DECISION')), false);
+  assert.match(asked[0], /Replace the question word list\?[\s\S]*With a model \| Later[\s\S]*ohne Wortliste/);
+  assert.equal(await stackTextAsks(card, 'Explícame primero qué cambia', says('QUESTION')), true);
+  // A "?" no longer decides alone (seen 2026-12-21: a quoted reply to send plus an instruction stayed a question).
+  assert.equal(await stackTextAsks(card, 'Write: Speziell auf irgendeinem Gerät oder generell? And also spawn a new session', says('DECISION')), false);
+  assert.equal(await stackTextAsks(card, 'Why not now?', says('QUESTION')), true);
+  assert.equal(asked.length, 4);
+  // No reading for a "?" text: the word rule still asks.
+  assert.equal(await stackTextAsks(card, 'Why not now?', async () => { throw new Error('no model'); }), true);
+  // No reading (an error, too late, an unclear word): the server's word rule decides.
+  assert.equal(await stackTextAsks(card, 'Ja, folg deiner Empfehlung', async () => { throw new Error('no model'); }), false);
+  assert.equal(await stackTextAsks(card, 'Ich verstehe es nicht, warum', async () => 'maybe'), true);
+  assert.equal(await stackTextAsks(card, 'Go ahead', () => new Promise(() => {}), 10), false);
+});
+
+test('turn end: a question the agent never read takes no reply to a later message (a decided stack card)', () => {
+  const t = task();
+  const a = ask(t.id);
+  const asked = askOnCard(t.id, { cardId: a.id, index: 0 }, 'Do we miss security reports?', 'Ann')!;
+  store.addEvent(t.id, { kind: 'user', text: asked.chat, by: 'person', mode: 'wait', explain: true, cardQ: asked.ref });
+  store.addEvent(t.id, { kind: 'user', text: 'Decisions: card-1 Send', by: 'system', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Both replies are sent.' });
+  fillFromChat(t.id);
+  assert.equal(openQuestionsOf(t.id).length, 1, 'still open: that reply answers the decision');
+  // A retry after a crash ("Continue where you stopped") carries the same turn on.
+  const b = ask(t.id);
+  const q2 = askOnCard(t.id, { cardId: b.id, index: 0 }, 'Hosted?', 'Ann')!;
+  store.addEvent(t.id, { kind: 'user', text: q2.chat, by: 'person', mode: 'wait', explain: true, cardQ: q2.ref });
+  store.addEvent(t.id, { kind: 'user', text: 'Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Yes, hosted.' });
+  fillFromChat(t.id);
+  const ev = store.getEvents(t.id).find((e) => e.id === b.id);
+  assert.equal(ev?.kind === 'ask' && ev.qa?.[0].a, 'Yes, hosted.');
 });

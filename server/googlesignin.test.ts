@@ -271,3 +271,8 @@ test('drive: tries scripted click first in background tab, and activates tab bef
   assert.ok(retryCalls.includes('Target.activateTarget'), 'activates tab before dispatching mouse events');
   assert.equal(retryCalls.filter((m) => m === 'Input.dispatchMouseEvent').length, 3);
 });
+
+test('ownAddressEnd keeps a long error whole at 200 characters', () => {
+  const error = `${'e'.repeat(199)}\u{1F600}tail`;
+  assert.deepEqual(G.ownAddressEnd({ state: 'error', error } as never), { message: `${'e'.repeat(199)} Start it again in Dreamshift.` });
+});

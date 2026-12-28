@@ -8,7 +8,7 @@
 // A client sees only the tabs it opened (and their popups). The person's other tabs stay invisible to it until the
 // server shares one with it (shareTab, asked for by the agent through Dreamshift's API); unshareTab takes it back.
 import { CONFIG } from './config.js'
-import { bridgeProof, closeReason, isRelay, validServer } from './shared.js'
+import { bridgeProof, closeReason, isRelay, linkState, shouldRetry, validServer } from './shared.js'
 
 const CLAIM_IDLE_MS = 5 * 60_000
 const PING_MS = 20_000
@@ -46,16 +46,18 @@ function state(cid, label) {
 let cfg = { server: '', token: '' }
 let cfgLoaded = false
 async function loadCfg() {
-  const s = await chrome.storage.local.get(['server', 'token', 'off'])
-  if (s.server && s.token) cfg = { server: s.server, token: s.token }
-  else if (!s.off && CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
+  const s = await chrome.storage.local.get(['server', 'token', 'off', 'stopped'])
+  if (s.off) cfg = { server: '', token: '' }
+  else if (s.server && s.token) cfg = { server: s.server, token: s.token }
+  else if (CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
   else cfg = { server: '', token: '' }
+  if (!cfgLoaded && !lastError && typeof s.stopped === 'string' && !shouldRetry(s.stopped)) lastError = s.stopped
   cfgLoaded = true
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !('server' in changes || 'token' in changes || 'off' in changes)) return
-  void loadCfg().then(() => {
-    if (ws) { try { ws.close(4003, 'config changed') } catch {} ws = null }
+  void chrome.storage.local.remove('stopped').catch(() => {}).then(loadCfg).then(() => {
+    closeBridge(4003, 'config changed')
     lastError = ''
     connect()
   })
@@ -73,17 +75,30 @@ function configured() {
 }
 
 // --- connection ---------------------------------------------------------------
+function resetBridge() {
+  wsReady = false
+  tabCount = 0
+  for (const cid of [...clients.keys()]) dropClient(cid)
+  claims.clear()
+  for (const tabId of [...attached]) maybeDetach(tabId)
+}
+function closeBridge(code, reason) {
+  const cur = ws
+  ws = null
+  resetBridge()
+  if (cur) { try { cur.close(code, reason) } catch {} }
+}
 function connect() {
   clearTimeout(reconnectTimer)
   if (!cfgLoaded) { void loadCfg().then(connect); return }
   if (!configured()) {
-    if (ws) { try { ws.close(4003, 'not configured') } catch {} ws = null }
+    closeBridge(4003, 'not configured')
     return
   }
+  if (!shouldRetry(lastError)) return
   if (ws) {
     if (ws.readyState === 1 && Date.now() - lastRx > STALE_WS_MS) {
-      try { ws.close(4002, 'stale') } catch {}
-      ws = null
+      closeBridge(4002, 'stale')
     } else if (ws.readyState <= 1) {
       return
     }
@@ -95,11 +110,15 @@ function connect() {
   const hostPort = relay ? new URL(cfg.server.replace(/^ws/, 'http')).host : ''
   let authed = !relay
   wsReady = false
+  const sock = ws
   const ready = async () => {
+    if (ws !== sock || sock.readyState !== 1) return
     wsReady = true
     lastError = ''
+    void chrome.storage.local.remove('stopped').catch(() => {})
     log('connected')
     const tabs = await pageTargets().catch(() => [])
+    if (ws !== sock || sock.readyState !== 1) return
     for (const t of tabs) known.set(t.tabId, t.id)
     send({
       hello: {
@@ -112,18 +131,19 @@ function connect() {
     tabCount = tabs.length
     publishClaims()
   }
-  const sock = ws
   ws.onopen = () => {
+    if (ws !== sock) return
     lastRx = Date.now()
     if (authed) void ready()
   }
   ws.onmessage = (e) => {
+    if (ws !== sock) return
     lastRx = Date.now()
     let m; try { m = JSON.parse(e.data) } catch { return }
     if (!authed) {
       // Relay: first the server's challenge, answered with the proof (never the token), then {authed}.
       if (typeof m?.challenge === 'string' && /^[0-9a-f]{64}$/.test(m.challenge)) {
-        void bridgeProof(token, m.challenge, hostPort).then((auth) => { try { sock.send(JSON.stringify({ auth })) } catch {} })
+        void bridgeProof(token, m.challenge, hostPort).then((auth) => { if (ws === sock) try { sock.send(JSON.stringify({ auth })) } catch {} })
       } else if (m?.authed === true) {
         authed = true
         void ready()
@@ -138,11 +158,9 @@ function connect() {
     if (ws !== me) return // replaced by a newer connection (config changed)
     lastError = closeReason(e?.code)
     ws = null
-    wsReady = false
-    tabCount = 0
-    for (const cid of [...clients.keys()]) dropClient(cid)
-    claims.clear()
-    retry()
+    resetBridge()
+    if (shouldRetry(lastError)) retry()
+    else void chrome.storage.local.set({ stopped: lastError }).catch(() => {})
   }
   ws.onerror = () => {}
 }
@@ -171,8 +189,8 @@ connect()
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return
   if (m?.type === 'reconnect') {
-    void loadCfg().then(() => {
-      if (ws && !wsReady) { try { ws.close(4003, 'reconnect') } catch {} ws = null }
+    void chrome.storage.local.remove('stopped').catch(() => {}).then(loadCfg).then(() => {
+      if (ws && !wsReady) closeBridge(4003, 'reconnect')
       lastError = ''
       connect()
       reply({ ok: true })
@@ -180,19 +198,24 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     return true
   }
   if (m?.type !== 'status') return
-  const now = Date.now()
-  const inUse = [...claims.values()].filter((c) => now - c.lastAt < CLAIM_IDLE_MS && clients.has(c.cid))
-  reply({
-    configured: configured(),
-    server: cfg.server,
-    // Connected only once the server accepted this Chrome (through the relay: the challenge answered, {authed}); an
-    // open socket the server has not accepted yet is still connecting.
-    connected: !!(ws && ws.readyState === 1 && wsReady),
-    connecting: !!(ws && ws.readyState <= 1 && !wsReady),
-    error: lastError,
-    tabs: tabCount,
-    claims: inUse.map((c) => ({ label: c.label || 'An agent', url: c.url || '' })),
-  })
+  const statusPayload = () => {
+    const now = Date.now()
+    const inUse = [...claims.values()].filter((c) => now - c.lastAt < CLAIM_IDLE_MS && clients.has(c.cid))
+    return {
+      configured: configured(),
+      server: cfg.server,
+      // Connected only once the server accepted this Chrome (shared.js linkState).
+      ...linkState(ws?.readyState, wsReady),
+      error: lastError,
+      tabs: tabCount,
+      claims: inUse.map((c) => ({ label: c.label || 'An agent', url: c.url || '' })),
+    }
+  }
+  if (!cfgLoaded) {
+    void loadCfg().then(() => reply(statusPayload()), () => reply(statusPayload()))
+    return true
+  }
+  reply(statusPayload())
 })
 
 // --- targets & claims ---------------------------------------------------------
@@ -291,6 +314,13 @@ function newSession(cid, tabId) {
   s.sessions.set(sessionId, tabId); s.tabSession.set(tabId, sessionId)
   return sessionId
 }
+function clearChildTabs(tabId) {
+  for (const [sid, t] of childTab) if (t === tabId) childTab.delete(sid)
+}
+function tabInUse(tabId) {
+  for (const s of clients.values()) if (s.tabSession.has(tabId)) return true
+  return false
+}
 const attaching = new Map() // tabId -> the attach in flight
 async function ensureAttached(tabId) {
   if (attached.has(tabId)) return
@@ -300,15 +330,21 @@ async function ensureAttached(tabId) {
   if (!p) {
     p = chrome.debugger.attach({ tabId }, '1.3').then(() => {
       attached.add(tabId)
+      if (!tabInUse(tabId)) {
+        void maybeDetach(tabId)
+        return
+      }
       // keep timers/rendering running although the tab is in the background
       chrome.debugger.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
     }).finally(() => attaching.delete(tabId))
     attaching.set(tabId, p)
   }
   await p
+  if (!attached.has(tabId)) throw new Error('detached')
 }
 async function maybeDetach(tabId) {
-  for (const s of clients.values()) if (s.tabSession.has(tabId)) return
+  if (tabInUse(tabId)) return
+  clearChildTabs(tabId)
   if (attached.delete(tabId)) chrome.debugger.detach({ tabId }).catch(() => {})
 }
 function dropClient(cid) {
@@ -513,6 +549,7 @@ async function onMessage(m) {
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const tabId = source.tabId; if (tabId == null) return
   if (method === 'Target.attachedToTarget' && params?.sessionId) childTab.set(params.sessionId, tabId)
+  if (method === 'Target.detachedFromTarget' && params?.sessionId) childTab.delete(params.sessionId)
   for (const [cid, s] of clients) {
     const top = s.tabSession.get(tabId); if (!top) continue
     send({ cid, method, params, sessionId: source.sessionId ?? top })
@@ -520,6 +557,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 })
 chrome.debugger.onDetach.addListener((source, reason) => {
   const tabId = source.tabId; attached.delete(tabId)
+  clearChildTabs(tabId)
   releaseClaim(tabId)
   for (const [cid, s] of clients) {
     const top = s.tabSession.get(tabId); if (!top) continue
@@ -562,6 +600,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   scheduleTabCount()
   attached.delete(tabId)
+  clearChildTabs(tabId)
   releaseClaim(tabId)
   for (const [cid, s] of clients) {
     const top = s.tabSession.get(tabId)

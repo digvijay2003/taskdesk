@@ -39,19 +39,18 @@ Profiles:  myteam
 Sync job:  loaded
 Watcher:   loaded
 Terminal:  you@example.com; 2 saved login(s)
-Directory: 331 connectors
 
 Connectors
-  google-work      ok   tested recipe · Google login  (you@example.com)
-  linear           ok   vendor app.linear · browser login
-  notion           ok   vendor com.notion · browser login
-  slack            ok   tested recipe · key
+  google-work      ok   Dreamshift setup · Google login  (you@example.com)
+  linear           ok   Dreamshift setup · key
+  notion           ok   MCP Registry com.notion · browser login
+  slack            ok   Dreamshift setup · key
 ```
 
 ## Quick start
 
 ```bash
-gh repo clone taskdeskdev/taskdesk ~/Source/taskdesk
+gh repo clone dreamshiftdev/dreamshift ~/Source/taskdesk
 ```
 
 ```bash
@@ -73,7 +72,7 @@ You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code
 
 ### 🔌 Any connector, your keys
 
-Search **Anthropic's connector directory** and the **official MCP Registry** (20,000+ servers) in one go. Servers the vendor publishes itself come first, the login method is detected for you, and services without a usable official server come as tested recipes on **your own key** from the macOS Keychain.
+Search the **official MCP Registry** (about 97,000 servers), your team's registries and Dreamshift's own setups in one go. A service's own servers come first, the login method is detected for you, and where a registry entry falls short (Google, Microsoft, Slack's app manifest …) a Dreamshift setup does the sign-in or names the key page, on **your own key**.
 
 ```bash
 taskdesk search notion
@@ -221,8 +220,9 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 
 | Command | What it does |
 |---|---|
-| `taskdesk search <words> [--all]` | Find a connector: tested recipes, Anthropic's directory, vendor servers from the MCP Registry (`--all`: everyone's) |
-| `taskdesk add <name\|url>` | Connect it; recipes ask for their key, the rest log in via `/mcp` |
+| `taskdesk search <words> [--all]` | Find a connector: Dreamshift's setups, team files and registries, the official MCP Registry (`--all`: every hit) |
+| `taskdesk sources add <url>` · `list` · `remove <url>` | Your team's own MCP Registry as a source |
+| `taskdesk add <name\|url\|server.json>` | Connect it; a connector with a key asks for it, the rest log in via `/mcp` |
 | `taskdesk add <name> --account <a> [--email e]` | One more account of the same service, as `<name>-<a>` |
 | `taskdesk login <name>` | Log a connector in now and check it works |
 | `taskdesk rename <old> <new>` | Rename a connector (e.g. to `notion-work`), keeping its login |
@@ -249,7 +249,7 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 
 ## Docs
 
-- **[Connectors](docs/connectors.md):** recipes and where to get each key, Slack and HubSpot scopes, Google Workspace, several accounts per service, strict mode
+- **[Connectors](docs/connectors.md):** our setups and where to get each key, Slack and HubSpot scopes, Google Workspace, several accounts per service, strict mode
 - **[Accounts](docs/accounts.md):** saved logins, the desktop app, the limit watcher, what gets merged
 - **[Profiles](docs/profiles.md):** bundle a team's skills, connectors, shared rules and hooks; team, company and personal layers; how a rule gets promoted
 - **[Token budget](docs/token-budget.md):** continuous coding with fewer tokens and the same quality; compaction first (55% of a 400k window in the team profile), fresh sessions at natural boundaries (started by the coordinator itself only with `setup --rotate`, opt-in per person), MCP allowlist, model per subagent (Opus to build, Sonnet for judgment, Haiku for status and CI checks)
@@ -297,4 +297,4 @@ The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only:
 
 ## Contributing
 
-Recipes are the easiest way to help. A recipe is one entry in [`recipes.json`](recipes.json) that says how to run a service's MCP server with a key. Add one, try it with `taskdesk add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/taskdesk`](bin/taskdesk) and [`lib/`](lib).
+The best help for connectors is upstream: publish a service's MCP server to the [official MCP Registry](https://registry.modelcontextprotocol.io), and Dreamshift lists it. A setup in [`connectors/`](connectors) (a plain MCP `server.json`) is only for what a registry entry cannot say; read [connectors/README.md](connectors/README.md) before you add one, try it with `taskdesk add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/taskdesk`](bin/taskdesk) and [`lib/`](lib).

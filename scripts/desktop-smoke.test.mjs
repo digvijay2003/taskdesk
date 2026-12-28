@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  personDownload,
   compareVersions,
   hasPlatformAssets,
   parsePointerTag,
@@ -240,4 +241,13 @@ test('a bridge release is its own kind: its app follows the v… releases', asyn
   const shown = { platform: 'linux', technical: '0.5.230', chars: 10, mode: 'service', title: 'Dreamshift', shown: '0.5.0 (build 230)' };
   assert.deepEqual(verifySmokeResult(shown, { platform: 'linux', technical: bridge.technical, label: bridge.label }), []);
   assert.equal(parseReleaseInfo({ tag_name: 'desktop-v0.5.198', name: 'Dreamshift desktop 0.5.0 (build 198)', body: 'Notes', assets: [] }).kind, 'legacy');
+});
+
+test('personDownload: the Dreamshift-named download the website links, next to the name the updaters use', () => {
+  assert.deepEqual(personDownload('win32', 'x64'), { old: 'TaskdeskSetup.exe', name: 'DreamshiftSetup.exe' });
+  assert.deepEqual(personDownload('linux', 'x64'), { old: 'Taskdesk-x86_64.AppImage', name: 'Dreamshift-x86_64.AppImage' });
+  assert.deepEqual(personDownload('linux', 'arm64'), { old: 'Taskdesk-aarch64.AppImage', name: 'Dreamshift-aarch64.AppImage' });
+  assert.deepEqual(personDownload('darwin', 'arm64'), { old: 'Taskdesk-arm64.dmg', name: 'Dreamshift-arm64.dmg' });
+  assert.deepEqual(personDownload('darwin', 'x64'), { old: 'Taskdesk-x64.dmg', name: 'Dreamshift-x64.dmg' });
+  assert.equal(personDownload('freebsd', 'x64'), null);
 });

@@ -1,7 +1,7 @@
 // The push relay path end to end: push.ts → pushrelay.ts → the relay Worker (push-relay/src/index.js, in memory) →
 // a fake Apple and a fake Google. Apple must see only the fixed text and a blob that opens to exactly what push.ts meant
 // to send; Google only a data message with that blob. Also the vectors the phones' tests open (server/pushseal.cases.json:
-// ios TaskdeskTests/PushSealTests.swift and android PushSealTest.kt, which also opens server/pushseal.fcm.cases.json).
+// ios DreamshiftTests/PushSealTests.swift and android PushSealTest.kt, which also opens server/pushseal.fcm.cases.json).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ delete process.env.TASKDESK_SECRET_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY_FILE;
 
-const { forDevice, groupId, notifyTask, notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
+const { forDevice, groupId, notifyTask, notifyTest, phonesOf, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
 const { open, opaqueId, relayBody, seal, tokenHash, MAX_SEALED, AAD } = await import('./pushrelay.ts');
 const { fcmData } = await import('./fcm.ts');
 const relayMod = './../push-relay/src/index.js';
@@ -113,6 +113,40 @@ test('the test notification reads in the language of the app (Settings › App �
     saveSettings({ language: 'en' }, null);
   }
   assert.deepEqual(open(Buffer.from(KEY, 'base64'), apple[0].body.e!), { aps: { alert: { title: 'Dreamshift', body: 'Benachrichtigungen funktionieren.' }, sound: 'default' } });
+});
+
+test('a late failure of an old relay send keeps the registration the phone made since', async (t) => {
+  const person = 'ivy';
+  const phone = { token: 'c8'.repeat(32), env: 'production', bundle: relayEnv.TOPIC, key: KEY };
+  const { device: before } = await registerPhone(phone, person);
+  const old = before.relay!.handle;
+  const fetchFromRelay = globalThis.fetch;
+  let entered!: () => void;
+  const sending = new Promise<void>((done) => { entered = done; });
+  let answer!: () => void;
+  const held = new Promise<void>((done) => { answer = done; });
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (!String(input).endsWith('/send') || JSON.parse(String(init?.body)).handle !== old) return fetchFromRelay(input, init);
+    entered();
+    await held;
+    return Response.json({ reason: 'Unregistered' }, { status: 410 });
+  });
+  const stale = notifyTest(person);
+  try {
+    await sending;
+    // Meanwhile the phone signs up again and gets a new handle.
+    removeDevice(phone.token);
+    const { device: after } = await registerPhone(phone, person);
+    assert.ok(after.relay && after.relay.handle !== old);
+    answer();
+    assert.equal((await stale).sent, 0);
+    assert.deepEqual(phonesOf(person)[0]?.relay, after.relay);
+    assert.equal((await notifyTest(person)).sent, 1);
+  } finally {
+    answer();
+    await stale.catch(() => {});
+    removeDevice(phone.token);
+  }
 });
 
 test('relayBody: alerts, silent pushes, badge-only pushes, and a text too long is cut to fit', () => {

@@ -81,3 +81,33 @@ export function coachFor(tasks: TaskLike[], open: string | null, typing: boolean
 /** What the practice page tells the welcome tour around it (web/Practice.tsx): finished or skipped. */
 export const PRACTICE_MESSAGE = 'taskdesk-practice';
 export type PracticeEnd = 'done' | 'skip';
+
+/** A box on the screen (a DOMRect's numbers). */
+export type Box = { left: number; top: number; width: number; height: number };
+const COACH_RIGHT = 20; // web/css/practice.css: `.practice-coach .pr-coach` right
+const COACH_BOTTOM = 104; // and bottom
+const MIN_SIDE = 220;
+
+const overlaps = (a: Box, b: Box) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+/** Where the coach card goes while a dialog of the demo is open (the Remind me dialog at 1024x768 sat under it): its
+ *  usual place (bottom right) when that does not cover the dialog, else below the dialog, above it, or beside it on
+ *  the wider side (narrower, at least MIN_SIDE). null: the usual place (no dialog, or no room anywhere else).
+ *  `size`: the card's width and height; `vw`/`vh`: the window. */
+export function coachSpot(size: { width: number; height: number }, dialog: Box | null, vw: number, vh: number, gap = 12): { left: number; top: number; width: number } | null {
+  if (!dialog) return null;
+  const home: Box = { left: vw - COACH_RIGHT - size.width, top: vh - COACH_BOTTOM - size.height, ...size };
+  if (!overlaps(home, dialog)) return null;
+  const below = dialog.top + dialog.height + gap;
+  if (below + size.height <= vh - gap) return { left: home.left, top: below, width: size.width };
+  const above = dialog.top - gap - size.height;
+  if (above >= gap) return { left: home.left, top: above, width: size.width };
+  const rightRoom = vw - (dialog.left + dialog.width) - 2 * gap;
+  const leftRoom = dialog.left - 2 * gap;
+  const room = Math.max(rightRoom, leftRoom);
+  if (room < MIN_SIDE) return null;
+  const width = Math.min(size.width, room);
+  // Narrower means taller: keep the card's bottom where it was, room permitting.
+  const top = Math.max(gap, home.top - Math.round(size.height * (size.width / width - 1)));
+  return { left: rightRoom >= leftRoom ? vw - gap - width : gap, top, width };
+}

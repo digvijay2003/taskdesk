@@ -13,10 +13,11 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel, type InMsg } from './channels.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../web/imagerefs.ts';
 
-/** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
+/** The bot's command menu (setMyCommands); the app's other languages come from web/i18n/<language>/server.ts. */
 const TG_COMMANDS = [
   { command: 'new', description: 'Start a fresh chat' },
   { command: 'stop', description: 'Stop what the agent does' },
@@ -58,22 +59,36 @@ async function call<T>(token: string, method: string, body?: Record<string, unkn
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Markdown as Telegram HTML: bold, italic, strike, code, code blocks, links; everything else escaped. */
+/** Markdown as Telegram HTML: bold, italic, strike, code, code blocks, links; everything else escaped. A link's address
+ *  and a bare one are set aside like code, so no mark rule runs inside them (`asideUrls`). `\u0000` goes first, as in
+ *  `toChatText`: it is the mark a part set aside carries, so a message that holds one of its own would be read as such
+ *  a part and come back as another part's text. */
 export function toTelegram(md: string): string {
-  const blocks: string[] = [];
-  let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push(`<pre>${esc(code.replace(/\n$/, ''))}</pre>`) - 1}\u0000`);
-  s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push(`<code>${esc(code)}</code>`) - 1}\u0000`);
+  // Inline code is read below, in one pass with the escapes.
+  const { text, aside, back } = setAsideCode(md, (_m, code) => `<pre>${esc(code.replace(/\n$/, ''))}</pre>`, null);
+  // Code keeps its backslashes. A Markdown escape (`\*`, `\_`, `\#`: a backslash before ASCII punctuation) is that
+  // character as text, matched in one pass with inline code so no mark rule reads it and an escaped backtick opens no
+  // code span. Telegram's HTML has no marks of its own, so the character shows as it is. A quote is `&quot;`: it may
+  // land in a link's `href="…"`.
+  let s = text.replace(/`([^`\n]+)`|\\([!-/:-@[-`{-~])/g, (_m, code: string | undefined, c: string | undefined) =>
+    aside(code !== undefined ? `<code>${esc(code)}</code>` : c === '"' ? '&quot;' : esc(c!)),
+  );
   s = esc(s)
-    .replace(/^#{1,6}\s+(.+)$/gm, '<b>$1</b>')
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<a href="${url.replace(/"/g, '&quot;')}">${label}</a>`)
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/__(.+?)__/g, '<b>$1</b>')
+    .replace(MD_IMAGE, (_m, url: string) => aside(url))
+    .replace(MD_WEB_LINK, (_m, label: string, url: string) => `<a href="${aside(url.replace(/"/g, '&quot;'))}">${label}</a>`);
+  s = asideUrls(s, aside)
+    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `<b>${unbold(h)}</b>`)
+    .replace(BOLD_ITALIC, '<b><i>$1$2$3$4</i></b>')
+    .replace(BOLD, '<b>$1</b>')
+    .replace(BOLD_UNDER, '<b>$1</b>')
     .replace(/~~(.+?)~~/g, '<s>$1</s>')
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1<b>$2</b>')
-    .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,:;!?]|$)/g, '$1<i>$2</i>')
+    .replace(ITALIC_STAR, '$1<b>$2</b>')
+    // Next to a mark made above (`## _word_`, `**bold _word_**`, `[_word_](…)`) the underscore touches a tag, not a space.
+    // Only text may stand between the two underscores there, so the italic never crosses a tag.
+    .replace(/(^|[\s(>])_([^\s_<>](?:[^_\n<>]*[^\s_<>])?)_(?=[\s).,:;!?<]|$)/g, '$1<i>$2</i>')
+    .replace(ITALIC_UNDER, '$1<i>$2</i>')
     .replace(/\n{3,}/g, '\n\n');
-  return s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)]).trim();
+  return back(s).trim();
 }
 
 
@@ -121,7 +136,10 @@ export function telegramLink(person: string | null): TelegramStatus {
 export function setTelegramAllow(person: string | null, ids: unknown): TelegramStatus {
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').trim());
   if (list.some((x) => !/^\d{3,15}$/.test(x))) throw new Error('Telegram user ids are numbers.');
-  files.write(person, { allow: [...new Set(list)] });
+  // The chat's reply address follows the list (a private chat's id is the user's id): an account taken off it gets
+  // nothing more, scheduled runs included, until an allowed account writes.
+  const { chatId } = files.read(person);
+  files.write(person, { allow: [...new Set(list)], ...(chatId && !list.includes(chatId) ? { chatId: null } : {}) });
   return telegramStatus(person);
 }
 
@@ -184,8 +202,11 @@ async function connect(person: string | null) {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
         await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
-        // Telegram shows the menu in the language of the person's Telegram app: German gets its own.
-        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn('de', c.description) })), language_code: 'de' }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own
+        // (shared/i18n/languages.json; Telegram takes the two-letter code without a region).
+        for (const { code } of UI_LANGUAGES.filter((l) => l.code !== 'en')) {
+          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(code, c.description) })), language_code: code.split('-')[0] }).catch(() => {});
+        }
         conn.state = 'connected';
         conn.error = undefined;
         console.log(`[telegram] ${key}: connected as @${cfg.bot}`);
@@ -218,7 +239,6 @@ async function connect(person: string | null) {
 }
 
 async function download(token: string, f: TgFile): Promise<Buffer> {
-  if ((f.file_size ?? 0) > 20_000_000) throw new Error('file too big for a bot (20 MB)');
   const info = await call<{ file_path: string }>(token, 'getFile', { file_id: f.file_id });
   const r = await fetch(`${API()}/file/bot${token}/${info.file_path}`);
   if (!r.ok) throw new Error(`Telegram file: ${r.status}`);
@@ -267,14 +287,16 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Dreamshift agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
-  // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
-  let lost = false;
-  const load = (file: TgFile) =>
-    download(token, file).catch((e) => {
+  // A file that cannot be loaded (over the bot's 20 MB) never takes the message and its caption with it.
+  let lost: InMsg['lostFile'] = false;
+  const load = async (file: TgFile) => {
+    if (overMaxFile(telegramChannel, file.file_size)) return void (lost = 'big');
+    return download(token, file).catch((e) => {
       console.error(`[telegram] ${key}: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
       return undefined;
     });
+  };
   const voice = m.voice ?? m.audio;
   if (voice) audio = await load(voice);
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
@@ -286,9 +308,8 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));
   }
-  if (lost) void say(person, ownWords(person, '⚠️ Dreamshift could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
-  await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
+  await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id }, lostFile: lost });
 }
 
 // ---------- the adapter ----------
@@ -304,6 +325,8 @@ export const telegramChannel: Channel = {
   format: toTelegram,
   maxLen: 3800,
   buttons: true,
+  // A bot gets files up to 20 MB from Telegram.
+  maxFile: 20_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
@@ -314,7 +337,7 @@ export const telegramChannel: Channel = {
       const body: Record<string, unknown> = { chat_id: chat, text: part, parse_mode: 'HTML', link_preview_options: { is_disabled: true } };
       const q = msg.quote as { chat: number; id: number } | undefined;
       if (i === 0 && q && String(q.chat) === chat) body.reply_parameters = { message_id: q.id, allow_sending_without_reply: true };
-      if (last && msg.choices?.length) body.reply_markup = { inline_keyboard: msg.choices.map((c, n) => [{ text: `${n + 1}. ${c.label}`.slice(0, 60), callback_data: msg.card ? `${msg.card}:${n + 1}` : String(n + 1) }]) };
+      if (last && msg.choices?.length) body.reply_markup = { inline_keyboard: msg.choices.map((c, n) => [{ text: clip(`${n + 1}. ${c.label}`, 60), callback_data: msg.card ? `${msg.card}:${n + 1}` : String(n + 1) }]) };
       try {
         await call(sec.token, 'sendMessage', body);
       } catch (e) {

@@ -63,4 +63,4 @@ function main() {
   console.log(`SEC_MODE=${s.mode}\nSEC_DELAY_DAYS=${s.delayDays}\nSEC_REBOOT_WINDOW=${s.rebootWindow}\nSEC_EMERGENCY=${s.emergency ? 1 : 0}\nSEC_PAUSED=${paused ? 1 : 0}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

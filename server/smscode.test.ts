@@ -161,6 +161,25 @@ test('at most a few requests per task in 10 minutes, and at most MAX_OPEN_PER_TA
   assert.equal(ids.filter((id) => sms.getSms(id)?.state === 'pending').length, sms.MAX_OPEN_PER_TASK);
 });
 
+test('an SMS code the person approved does not count against the 10-minute limit', () => {
+  const base = Date.now();
+  for (let i = 0; i < sms.MAX_REQUESTS_10MIN; i++) {
+    const { req } = sms.requestSms({ ...ctx, reason: 'r', site: `s${i}.de`, host: `s${i}.de` }, base + i);
+    sms.approveSms('alice', req.id, { code: CODE }, base + i);
+  }
+  assert.doesNotThrow(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 10));
+});
+
+test('a chat whose SMS codes were all denied is told when it may ask again', () => {
+  const base = Date.now();
+  for (let i = 0; i < sms.MAX_REQUESTS_10MIN; i++) {
+    const { req } = sms.requestSms({ ...ctx, reason: 'r', site: `s${i}.de`, host: `s${i}.de` }, base + i);
+    sms.denySms('alice', req.id, base + i);
+  }
+  assert.throws(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 4 * 60_000), /Ask again in 6 minutes\./);
+  assert.throws(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 9 * 60_000 + 30_000), /Ask again in 1 minute\./);
+});
+
 test('a fill that typed nothing keeps the code for the next call', async () => {
   const out = await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
   sms.approveSms('alice', out.waiting!, { code: CODE });

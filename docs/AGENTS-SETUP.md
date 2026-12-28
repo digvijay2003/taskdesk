@@ -8,7 +8,7 @@ app, with its own tools and checklist.
 ## The prompt
 
 ```text
-Set up Dreamshift for me: follow https://github.com/taskdeskdev/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
+Set up Dreamshift for me: follow https://github.com/dreamshiftdev/dreamshift/blob/master/docs/AGENTS-SETUP.md step by step.
 Do every step you can yourself. Use saved logins or credentials when available. Ask me only for sign-ins or approvals that need me. Never ask me to put a key or password in this chat.
 ```
 
@@ -35,7 +35,7 @@ uname -s; uname -m
 dir=$(mktemp -d)
 # Apple silicon: arm64, Intel Macs: x64 (`uname -m` says arm64 or x86_64; under Rosetta use `sysctl -n hw.optional.arm64`)
 [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && arch=arm64 || arch=x64
-curl -fL --retry 3 -o "$dir/Taskdesk.dmg" "https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-$arch.dmg"
+curl -fL --retry 3 -o "$dir/Taskdesk.dmg" "https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-$arch.dmg"
 mnt=$(hdiutil attach -nobrowse -readonly "$dir/Taskdesk.dmg" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
 ditto "$mnt/Taskdesk.app" /Applications/Taskdesk.app   # when this is refused: ~/Applications instead
 hdiutil detach "$mnt" -quiet; rm -rf "$dir"
@@ -51,36 +51,36 @@ The desktop app runs Dreamshift on this computer too. Pick by the system:
 - **Debian, Ubuntu** (amd64, arm64), with the signed apt repository (it updates with the system):
 
   ```bash
-  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://taskdesk.dev/linux/taskdesk.asc
-  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://taskdesk.dev/linux/taskdesk.sources
-  sudo apt update && sudo apt install -y taskdesk
+  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://dreamshift.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://dreamshift.dev/linux/taskdesk.sources
+  sudo apt update && sudo apt install -y dreamshift
   ```
 
 - **Fedora, RHEL and the like** (x86_64, aarch64):
 
   ```bash
-  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://taskdesk.dev/linux/taskdesk.repo
-  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://taskdesk.dev/linux/taskdesk.asc
-  sudo dnf install -y taskdesk
+  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://dreamshift.dev/linux/taskdesk.repo
+  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://dreamshift.dev/linux/taskdesk.asc
+  sudo dnf install -y dreamshift
   ```
 
 - **Anything else, or no sudo:** the AppImage (it updates itself; needs FUSE):
 
   ```bash
   mkdir -p ~/Applications
-  curl -fL --retry 3 -o ~/Applications/Taskdesk.AppImage https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-$(uname -m).AppImage
+  curl -fL --retry 3 -o ~/Applications/Taskdesk.AppImage https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-$(uname -m).AppImage
   chmod +x ~/Applications/Taskdesk.AppImage
   ```
 
-`sudo` asks the person for their password in the terminal: say so, and wait. Then start it: `taskdesk-desktop &`
+`sudo` asks the person for their password in the terminal: say so, and wait. Then start it: `dreamshift-desktop &`
 (the packages; never `taskdesk`, that is the command line) or `~/Applications/Taskdesk.AppImage &`.
 Details: [SETUP.md](../SETUP.md), "Linux desktop app".
 
 ## 2c. Windows
 
 ```powershell
-$f = "$env:TEMP\TaskdeskSetup.exe"
-Invoke-WebRequest https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe -OutFile $f
+$f = "$env:TEMP\DreamshiftSetup.exe"
+Invoke-WebRequest https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/DreamshiftSetup.exe -OutFile $f
 Start-Process $f
 ```
 
@@ -95,11 +95,12 @@ The app opens on its welcome tour, the AI setup only. Tell the person what comes
    already on it (paste its invite link; a pasted `taskdesk://join` link anywhere jumps there). Renting asks
    for the hosting company (Hetzner, DigitalOcean, Vultr, Akamai), an API key from its website and a size, then
    Dreamshift rents and sets up the server; "Another hosting company" shows a few steps with a setup text to paste, or a
-   prompt for a coding agent. A server the person already has gets one command to run as root. Then the install runs
+   prompt for an AI agent. A server the person already has gets one command to run as root. Then the install runs
    live and **Connect to my server** connects to it. The steps of the whole flow: `docs/setup-flow.md`.
-   Only this computer is the small link below, behind a warning ("Use this computer anyway"). Pick it only when
-   the person wants no server now: the setup chat offers one later. It goes straight on to the name and "How will
-   you use Dreamshift?"; nothing is installed up front.
+   There is no "only this computer": the agents need a server. When the person wants none now, **Finish later**
+   (top right, Esc) pauses the setup: the window closes, and the next start opens this screen again (or the live
+   install while a server is still being set up). Nothing is lost. A computer that already runs Dreamshift on its own
+   (chats, no server) opens as before and never comes back here.
 2. **Connect your AI account.** Claude is recommended; ChatGPT, Google Gemini, OpenRouter and a model on this
    computer work too. Pick one; its sign-in button (↵) starts the sign-in. Claude needs Claude Code on this computer:
    when it is missing, picking Claude installs it right there (Anthropic's installer, no admin rights; a list with a
@@ -107,7 +108,7 @@ The app opens on its welcome tour, the AI setup only. Tell the person what comes
    connection when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Google Gemini, **Use a sign-in code
    instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
    model first. The model can also be connected later.
-3. **Connect GitHub** (only for "Also for code", optional). The sign-in hands its token to the GitHub CLI, so on this
+3. **Connect GitHub** (only for "Coding", optional). The sign-in hands its token to the GitHub CLI, so on this
    computer a missing `gh` is installed right there first (a pinned, checksum-checked release in `~/.taskdesk/bin`, no
    admin rights or Homebrew); on a Mac Apple's Command Line Tools (git for agents) are an optional line with its own
    Install (T), never required.
@@ -179,7 +180,7 @@ For a person who already has a server, wants one from the start, or is on Window
 machine (4 vCPU and 8 GB RAM is a good start), reached through its own private network. Over root SSH:
 
 ```bash
-ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
+ssh -t root@<server> 'curl -fsSL https://dreamshift.dev/install.sh | bash'
 ```
 
 It takes 10 to 15 minutes and prints an invite link (`taskdesk://join?…`) at the end: the person pastes it into the

@@ -7,7 +7,7 @@
 
 [Unit]
 Description=Dreamshift server browser (keeps Chrome running through service restarts)
-Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
+Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/SETUP.md
 After=network-online.target
 Wants=network-online.target
 

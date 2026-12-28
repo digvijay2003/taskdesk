@@ -4,6 +4,7 @@
 // session that installs and opens the Mac app, Connect shows the phone app's QR code (⇧I). × hides the item for good
 // (`appsBoxClosed` in the person's settings); it also hides by itself 14 days after the first start (`setupBoxShown`
 // in setupItems.ts). ⌘K "Show Set up in the sidebar" brings it back.
+import { memo } from 'react';
 import type { SetupChecklist } from './api.ts';
 import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
@@ -25,7 +26,7 @@ const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
 
 type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
-export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
+export const AppsBox = memo(function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
   const tr = useT();
   if (!head && !rows.length) return null;
   return (
@@ -58,4 +59,4 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
       ))}
     </div>
   );
-}
+});

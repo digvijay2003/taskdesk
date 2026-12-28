@@ -33,7 +33,7 @@ jobs:
           BETA: ${{ inputs.beta }}
         run: |
           set -euo pipefail
-          sudo git clone --quiet --no-checkout https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+          sudo git clone --quiet --no-checkout "https://github.com/${{ github.repository }}.git" /opt/taskdesk-deploy
           # The stable baseline may sit on a hotfix release/X.Y branch (v0.4.1 on release/0.4), no ancestor of the beta:
           # the checkout's own rules pick it and check it (on the trunk or a release branch, and the move goes forward).
           node scripts/smoke-server-upgrade.mjs --resolve /opt/taskdesk-deploy "$BETA" "$STABLE" > "$RUNNER_TEMP/refs"

@@ -7,9 +7,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
+import { clip, clipDots, clipEnd } from '../lib/clip.mjs';
 
 const MAX = 600;
-const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const short = (s, n = MAX) => clipDots(oneLine(s), n + 1);
+
+// A request can come before or after a long paste. Keep the opening and give most of the space to the end.
+function shortReply(text) {
+  const s = oneLine(text);
+  if (s.length <= MAX) return s;
+  const head = 100;
+  const gap = ' … ';
+  const start = clip(s, head).trimEnd();
+  const end = clipEnd(s, MAX - head - gap.length).trimStart();
+  return start + gap + end;
+}
+
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
 // A background push (a sibling task's <task-notification>, a Monitor's <event>) arrives as a normal 'user' event
 // too, by design — the running agent must read it like any other message — but it is not something the person
@@ -53,19 +68,20 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       if (e.kind === 'user' && e.by === 'system' && /restarted/.test(e.text ?? '')) { m.restarts++; continue; }
       if (!isPerson(e) || e === first) continue;
       m.personMsgs++;
+      const reply = shortReply(e.text);
       if (last?.kind === 'ask') {
         const wait = Math.round((e.at - last.at) / 60000);
         m.waitMinutes += wait;
         episodes.push({ ...base, type: 'ask', at: last.at, question: short(last.question), context: short(last.context, 400),
           options: (last.options ?? []).map((o) => o.label), commands: (last.commands ?? []).map((c) => short(c.label ?? c.command, 120)),
           orchestrator: lastEsc && lastEsc.at >= last.at - 5000 ? short(lastEsc.reason, 300) : undefined,
-          reply: short(e.text), waitMin: wait });
+          reply, waitMin: wait });
       } else if (last?.kind === 'done') {
         m.corrections++;
-        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply: short(e.text) });
+        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply });
       } else {
         m.interjections++;
-        episodes.push({ ...base, type: 'interjection', at: e.at, reply: short(e.text) });
+        episodes.push({ ...base, type: 'interjection', at: e.at, reply });
       }
       last = null;
     }
@@ -109,7 +125,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const args = process.argv.slice(2);
   const opt = (name, def) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : def; };
   const optAll = (name) => args.flatMap((a, i) => (a === '--' + name ? [args[i + 1]] : []));
-  const { tasks, eventsOf } = readData(opt('data', process.env.TASKDESK_DATA ?? path.join(process.env.HOME, '.taskdesk')), optAll('events'));
+  const { tasks, eventsOf } = readData(opt('data', process.env.TASKDESK_DATA ?? dreamshiftPaths.homeDataDir(process.env.HOME)), optAll('events'));
   const r = extract({ tasks, eventsOf, person: opt('person', null),
     since: Date.parse(opt('since', new Date(Date.now() - 864e5).toISOString())), until: Date.parse(opt('until', new Date().toISOString())) });
   for (const ep of r.episodes) process.stdout.write(JSON.stringify(ep) + '\n');

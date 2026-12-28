@@ -6,8 +6,10 @@
 // network login), only these two paths. The gateway still checks its bearer key (the gateway key) on every call, as
 // before; Dreamshift passes it on and never reads it.
 import http from 'node:http';
+import { ownListener, uidOf } from '../kit/lib/loopowner.mjs';
+import { relayStatus } from './relaystatus.ts';
 
-const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[a-z0-9][a-z0-9-]*)\/?)$/;
+const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[A-Za-z0-9][A-Za-z0-9._-]{0,79})\/?)$/;
 export const DEFAULT_GATEWAY_PORT = 7391;
 
 /**
@@ -40,6 +42,14 @@ export function singleGatewayPort(env = process.env): number {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : DEFAULT_GATEWAY_PORT;
 }
 
+/** Is whatever holds 127.0.0.1:<port> the person's gateway: root's systemd socket (taskdesk-gateway@.socket), the
+ *  person's own Linux user, or this service's own (a server of one person)? Another user who took the port while the
+ *  gateway restarted gets no key (kit/lib/loopowner.mjs). */
+export function gatewayOwned(port: number, linuxUser?: string): boolean {
+  const uid = linuxUser ? uidOf(linuxUser) : null;
+  return ownListener(port, { allow: uid === null ? [] : [uid] });
+}
+
 const HOP = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-connection', 'cookie', 'x-taskdesk-net']);
 
 /** Forwards the request to the gateway on 127.0.0.1 and streams the answer back (MCP answers may be server-sent events). */
@@ -65,7 +75,7 @@ export function proxyGateway(req: http.IncomingMessage, res: http.ServerResponse
     }
     r.on('error', fail);
     r.on('aborted', fail);
-    res.writeHead(r.statusCode ?? 502, r.headers);
+    res.writeHead(relayStatus(r.statusCode), r.headers);
     r.pipe(res);
   });
   up.on('error', fail);
@@ -85,12 +95,17 @@ export function handleGateway(
   res: http.ServerResponse,
   url: URL,
   person: string | null,
-  { allowed, multi, portOf, singlePort }: { allowed: (req: http.IncomingMessage) => boolean; multi: boolean; portOf: (id: string) => number | undefined; singlePort: number },
+  { allowed, multi, portOf, userOf, singlePort }: { allowed: (req: http.IncomingMessage) => boolean; multi: boolean; portOf: (id: string) => number | undefined; userOf?: (id: string) => string | undefined; singlePort: number },
 ) {
   const target = allowed(req) ? gatewayTarget(url.pathname, url.search, { person, multi, portOf, singlePort }) : null;
   if (!target) {
     res.writeHead(404, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'not found' }));
+    return;
+  }
+  if (!gatewayOwned(target.port, person ? userOf?.(person) : undefined)) {
+    res.writeHead(502, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Your connector gateway on the server does not answer.' }));
     return;
   }
   proxyGateway(req, res, target);

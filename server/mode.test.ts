@@ -322,10 +322,10 @@ const fs = await import('node:fs');
 const path = await import('node:path');
 fs.mkdirSync(path.join(process.env.TASKDESK_DATA, 'events'), { recursive: true });
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const t = store.createTask({ prompt: 'x', cwd: process.env.TASKDESK_DATA, model: 'opus' });
 store.updateTask(t.id, { lastMode: 'wait', status: 'input', pending: 'ask' });
-const ask = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'ask_user');
+const ask = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'ask_user');
 const cards = () => store.getEvents(t.id).filter((e) => e.kind === 'ask').length;
 const r = await ask.handler({ question: 'Start the gateway', commands: [{ label: 'Start', command: 'sudo systemctl enable --now example-gateway' }] });
 const before = cards();
@@ -546,9 +546,13 @@ const tok = 'sk-ant-oat01-' + 'a'.repeat(80);
 globalThis.fetch = async () => new Response('{}', { status: 404 });
 const first = await a.adoptMovedAccount('alice', { email: 'one@example.com', token: tok });
 const second = await a.adoptMovedAccount('alice', { email: 'two@example.com', token: tok });
-const list = (await a.listAccountsFor({ person: 'alice', actor: { kind: 'person', person: 'alice', admin: true } })).map((x) => x.email);
-console.log(JSON.stringify({ first, second, list }));`;
-  assert.deepEqual(inMode({ TASKDESK_MODE: 'server', PEOPLE_JSON }, code), { first: 'added', second: 'known', list: ['one@example.com'] });
+// A moved account's plan label is cut at 40 without half an emoji.
+const third = await a.adoptMovedAccount('alice', { email: 'three@example.com', token: 'sk-ant-oat01-' + 'b'.repeat(80), plan: 'p'.repeat(39) + '📅' });
+const accounts = await a.listAccountsFor({ person: 'alice', actor: { kind: 'person', person: 'alice', admin: true } });
+const list = accounts.map((x) => x.email);
+const plan = accounts.find((x) => x.email === 'three@example.com')?.plan;
+console.log(JSON.stringify({ first, second, third, list, plan }));`;
+  assert.deepEqual(inMode({ TASKDESK_MODE: 'server', PEOPLE_JSON }, code), { first: 'added', second: 'known', third: 'added', list: ['one@example.com', 'three@example.com'], plan: 'p'.repeat(39) });
 });
 
 test('cloudAccountUrl: returns https origin only for managed servers', async () => {

@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
+import { jsonLines } from './jsonlines.mjs'
 
 const uuidText = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
 const uuid = new RegExp('^' + uuidText + '$')
@@ -55,7 +55,7 @@ export async function codexUsageRows(file, threadId, turnId, account) {
     for (let window = firstWindow; ; window *= 2) {
       const start = Math.max(0, stat.size - window)
       const input = handle.createReadStream({ start, end: stat.size - 1, autoClose: false })
-      const lines = createInterface({ input, crlfDelay: Infinity })
+      const lines = jsonLines(input)
       const rows = new Map()
       let partial = start > 0
       let started = false

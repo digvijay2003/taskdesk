@@ -23,7 +23,7 @@ const PARTIAL_MS = 650; // how often the live text updates while the person spea
 const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
 const SHOW_AFTER_MS = 200; // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
 const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk
-const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
+const CONFIG = path.join(require('./dreamshift-paths.cjs').homeDataDir(os.homedir()), 'dictation.json');
 
 /** The dictation bar's sentence when the microphone does not start (the overlay's getUserMedia error name): what to do,
  *  never the browser's own text ("Requested device not found"). The page's voice messages say the same (web/voice.ts). */
@@ -294,7 +294,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (r.ended || !text || (!tail && text.length < r.text.length)) return;
     r.text = text;
     send('dict:text', { text, cut: false });
-    if (r.target === 'taskdesk') pageLive('text', text, r.id);
+    if (r.target === 'page') pageLive('text', text, r.id);
   }
 
   // Every TICK_MS while recording: one request at a time (whisper runs them one after the other anyway). A piece
@@ -352,11 +352,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (rec || starting || voiceOff) return;
     const main = getMainWindow();
     const focused = !!(main && !main.isDestroyed() && main.isFocused());
-    // Hold to talk and hands-free only while Dreamshift is in front. A call that already names taskdesk (the page)
+    // Hold to talk and hands-free only while Dreamshift is in front. A call that already names the page
     // may start while the window is still coming forward. Checked first, so fn in another app never opens the mic.
     if (!forceTarget && !focused) return void log('dictation ignored: Dreamshift is not the front app');
-    const target = forceTarget || 'taskdesk';
-    if (target !== 'taskdesk') return void log('dictation ignored: only the Dreamshift chat');
+    const target = forceTarget || 'page';
+    if (target !== 'page') return void log('dictation ignored: only the Dreamshift chat');
     if (onMac()) void readVoice(1500); // the languages, fresh before the first piece is written down
     if (!overlay) makeOverlay();
     if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
@@ -459,7 +459,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const r = rec;
     finish(r);
     pageState('idle');
-    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
+    if (r.target === 'page') pageLive('cancel', '', r.id);
     send('dict:stop');
     // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
@@ -473,7 +473,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const r = rec;
     finish(r);
     pageState('idle');
-    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
+    if (r.target === 'page') pageLive('cancel', '', r.id);
     send('dict:stop');
     send('dict:state', { state: 'error', message });
     overlay?.showInactive();
@@ -506,7 +506,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     finish(r);
     // A new recording may start while this one is still on its way (request, clean-up): the bar is then that one's.
     const say = (...a) => !rec && send(...a);
-    const inTaskdesk = r.target === 'taskdesk' && !deliver;
+    const inPage = r.target === 'page' && !deliver;
     let text = '';
     let reused = false;
     // Nothing above a whisper: no request, so a stray fn tap types nothing.
@@ -526,7 +526,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           tail = await post(audio(r, r.cutChunk), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
-          if (inTaskdesk) pageLive('cancel', '', r.id);
+          if (inPage) pageLive('cancel', '', r.id);
           say('dict:state', { state: 'error', message: String(err.message || err) });
           if (!rec) overlay?.showInactive();
           setTimeout(() => !rec && overlay?.hide(), 2500);
@@ -538,7 +538,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const tText = Date.now();
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
     if (!text) {
-      if (inTaskdesk) pageLive('cancel', '', r.id);
+      if (inPage) pageLive('cancel', '', r.id);
       say('dict:state', { state: 'empty' });
       setTimeout(() => !rec && overlay?.hide(), 700);
       return;
@@ -548,7 +548,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     {
       say('dict:text', { text });
       say('dict:state', { state: 'polishing' });
-      if (inTaskdesk) pageLive('polish', text, r.id);
+      if (inPage) pageLive('polish', text, r.id);
       text = await polish(text, r.lang || r.lastLang);
     }
     say('dict:text', { text, final: true });
@@ -614,7 +614,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   function insert(text, target, id = '') {
     const main = getMainWindow();
-    if (target === 'taskdesk' && main && !main.isDestroyed()) {
+    if (target === 'page' && main && !main.isDestroyed()) {
       pageLive('final', text, id).then((res) => {
         log('page final', res);
         // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
@@ -669,7 +669,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     rec.peaks.push(peak);
     rec.samples += chunk.length;
     rec.peak = Math.max(rec.peak, peak);
-    if (rec.target === 'taskdesk') pageLevel(peak);
+    if (rec.target === 'page') pageLevel(peak);
   });
   ipcMain.on('dict:ended', (e) => {
     if (overlay && e.sender === overlay.webContents) {

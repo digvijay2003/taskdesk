@@ -70,7 +70,55 @@ has_ssh_keys() {
 # for anything else changes nothing here.
 mesh_up() { [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ] || grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; }
 mesh_way_in() { mesh_up; }
-locked_down() { [ -f "$LOCKED" ]; }
+locked_down() { [ -f "$LOCKED" ] || [ "${ALREADY_LOCKED:-0}" = 1 ]; }
+# Public 22/tcp was already closed before harden.sh ran (ufw active, incoming denied by default, no public 22 allow)
+# and a private SSH way in works (the Dreamshift network's SSH forward, or an existing private ufw allow rule covering 22):
+# keep 22/tcp closed on apply instead of reopening it to the internet.
+ssh_already_locked_down() {
+  have ufw && sshd_listening && has_ssh_keys || return 1
+  local pub_if="" state=""
+  have ip && pub_if="$(ip route show default 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit }}' || true)"
+  state="$(LC_ALL=C ufw status verbose 2>/dev/null | awk -v pub_if="$pub_if" '
+    /^Status:[ \t]*active([ \t]|$)/ { active = 1 }
+    /^Default:.*(deny|reject) \(incoming\)/ { deny_in = 1 }
+    {
+      line = $0
+      sub(/[ \t]+#.*$/, "", line)
+      if (match(line, /[ \t][ \t]+ALLOW( IN)?[ \t][ \t]+/)) {
+        to = substr(line, 1, RSTART - 1)
+        from = substr(line, RSTART + RLENGTH)
+        gsub(/[ \t]*\(v6\)/, "", to)
+        gsub(/[ \t]*\(v6\)/, "", from)
+        gsub(/^[ \t]+|[ \t]+$/, "", to)
+        gsub(/^[ \t]+|[ \t]+$/, "", from)
+        iface = 0
+        target = to
+        if (match(to, / on [^ \t]+$/)) {
+          ifname = substr(to, RSTART + 4)
+          iface = (ifname != "" && ifname != pub_if)
+          target = substr(to, 1, RSTART - 1)
+          gsub(/^[ \t]+|[ \t]+$/, "", target)
+        }
+        covers = 0
+        if (target == "Anywhere" || target == "Anywhere/tcp" || target == "OpenSSH" || target == "22" || target == "22/tcp") covers = 1
+        else if (target ~ /^[0-9]+:[0-9]+(\/tcp)?$/) {
+          split(target, p, /[:\/]/)
+          if (22 >= p[1] + 0 && 22 <= p[2] + 0) covers = 1
+        }
+        if (covers) {
+          if (!iface && from == "Anywhere") pub = 1
+          else priv = 1
+        }
+      }
+    }
+    END {
+      if (!active || !deny_in || pub) exit 1
+      print (priv ? "rule" : "closed")
+    }
+  ')" || return 1
+  [ "$state" = rule ] && return 0
+  mesh_way_in && [ -n "$(mesh_node_ip4 || true)" ] && mesh_ssh_served
+}
 
 # ---- ufw ------------------------------------------------------------------------------------------------------------
 firewall() {
@@ -101,6 +149,7 @@ firewall() {
   fi
   run ufw logging low >/dev/null
   run ufw --force enable >/dev/null
+  ufw_clear_shadow_reject
   locked_down || open="22/tcp${open:+, $open}"
   ok "ufw: deny inbound, allow ${open:-nothing}"
 
@@ -152,7 +201,7 @@ if [ "$MODE" = lockdown ]; then
     from="${SSH_CONNECTION%% *}"
     case "$from" in
       127.0.0.1 | ::1 | 100.* | fd7a:115c:a1e0:*) ok "this shell came in over the Dreamshift network ($from)" ;;
-      *) [ "${FORCE:-0}" = 1 ] || die "this shell came in over a public address ($from). Connect over the Dreamshift network first (Settings › Environments › Dreamshift network), check it works, then run again (or FORCE=1)." ;;
+      *) [ "${FORCE:-0}" = 1 ] || die "this shell came in over a public address ($from). Connect over the Dreamshift network first (Settings › Environments › Add › Add computer), check it works, then run again (or FORCE=1)." ;;
     esac
   fi
   run install -d -m 0700 "$STATE"
@@ -165,6 +214,11 @@ if [ "$MODE" = lockdown ]; then
 fi
 
 # ---- apply ----------------------------------------------------------------------------------------------------------
+if ! locked_down && ssh_already_locked_down; then
+  ALREADY_LOCKED=1
+  run install -d -m 0700 "$STATE"
+  run touch "$LOCKED"
+fi
 step "Packages and automatic updates"
 if [ -n "${TZ_NAME:-}" ]; then run timedatectl set-timezone "$TZ_NAME"; ok "time zone $TZ_NAME"; fi
 run "$APT_UPDATE"
@@ -317,7 +371,7 @@ echo
 if locked_down; then
   ok "done"
 elif mesh_way_in; then
-  echo "  Next, once a computer is connected and SSH over the Dreamshift network works (Settings › Environments › Dreamshift network):"
+  echo "  Next, once a computer is connected and SSH over the Dreamshift network works (Settings › Environments › Advanced):"
   echo "    sudo $0 --lockdown"
 else
   echo "  Next: the Dreamshift network (sudo $HERE/mesh-first.sh); once SSH over it works:"

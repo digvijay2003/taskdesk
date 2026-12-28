@@ -1,7 +1,19 @@
 /* folded-card: loaded after styles.css (main.tsx imports every file in web/css). */
-/* The open card folded to one line (the person sent something while it stays open): their message and the answer show above it. */
-.dock-folded { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.dock-folded:hover, .dock-folded:focus-visible { background: var(--surface-hover); }
-.dock-folded-text { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock-folded-open { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--ink-muted); }
-.dock-folded-open svg { width: 12px; height: 12px; }
+/* Every folded card is one line (docs/cards.md "Folded cards", DecisionLook.tsx FoldRow): icon, question or title, and
+   on the right what came of it. The past question and done cards, a finished stack and the open card folded at the end. */
+.card-fold { margin: 6px 0 8px; }
+.fold-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.fold-row:hover, .fold-row:focus-visible { background: var(--surface-hover); }
+.fold-row-icon { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-xs); background: var(--surface-strong); color: var(--ink-muted); }
+.fold-row-icon svg { width: 12px; height: 12px; }
+.fold-row.ok .fold-row-icon { color: var(--ink); }
+.fold-row-title { flex: 1 1 auto; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold-row-answer { flex: 0 1 auto; max-width: 50%; min-width: 0; margin-left: auto; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold-row-answer.accent { color: var(--accent); flex: none; }
+.fold-row .card-by, .fold-row .not-run { flex: none; }
+.fold-row-chev { flex: none; display: inline-flex; color: var(--ink-faint); }
+.fold-row-chev svg { width: 12px; height: 12px; }
+/* The open card folded at the end of the chat keeps the dock's shadow: it still waits for the person. */
+.dock-fold .fold-row { min-height: 44px; box-shadow: var(--shadow-card); }
+/* A finished stack folded: the row is its border, the open stack keeps its own. */
+.stack-row.card-fold { box-shadow: none; background: transparent; }

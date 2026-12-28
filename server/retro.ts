@@ -13,14 +13,15 @@ import { DATA_DIR, addEvent, createTask, getEvents, getTask, listTasks, updateTa
 import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople, getPerson } from './people.ts';
 import { insideHome, personHome } from './authz.ts';
-import { nextCron, personZone } from './cronzone.ts';
+import { jobZone, nextCron, personZone } from './cronzone.ts';
 import { retroIntro, retroRunPrompt } from './prompts.ts';
 import { userName } from './settings.ts';
 import { isServer } from './mode.ts';
 import { linkedServer } from './linkedserver.ts';
 import { careForJob, loadCare } from './care.ts';
 import { dayMessages } from './memoryday.ts';
-import { computerChannel, serverUpdate } from './serverupdate.ts';
+import { serverUpdate } from './serverupdate.ts';
+import { thisComputerChannel } from './devices.ts';
 import { versionInfo } from './serverversion.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultProvider, looksReady } from './modelready.ts';
@@ -48,7 +49,7 @@ function load(): Record<string, Entry> {
     return v as Record<string, Entry>;
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    setAside(FILE, e);
     return {};
   }
 }
@@ -63,10 +64,12 @@ function save(s: Record<string, Entry>) {
 export const isRetroJob = (prompt: string) => prompt.includes('kit/retro/NIGHTLY.md');
 const hasRetroJob = (t: Task | undefined) => !!t && !!t.workflow?.jobs?.some((j) => isRetroJob(j.prompt));
 
+/** No nightly care on this install: turned off for everyone, or a computer linked to a server (the server runs it there). */
+export const nightlyOffHere = () => process.env.TASKDESK_RETRO === 'off' || (!isServer() && !!linkedServer());
+
 /** Makes sure every person has their nightly retro task (once; never again after they turned it off). */
 export function ensureRetro(): string[] {
-  // A computer linked to a server: the server runs the person's nightly care.
-  if (process.env.TASKDESK_RETRO === 'off' || (!isServer() && linkedServer())) return [];
+  if (nightlyOffHere()) return [];
   const state = load();
   const made: string[] = [];
   const people = isMultiplayer() ? listPeople().map((p) => p.id) : [SINGLE];
@@ -172,9 +175,12 @@ export function promptFix(task: Task | undefined, owner: string | null): boolean
   const jobs = task?.workflow?.jobs;
   if (!task || !jobs) return false;
   const want = retroRunPrompt(owner, retroKit());
+  // The prompt before cards had their own Skip (19.12.2026): it offered "Skip tonight's changes" as an option.
+  const v2 = want.replace(`"Review one by one" (the card's own Skip leaves tonight's changes out).`, `"Review one by one", "Skip tonight's changes".`);
+  const ours = new Set([retroRunPromptV1(owner), retroRunPromptV1(null), v2]);
   let changed = false;
   const next = jobs.map((j) => {
-    if (j.prompt === want || (j.prompt !== retroRunPromptV1(owner) && j.prompt !== retroRunPromptV1(null))) return j;
+    if (j.prompt === want || !ours.has(j.prompt)) return j;
     changed = true;
     return { ...j, prompt: want };
   });
@@ -241,8 +247,10 @@ export function setNightly(person: string | null, on: boolean): NightlyStatus {
   }
   if (task?.workflow) {
     const ids = new Set(jobs.map((j) => j.id));
-    const next = nextCron(RETRO_CRON, Date.now(), personZone(task.owner)) ?? Date.now() + 864e5;
-    updateTask(task.id, { workflow: { jobs: task.workflow.jobs.map((j) => (ids.has(j.id) ? (on ? { ...j, paused: null, failures: 0, nextRunAt: j.nextRunAt > Date.now() ? j.nextRunAt : next } : { ...j, paused: Date.now() }) : j)) } });
+    // A next run that passed while care was off goes to the job's own next time (Scheduled › Edit schedule may have
+    // moved it from 03:30), as Resume does (resume-job).
+    const next = (j: { cron: string; tz?: string | null }) => nextCron(j.cron, Date.now(), jobZone(task, j)) ?? Date.now() + 864e5;
+    updateTask(task.id, { workflow: { jobs: task.workflow.jobs.map((j) => (ids.has(j.id) ? (on ? { ...j, paused: null, failures: 0, nextRunAt: j.nextRunAt > Date.now() ? j.nextRunAt : next(j) } : { ...j, paused: Date.now() }) : j)) } });
   }
   return nightlyStatus(person);
 }
@@ -261,6 +269,7 @@ export type NightSignals = { episodes: number; messages: number; openFailures: n
 /**
  * Whether tonight's care run has work (pure): a quiet night (no interruptions, no messages of the person, no open
  * failure, the update fine) costs no model call. It still runs once a week. Returns the reason, or null to skip.
+ * Nightly care's own chat (its morning card, the answer to it) does not count toward a quiet night.
  */
 export function nightWork(s: NightSignals, now = Date.now()): string | null {
   if (s.episodes > 0) return `${s.episodes} interruption(s)`;
@@ -272,10 +281,10 @@ export function nightWork(s: NightSignals, now = Date.now()): string | null {
 }
 
 /** The signals for one person's nightly care since its last run (all local reads, no model call). */
-export function nightSignals(owner: string | null, lastRunAt: number | undefined, now = Date.now()): NightSignals {
+export function nightSignals(owner: string | null, lastRunAt: number | undefined, now = Date.now(), nightlyTask?: string): NightSignals {
   const since = lastRunAt ?? now - 864e5;
-  const episodes = retroEpisodes(owner, since, now).episodes.length;
-  const tasks = listTasks().filter((t) => !t.incognito && (owner === null || t.owner === owner));
+  const tasks = listTasks().filter((t) => !t.incognito && (owner === null || t.owner === owner) && t.id !== nightlyTask);
+  const episodes = extract({ tasks, eventsOf: (id) => getEvents(id), person: owner, since, until: now }).episodes.length;
   const messages = dayMessages(tasks, (id) => getEvents(id), owner, since, { max: 1 }).messages;
   const openFailures = loadCare(owner).failures.filter((f) => !f.fixedAt && !f.cause).length;
   let updateProblem = false;
@@ -283,7 +292,7 @@ export function nightSignals(owner: string | null, lastRunAt: number | undefined
     if (isServer()) {
       const u = serverUpdate();
       updateProblem = u.state === 'failed' || !!versionInfo(u.channel).behind?.stale;
-    } else updateProblem = !!versionInfo(computerChannel() ?? 'edge').behind?.stale;
+    } else updateProblem = !!versionInfo(thisComputerChannel()).behind?.stale;
   } catch {
     // no version info: nothing to say
   }

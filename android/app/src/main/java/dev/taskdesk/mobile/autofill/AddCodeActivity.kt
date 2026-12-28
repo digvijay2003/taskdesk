@@ -40,7 +40,7 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.SkeletonRows
-import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.ui.DreamshiftTheme
 import dev.taskdesk.mobile.ui.busy
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwCode
@@ -63,7 +63,7 @@ class AddCodeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by DreamshiftApp, this only covers a miss.
         if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
@@ -73,7 +73,7 @@ class AddCodeActivity : ComponentActivity() {
             Toast.makeText(this, tr("Not a code Dreamshift can keep: only time-based one-time codes (TOTP) work."), Toast.LENGTH_LONG).show()
             return finish()
         }
-        setContent { TaskdeskTheme { Screen(code!!) } }
+        setContent { DreamshiftTheme { Screen(code!!) } }
     }
 
     override fun onResume() { super.onResume(); Auth.attach(this) }

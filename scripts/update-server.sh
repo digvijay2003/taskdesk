@@ -64,7 +64,9 @@ if [ -z "${TD_UPDATE_DETACHED:-}" ] && [ -d /run/systemd/system ] && command -v 
       TASKDESK_* | WITH_* | UPDATE_* | DEPLOY_* | SKIP_* | FORCE | RESTART | RESTART_NOW | SUDO_USER | GH_UPDATE_TOKEN | TD_USERS) DENV+=("--setenv=$kv") ;;
     esac
   done < <(env -0)
-  systemd-run --quiet --collect --unit="$DUNIT" "${DENV[@]}" --setenv=TD_LOG="$DLOG" --setenv=TD_RC="$DRC" \
+  # At most an hour, like the timer's run (TimeoutStartSec of deploy/taskdesk-update.service): an install that hangs
+  # would otherwise hold the deploy lock for good and every later update would skip (2026-12-27, 76 minutes).
+  systemd-run --quiet --collect --unit="$DUNIT" --property=RuntimeMaxSec=3600 "${DENV[@]}" --setenv=TD_LOG="$DLOG" --setenv=TD_RC="$DRC" \
     /bin/bash -c '"$@" >"$TD_LOG" 2>&1; echo $? >"$TD_RC"' _ "$(realpath "$0")" "$@"
   echo "Runs in its own unit $DUNIT (a restart of Dreamshift cannot end it). Output: $DLOG"
   tail -n +1 -f "$DLOG" &
@@ -134,6 +136,16 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# A server from before its Dreamshift network (it used Tailscale, gone since TAS-298) switches over by itself after a
+# run that ended well: scripts/server/mesh-auto.sh decides whether it is due (once, then after a new version or a day,
+# at once with Update now) and notes the result for the app's admins. It never fails the update.
+mesh_auto() {
+  [ -x "$ROOT/scripts/server/mesh-auto.sh" ] || return 0
+  local args=()
+  [ "${NOW:-0}" = 1 ] && args+=(--now)
+  "$ROOT/scripts/server/mesh-auto.sh" "${args[@]+"${args[@]}"}" 8>&- || echo "The Dreamshift network step stopped with an error (exit $?); the update itself is done."
+}
+
 # Requests from the app: plain words in the service's folder, read as text only (never followed as links), checked
 # against the allowed words, then removed.
 take() {  # take <name>: prints the word and removes the request
@@ -184,11 +196,12 @@ if [ "$AUTO" = 1 ] && [ "$AUTO_ON" = 0 ] && [ "$NOW" = 0 ]; then
   exit 0
 fi
 
-# The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026). GitHub forwards
+# The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026),
+# then to github.com/dreamshiftdev/dreamshift (18.12.2026, the rename to Dreamshift). GitHub forwards
 # the old address; this points the deploy checkout at the new one. Remove after 2027-06-30.
 case "$(git_root remote get-url origin 2>/dev/null)" in
-  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git) git_root remote set-url origin https://github.com/taskdeskdev/taskdesk.git ;;
-  git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git) git_root remote set-url origin git@github.com:taskdeskdev/taskdesk.git ;;
+  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git | https://github.com/taskdeskdev/taskdesk | https://github.com/taskdeskdev/taskdesk.git) git_root remote set-url origin https://github.com/dreamshiftdev/dreamshift.git ;;
+  git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git | git@github.com:taskdeskdev/taskdesk.git) git_root remote set-url origin git@github.com:dreamshiftdev/dreamshift.git ;;
 esac
 SRC="${UPDATE_FROM:-origin}"
 if [ -n "${UPDATE_FROM:-}" ] && [ -d "$UPDATE_FROM" ]; then SRC="$(cd "$UPDATE_FROM" && pwd)"; fi
@@ -269,22 +282,24 @@ if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
   esac
 fi
 
-# A failed install leaves the checkout on the new commit while the old one still runs: --auto installs it again, at
-# once when the admin asks, else at most once an hour (a broken release does not install every 5 minutes).
+# A failed install leaves the checkout on the new commit while the old one still runs (the deployed commit differs);
+# failed-at is touched before each install and removed once it is done. When it is tried again: td_update_retry_due
+# (update-channel.sh, the same rule as update-mac.sh; a run by hand and Update now count as by hand).
 RETRY=0
 LIVE="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
-if [ "$AUTO" = 1 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
-  FAILED_AT="$(cat "$STATE_DIR/failed-at" 2>/dev/null || echo 0)"
-  case "$FAILED_AT" in '' | *[!0-9]*) FAILED_AT=0 ;; esac
-  if [ "$NOW" = 1 ] || [ $(( $(date +%s) - FAILED_AT )) -ge 3600 ]; then RETRY=1; fi
+if [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
+  BY_HAND=0
+  if [ "$AUTO" = 0 ] || [ "$NOW" = 1 ]; then BY_HAND=1; fi
+  if td_update_retry_due "$STATE_DIR/failed-at" "$BY_HAND"; then RETRY=1; fi
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETRY" = 1 ]; then
   echo "$(date '+%F %T') Installing $BEFORE again (the last install did not finish)"
   status updating "Installing $BEFORE again (the last install did not finish)."
-  date +%s >"$STATE_DIR/failed-at"
+  touch "$STATE_DIR/failed-at"
   "$ROOT/scripts/install-server.sh"
   rm -f "$STATE_DIR/failed-at"
   status updated "Installed $BEFORE." updated
+  mesh_auto
   exit 0
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
@@ -293,6 +308,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FOR
     echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
     "$ROOT/scripts/install-server.sh"
     status current "Up to date. Automatic updates are set up."
+    mesh_auto
     exit 0
   fi
   if [ "$AUTO" = 1 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
@@ -301,6 +317,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FOR
   fi
   status current "Up to date."
   [ "$AUTO" = 1 ] || echo "Already up to date ($BEFORE). FORCE=1 installs again anyway."
+  mesh_auto
   exit 0
 fi
 
@@ -343,8 +360,9 @@ fi
 AFTER="$(git_root rev-parse --short HEAD)"
 echo "$(date '+%F %T') Updating $BEFORE → $AFTER ($WHAT from $SRC${CHANNEL:+, channel $CHANNEL})"
 status updating "Installing $AFTER."
-[ -d "$STATE_DIR" ] && date +%s >"$STATE_DIR/failed-at"
+[ -d "$STATE_DIR" ] && touch "$STATE_DIR/failed-at"
 "$ROOT/scripts/install-server.sh" 8>&-
 rm -f "$STATE_DIR/failed-at"
 if [ "$RESTARTS" = 1 ] && [ -d "$STATE_DIR" ]; then date +%s >"$STATE_DIR/restarted-at"; fi
 status updated "Updated $BEFORE → $AFTER." updated
+mesh_auto

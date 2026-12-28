@@ -47,11 +47,28 @@ test('English passes through unchanged, unknown text too', () => {
 });
 
 test('German: exact texts, templates and translated parts', () => {
+  // Four rows of a chat: an approval request that ran out (its label is translated too), a webhook, a Bot's limit, a report.
+  assert.equal(serverTextIn('de', 'Approval request expired: Use your Mac?'), 'Freigabe-Anfrage abgelaufen: Deinen Mac nutzen?');
+  assert.equal(serverTextIn('de', 'Incoming webhook “GitHub”'), 'Eingehender Webhook „GitHub“');
+  assert.equal(serverTextIn('de', 'Scheduled runs paused: AI usage limit (80% of subscription) reached'), 'Geplante Läufe pausiert: KI-Nutzungslimit (80 % des Abos) erreicht');
+  assert.equal(serverTextIn('de', 'Scheduled runs paused: AI usage limit ($50 actual spend) reached'), 'Geplante Läufe pausiert: KI-Nutzungslimit (50 $ tatsächliche Ausgaben) erreicht');
+  assert.equal(serverTextIn('de', 'Reported to Dreamshift: bahn.de blocks the server browser'), 'An Dreamshift gemeldet: bahn.de blockiert den Server-Browser');
+  // A Bot's level or budget card answered (routes/tasks.ts): kept, kept because an old card asked for less, or raised. The level's name is translated too.
+  assert.equal(serverTextIn('de', 'Level stays 1 (Draft & ask)'), 'Stufe bleibt bei 1 (Entwerfen und fragen)');
+  assert.equal(serverTextIn('de', 'Level stays 3 (the card asked for 2)'), 'Stufe bleibt bei 3 (die Karte bat um 2)');
+  assert.equal(serverTextIn('de', 'Budget stays $200/month (the card asked for $100/month)'), 'Budget bleibt bei $200/Monat (die Karte bat um $100/Monat)');
+  assert.equal(serverTextIn('de', 'Bot changed: level 2 (Act safely, approved)'), 'Bot geändert: Stufe 2 (Sicher handeln, freigegeben)');
+  // A text an agent put into the clipboard (clipboard.ts clipRow): where it waits or went, then where it was copied. The text's own start stays as it is.
+  assert.equal(serverTextIn('de', 'Clipboard: Copy waits in a notification: A lo… (27 characters)'), 'Zwischenablage: „Kopieren“ wartet in einer Benachrichtigung: A lo… (27 Zeichen)');
+  assert.equal(serverTextIn('de', 'Clipboard: sent to the desktop app: Push command: git … (29 characters)'), 'Zwischenablage: an die Desktop-App gesendet: Push command: git … (29 Zeichen)');
+  assert.equal(serverTextIn('de', 'Copied to your clipboard on the iPhone: ••• (1 character)'), 'Auf dem iPhone in deine Zwischenablage kopiert: ••• (1 Zeichen)');
   assert.equal(serverTextIn('de', 'Archived'), 'Archiviert');
   assert.equal(serverTextIn('de', 'Orchestrator failed: no answer'), 'Orchestrator fehlgeschlagen: no answer');
   assert.equal(serverTextIn('de', 'Moved to server-1'), 'Verschoben nach server-1');
   assert.equal(serverTextIn('de', 'Moved to server-1: your computer went offline'), 'Verschoben nach server-1: dein Computer ist offline gegangen');
   assert.equal(serverTextIn('de', 'Moved to server-1: Alice is closing the computer'), 'Verschoben nach server-1: Alice klappt den Computer zu');
+  assert.equal(serverTextIn('de', 'Stays on server-1: Codex runs only on server-1'), 'Bleibt auf server-1: Codex runs only on server-1');
+  assert.equal(serverTextIn('de', 'Alice takes it over: it moves when this turn ends'), 'Alice übernimmt es: Es wechselt am Ende dieses Durchgangs');
   assert.equal(serverTextIn('de', 'Archived by the agent of'), 'Archiviert – vom Agenten von');
   assert.equal(serverTextIn('de', 'by Alice'), 'von Alice');
   assert.equal(serverTextIn('de', 'Account switched from a@example.com to b@example.com: usage limit'), 'Konto gewechselt von a@example.com zu b@example.com: Nutzungslimit');

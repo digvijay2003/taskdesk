@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Navigation sections the person can hide on this device (Settings › App › Sidebar, matching web/sidehide.ts and
- * ios/Taskdesk/SideHide.swift). Inbox has its own switch under App › Advanced and Bots follow Settings › Chats › Show Bots, so the phone apps configure Later, Scheduled and To-dos.
+ * ios/Dreamshift/SideHide.swift). Inbox has its own switch under App › Advanced and Bots follow Settings › Chats › Show Bots, so the phone apps configure Later, Scheduled and To-dos.
  */
 enum class SideRow(val id: String, val label: String) {
     LATER("later", SettingsTree.App.LATER),

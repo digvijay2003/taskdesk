@@ -1,6 +1,5 @@
 // Settings › Passwords and keys › Keys' list (Secrets.tsx), pure: which part a secret is in, the order, the filter. Tests: secretlist.test.ts.
 import type { SecretRow, SecretUse } from "./api.ts";
-import { CATALOG } from "./connectorCatalog.ts";
 import { matches as searchMatches } from "./search.ts";
 
 /** Which part of the list a secret is in. */
@@ -24,11 +23,16 @@ export function checkNote(c: { ok: boolean | null; detail?: string }, name: stri
   return c.detail?.trim() || tr("No check is known for {name}.", { name });
 }
 
-/** What a "Used by" entry says, in the person's language; connectors by their catalog title (HubSpot, not hubspot). */
-export function usedLabel(u: Pick<SecretUse, "kind" | "label" | "id">, tr: (k: string, v?: Record<string, string | number>) => string): string {
+/** What a "Used by" entry says, in the person's language; connectors by their catalog title (HubSpot, not hubspot),
+ *  `titleOf` giving it by the connector's name (catalogstore.ts). */
+export function usedLabel(
+  u: Pick<SecretUse, "kind" | "label" | "id">,
+  tr: (k: string, v?: Record<string, string | number>) => string,
+  titleOf: (name: string) => string | undefined = () => undefined,
+): string {
   const m = /^(.*) (connector|model provider|agent)$/.exec(u.label);
   if (u.kind === "connector") {
-    const name = CATALOG.find((e) => e.id === u.id)?.title ?? m?.[1] ?? u.label;
+    const name = (u.id && titleOf(u.id)) || m?.[1] || u.label;
     return tr("{name} connector", { name });
   }
   if (m && u.kind === "provider") return tr("{name} model provider", { name: m[1] });

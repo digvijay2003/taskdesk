@@ -11,7 +11,7 @@
         "reuses": [".srow", ".srow-text", ".srow-time"]
       },
       "ios": {
-        "file": "ios/Taskdesk/TaskListView.swift",
+        "file": "ios/Dreamshift/TaskListView.swift",
         "skeleton": "TaskRowSkeleton"
       },
       "android": {
@@ -29,7 +29,7 @@
         "reuses": [".msg-row", ".msg-user"]
       },
       "ios": {
-        "file": "ios/Taskdesk/ChatCache.swift",
+        "file": "ios/Dreamshift/ChatCache.swift",
         "skeleton": "ChatSkeleton"
       },
       "android": {
@@ -47,7 +47,7 @@
         "reuses": [".is-list", ".is-simple", ".is-simple-cols", ".is-row", ".is-board", ".is-lane", ".is-card"]
       },
       "ios": {
-        "file": "ios/Taskdesk/Issues.swift",
+        "file": "ios/Dreamshift/Issues.swift",
         "skeleton": "issueListSkeleton"
       },
       "android": {
@@ -69,7 +69,7 @@
       "id": "bots",
       "description": "Bots list rows (face avatar, status line, spend)",
       "ios": {
-        "file": "ios/Taskdesk/TaskListView.swift",
+        "file": "ios/Dreamshift/TaskListView.swift",
         "skeleton": "BotRowSkeleton"
       },
       "android": {
@@ -107,7 +107,7 @@
         "reuses": [".aic", ".aic-total", ".aic-prov", ".aic-days", ".aic-stack"]
       },
       "ios": {
-        "file": "ios/Taskdesk/UsageReport.swift",
+        "file": "ios/Dreamshift/UsageReport.swift",
         "skeleton": "usageReportSkeleton"
       },
       "android": {
@@ -125,7 +125,7 @@
         "reuses": [".lverdict", ".usum", ".lchart"]
       },
       "ios": {
-        "file": "ios/Taskdesk/LoadView.swift",
+        "file": "ios/Dreamshift/LoadView.swift",
         "skeleton": "SkeletonRows(count: 5, meta: false, trailing: .value)"
       },
       "android": {
@@ -143,7 +143,7 @@
         "reuses": [".pcards", ".mcards", ".pcard", ".acct-head"]
       },
       "ios": {
-        "file": "ios/Taskdesk/UsageView.swift",
+        "file": "ios/Dreamshift/UsageView.swift",
         "skeleton": "ProviderCardSkeleton"
       },
       "android": {
@@ -171,7 +171,7 @@
         "reuses": [".sk-mp-row"]
       },
       "ios": {
-        "file": "ios/Taskdesk/ModelPicker.swift",
+        "file": "ios/Dreamshift/ModelPicker.swift",
         "skeleton": "SkeletonRows(count: 6, leading: .circle, trailing: .badge)"
       },
       "android": {
@@ -189,12 +189,22 @@
         "reuses": [".set-row", ".set-label", ".set-value"]
       },
       "ios": {
-        "file": "ios/Taskdesk/Loading.swift",
+        "file": "ios/Dreamshift/Loading.swift",
         "skeleton": "enum SkeletonLeading"
       },
       "android": {
         "file": "android/app/src/main/java/dev/taskdesk/mobile/ui/Loading.kt",
         "skeleton": "enum class SkeletonLeading"
+      }
+    },
+    {
+      "id": "preview-page",
+      "description": "Local browser preview pane loading state (header, hero, content block, text lines)",
+      "web": {
+        "file": "web/Artifact.tsx",
+        "skeletonFile": "web/skeletons.tsx",
+        "skeleton": "PreviewPageSkeleton",
+        "reuses": [".sk-pv", ".sk-pv-card"]
       }
     }
   ]

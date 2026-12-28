@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/quote.cases.json (the test resources include web/), the cases web/quote.test.ts and
- *  ios/TaskdeskTests/QuoteTests.swift run too. */
+ *  ios/DreamshiftTests/QuoteTests.swift run too. */
 class QuoteTest {
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("quote.cases.json")!!.readText()).jsonObject
 

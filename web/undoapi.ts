@@ -2,14 +2,17 @@
 // (undo.ts). Most of these cannot be taken back safely (a key went to the server, a phone was paired, a message went
 // to an agent): Z then says why. Some can, from the call's own arguments or answer (a setup item ticked, a place added).
 // Calls that only read or open something (a terminal, a preview, a ticket) are not listed and record nothing.
-// The places of a click that record a real inverse themselves (archive, rename, model, to-dos, …) call api without an
+// The places of a click that record a real inverse themselves (archive, rename, to-dos, …) call api without an
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
-import { recordCant, record, history, type UndoStep } from "./undo.ts";
+import { recordCant, record, history, pendingWhile, undoable, undoNewChat, type NewChatCalls, type RemoveChat, type UndoStep } from "./undo.ts";
 import { t } from "./i18n.ts";
+import type { plainApi } from "./api.ts";
 
 type Fn = (...a: never[]) => Promise<unknown>;
+/** What an inverse calls: api.ts without the undo wrapper. */
+type Calls = Record<string, Fn> & Pick<typeof plainApi, "events" | "action">;
 type Entry = {
   /** What was done, for the toast. */
   what: string | ((args: unknown[]) => string);
@@ -18,7 +21,7 @@ type Entry = {
   /** Calls with these arguments record nothing here (their place of the click records the step itself). */
   skip?: (args: unknown[]) => boolean;
   /** The inverse from the call's arguments and answer; null: this call cannot be taken back (then `why`). */
-  inverse?: (api: Record<string, Fn>, args: unknown[], result: unknown) => (() => unknown) | null;
+  inverse?: (api: Calls, args: unknown[], result: unknown) => (() => unknown) | null;
 };
 
 const MESSAGE = () => t("The agent already has it.");
@@ -26,6 +29,24 @@ const SECURITY = () => t("Security settings change only by a new click, never by
 const SECRET = () => t("A key or sign-in went to the server; change it again where you set it.");
 
 const setupBack: Record<string, string> = { done: "undone", undone: "done", skip: "unskip", decline: "unskip" };
+/** Fired after Undo reverts a snippet so SnippetsPage and compose pickers reload. */
+export const SNIPPETS_CHANGED = "taskdesk:snippets";
+const notifySnippets = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SNIPPETS_CHANGED));
+};
+
+/** Record creation at the click, where the app's optimistic removal is available. */
+export function startChatWithUndo<T extends { id: string; reused?: true }>(
+  what: string,
+  start: () => Promise<T>,
+  calls: NewChatCalls,
+  removeChat: RemoveChat,
+): Promise<T> {
+  return undoable(what, start, ({ id, reused }) => {
+    if (reused) throw new Error(t("It was already working; it stays."));
+    return undoNewChat(id, calls, removeChat);
+  });
+}
 
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
@@ -33,7 +54,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "stop" ? t("Stopped the agent") : a[1] === "unschedule" ? t("Ended the schedule") : t("Deleted a chat")),
     skip: (a) => !["stop", "unschedule", "delete"].includes(String(a[1])),
     why: (a) => (a[1] === "unschedule" ? t("Ask the chat's agent to schedule it again.") : t("The chat is gone.")),
-    inverse: (api, a) => (a[1] === "stop" ? () => api.action(...([a[0], "resume"] as never[])) : null),
+    inverse: (api, a) => (a[1] === "stop" ? () => api.action(String(a[0]), "resume") : null),
   },
   setContext: {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
@@ -42,6 +63,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
   setTraits: {
     what: () => t("Changed the model options"),
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  // Every model change (the button under the reply box, ⌘K › Model, the limit banner's Continue on …): Z puts back the
+  // model before and, when the pick changed them too, its options.
+  setModel: {
+    what: () => t("Changed the model"),
+    inverse: (api, a) => {
+      const id = String(a[0]);
+      const was = a[3] as { provider: string; model: string; traits?: Record<string, unknown> } | undefined;
+      if (!was) return null;
+      return () => Promise.all([api.setModel(...([id, was.provider, was.model, {}] as never[])), was.traits && api.setTraits(...([id, was.traits] as never[]))]);
+    },
   },
   setRouteMode: {
     what: () => t("Changed the Automatic mode"),
@@ -80,13 +112,6 @@ export const UNDO_TABLE: Record<string, Entry> = {
   replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
   bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
-  fixSystem: {
-    what: () => t("Started an agent to free up this computer"),
-    inverse: (api, _a, t) => {
-      const id = (t as { id?: string } | null)?.id;
-      return id ? async () => { await api.action(...([id, "stop"] as never[])).catch(() => {}); await api.action(...([id, "delete"] as never[])); } : null;
-    },
-  },
   // Bots and workflows
   handoverTask: { what: () => t("Changed the handover offer"), why: () => t("Take an offer back with Hand over to… (⇧L).") },
   takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
@@ -107,9 +132,12 @@ export const UNDO_TABLE: Record<string, Entry> = {
   },
   githubStarNow: { what: () => t("Starred Dreamshift on GitHub"), why: () => t("Unstar it on GitHub.") },
   githubStarDismiss: { what: () => t("Closed the GitHub star prompt"), why: () => t("It is not shown again.") },
+  meshSwitchSeen: { what: () => t("Closed the Dreamshift network notice"), why: () => t("It is not shown again.") },
+  sharedChatsSeen: { what: () => t("Closed the shared chats notice"), why: () => t("It is not shown again.") },
   // Places and providers
   addPlace: {
     what: () => t("Added a place"),
+    skip: (a) => Boolean((a[0] as { id?: string } | null)?.id), // With an id it updates a place; Environments.tsx records that step.
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
       return id ? () => api.removePlace(...([id] as never[])) : null;
@@ -128,9 +156,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
   providerKey: { what: () => t("Saved a provider key"), why: SECRET },
   setProviderKey: { what: () => t("Saved a provider key"), why: SECRET },
   providerLogin: { what: () => t("Signed in to a provider"), why: SECRET },
+  providerLoginCode: { what: () => t("Sent the sign-in code"), why: SECRET },
+  codexLoginStart: { what: () => t("Signed in to a provider"), why: SECRET },
+  codexLoginCallback: { what: () => t("Sent the sign-in code"), why: SECRET },
+  codexLoginCancel: { what: () => t("Cancelled ChatGPT sign-in"), why: () => t("Change it again in Models.") },
   // Claude accounts
   loginAccount: { what: () => t("Signed in to Claude"), why: SECRET },
   addAccount: { what: () => t("Added a Claude account"), why: SECRET },
+  addAccountCode: { what: () => t("Sent the sign-in code"), why: SECRET },
   claudeFromComputerStart: { what: () => t("Started a Claude key on your computer"), why: SECRET },
   claudeFromComputerCode: { what: () => t("Sent the sign-in code"), why: SECRET },
   claudeFromComputerCancel: { what: () => t("Cancelled the Claude key on your computer"), why: () => t("Start it again on the AI account screen.") },
@@ -184,6 +217,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
   macPrimary: { what: () => t("Changed the default computer"), why: () => t("Pick it again in ⇧D.") },
   macAuto: { what: () => t("Changed “Run without asking”"), why: SECURITY },
+  macAwake: {
+    what: (a) => (a[0] ? t("Turned Keep awake on") : t("Turned Keep awake off")),
+    inverse: (api, a) => () => api.macAwake(...([!a[0], a[1]] as never[])),
+  },
   macClosing: { what: () => t("Moved chats off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
@@ -199,6 +236,19 @@ export const UNDO_TABLE: Record<string, Entry> = {
   saveConnectors: { what: () => t("Changed the connectors"), why: () => t("Change them again in ⇧M.") },
   kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
+  kitRename: {
+    what: () => t("Renamed a connector"),
+    // Back to the old account name: the service is the new name minus its account, the old account what the old name had after it.
+    inverse: (api, a, r) => {
+      const to = (r as { name?: string } | undefined)?.name;
+      const from = String(a[0] ?? "");
+      const account = String(a[1] ?? "");
+      if (!to) return null;
+      const service = account && to.endsWith(`-${account}`) ? to.slice(0, -(account.length + 1)) : to;
+      const back = from.startsWith(`${service}-`) ? from.slice(service.length + 1) : "";
+      return () => api.kitRename(...([to, back] as never[]));
+    },
+  },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
   install: { what: () => t("Installed what Dreamshift needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
@@ -232,14 +282,16 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, _a, r) => {
       const res = r as { snippet: { id: string }; before: Record<string, unknown> | null } | undefined;
       if (!res?.snippet) return null;
-      return res.before ? () => api.saveSnippet(...([res.before] as never[])) : () => api.deleteSnippet(...([res.snippet.id] as never[]));
+      return res.before
+        ? async () => { await api.saveSnippet(...([res.before] as never[])); notifySnippets(); }
+        : async () => { await api.deleteSnippet(...([res.snippet.id] as never[])); notifySnippets(); };
     },
   },
   deleteSnippet: {
     what: () => t("Deleted a snippet"),
     inverse: (api, _a, r) => {
       const s = (r as { snippet?: Record<string, unknown> } | undefined)?.snippet;
-      return s ? () => api.saveSnippet(...([s] as never[])) : null;
+      return s ? async () => { await api.saveSnippet(...([s] as never[])); notifySnippets(); } : null;
     },
   },
   // Chat
@@ -284,8 +336,8 @@ export const AT_CLICK = [
   "providerCap",
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
-  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
-  "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
+  "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
+  "fixSystem", "setupAgent", "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",
   "speechPrefs", "speechMachine",
@@ -316,6 +368,9 @@ export const NO_STEP = [
   "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's page list in the local browser, like opening it.
   "widgetLocalBrowser",
+  // A file path clicked in the chat (server/openpath.ts): only opens the file in the local browser and adds it to the
+  // chat's page list, like opening a page.
+  "openPath",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Upload…).
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
@@ -359,10 +414,10 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
             return inv();
           })
         : recordCant(what, why);
-      return (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
+      const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {
           done = true;
-          if (e.inverse) inv = e.inverse(raw as unknown as Record<string, Fn>, args, r);
+          if (e.inverse) inv = e.inverse(raw as unknown as Calls, args, r);
           return r;
         },
         (err) => {
@@ -370,6 +425,8 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
           throw err;
         },
       );
+      // A Z before the answer must not take the step off for good (#2366): it stays for the Z after it.
+      return e.inverse ? pendingWhile(step, run) : run;
     };
   }
   return out as T;

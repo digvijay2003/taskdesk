@@ -1,6 +1,8 @@
 // Pure helpers for the three-OS desktop smoke test (scripts/desktop-smoke.mjs, .github/workflows/desktop-smoke.yml).
 // Tested by scripts/desktop-smoke.test.mjs.
 
+import { DOWNLOAD_NAMES } from './desktop-files.mjs';
+
 const DESKTOP_TAG_RE = /^desktop-v(\d+\.\d+\.\d+)$/;
 const POINTER_RE = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/;
 const TITLE_RE = /^Dreamshift desktop (\d+\.\d+\.\d+)(?:\s*\(build\s+(\d+)\))?$/;
@@ -85,6 +87,18 @@ export function parseReleaseInfo(release) {
     assets,
     kind: tag === EDGE_TAG ? 'edge' : rt[2] ? 'beta' : 'stable',
   };
+}
+
+/**
+ * The file a person downloads for this platform and arch: `old` is the name the updaters and install checks use,
+ * `name` its Dreamshift-named copy (scripts/desktop-files.mjs DOWNLOAD_NAMES, the name the website and README link).
+ * The smoke checks that the target release carries `name` and that it is the same file as `old`.
+ */
+export function personDownload(platform, arch) {
+  const a = releaseArch(platform, arch);
+  const old = platform === 'darwin' ? `Taskdesk-${a}.dmg` : platform === 'win32' ? 'TaskdeskSetup.exe' : platform === 'linux' ? `Taskdesk-${a}.AppImage` : null;
+  if (!old || !DOWNLOAD_NAMES[old]) return null;
+  return { old, name: DOWNLOAD_NAMES[old] };
 }
 
 /** Returns true when the release carries the required downloadable/update assets for this platform and arch. */

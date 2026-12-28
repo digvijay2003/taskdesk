@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
+import { answeredBy, authorOf, canDo, connectorState, filterTasks, firstChar, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
 
 const people = [
   { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
@@ -106,6 +106,15 @@ test('answered by: the first person message after the answered card', () => {
   assert.equal(answeredBy(evs, 'q3', task('t', 'ana')), 'ana');
 });
 
+test("answered by: a teammate's held message is answered by the owner, not by the teammate whose message follows", () => {
+  asAna();
+  const evs = [
+    ev({ kind: 'ask', question: 'Ben wants to send this to your agent.', options: [], links: [], commands: [], answered: true, proposal: { kind: 'teammate', from: 'ben', to: 'ana' } } as never, 'h1'),
+    ev({ kind: 'user', by: 'person', person: 'ben', text: 'B', mode: 'continue' }, 'u1'),
+  ];
+  assert.equal(answeredBy(evs, 'h1', task('t', 'ana')), 'ana');
+});
+
 test('a teammate’s reply on my task is announced; my own and replies on other tasks are not', () => {
   asAna();
   const msg = (person?: string, by: 'person' | 'system' = 'person') => ev({ kind: 'user', by, person, text: 'x', mode: 'continue' }, 'm');
@@ -175,7 +184,8 @@ test("a teammate's message that is not on the service yet (or still queued) name
 
 test('main and side chats check permissions without flashing a warning during render (React #301)', () => {
   const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
-  const controls = app.match(/on(?:OpenChanges|MoveTask)=\{[^?\n]+\?/g) ?? [];
+  // A prop (`onMoveTask={…}`) or a stable handler (`onMoveTask: …`, App.tsx chatOn / sideChatOn).
+  const controls = app.match(/on(?:OpenChanges|MoveTask)(?:=\{|: )[^?\n]+\?/g) ?? [];
   assert.ok(controls.length >= 4);
   for (const control of controls) {
     assert.doesNotMatch(control, /\bdenied\(/);
@@ -198,4 +208,10 @@ test('showRowOwner: shows teammate avatar under Mine, omits own avatar under Min
   single();
   assert.equal(showRowOwner(theirs, 'mine'), false);
   assert.equal(showRowOwner(theirs, 'all'), false);
+});
+
+test('an avatar letter is one whole character, also an emoji or one outside the basic plane', () => {
+  assert.equal(firstChar('  🎉 Alex '), '🎉');
+  assert.equal(firstChar('\u{10400}lex'), '\u{10400}');
+  assert.equal(firstChar(null), '');
 });

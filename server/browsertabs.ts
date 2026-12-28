@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import type { CdpCaller } from './cdpmux.ts';
 import { blankTab } from '../web/tabpick.ts';
+import { writeAtomicAsync } from './writeatomic.ts';
 
 export { blankTab };
 
@@ -38,6 +39,19 @@ export function readKept(file: string): KeptTab[] {
   }
 }
 
+/**
+ * Saves one of the files the server browser keeps over a restart (the kept tabs, each tab's task, when each was last
+ * used): the text is written beside the file and moved over it, one save after the other. Written in place the file is
+ * empty between its opening and its text: a service that stops then starts again with nothing in it, and a fresh
+ * Chrome that reads the kept tabs then (readKept) brings none back.
+ */
+export function savedWhole(file: string): (text: string) => void {
+  let written: Promise<void> = Promise.resolve();
+  return (text) => {
+    written = written.then(() => writeAtomicAsync(file, text, { mode: 0o600 })).catch(() => {});
+  };
+}
+
 type Page = { targetId: string; type: string; url: string };
 
 /**
@@ -58,13 +72,14 @@ export async function keepTabs(opts: {
   const pages = new Map<string, string>();
   let timer: NodeJS.Timeout | null = null;
   let restoring = true;
+  const write = savedWhole(file);
   const save = () => {
     if (restoring || opts.frozen() || timer) return;
     timer = setTimeout(() => {
       timer = null;
       if (opts.frozen()) return;
       const list = tabsToKeep([...pages].filter(([, url]) => !opts.ignore?.(url)).map(([id, url]) => ({ url, ...opts.taskOf(id) })));
-      fs.promises.writeFile(file, JSON.stringify(list), { mode: 0o600 }).catch(() => {});
+      write(JSON.stringify(list));
     }, 1_000);
     timer.unref();
   };
@@ -190,9 +205,9 @@ export function tabsToBlank(tabs: SweepTab[], o: { taskDone: (task: string) => b
 export class TabActivity {
   private m = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
-  private readonly file: string | null;
+  private readonly write: ((text: string) => void) | null;
   constructor(file: string | null) {
-    this.file = file;
+    this.write = file ? savedWhole(file) : null;
     if (!file) return;
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, number>;
@@ -223,11 +238,10 @@ export class TabActivity {
     if (changed) this.save();
   }
   private save() {
-    if (!this.file || this.timer) return;
+    if (!this.write || this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      const o = Object.fromEntries(this.m);
-      fs.promises.writeFile(this.file!, JSON.stringify(o), { mode: 0o600 }).catch(() => {});
+      this.write!(JSON.stringify(Object.fromEntries(this.m)));
     }, 2_000);
     this.timer.unref();
   }
@@ -260,9 +274,14 @@ export async function watchTabs(opts: {
 }): Promise<{ sweep: () => Promise<number> }> {
   const { cdp, activity } = opts;
   const pages = new Map<string, string>();
+  // Target discovery reports the pages already open when it starts (a reconnect to a running Chrome) again as
+  // targetCreated: they were not opened now and must not be taken for a page's new tab (onOpened).
+  const { targetInfos: before } = await cdp.call<{ targetInfos: Page[] }>('Target.getTargets');
+  const existing = new Set(before.filter((t) => t.type === 'page').map((t) => t.targetId));
   cdp.on('event', (method: string, params: any) => {
     const t = params?.targetInfo;
     if (method === 'Target.targetCreated' && t?.type === 'page') {
+      if (existing.delete(t.targetId)) return;
       pages.set(t.targetId, t.url);
       activity.seen(t.targetId);
       opts.onUrl?.(t.targetId, t.url);

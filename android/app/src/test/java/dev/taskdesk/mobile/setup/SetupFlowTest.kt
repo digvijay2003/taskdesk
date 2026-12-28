@@ -22,7 +22,7 @@ class SetupFlowTest {
     private val screens = spec["screens"]!!.jsonArray.map { it.jsonObject }
 
     private fun ctxOf(o: JsonObject) = SetupFlow.Ctx(
-        app = o["app"]!!.jsonPrimitive.boolean, onServer = o["onServer"]!!.jsonPrimitive.boolean, canLocal = o["canLocal"]!!.jsonPrimitive.boolean,
+        app = o["app"]!!.jsonPrimitive.boolean, onServer = o["onServer"]!!.jsonPrimitive.boolean,
         computer = o["computer"]!!.jsonPrimitive.boolean, mac = o["mac"]!!.jsonPrimitive.boolean, bring = o["bring"]!!.jsonPrimitive.boolean,
         keys = o["keys"]!!.jsonPrimitive.boolean,
     )
@@ -94,5 +94,25 @@ class SetupFlowTest {
             words() + SetupFlow.PHASES.map { it.label }
         val missing = texts.distinct().filter { it !in german && it !in brands }
         assertEquals("German missing for", emptyList<String>(), missing)
+    }
+    /** S5's Try again after a failed rent: S4 has the Back it had before the rent (web/setupflow.test.ts, retrace). */
+    @Test fun tryAgainAfterAFailedRentKeepsBack() {
+        val c = SetupFlow.PHONE
+        var f = SetupFlow.begin(c)
+        f = SetupFlow.forward(f, c, SetupFlow.Answers(where = "rent")).flow
+        f = SetupFlow.forward(f, c, SetupFlow.Answers(host = "hetzner")).flow
+        f = SetupFlow.forward(f, c, SetupFlow.Answers(byHand = false)).flow
+        assertEquals("host-plan", f.at)
+        val before = f.history
+        val rented = SetupFlow.forward(f, c).flow
+        assertEquals("progress", rented.at)
+        assertEquals("renting is a commit", false, SetupFlow.canBack(rented))
+        val again = SetupFlow.retrace(rented, c, "host-plan")
+        assertEquals("host-plan", again.at)
+        assertEquals(before, again.history)
+        assertEquals("Back as S4 always goes: to the key", "host-key", SetupFlow.back(again).at)
+        // Answers that do not lead there: no Back, as a jump with commit.
+        val other = SetupFlow.forward(SetupFlow.begin(c), c, SetupFlow.Answers(where = "existing")).flow
+        assertEquals(emptyList<String>(), SetupFlow.retrace(other, c, "host-plan").history)
     }
 }

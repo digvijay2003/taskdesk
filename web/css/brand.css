@@ -314,3 +314,13 @@
     display: none;
   }
 }
+
+/* After "Continue": the reveal fades out but keeps taking every click until it is gone (#5173). */
+.brand-reveal[data-leaving] {
+  animation: br-out 260ms var(--ease) both;
+}
+
+@keyframes br-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}

@@ -23,6 +23,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteProxy, type ProxyConfig } from './browserproxy.ts';
+import { homeData } from './datahome.ts';
 
 type Ensure = { op: 'ensure'; name: string; bin: string; dir: string; args: string[]; env?: Record<string, string>; xvfb?: string | null };
 type Exit = { code: number | null; signal: string | null; at: number; stderr: string[] };
@@ -324,7 +325,7 @@ const log = (s: string) => console.log(`[browser-host] ${s}`);
 /** The host's socket: next to the profiles (the service finds it there). */
 export function hostSocket(env: NodeJS.ProcessEnv = process.env): string {
   if (env.TASKDESK_BROWSER_HOST_SOCKET) return env.TASKDESK_BROWSER_HOST_SOCKET;
-  const data = env.TASKDESK_DATA ?? path.join(env.HOME ?? '/tmp', '.taskdesk');
+  const data = env.TASKDESK_DATA ?? homeData(env.HOME ?? '/tmp');
   return path.join(data, 'browser', 'host.sock');
 }
 
@@ -421,4 +422,4 @@ export function startHost(sockPath = hostSocket()) {
   return { server, browsers, proxy: () => proxy };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) startHost();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) startHost();

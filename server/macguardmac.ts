@@ -15,14 +15,15 @@
 // unguarded jobs cannot reach it. Live grants are kept there too (they are signed and end by themselves), so an update
 // of Dreamshift on the Mac does not ask the person again; a revoke, a new pairing or Turn off removes them.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setAside } from './setaside.ts';
-import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
+import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, HERE_REASON, REASON_MAX, jobReason, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
+import { homeData } from './datahome.ts';
+import { actionLabel } from './macactions.ts';
 
-const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(os.homedir(), '.taskdesk', 'mac-guard.json');
+const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(homeData(), 'mac-guard.json');
 type Saved = {
   mac: string;
   /** The guard is on (set here with Touch ID, or by a pairing). Missing in files from before 28.11.2026: on while an
@@ -47,10 +48,7 @@ function load(): Saved {
     if (typeof v?.mac === 'string' && v.mac.length >= 16) return v;
     throw new Error('no Mac id in it');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      setAside(FILE, e);
-      broken = true;
-    }
+    broken = setAside(FILE, e) !== null;
   }
   const v: Saved = { mac: randomBytes(12).toString('hex'), ...(broken ? { on: true } : {}) };
   save(v);
@@ -250,17 +248,28 @@ export const endAll = () => ((grants = new Map()), keep());
  * May this job of the server run? With the guard off: yes (as before). With it on: only a job that needs no scope,
  * or one under a live grant (Touch ID here, or signed by the paired iPhone) that covers its scope.
  */
-export function allowed(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown; grant?: unknown }, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
+export function allowed(m: { t?: string; name?: unknown; args?: unknown; command?: unknown; cwd?: unknown; argv?: unknown; script?: unknown; grant?: unknown }, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
   const s = load();
   const scope = scopeOf(m);
   if (!guardOn(s) || !scope) return { ok: true };
   const g = typeof m.grant === 'string' ? live(now).get(m.grant) : undefined;
-  if (g && g.scopes.includes(scope)) {
+  if (g && g.scopes.includes(scope) && (!g.once || coversJob(g.reason, m))) {
     // "Every time": the grant covers this one job.
     if (g.once) live(now).delete(g.id), keep();
     return { ok: true };
   }
   return { ok: false, scope, error: `This computer needs an approval for ${scope} (Computer guard: Touch ID on the computer${s.key ? ' or the paired phone' : ''}).` };
+}
+
+/** Whether a one-job grant's text (what the person saw and the phone or Touch ID here signed) is this job's: a command
+ *  or action only under the text of exactly that job (macguardsig.ts jobReason, built here from what arrived), the
+ *  computer's update from Settings under its own; a command's approval never covers a job of another kind. */
+function coversJob(reason: string, m: { t?: string; name?: unknown; args?: unknown; command?: unknown; cwd?: unknown }): boolean {
+  if (m.t === 'run' || m.t === 'action') {
+    if (m.t === 'action' && m.name === 'taskdesk.update' && reason === `Settings: ${actionLabel({ name: 'taskdesk.update' })}`) return true;
+    return reason === jobReason(m.t === 'run' ? { command: m.command, cwd: m.cwd } : { name: m.name, args: m.args });
+  }
+  return !reason.startsWith('run_on_mac');
 }
 
 /** For tests. */
@@ -273,7 +282,7 @@ export const _grants = () => live();
 // (macOS's own sheet), for as long as this computer's setting says (2 hours at first; ⇧D › Approve commands first). The grant is made here and kept like a signed
 // one; the server only hears the answer. One dialog at a time; a request the iPhone answered first closes it.
 
-export const helperPath = () => process.env.TASKDESK_GUARD_HELPER || path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-guard');
+export const helperPath = () => process.env.TASKDESK_GUARD_HELPER || path.join(homeData(), 'bin', 'taskdesk-guard');
 export const hasHelper = () => fs.existsSync(helperPath());
 export const WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
 export const macWindow = () => {
@@ -362,8 +371,8 @@ export function askHere(req: { id: unknown; rev?: unknown; task: unknown; taskTi
       save({ ...load(), window: minutes });
       const g: GrantPayload =
         minutes > 0
-          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: 'approved on this computer' }
-          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this computer', once: true };
+          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: HERE_REASON }
+          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: String(req.reason ?? '').slice(0, REASON_MAX) || HERE_REASON, once: true };
       live(now).set(id, g);
       keep();
       answer({ id, rev, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });

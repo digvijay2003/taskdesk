@@ -17,6 +17,9 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Gmail");
   assert.ok(!c.some((x) => x.act === "search"), "no search inside a thread");
   assert.ok(c.some((x) => x.act === "source:s") && c.some((x) => x.act === "source:all") && c.some((x) => x.act === "view:done"));
+  // The hint names the conversation cut at 60: a whole emoji, never half of one.
+  const long = inboxCommands({ thread: thread({ subject: `${'p'.repeat(59)}📅tail` }), open: false, sources });
+  assert.equal(long[0].hint, `The selected conversation: ${'p'.repeat(59)}`);
 });
 
 test("Slack: no mail-only commands; no Gmail channel: no New mail; nothing selected: only the list's", () => {

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/framer",
+  "title": "Framer",
+  "description": "Sites and CMS",
+  "version": "1.0.0",
+  "websiteUrl": "https://www.framer.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/framer.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.framer.com/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "more-power",
+      "reason": "Framer's own server, which neither registry lists",
+      "beats": null,
+      "category": "design",
+      "serviceDomain": "framer.com"
+    }
+  }
+}

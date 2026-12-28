@@ -64,10 +64,10 @@ import androidx.compose.ui.unit.isSpecified
 
 // The small shared parts of the phone (docs/ui.md, "The set"): StatusMark, the to-do tick, Dot, Badge, Count, Chip,
 // the icon sizes and the row that centres an icon on the first line of its text. The web's are in web/ui/parts.tsx,
-// the iPhone's in ios/Taskdesk. Draw a status, a dot, a badge, a count or a chip only with these.
+// the iPhone's in ios/Dreamshift. Draw a status, a dot, a badge, a count or a chip only with these.
 
 /** Standard icon sizes: 16 inside small text, chips and badges; 20 in rows and buttons; 24 in the app bar and the
- *  bottom bar (Material's default). Chat and Bot icons share one size in lists, headers and navigation. */
+ *  bottom bar (Material's default). Chat and Bot icons share one size in lists and headers; navigation bars keep IconSize.bar. */
 object IconSize {
     val inline = 16.dp
     val row = 20.dp
@@ -141,7 +141,9 @@ fun StatusMark(kind: StatusKind, modifier: Modifier = Modifier, size: Dp = IconS
         Box(m, contentAlignment = Alignment.Center) { WorkWave(Modifier.wrapContentSize(unbounded = true), dotSize = if (size == IconSize.chat) 7.dp else 5.dp) }
         return
     }
-    Icon(kind.icon(), null, tint = p.part(kind.token) ?: p.inkMuted, modifier = m)
+    // Match the optical size of BotFace (which has its own outer margin in the 64-unit canvas).
+    val iconMod = if (size == IconSize.chat) m.padding(2.dp) else m
+    Icon(kind.icon(), null, tint = p.part(kind.token) ?: p.inkMuted, modifier = iconMod)
 }
 
 /** 0..1 for dot [dot] at wall-clock [ms]: a smooth up and down every 1.6 s, a dot every 0.2 s later. */
@@ -326,7 +328,8 @@ object ChipColors {
 /**
  * Chip: the one filter or toggle in a row of choices, 32 high (sm 28). Off: a line border on the surface, muted text;
  * on: ink fill. [leading]: a small Dot for a group or a 16 dp icon. [role]: Checkbox for a toggle (the default), RadioButton
- * when one of the row is picked. [onLongClick]: a second action (remove a group).
+ * when one of the row is picked. [onLongClick]: a second action (remove a group). [trailing]: after the text (the
+ * chevron of a chip that opens a menu).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -341,6 +344,7 @@ fun Chip(
     leading: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val fill = p.part(if (on) ChipColors.on.getValue("fill") else ChipColors.off.getValue("fill")) ?: p.surface
@@ -349,7 +353,7 @@ fun Chip(
     val click = if (onLongClick != null) Modifier.combinedClickable(enabled = enabled, role = role, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
         .semantics { selected = on }
     else Modifier.selectable(selected = on, enabled = enabled, role = role, onClick = onClick)
-    ChipFrame(fill, border, text, size, enabled, modifier.then(click), leading) { label?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+    ChipFrame(fill, border, text, size, enabled, modifier.then(click), leading) { label?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }; trailing?.invoke() }
 }
 
 /** An action chip: the chip's shape and off look with an icon and a text (Remind me …, Use “Acme”). */

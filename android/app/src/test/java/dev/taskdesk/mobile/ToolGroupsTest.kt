@@ -16,7 +16,7 @@ import org.junit.Test
 import java.io.File
 
 /** The chat's steps (ToolGroups.kt): every case of shared/feed/toolgroup.cases.json (the same cases shared/feed/toolgroup.test.ts and
- *  ios/TaskdeskTests/ToolStepsTests.swift run), labels in the app's language, tool events as the phone listener sends them. */
+ *  ios/DreamshiftTests/ToolStepsTests.swift run), labels in the app's language, tool events as the phone listener sends them. */
 class ToolGroupsTest {
     private val english: ToolTr = { k, v -> translate(Lang.EN, k, emptyMap(), *v.toList().toTypedArray()) }
     private val german: Map<String, String> by lazy {

@@ -64,6 +64,14 @@ class MessageActionsTest {
         assertNull(Cites.citedEvent(evs, Quote("x", "nothing like that")))
         assertNull(Cites.citedEvent(evs, Quote("x", "Fix the login"), before = 0))
         assertEquals(mapOf("u2" to listOf("a1"), "u1" to listOf("a2")), Cites.repliesTo(evs))
+
+        // Two messages with the same first 60 characters: the quote finds the one it came from, not the newer one.
+        val prefix = "a".repeat(60)
+        val twins = listOf(
+            ChatEvent(id = "old", at = 1.0, kind = "user", text = "$prefix invoice", by = "person"),
+            ChatEvent(id = "new", at = 2.0, kind = "user", text = "$prefix receipt", by = "person"),
+        )
+        assertEquals("old", Cites.citedEvent(twins, Quote("x", "$prefix invoice"))?.id)
     }
 
     @Test
@@ -99,6 +107,26 @@ class MessageActionsTest {
     fun chatLinksEndWhereTheChatEndsThem() {
         val evs = listOf(ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "Live at **http://localhost:5173**!"))
         assertEquals(listOf("http://localhost:5173"), ChatLinks.extract(evs).map { it.url })
+    }
+
+    /** A bracket is part of a link only in pairs, as in the chat (web/panellinks.test.ts). */
+    @Test
+    fun chatLinksKeepPairedBrackets() {
+        val evs = listOf(ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "See https://en.wikipedia.org/wiki/Mercury_(planet), [Venus](https://en.wikipedia.org/wiki/Venus_(planet)) and (https://example.com/docs)."))
+        assertEquals(
+            listOf("https://en.wikipedia.org/wiki/Mercury_(planet)", "https://en.wikipedia.org/wiki/Venus_(planet)", "https://example.com/docs"),
+            ChatLinks.extract(evs).map { it.url },
+        )
+    }
+
+    /** A link ends at the punctuation of every script, letters and symbols stay in it, as on the web (web/urlfind.ts urlChar). */
+    @Test
+    fun chatLinksEndAtOtherScriptsPunctuation() {
+        val evs = listOf(ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "见 https://example.com/a，然后 https://example.com/b「x」 और https://example.com/c। y https://example.com/d، z https://example.com/e། ཀ https://example.com/f։ ա https://example.com/路/é?x=€"))
+        assertEquals(
+            listOf("https://example.com/a", "https://example.com/b", "https://example.com/c", "https://example.com/d", "https://example.com/e", "https://example.com/f", "https://example.com/路/é?x=€"),
+            ChatLinks.extract(evs).map { it.url },
+        )
     }
 
 

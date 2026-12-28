@@ -16,13 +16,14 @@ import { TourChoice } from './TourChoice.tsx';
 import { useT } from './i18n.ts';
 import type { Foot } from './SetupShell.tsx';
 import { ENGINE_LABEL, ago, batches, enginesFound, folderName, grouped, picksOf, rowsOf } from './sessionpick.ts';
+import { escUsed, isTyping } from './typing.ts';
 
 type Choice = 'all' | 'pick' | 'none';
 
 /** `onFoot`: in the setup wizard its footer (web/SetupShell.tsx) shows this part's Back and main button instead of its own. */
-export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys, onFoot }: { tour?: boolean; onDone?: (count: number) => void; onSkip?: () => void; onBack?: () => void; bindKeys?: (fn: ((e: KeyboardEvent) => boolean) | null) => void; onFoot?: (f: Foot) => void }) {
+export function ImportSessions({ tour = false, initialSources, onDone, onSkip, onBack, bindKeys, onFoot }: { tour?: boolean; initialSources?: SessionSource[]; onDone?: (count: number) => void; onSkip?: () => void; onBack?: () => void; bindKeys?: (fn: ((e: KeyboardEvent) => boolean) | null) => void; onFoot?: (f: Foot) => void }) {
   const tr = useT();
-  const [sources, setSources] = useState<SessionSource[] | null>(null);
+  const [sources, setSources] = useState<SessionSource[] | null>(initialSources ?? null);
   const [error, setError] = useState('');
   const [choice, setChoice] = useState<Choice>('all');
   const [picking, setPicking] = useState(false);
@@ -40,7 +41,9 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
       (e: Error) => setError(e.message),
     );
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (!initialSources) load();
+  }, [initialSources, load]);
 
   const rows = useMemo(() => rowsOf(sources ?? []), [sources]);
   const now = Date.now();
@@ -120,7 +123,7 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
       else if ((k === ' ' || k === 'x') && rows[cursor]) toggle(rows[cursor].key);
       else if (k === 'a') allOrNone();
       else if (k === 'Enter' && picked.size) bring(picked);
-      else if (k === 'Escape') setPicking(false);
+      else if (k === 'Escape') (escUsed(e), setPicking(false));
       else return false;
       return true;
     }
@@ -142,7 +145,7 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
     }
     const h = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (isTyping(e)) return;
       if (!box.current?.contains(el)) return;
       if (onKey(e)) {
         e.preventDefault();

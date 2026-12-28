@@ -221,6 +221,7 @@ test('exitCodeOf, engineStatus and originOf', () => {
   assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift: a scheduled run of the chat "Alerts".]\n\nCheck status.' }), { kind: 'automation' });
   assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift care: a scheduled job failed.]\n\nWhat failed: timeout.' }), { kind: 'automation' });
   assert.deepEqual(originOf({ by: 'system', text: '[Dreamshift Inbox: a round of 2 conversations.] Work through each.' }), { kind: 'automation' });
+  assert.deepEqual(originOf({ by: 'system', text: '[Taskdesk care: a scheduled job failed.]\n\nWhat failed: timeout.' }), { kind: 'automation' }, 'from before the rename');
   assert.deepEqual(originOf({ by: 'system', text: '[A note from the agent of the task "Deploy", not from Tim.]\nDone.' }), { kind: 'agent' });
   const notice = toItem({ id: 's1', at: 10, kind: 'status', text: 'The agent did not get your last message. Send it again.', action: { key: 'retry', arg: 'hello' } });
   assert.equal(notice?.type, 'notice');
@@ -321,6 +322,16 @@ test('withItems: accurate requestStatus on ask, done and stack cards', () => {
   const reqA = (id: string) => archived.find((e) => e.id === id)?.item as { requestStatus: string; status: string };
   assert.equal(reqA('d2').requestStatus, 'closed', 'archived closes open done');
   assert.equal(reqA('st1').requestStatus, 'closed', 'archived closes open stack');
+
+  const closedDone = withItems([
+    { id: 'u1', at: 1000, kind: 'user', text: 'Run', by: 'person', mode: 'continue' },
+    { id: 'd3', at: 2000, kind: 'done', summary: 'Goal check', links: [], closed: 'Back to Bots' },
+  ]);
+  const d3 = closedDone.find((e) => e.id === 'd3')?.item;
+  assert.ok(d3 && d3.type === 'request');
+  assert.equal(d3.requestStatus, 'closed', 'a done card closed by Back to Bots stays closed');
+  assert.equal(d3.status, 'cancelled');
+  assert.equal(d3.closedReason, 'Back to Bots');
 });
 
 test('withItems: computes keep on finished turns, keeps running subagents, skips running turn', () => {
@@ -348,13 +359,24 @@ test('withItems: computes keep on finished turns, keeps running subagents, skips
   // Fold on demand: wire stub replaces held rows, keeps sub1/s1/a2, carries deduplicated files, and foldSlice returns only held rows.
   const folded = foldEventsForWire(out, { live: true, liveSince: 5000 });
   assert.deepEqual(folded.map((e) => e.id), ['u1', 'fold-a1', 'sub1', 's1', 'a2', 'u2', 't2']);
-  const stub = folded[1] as { kind: string; foldId: string; count: number; files?: string[] };
+  const stub = folded[1] as { kind: string; start: number; end: number; foldId: string; count: number; files?: string[] };
   assert.equal(stub.kind, 'fold');
   assert.equal(stub.foldId, 'a1');
   assert.equal(stub.count, 2);
+  assert.deepEqual([stub.start, stub.end], [2000, 3000], 'the time its steps lie in');
+  const back = foldEventsForWire(withItems(events.map((e) => (e.id === 't1' ? { ...e, at: 1500 } : e)), { live: false }), { live: false });
+  assert.deepEqual([back[1]].map((e) => [(e as { start: number }).start, (e as { end: number }).end]), [[1500, 2000]], 'a clock that went back');
   assert.deepEqual(stub.files, ['src/a.ts']);
   const slice = foldSliceForWire(out, 'fold-a1', { live: true, liveSince: 5000 });
   assert.deepEqual(slice.map((e) => e.id), ['a1', 't1']);
+});
+
+test('foldEventsForWire: a turn of 200,000 steps folds into one row', () => {
+  const steps = Array.from({ length: 200_000 }, (_, i): ItemEvent => ({ id: `s${i}`, at: 2 + i, kind: 'tool', name: 'Bash', summary: 's', input: '{}', result: 'ok' }));
+  const turn: ItemEvent[] = [{ id: 'q', at: 1, kind: 'user', text: 'Go', by: 'person', mode: 'continue' }, ...steps, { id: 'a', at: 300_000, kind: 'assistant', text: 'Done.' }];
+  const folded = foldEventsForWire(turn, { live: false });
+  assert.deepEqual(folded.map((e) => e.id), ['q', 'fold-s0', 'a']);
+  assert.deepEqual([(folded[1] as { start: number }).start, (folded[1] as { end: number }).end], [2, 200_001]);
 });
 
 test('Waiting for room status notice attaches prioritize action', () => {
@@ -420,7 +442,7 @@ test('short activity labels leave file overlap and cards to their dedicated rows
 
 test('all collapsed info labels have matching web and phone translations', () => {
   for (const [lang, web] of [['de', DE], ['es', ES]] as const) {
-    const ios = JSON.parse(readFileSync(new URL(`../../ios/Taskdesk/i18n/i18n-${lang}-chat.json`, import.meta.url), 'utf8'));
+    const ios = JSON.parse(readFileSync(new URL(`../../ios/Dreamshift/i18n/i18n-${lang}-chat.json`, import.meta.url), 'utf8'));
     const android = JSON.parse(readFileSync(new URL(`../../android/app/src/main/assets/i18n/${lang}-chat.json`, import.meta.url), 'utf8'));
     for (const key of INFO_SUMMARY_KEYS) {
       assert.ok(web[key], `${lang}: ${key}`);
@@ -428,4 +450,9 @@ test('all collapsed info labels have matching web and phone translations', () =>
       assert.equal(android[key], web[key], `Android ${lang}: ${key}`);
     }
   }
+});
+
+test('a hit limit says so instead of "Update needs attention"', () => {
+  const item = toItem({ id: 'l1', at: 1, kind: 'status', text: "You've hit your 5-hour limit · resets 6pm (Europe/Berlin) Switch the account or provider (⇧A) to go on.", action: { key: 'switchAccount' } }) as { summaryKey?: string };
+  assert.equal(item.summaryKey, 'Usage limit reached');
 });

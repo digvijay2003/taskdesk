@@ -5,7 +5,7 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
@@ -130,7 +130,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     );
   const l = state.lint;
   const issues = [
-    l.duplicates.length && (l.duplicates.length === 1 ? tr("{n} pair that look like duplicates", { n: 1 }) : tr("{n} pairs that look like duplicates", { n: l.duplicates.length })),
+    l.duplicates.length && (l.duplicates.length === 1 ? tr("{n} pair that looks like duplicates", { n: 1 }) : tr("{n} pairs that look like duplicates", { n: l.duplicates.length })),
     l.tooLong.length && tr("{n} too long", { n: l.tooLong.length }),
     l.gonePaths.length && tr("{n} with a path that is gone", { n: l.gonePaths.length }),
     l.secrets?.length && tr("{n} with a secret", { n: l.secrets.length }),
@@ -362,8 +362,7 @@ function NoteEditor({ note, onCancel, onSaved }: { note?: MemoryNote; onCancel: 
       e.preventDefault();
       save();
     } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       onCancel();
     }
   };

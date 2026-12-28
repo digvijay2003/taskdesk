@@ -6,9 +6,9 @@ no claims we cannot show. Name the thing (card, Face ID, server, browser), say w
 
 ## App Store
 
-**Name** (30): `Dreamshift: AI Agents`
+**Name** (30): `Dreamshift: AI Workspace`
 
-**Subtitle** (30): `Your agents ask. You decide.`
+**Subtitle** (30): `Open-Source AI Agents`
 
 **Promotional text** (170, can change at any time):
 
@@ -48,13 +48,13 @@ Dreamshift is open source under the MIT license and works with Claude Code, Code
 No server yet? Tap "Try the demo" to see the app with sample chats. Nothing leaves your phone.
 ```
 
-**Screenshot captions:** store/shots.json (iPhone 6.9" 9 shots with the iPhone Duo slide, iPad 13" 8 shots, and the iPhone Duo series of 6 in its own App Store slot, which gives the "Made for iPhone Duo" badge).
+**Screenshot captions:** store/shots.json (iPhone 6.9" 10 shots with the hero card and the iPhone Duo slide, iPad 13" 9 shots, and the iPhone Duo series of 7 in its own App Store slot, which gives the "Made for iPhone Duo" badge).
 
 ## Google Play
 
-**App name** (30): `Dreamshift: AI Agents`
+**App name** (30): `Dreamshift: AI Workspace`
 
-**Short description** (80): `Your AI agents work on your own server. Answer and approve them from your phone.`
+**Short description** (80): `Open-source AI agents on your server. Answer and approve them from your phone.`
 
 **Full description:**
 
@@ -86,4 +86,4 @@ Dreamshift is open source under the MIT license and works with Claude Code, Code
 No server yet? Tap "Try the demo" to see the app with sample chats. Nothing leaves your phone.
 ```
 
-**Phone screenshots:** 7, 1080 × 1920 (store/shots.json, `android`). **Feature graphic:** 1024 × 500 (`compose.py … feature`).
+**Phone screenshots:** 8, 1080 × 1920 (store/shots.json, `hero` + `android`). **Feature graphic:** 1024 × 500 (`compose.py … feature`).

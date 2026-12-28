@@ -1,0 +1,98 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/google",
+  "title": "Google Workspace",
+  "description": "Gmail, Calendar, Drive, Docs, Sheets",
+  "version": "2.7.0",
+  "websiteUrl": "https://workspacemcp.com",
+  "repository": {
+    "url": "https://github.com/taylorwilsdon/google_workspace_mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/google.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "workspace-mcp",
+      "version": "2.7.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--tool-tier",
+          "value": "complete"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "GOOGLE_OAUTH_CLIENT_ID",
+          "value": "{GOOGLE_OAUTH_CLIENT_ID}",
+          "isSecret": true,
+          "isRequired": true,
+          "variables": {
+            "GOOGLE_OAUTH_CLIENT_ID": {
+              "description": "Google Cloud Console → your project → Credentials → OAuth client ID (Desktop app). Setup: kit/docs/connectors.md › Google. Not needed on Dreamshift Cloud.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        },
+        {
+          "name": "GOOGLE_OAUTH_CLIENT_SECRET",
+          "value": "{GOOGLE_OAUTH_CLIENT_SECRET}",
+          "isSecret": true,
+          "isRequired": true,
+          "variables": {
+            "GOOGLE_OAUTH_CLIENT_SECRET": {
+              "description": "Same OAuth client as GOOGLE_OAUTH_CLIENT_ID.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        },
+        {
+          "name": "WORKSPACE_MCP_CREDENTIALS_DIR",
+          "value": "{HOME}/.config/taskdesk/google"
+        },
+        {
+          "name": "WORKSPACE_MCP_PORT_FALLBACK_COUNT",
+          "value": "20"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "account",
+      "reason": "Dreamshift's own Google sign-in (Gmail, Calendar, Drive, Docs, Sheets), several accounts, one per address; the registry entry has no sign-in of its own",
+      "category": "work",
+      "serviceDomain": "google.com",
+      "auth": {
+        "kind": "account",
+        "provider": "google"
+      },
+      "keys": {
+        "GOOGLE_OAUTH_CLIENT_ID": {
+          "label": "OAuth client ID (Desktop app)",
+          "shared": true
+        },
+        "GOOGLE_OAUTH_CLIENT_SECRET": {
+          "label": "OAuth client secret",
+          "shared": true
+        }
+      },
+      "accounts": {
+        "env": "USER_GOOGLE_EMAIL"
+      },
+      "note": "First use opens a browser login. Several Google accounts: taskdesk add google --account <name> --email <address>, one instance per address."
+    }
+  }
+}

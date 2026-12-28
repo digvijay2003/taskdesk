@@ -7,13 +7,14 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken, threadReplies } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
+import { clip } from './clip.mjs'
 
 const CACHE = path.join(CACHE_DIR, 'inbox-sync')
 const DAY = 86_400_000
-/** A thread reads at most this many messages; a DM this many of its newest. */
+/** A thread shows at most this many messages, its first and the newest ones; a DM this many of its newest. */
 export const THREAD_MAX = 200
 export const DM_MAX = 40
 /** Images of files inline: at most this many per conversation, each at most this big. */
@@ -70,7 +71,7 @@ export function fileOf(f) {
   const thumb = String(f.mimetype ?? '').startsWith('image/') && !/svg/i.test(f.mimetype) ? f.thumb_720 || f.thumb_480 || f.thumb_360 : undefined
   return {
     id: f.id,
-    name: String(f.title || f.name || 'File').slice(0, 300),
+    name: clip(String(f.title || f.name || 'File'), 300),
     mime: f.mimetype ? String(f.mimetype).slice(0, 100) : undefined,
     type: f.pretty_type ? String(f.pretty_type).slice(0, 60) : undefined,
     size: Number(f.size) || undefined,
@@ -99,7 +100,7 @@ export function viewMessage(m, me, teamUrl, channel) {
     ...(m.bot_profile?.icons?.image_72 ? { icon: m.bot_profile.icons.image_72 } : {}),
     mine: m.user === me,
     at: Math.round(Number(m.ts) * 1000),
-    text: String(m.text ?? '').slice(0, MAX_TEXT),
+    text: clip(String(m.text ?? ''), MAX_TEXT),
     ...(m.edited ? { edited: true } : {}),
     ...(m.subtype && m.subtype !== 'bot_message' && m.subtype !== 'thread_broadcast' ? { subtype: String(m.subtype) } : {}),
     ...(m.subtype === 'thread_broadcast' ? { broadcast: true } : {}),
@@ -110,12 +111,12 @@ export function viewMessage(m, me, teamUrl, channel) {
       .slice(0, 5)
       .map(a => ({
         ...(a.color ? { color: SLACK_COLORS.get(a.color) ?? (/^#?[0-9a-f]{3,8}$/i.test(a.color) ? `#${String(a.color).replace(/^#/, '')}` : undefined) } : {}),
-        ...(a.author_name ? { author: String(a.author_name).slice(0, 200) } : {}),
-        ...(a.pretext ? { pretext: String(a.pretext).slice(0, 2000) } : {}),
-        ...(a.title ? { title: String(a.title).slice(0, 500) } : {}),
+        ...(a.author_name ? { author: clip(String(a.author_name), 200) } : {}),
+        ...(a.pretext ? { pretext: clip(String(a.pretext), 2000) } : {}),
+        ...(a.title ? { title: clip(String(a.title), 500) } : {}),
         ...(a.title_link && /^https?:/i.test(a.title_link) ? { link: a.title_link } : {}),
-        ...(a.text || a.fallback ? { text: String(a.text || a.fallback).slice(0, 4000) } : {}),
-        ...(a.footer ? { footer: String(a.footer).slice(0, 300) } : {}),
+        ...(a.text || a.fallback ? { text: clip(String(a.text || a.fallback), 4000) } : {}),
+        ...(a.footer ? { footer: clip(String(a.footer), 300) } : {}),
       })),
     reactions: (m.reactions ?? []).slice(0, 50).map(r => ({ name: String(r.name), count: Number(r.count) || (r.users ?? []).length, users: (r.users ?? []).slice(0, 50), mine: (r.users ?? []).includes(me) })),
     url: permalink(teamUrl, channel, m.ts, reply),
@@ -200,20 +201,13 @@ export async function readSlack(a, c, { fetcher = fetch, now = Date.now() } = {}
     info = (await slackCall(fetcher, token, 'conversations.info', { channel: channelId })).channel
   } catch {}
   const raw = []
-  if (threadTs) {
-    let cursor
-    do {
-      const r = await slackCall(fetcher, token, 'conversations.replies', { channel: channelId, ts: threadTs, limit: 100, cursor })
-      raw.push(...(r.messages ?? []))
-      cursor = r.response_metadata?.next_cursor || undefined
-    } while (cursor && raw.length < THREAD_MAX)
-  } else {
+  if (threadTs) raw.push(...await threadReplies(fetcher, token, channelId, threadTs, THREAD_MAX))
+  else {
     const r = await slackCall(fetcher, token, 'conversations.history', { channel: channelId, limit: DM_MAX })
     raw.push(...(r.messages ?? []))
     // Slack's history leaves sub-thread replies out: the newest threads of the DM are read too, like the sync.
     for (const root of raw.filter(m => Number(m.reply_count) > 0).sort((x, y) => Number(y.ts) - Number(x.ts)).slice(0, DM_THREADS)) {
-      const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: channelId, ts: root.ts, limit: 100 })
-      for (const m of rr.messages ?? []) if (m.ts !== root.ts && !raw.some(x => x.ts === m.ts)) raw.push(m)
+      for (const m of await threadReplies(fetcher, token, channelId, root.ts, THREAD_MAX)) if (m.ts !== root.ts && !raw.some(x => x.ts === m.ts)) raw.push(m)
     }
   }
   const msgs = raw.filter(m => m?.ts).sort((x, y) => Number(x.ts) - Number(y.ts)).slice(-THREAD_MAX)
@@ -290,7 +284,7 @@ export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
       const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
       if (!name) continue
       const full = u.profile?.real_name || u.real_name
-      out.push({ id: u.id, name: String(name).slice(0, 80), ...(full && full !== name ? { full: String(full).slice(0, 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
+      out.push({ id: u.id, name: clip(String(name), 80), ...(full && full !== name ? { full: clip(String(full), 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
     }
     cursor = r.response_metadata?.next_cursor || undefined
   } while (cursor && out.length < MEMBERS_MAX)
@@ -309,6 +303,6 @@ export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Da
     if (a.op === 'members') return await members(c, { fetcher, now })
     return { ok: false, error: 'unknown Slack action' }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: clip(String(e.message ?? e), 300) }
   }
 }

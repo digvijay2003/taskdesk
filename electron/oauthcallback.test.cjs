@@ -87,3 +87,37 @@ test('the state comes from the authorize address; the last port is tried first',
     b.close();
   }
 });
+
+test('custom loopback host=localhost and path=/callback accepts localhost and 127.0.0.1 hosts and renders custom label/text', async () => {
+  const handed = [];
+  const w = await listen({
+    connector: 'claude',
+    label: 'Claude',
+    okText: 'Your Claude account is connected.',
+    path: '/callback',
+    host: 'localhost',
+    finish: async (url) => (handed.push(url), { ok: true }),
+  });
+  try {
+    assert.equal(w.redirect, `http://localhost:${w.port}/callback`);
+    w.expect('st-1');
+    assert.equal((await get(w.port, '/callback?code=c&state=st-1', 'evil.example.com')).status, 421);
+    assert.equal((await get(w.port, '/oauth/cb?code=c&state=st-1', `localhost:${w.port}`)).status, 404);
+    assert.equal((await get(w.port, '//[::1/', `localhost:${w.port}`)).status, 400, 'malformed URL returns 400 without crashing');
+    const ok = await get(w.port, '/callback?code=abc12345&state=st-1', `localhost:${w.port}`);
+    assert.equal(ok.status, 200);
+    assert.match(ok.body, /Signed in to Claude/);
+    assert.match(ok.body, /Your Claude account is connected/);
+    assert.deepEqual(handed, [`http://localhost:${w.port}/callback?code=abc12345&state=st-1`]);
+  } finally {
+    w.close();
+  }
+  // exactPort rejects instead of silently binding another port when busy or invalid.
+  await assert.rejects(listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', port: 80, exactPort: true, finish: async () => ({ ok: true }) }), /Invalid loopback port/);
+  const hold = await listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', finish: async () => ({ ok: true }) });
+  try {
+    await assert.rejects(listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', port: hold.port, exactPort: true, finish: async () => ({ ok: true }) }));
+  } finally {
+    hold.close();
+  }
+});

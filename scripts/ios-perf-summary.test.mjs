@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, summary } from './ios-perf-summary.mjs'
 
-const LOG = `Test Case '-[TaskdeskUITests.ScrollPerfTests testListScroll]' started.
-/ios/TaskdeskUITests/ScrollPerfTests.swift:47: Test Case '-[TaskdeskUITests.ScrollPerfTests testListScroll]' measured [Hitch Time Ratio (Scrolling), ms per s] average: 12.345, relative standard deviation: 20.500%, values: [10.1, 14.59], performanceMetricID:com.apple.dt.XCTMetric_OSSignpost-Scrolling.hitchTimeRatio, baselineName: "", baselineAverage: , polarity: prefers smaller
-/ios/TaskdeskUITests/ScrollPerfTests.swift:72: Test Case '-[TaskdeskUITests.ScrollPerfTests testChatOpen]' measured [Clock Monotonic Time, s] average: 0.812, relative standard deviation: 3.100%, values: [0.9, 0.78], performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic
-Test Case '-[TaskdeskUITests.ScrollPerfTests testChatOpen]' passed (40.2 seconds).`
+const LOG = `Test Case '-[DreamshiftUITests.ScrollPerfTests testListScroll]' started.
+/ios/DreamshiftUITests/ScrollPerfTests.swift:47: Test Case '-[DreamshiftUITests.ScrollPerfTests testListScroll]' measured [Hitch Time Ratio (Scrolling), ms per s] average: 12.345, relative standard deviation: 20.500%, values: [10.1, 14.59], performanceMetricID:com.apple.dt.XCTMetric_OSSignpost-Scrolling.hitchTimeRatio, baselineName: "", baselineAverage: , polarity: prefers smaller
+/ios/DreamshiftUITests/ScrollPerfTests.swift:72: Test Case '-[DreamshiftUITests.ScrollPerfTests testChatOpen]' measured [Clock Monotonic Time, s] average: 0.812, relative standard deviation: 3.100%, values: [0.9, 0.78], performanceMetricID:com.apple.dt.XCTMetric_Clock.time.monotonic
+Test Case '-[DreamshiftUITests.ScrollPerfTests testChatOpen]' passed (40.2 seconds).`
 
 test('parse: the measured lines with test, metric, average, spread and runs', () => {
   const rows = parse(LOG)

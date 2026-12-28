@@ -105,6 +105,8 @@ object LineIcons {
     val ChevronDown: ImageVector by lazy { line("ChevronDown", S("m6 9 6 6 6-6")) }
     val Pencil: ImageVector by lazy { line("Pencil", S("M17 3l4 4L8 20H4v-4L17 3z")) }
     val Trash: ImageVector by lazy { line("Trash", S("M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3")) }
+    val Tag: ImageVector by lazy { line("Tag", S("M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"), S("M6.3,7.5A1.2,1.2 0 1 0 8.7,7.5A1.2,1.2 0 1 0 6.3,7.5Z")) }
+    val Plug: ImageVector by lazy { line("Plug", S("M9 2v5"), S("M15 2v5"), S("M6 7h12v4a6 6 0 0 1-12 0V7z"), S("M12 17v5")) }
     val Repeat: ImageVector by lazy { line("Repeat", S("M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3")) }
 
     /** A level's sign (the same on the web, the iPhone and here): Fills at once a bolt, Asks you a fingerprint, Never for

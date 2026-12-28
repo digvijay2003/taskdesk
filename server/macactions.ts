@@ -19,7 +19,7 @@ type ActionDef = {
   /** Changes something on the Mac. */
   writes: boolean;
   /** How much of its output comes back (characters, the end kept), when more than a command's `OUTPUT_MAX`: actions
-   *  that answer with one JSON document must arrive whole, or the server cannot read them. */
+   *  that answer with one JSON document, and a file read, must arrive whole, or the server cannot read them. */
   output?: number;
 };
 
@@ -28,6 +28,9 @@ export const OUTPUT_MAX = 20_000;
 /** The JSON actions' room: a long session list (300 sessions) or a session with its last 80 messages, well below the
  *  channel's 4 MB message limit (macchannel.ts, macagent.ts). */
 const JSON_OUTPUT = 2_000_000;
+/** file.read's room: the computer sends a file's first 200 KB and a line with how many bytes more (macagent.ts,
+ *  electron/computeragent.cjs). A Windows PC's import reads its parts of 180 KB with it (winfile.ts). */
+const FILE_OUTPUT = 200_100;
 
 export const ACTIONS: Record<string, ActionDef> = {
   'account.list': { about: 'The saved Claude logins of the Mac (* = active).', args: [], argv: () => ['account', 'list'], writes: false },
@@ -41,7 +44,7 @@ export const ACTIONS: Record<string, ActionDef> = {
   'kit.doctor': { about: "Check the kit's setup on the Mac.", args: [], argv: () => ['doctor'], writes: false },
   'sessions.list': { about: "The computer's own Claude Code, Codex and Antigravity sessions (titles, folders, times) as JSON, to bring into Dreamshift.", args: ['days?'], argv: (a) => ['sessions', 'list', ...(a.days ? ['--days', a.days] : []), '--json'], writes: false, output: JSON_OUTPUT },
   'sessions.show': { about: 'One of those sessions with its messages (the last 80) as JSON.', args: ['engine', 'id'], argv: (a) => ['sessions', 'show', a.engine, a.id, '--json'], writes: false, output: JSON_OUTPUT },
-  'file.read': { about: 'Read a text file on the computer (at most 200 KB).', args: ['path'], argv: null, writes: false },
+  'file.read': { about: 'Read a text file on the computer (at most 200 KB).', args: ['path'], argv: null, writes: false, output: FILE_OUTPUT },
   'file.write': { about: 'Write a text file on the computer (creates folders). Asks first unless the person lets their computer run without asking.', args: ['path', 'content'], argv: null, writes: true },
   // The computer does it itself (no shell, no argument): a Mac's service runs its own update script
   // (~/.taskdesk/app/scripts/update-mac.sh --now) or asks the Mac app that carries it to update; the desktop app on
@@ -61,7 +64,7 @@ const ARG = /^[^\s\u0000-\u001f\u007f-][^\u0000-\u001f\u007f]*$/;
 export function checkAction(input: unknown): { action: MacAction } | { error: string } {
   if (!input || typeof input !== 'object') return { error: 'action must be { name, args }' };
   const { name, args } = input as { name?: unknown; args?: unknown };
-  const def = typeof name === 'string' ? ACTIONS[name] : undefined;
+  const def = typeof name === 'string' && Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
   if (!def || typeof name !== 'string') return { error: `Unknown action. Known: ${Object.keys(ACTIONS).join(', ')}` };
   const given = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const out: Record<string, string> = {};
@@ -77,6 +80,7 @@ export function checkAction(input: unknown): { action: MacAction } | { error: st
     if (typeof v !== 'string' || v.length > ARG_MAX) return { error: `${name}: ${key} must be a string` };
     // file.write's content is free text; everything else is one value on a command line or a path.
     if (!(name === 'file.write' && key === 'content') && (!ARG.test(v) || v.length > 1000)) return { error: `${name}: invalid ${key}` };
+    if (name === 'chrome.profiles' && key === 'profiles' && v.split(/\s+/).filter(Boolean).some((tok) => !ARG.test(tok))) return { error: `${name}: invalid ${key}` };
     out[key] = v;
   }
   return { action: { name, ...(Object.keys(out).length ? { args: out } : {}) } };

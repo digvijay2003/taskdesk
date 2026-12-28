@@ -6,3 +6,10 @@
 .app-update .update-text > span { white-space: normal; overflow-wrap: anywhere; }
 .app-update button.update-now { border: 0; font: inherit; cursor: pointer; }
 .app-update button.update-now:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+/* The admins' Dreamshift network notice (serverinfo.ts meshNotice): its command as a copy line under the text. */
+.mesh-notice { align-items: flex-start; }
+.mesh-notice > :first-child { margin-top: 5px; }
+.app-update .update-text > span.mesh-notice-cmd { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 2px 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--surface-strong); color: var(--ink); white-space: normal; }
+/* The command breaks only after a "/" (<wbr> in App.tsx): a break at its hyphen would read as part of it. */
+.mesh-notice-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2xs); }
+.mesh-notice-cmd code > span { white-space: nowrap; }

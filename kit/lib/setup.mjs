@@ -116,7 +116,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   }
 
   console.log('== Claude Code settings')
-  settings(config.strict, config.focus, config.awake, config.usage, active)
+  settings(config.strict, config.focus, config.awake, config.usage, active, strict !== undefined)
 
   // Rotation is opt-in per person (docs/token-budget.md): config `rotate`, else a profile's "rotate": true.
   console.log(
@@ -195,7 +195,7 @@ function sharedRules(profiles) {
   console.log(files.length ? `  + shared rules (~/.claude/CLAUDE.md imports ${names})` : '  - shared rules block removed from ~/.claude/CLAUDE.md')
 }
 
-function settings(strict, focus, awake, usage, profiles) {
+function settings(strict, focus, awake, usage, profiles, strictChosen) {
   const s = readJson(SETTINGS, {})
   // Transcripts are the sessions; Claude Code deletes them after 30 days by default.
   if ((s.cleanupPeriodDays ?? 0) < 3650) s.cleanupPeriodDays = 3650
@@ -203,7 +203,7 @@ function settings(strict, focus, awake, usage, profiles) {
   console.log('  + transcripts kept 10 years')
   const mode = strictMode(strict)
   if (mode) console.log('  … strict: listing the claude.ai connectors (1–2 minutes)')
-  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode)}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
+  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode, { chosen: strictChosen })}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
   // Only touched once chosen (setup --focus / --no-focus), so hand-made hooks of others stay alone.
   if (focus !== undefined) console.log(`  ${focus ? '+' : '-'} ${applyFocus(focus)}`)
   else console.log('  - focus off (taskdesk setup --focus: the desktop app comes to the front when a session needs you)')
@@ -257,6 +257,16 @@ function launchAgent() {
   console.log(err ? `  ! limit watcher: ${err}` : `  + limit watcher (asks before switching), log: ~/Library/Logs/${path.basename(WATCH_LOG)}`)
 }
 
+/**
+ * The file that gets the PATH line: the one the person's login shell reads. bash reads only the first of its three, so
+ * a new ~/.bash_profile would switch off a ~/.profile that is there (Debian and Ubuntu load ~/.bashrc from it).
+ */
+export function shellFile({ home = HOME, shell = process.env.SHELL } = {}) {
+  if (!shell?.endsWith('bash')) return path.join(home, '.zshrc')
+  const files = ['.bash_profile', '.bash_login', '.profile'].map(f => path.join(home, f))
+  return files.find(f => fs.existsSync(f)) ?? files[0]
+}
+
 function pathLine() {
   // ~/.local/bin is where Claude Code's own installer puts `claude`, so it is on the PATH already.
   const local = path.join(HOME, '.local', 'bin')
@@ -274,7 +284,7 @@ function pathLine() {
     console.log(`  + ~/.local/bin/${name}`)
   }
   if ((process.env.PATH ?? '').split(':').includes(local)) return
-  const rc = path.join(HOME, process.env.SHELL?.endsWith('bash') ? '.bash_profile' : '.zshrc')
+  const rc = shellFile()
   const line = 'export PATH="$HOME/.local/bin:$PATH"'
   const text = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
   if (text.includes(line)) return

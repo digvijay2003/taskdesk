@@ -95,15 +95,19 @@ function codexReady(t: TestContext) {
 }
 
 test('after a move off a failed turn the task goes back only when Dreamshift would retry the error (#2867)', async (t) => {
-  // Given
+  // Given: a used-up credit balance moves at once and cannot pass; an overloaded API is tried again on Claude first
+  // (TASKDESK_CRASH_RETRIES=1 here) and moves only when that try failed too, and it passes.
   codexReady(t);
   const rows = [
-    { name: 'an error that cannot pass', failText: 'no claude here', back: 0, provider: 'codex-fb', limitFrom: null },
-    { name: 'an error that can pass', failText: 'API Error: 529 Overloaded', back: 1, provider: undefined },
+    { name: 'an error that cannot pass', failText: 'Your credit balance is too low to access the Anthropic API.', tries: 1, back: 0, provider: 'codex-fb', limitFrom: null },
+    { name: 'an error that can pass', failText: 'API Error: 529 Overloaded', tries: 2, back: 1, provider: undefined },
   ];
   for (const row of rows) {
     const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
-    t.after(() => store.deleteTask(task.id));
+    t.after(() => {
+      stop(task.id);
+      store.deleteTask(task.id);
+    });
     const prefix = path.join(log, unitForTask(task.id));
     fs.writeFileSync(prefix + '.fail-text', row.failText + '\n');
     fs.writeFileSync(prefix + '.events', [
@@ -112,14 +116,21 @@ test('after a move off a failed turn the task goes back only when Dreamshift wou
       { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } },
       { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
     ].map((e) => JSON.stringify(e)).join('\n') + '\n');
-    // When: Claude fails, the task moves to Codex and its turn works; five minutes pass.
+    // When: Claude fails (again on the person's reply while the retry waits), the task moves to Codex and its turn
+    // works; five minutes pass.
     await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+    if (row.tries === 2) {
+      assert.equal(store.getTask(task.id)!.provider, undefined, `${row.name}: tried on Claude first`);
+      assert.ok(store.getEvents(task.id).some((e) => e.kind === 'status' && /Trying again in 30 s \(1\/1\)/.test(e.text)), row.name);
+      await send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+    }
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     t.mock.timers.tick(5 * 60_000 + 1);
     const back = await returnFromLimit();
     t.mock.timers.reset();
     // Then
     const cur = store.getTask(task.id)!;
+    assert.ok(store.getEvents(task.id).some((e) => e.kind === 'activity' && /Moved from Claude to OpenAI Codex after a failed turn/.test(e.text)), row.name);
     assert.equal(back, row.back, row.name);
     assert.equal(cur.provider, row.provider, row.name);
     if ('limitFrom' in row) assert.equal(cur.limitFrom, row.limitFrom, row.name);

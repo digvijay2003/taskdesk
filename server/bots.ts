@@ -4,8 +4,24 @@
 // This module keeps the pure parts (validation, the run note, budget, stats) and the budget check before a wake-up.
 import type { ChatEvent, Task } from './store.ts';
 import { costOf, paidOf, paidPerUse, tokensOfRow, type LedgerRow, type UsageRow } from './usagelog.ts';
-import { botDirOf, slugOf } from '../web/botdir.ts';
+import { botDirOf, fixedBotDefault, slugOf, type BotDataDir } from '../web/botdir.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
+import { clip } from '../web/imagerefs.ts';
+
+/**
+ * A Bot of its own (not a messenger chat): Archive never ends it. Only End Bot (`archive` with `endJobs: true`, the Bot
+ * menu and Bot settings, with Undo) does; an archived Bot without routines is an ended one (web/TaskRow.tsx isEndedBot,
+ * the Ended Bots section) and its other wake-ups (Server Security's scan, a message) skip it.
+ */
+export const standingBot = (t: { bot?: unknown; channel?: unknown }) => !!t.bot && !t.channel;
+
+/**
+ * Archive on a standing Bot's chat, from any place (a row, a swipe, E, the done card, Needs you, the Inbox, a push, a
+ * teammate, an agent's task_action) is Back to Bots: idle with nothing to read, so it leaves Chats and Needs you and
+ * keeps waking up (web/view.ts viewOf lists an idle Bot in Bots). An open card stops counting until the Bot's next
+ * turn, as for an archived task with a schedule (store.ts `closing`).
+ */
+export const backToBots = () => ({ status: 'input' as const, pending: null, remindAt: null, asking: false });
 
 /** Optional AI usage limit (provider-agnostic across all AI engines; off by default).
  *  `subscription`: percentage of the owner's weekly subscription capacity (`1..100`).
@@ -63,7 +79,12 @@ type Use = { cost: number; tok: number };
  *  (`subscriptionPctFrom`). Walking every row for every Bot made the Bots list take seconds. */
 export type SubLedger = { owner: Map<string, Use>; byTask: Map<string, Map<string, Use>> };
 
-export function subLedgerOf(rows: LedgerRow[], owner?: string | null): SubLedger {
+export function subLedgerOf(
+  rows: LedgerRow[],
+  owner?: string | null,
+  since?: Partial<Record<string, number>>,
+  defaultSince = 0,
+): SubLedger {
   const sl: SubLedger = { owner: new Map(), byTask: new Map() };
   const add = (m: Map<string, Use>, k: string, cost: number, tok: number) => {
     const u = m.get(k) ?? (m.set(k, { cost: 0, tok: 0 }), m.get(k)!);
@@ -84,6 +105,7 @@ export function subLedgerOf(rows: LedgerRow[], owner?: string | null): SubLedger
       cost = costOf(r);
       tok = tokensOfRow(r);
     }
+    if (r.t < (since?.[key] ?? defaultSince)) continue;
     add(sl.owner, key, cost, tok);
     if (r.task) add(sl.byTask.get(r.task) ?? (sl.byTask.set(r.task, new Map()), sl.byTask.get(r.task)!), key, cost, tok);
   }
@@ -107,7 +129,8 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
     const live = planPct?.[k];
     let pct: number;
     if (typeof live === 'number' && Number.isFinite(live) && live >= 0) {
-      const share = o.cost > 0 ? Math.min(1, b.cost / o.cost) : o.tok > 0 ? Math.min(1, b.tok / o.tok) : 0;
+      // Cost when both have one; tokens when the Bot's model has no list price (cost 0) but the owner's rows do.
+      const share = o.cost > 0 && b.cost > 0 ? Math.min(1, b.cost / o.cost) : o.tok > 0 ? Math.min(1, b.tok / o.tok) : 0;
       pct = live * share;
     } else if (b.cost > 0) {
       pct = (b.cost / WEEKLY_SUBSCRIPTION_FALLBACK_USD) * 100;
@@ -123,9 +146,9 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
 export function subscriptionPctOf(
   ids: Set<string>,
   rows: LedgerRow[],
-  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>> },
+  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number },
 ): number {
-  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner), opts?.planPct);
+  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince), opts?.planPct);
 }
 
 /** What the Bot may do without asking (everything above it becomes a card). */
@@ -176,6 +199,25 @@ export type Spend = { at: number; usd: number; what: string };
 
 export const DEFAULT_BOT_FACE = 'g:smile';
 
+/** A fixed Bot (a channel task: the Personal Assistant or the Inbox manager) as it shows: its default
+ *  (fixedBotDefault in web/botdir.ts, naming the messengers linked now, `via`) under what the person changed. */
+export function fixedBotOf(t: Pick<Task, 'channel' | 'bot' | 'createdAt'>, via: string[] = []): Bot {
+  return { budget: 0, level: 1, dir: '', since: t.createdAt, spends: [], ...fixedBotDefault(t.channel ?? '', via), ...t.bot };
+}
+
+/** What task.bot keeps of a fixed Bot: only what the person changed. A name, face or description equal to the
+ *  default is left out, so the description follows the linked messengers and a later default (fixedBotOf). */
+export function fixedBotOwn(bot: Bot, channel: string, via: string[] = []): Bot {
+  const def = fixedBotDefault(channel, via);
+  const own: Partial<Bot> = { ...bot };
+  for (const k of ['name', 'face', 'job'] as const) if (own[k] === def[k]) delete own[k];
+  return own as Bot; // read through fixedBotOf (botOf)
+}
+
+/** A task's Bot settings as they show: a fixed Bot's through fixedBotOf (a channel task has a Bot only as a fixed one). */
+export const botOf = (t: Pick<Task, 'channel' | 'bot' | 'createdAt'>, via: string[] = []): Bot | null =>
+  t.channel && t.bot ? fixedBotOf(t, via) : (t.bot ?? null);
+
 export function automaticFace(_topic = '', _existing: string[] = []) {
   return DEFAULT_BOT_FACE;
 }
@@ -204,8 +246,9 @@ export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next:
  * A Bot from a request body: new (`prev` absent: name and job are needed) or changed (only the fields given). Returns
  * an error text for bad input. `metric` is the agent's status line; `off: true` is handled by the caller.
  */
-export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = []): Bot | { error: string } {
-  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+/** `data`: the data folder a new Bot's folder goes under (`botDataDirFor`); a Bot that has a folder keeps it. */
+export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = [], data: BotDataDir = '.taskdesk'): Bot | { error: string } {
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.trim(), max) : undefined);
   const name = str(body.name, 40) ?? prev?.name;
   if (!name) return { error: 'Give the Bot a name.' };
   const job = str(body.job, 600) ?? prev?.job;
@@ -223,7 +266,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     level = l as Level;
   }
   const face = str(body.face, 40) || prev?.face || automaticFace(name + " " + job, existingFaces);
-  const dir = prev?.dir ?? botDirOf(name, taskId);
+  const dir = prev?.dir ?? botDirOf(name, taskId, data);
   const metricText = str(body.metric, 120);
   const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
   let spends = prev?.spends ?? [];
@@ -248,7 +291,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
   let company = prev?.company ?? '';
   if (body.company !== undefined) {
     if (body.company !== null && typeof body.company !== 'string') return { error: 'The company is a short name (e.g. "Acme"), or "" for none.' };
-    company = (body.company ?? '').trim().slice(0, 40);
+    company = clip((body.company ?? '').trim(), 40);
   }
   let unit = prev?.unit ?? '';
   if (body.unit !== undefined) {
@@ -289,7 +332,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
 export function unitOf(raw: string): string {
   return raw
     .split(/[/›>]/)
-    .map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 30))
+    .map((x) => clip(x.trim().replace(/\s+/g, ' '), 30))
     .filter(Boolean)
     .slice(0, 3)
     .join(' / ');
@@ -427,18 +470,18 @@ export function assistantStats(
   const since = weekStart(now, tz);
   const week = chat.filter((e) => e.at >= since);
   const jobs = t.workflow?.jobs ?? [];
-  const routines = jobs.map((j) => ({ cron: j.cron, what: j.title || (j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
+  // The prompt line with clip: a limit inside an emoji drops one character, never half a surrogate pair.
+  const routines = jobs.map((j) => ({ cron: j.cron, what: j.title || clip((j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim(), 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
   const next = routines.map((r) => r.nextRunAt).filter((n): n is number => !!n);
   const fromYou = week.filter((e) => e.from === 'person').length;
   const fromAssistant = week.length - fromYou;
   const lastAt = chat.length ? Math.max(...chat.map((e) => e.at)) : null;
-  const where = wa.via?.length ? wa.via.join(', ') : 'WhatsApp';
-  const job = `Your personal assistant in ${where}: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.`;
+  const shown = fixedBotOf(t, wa.via);
   const baseBot: Bot = {
     ...(t.bot?.goal ? { goal: t.bot.goal, moreGoals: t.bot.moreGoals } : {}),
-    name: t.bot?.name || 'Personal Assistant',
-    face: t.bot?.face || DEFAULT_BOT_FACE,
-    job: t.bot?.job || job,
+    name: shown.name,
+    face: shown.face,
+    job: shown.job,
     budget: t.bot?.budget ?? 0,
     level: t.bot?.level ?? 1,
     dir: t.bot?.dir ?? '',

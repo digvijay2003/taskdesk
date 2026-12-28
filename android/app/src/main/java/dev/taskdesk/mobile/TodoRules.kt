@@ -7,7 +7,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
- * The to-do list's rules (web/todos.ts, ios/Taskdesk/Todos.swift `TodoRules`): a due day without a time is due at 9:00;
+ * The to-do list's rules (web/todos.ts, ios/Dreamshift/Todos.swift `TodoRules`): a due day without a time is due at 9:00;
  * the list is grouped Overdue, Today, Next 7 days, Later, No date. Pure, tested.
  */
 object TodoRules {
@@ -34,8 +34,6 @@ object TodoRules {
 
     fun label(due: String, now: LocalDateTime = LocalDateTime.now()): Pair<String, Tone> {
         val d = date(due) ?: return due to Tone.LATER
-        val de = I18n.lang == Lang.DE
-        val loc = if (I18n.lang == Lang.EN) Locale.ENGLISH else I18n.locale
         val days = daysAway(d, now)
         val time = if (hasTime(due)) " " + d.format(DateTimeFormatter.ofPattern("HH:mm")) else ""
         val overdue = if (hasTime(due)) d.isBefore(now) else days < 0
@@ -45,9 +43,8 @@ object TodoRules {
         }
         if (days == 0) return tr("Today") + time to Tone.TODAY
         if (days == 1) return tr("Tomorrow") + time to Tone.SOON
-        if (days < 7) return d.format(DateTimeFormatter.ofPattern("EEE", loc)) + time to (if (days <= 3) Tone.SOON else Tone.LATER)
-        val pattern = if (d.year == now.year) (if (de) "d. MMM" else "d MMM") else (if (de) "d. MMM yyyy" else "d MMM yyyy")
-        return d.format(DateTimeFormatter.ofPattern(pattern, loc)) + time to Tone.LATER
+        if (days < 7) return DateText.weekday(d) + time to (if (days <= 3) Tone.SOON else Tone.LATER)
+        return DateText.day(d, d.year != now.year) + time to Tone.LATER
     }
 
     /** Calendar days from today to [d]: 0 today, 1 tomorrow, -1 yesterday. */
@@ -85,8 +82,8 @@ object TodoRules {
         return if (time == null) day else "%sT%02d:%02d".format(Locale.ROOT, day, time.first, time.second)
     }
 
-    /** One row: an own to-do (`ownId`) or an open to-do of a done card (`taskId` + `index`). */
-    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val remind: List<Int> = emptyList(), val priority: Int = 0, val agentTask: String? = null)
+    /** One row: an own to-do (`ownId`) or an open to-do of a done card (`taskId` + `index`). Serializable: an open editor keeps its row when the phone turns. */
+    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val remind: List<Int> = emptyList(), val priority: Int = 0, val agentTask: String? = null) : java.io.Serializable
 
     /** Open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first. */
     fun entries(own: List<dev.taskdesk.mobile.api.OwnTodo>, tasks: List<dev.taskdesk.mobile.api.TaskItem>, me: String?): List<Entry> {

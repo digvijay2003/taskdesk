@@ -9,7 +9,7 @@ const file = new URL('./doctor-server.sh', import.meta.url);
 const sh = fs.readFileSync(file, 'utf8');
 
 test('doctor-server.sh: valid bash, the Dreamshift network section is required', () => {
-  execFileSync('bash', ['-n', file.pathname]);
+  execFileSync('bash', ['-n', fs.realpathSync(file)]);
   const mesh = sh.indexOf('echo "Dreamshift network"');
   assert.ok(mesh > 0);
   for (const k of ['taskdesk-headscale', 'taskdesk-mesh', '/run/taskdesk-mesh/tailscaled.sock', '.TCP["22"].TCPForward']) assert.ok(sh.includes(k), k);
@@ -24,4 +24,5 @@ test('doctor-server.sh: no Tailscale section, no transition warning, listening a
   assert.doesNotMatch(sh, /Taskdesk stops supporting Tailscale|tailscale serve status|tailscale up|tailscale ip -4 (>|2)/);
   assert.match(sh, /ok "Dreamshift and Chrome listen on loopback only"/);
   assert.doesNotMatch(sh, /Tailscale address/);
+  assert.match(sh, /sshd -T -C user=root,host=localhost,addr=127\.0\.0\.1,laddr=127\.0\.0\.1,lport=22/);
 });

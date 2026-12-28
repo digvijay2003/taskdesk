@@ -6,8 +6,8 @@
 // self-contained (no imports, no helpers outside its body) and keeps its state on the page's window.
 
 export function quietInPage(on: boolean): number {
-  const w = window as unknown as { __taskdeskQuiet?: { on: boolean; paused: HTMLMediaElement[]; hooked: boolean } };
-  const s = w.__taskdeskQuiet || (w.__taskdeskQuiet = { on: false, paused: [], hooked: false });
+  const w = window as unknown as { __dreamshiftQuiet?: { on: boolean; paused: HTMLMediaElement[]; hooked: boolean } };
+  const s = w.__dreamshiftQuiet || (w.__dreamshiftQuiet = { on: false, paused: [], hooked: false });
   s.on = on;
   const hold = (m: HTMLMediaElement) => {
     m.pause();
@@ -26,7 +26,7 @@ export function quietInPage(on: boolean): number {
         'play',
         (e) => {
           const m = e.target as HTMLMediaElement | null;
-          if (s.on && m && typeof m.pause === 'function') hold(m);
+          if (s.on && m && typeof m.pause === 'function' && !m.paused) hold(m);
         },
         true,
       );

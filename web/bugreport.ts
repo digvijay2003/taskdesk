@@ -53,7 +53,7 @@ export function skipInShot(node: Node): boolean {
 
 /** A picture of the window: the desktop app's own (window:capture), else the page drawn by modern-screenshot. */
 export async function takeScreenshot(): Promise<string | null> {
-  const app = (window as Window & { taskdeskApp?: { capture?: () => Promise<string | null> } }).taskdeskApp;
+  const app = (window as Window & { dreamshiftApp?: { capture?: () => Promise<string | null> } }).dreamshiftApp;
   if (app?.capture) {
     try {
       const shot = await app.capture();

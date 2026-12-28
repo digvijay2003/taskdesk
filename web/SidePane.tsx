@@ -1,14 +1,15 @@
 // The task folder's Changes, its Files and the files opened from them: tabs of the right panel (RightPanel.tsx). A
 // markdown file shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
+import { escUsed } from "./typing.ts";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { api, type AllFiles, type Changes, type FileHit, type FileList, type FileText } from "./api.ts";
-import { NO_FILES, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, type OpenFiles } from "./filetree.ts";
+import { NO_FILES, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, takeFileLine, type FileLineTarget, type OpenFiles } from "./filetree.ts";
 import { Input } from "./components/ui/input.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
 import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
 import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -221,7 +222,9 @@ function keepOpen() {
 }
 function setOpen(taskId: string, f: (s: OpenFiles) => OpenFiles) {
   loadOpen();
-  const next = f(opened.get(taskId) ?? NO_FILES);
+  const prev = opened.get(taskId) ?? NO_FILES;
+  const next = f(prev);
+  if (next === prev) return;
   opened.delete(taskId);
   opened.set(taskId, next);
   keepOpen();
@@ -256,6 +259,9 @@ export const openFilesOf = (key: string): OpenFiles => (loadOpen(), opened.get(k
 export function FilesView({ taskId, folder, store = taskId }: { taskId: string; folder: string; store?: string }) {
   const tr = useT();
   const files = useOpenFiles(store);
+  const takeLine = useCallback((target: FileLineTarget) => {
+    setOpen(store, (s) => takeFileLine(s, target));
+  }, [store]);
   const [raw, setRaw] = useState("");
   const query = readQuery(raw);
   const [view, setView] = useState<"tree" | "list">("tree");
@@ -463,6 +469,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
                 folder={folder}
                 path={files.active}
                 line={files.line}
+                onTakeLine={takeLine}
                 onFolder={(dir) => {
                   setExpanded((s) => new Set([...s, ...foldersTo(`${dir}/x`)]));
                   setView("tree");
@@ -487,7 +494,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
             onChange={(e) => setRaw(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape" && raw) {
-                e.stopPropagation();
+                escUsed(e);
                 setRaw("");
               }
             }}
@@ -533,7 +540,14 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
 
 type Save = "idle" | "saving" | "saved" | "error";
 
-export function FileView({ taskId, folder, path, line, onFolder }: { taskId: string; folder: string; path: string; line?: number; onFolder: (p: string) => void }) {
+export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
+  taskId: string;
+  folder: string;
+  path: string;
+  line?: FileLineTarget;
+  onTakeLine: (target: FileLineTarget) => void;
+  onFolder: (p: string) => void;
+}) {
   const tr = useT();
   const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
   const file = data?.kind === "file" ? data : null;
@@ -541,12 +555,13 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
   const [mode, setMode] = useState<"view" | "source" | "edit">(md && !line ? "view" : "source");
   // A path with a line (a search hit, "a.ts:120" in the chat): the source, scrolled to that line, which glows once.
   const srcRef = useRef<HTMLDivElement>(null);
-  const [glow, setGlow] = useState<number | null>(null);
+  const [glow, setGlow] = useState<FileLineTarget | null>(null);
   useEffect(() => {
     if (!line) return;
     setMode("source");
     setGlow(line);
-  }, [line]);
+    onTakeLine(line);
+  }, [line, onTakeLine]);
   const [text, setText] = useState<string | null>(null);
   const [save, setSave] = useState<Save>("idle");
   const [saveError, setSaveError] = useState("");
@@ -636,7 +651,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
       {!error && !file && <FileCodeSkeleton label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
-      {text != null && mode === "view" && <Md className="sp-md" text={text} />}
+      {text != null && mode === "view" && <Md className="sp-md" text={viewText(text)} />}
       {text != null && mode === "source" && <Source text={text} glow={glow} box={srcRef} />}
       {text != null && mode === "edit" && (
         <Textarea bare className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={tr("Edit {name}", { name: baseName(path) })} />
@@ -646,18 +661,18 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
 }
 
 /** A file's text with line numbers; `glow`: the line to scroll to and mark. Long files stay one block (no numbers). */
-function Source({ text, glow, box }: { text: string; glow: number | null; box: RefObject<HTMLDivElement | null> }) {
+function Source({ text, glow, box }: { text: string; glow: FileLineTarget | null; box: RefObject<HTMLDivElement | null> }) {
   const lines = text.split("\n");
   useEffect(() => {
     if (!glow) return;
-    const el = box.current?.querySelector<HTMLElement>(`[data-line="${glow}"]`);
+    const el = box.current?.querySelector<HTMLElement>(`[data-line="${glow.number}"]`);
     el?.scrollIntoView({ block: "center" });
   }, [glow, box, text]);
   if (lines.length > 20000) return <pre className="sp-source">{text}</pre>;
   return (
     <div className="sp-source fv-source" ref={box} role="document">
       {lines.map((l, i) => (
-        <div key={i} data-line={i + 1} className={glow === i + 1 ? "fv-line glow" : "fv-line"}>
+        <div key={i} data-line={i + 1} className={glow?.number === i + 1 ? "fv-line glow" : "fv-line"}>
           <span className="fv-num">{i + 1}</span>
           <span className="fv-text">{l || " "}</span>
         </div>

@@ -6,8 +6,8 @@
 // input/change events (React, Vue and plain forms all see them) and, if asked, submits the form. It returns only
 // which kinds of fields it filled, never a value. No Runtime.enable on the page (bot checks see it).
 import { randomBytes } from 'node:crypto';
-import { getDomain } from 'tldts';
 import type { CdpCaller } from './cdpmux.ts';
+import { registrable } from './sitefilter.ts';
 import { hostMatch, idpOf } from './sitelogins.ts';
 
 export type FillValues = { username?: string; password?: string; otp?: string };
@@ -55,7 +55,9 @@ export const FILL_FN = `function (req) {
     try { const u = new URL(a); const h = u.hostname.toLowerCase().replace(/\\.$/, ''); return u.protocol === 'https:' && (h === site || h.endsWith('.' + site)); } catch (e) { return false; }
   });
   const frameOk = child && !!tabRaw && !!req.frameHost && String(req.frameHost).toLowerCase() === raw && topOk && allOnSite;
-  const okHost = !local && (frameOk || (tabRaw ? raw === tabRaw : itemHost(raw)));
+  // The checked host itself counts only for the tab's page: a child frame on tabHost passes the frame checks above like
+  // any other frame of the site (never under a third-party frame, never under another top page).
+  const okHost = !local && (frameOk || (!child && (tabRaw ? raw === tabRaw : itemHost(raw))));
   const okProto = location.protocol === 'https:';
   const out = { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false };
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
@@ -93,7 +95,13 @@ export const FILL_FN = `function (req) {
     last = pw;
   } else if (otps.length && req.otp) {
     // One field, or one box per digit.
-    const boxes = otps.filter((e) => e.maxLength === 1);
+    let boxes = otps.filter((e) => e.maxLength === 1);
+    // Often only the first box says it is a code ("Digit 2" does not): then the one-character boxes right after it.
+    if (boxes.length < req.otp.length && otps[0].maxLength === 1) {
+      const after = inputs.slice(inputs.indexOf(otps[0]));
+      const end = after.findIndex((e) => e.maxLength !== 1 || e.form !== otps[0].form || !['text', 'tel', 'number', ''].includes(e.type));
+      boxes = end < 0 ? after : after.slice(0, end);
+    }
     if (boxes.length >= req.otp.length) boxes.slice(0, req.otp.length).forEach((e, i) => put(e, req.otp[i]));
     else put(otps[0], req.otp);
     out.filled.push('otp');
@@ -131,13 +139,6 @@ type FrameTree = { frame: { id: string; url?: string }; childFrames?: FrameTree[
 const blockedHost = (r: FillResult | null): string | undefined =>
   r && r.error === 'host' && r.frame && (r.fields.username || r.fields.password || r.fields.otp) ? r.host : undefined;
 const NONE: FillResult = { ok: false, host: '', filled: [], fields: { username: false, password: false, otp: false }, submitted: false, error: 'nofields' };
-
-/** The registrable domain by the Public Suffix List, private suffixes included (vercel.app, github.io, pages.dev,
- *  s3.amazonaws.com are suffixes, so each tenant is its own site); null when there is none (a suffix itself,
- *  localhost, an IP address). */
-export function registrable(host: string): string | null {
-  return getDomain(host.toLowerCase().replace(/\.$/, ''), { allowPrivateDomains: true }) || null;
-}
 
 /** A child frame of a tab on `tabHost` may get the login when it is on https and on the same registrable domain as
  *  `tabHost` (Apple's idmsa.apple.com sign-in widget in appstoreconnect.apple.com: both apple.com). Never across a

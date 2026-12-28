@@ -15,21 +15,16 @@
 //   GET    /api/issues/:idOrKey
 //   POST   /api/issues/:idOrKey               the fields to change
 //   DELETE /api/issues/:idOrKey
+import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
-import { addGroup, addIssue, agentTodoRefusal, findIssue, meOf, listIssues, removeGroup, removeIssue, removeLabel, removedIssue, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
-import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, importStatus, linearKeyFor, linearTeams, previewCsv, recordRun } from '../issueimport.ts';
+import { addGroup, addIssue, agentTodoRefusal, agentTodosOff, AgentTodosRefused, findIssue, meOf, listIssues, removeGroup, removeIssue, removeLabel, removedIssue, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
+import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, importStatus, linearTeams, previewCsv, recordRun } from '../issueimport.ts';
+import { linearKeyFor } from '../linear.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { tidyLater } from '../issuetidy.ts';
-import { getSettings } from '../settings.ts';
-
-/** A person's agentTodos setting is off ('me': the single person of this install). */
-const agentTodosOff = (id: string) => {
-  if (id === 'me') return getSettings(null).agentTodos === 'off';
-  if (!getPerson(id)) return false;
-  return getSettings(id).agentTodos === 'off';
-};
+import { clip } from '../../web/imagerefs.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -37,7 +32,7 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'issues') return false;
     const person = ctx.person;
     // An agent's call (tools.ts `api`): the activity says "agent".
-    const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+    const agent = byAgent(ctx);
     const actor = { person, agent };
     try {
       if (parts.length === 2) {
@@ -70,17 +65,17 @@ export function register(router: Router) {
       }
       if (parts[2] === 'groups') {
         if (parts.length === 3 && method === 'POST') return json(res, 200, addGroup(person, await readBody(req)));
-        if (parts.length === 4 && method === 'POST') return json(res, 200, updateGroup(person, parts[3], await readBody(req)));
+        if (parts.length === 4 && method === 'POST') return json(res, 200, updateGroup(actor, parts[3], await readBody(req)));
         if (parts.length === 4 && method === 'DELETE') {
-          removeGroup(person, parts[3]);
+          removeGroup(actor, parts[3]);
           return json(res, 200, { ok: true });
         }
         return json(res, 404, { error: 'Not found' });
       }
       if (parts[2] === 'labels') {
-        if (parts.length === 3 && method === 'POST') return json(res, 200, setLabel(person, await readBody(req)));
+        if (parts.length === 3 && method === 'POST') return json(res, 200, setLabel(actor, await readBody(req)));
         if (parts.length === 4 && method === 'DELETE') {
-          removeLabel(person, decodeURIComponent(parts[3]));
+          removeLabel(actor, decodeURIComponent(parts[3]));
           return json(res, 200, { ok: true });
         }
         return json(res, 404, { error: 'Not found' });
@@ -114,7 +109,7 @@ export function register(router: Router) {
           // An export of a few thousand rows: up to 8 MB.
           const body = await readBody(req, 8 * 1024 * 1024);
           const csv = typeof body.csv === 'string' ? body.csv : '';
-          const name = typeof body.name === 'string' ? body.name.slice(0, 120) : 'Imported';
+          const name = typeof body.name === 'string' ? clip(body.name, 120) : 'Imported';
           if (!csv.trim()) return json(res, 400, { error: 'The file is empty.' });
           return json(res, 200, body.preview ? previewCsv(csv, name, person) : recordRun(person, 'csv', [name], importCsv(person, csv, name)));
         }
@@ -135,7 +130,7 @@ export function register(router: Router) {
         }
       }
     } catch (e) {
-      return json(res, 400, { error: (e as Error).message });
+      return json(res, e instanceof AgentTodosRefused ? 403 : 400, { error: (e as Error).message });
     }
     return json(res, 404, { error: 'Not found' });
   });

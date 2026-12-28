@@ -3,9 +3,6 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -93,9 +89,11 @@ private fun FoldHead(text: String, n: Int, shut: Boolean, big: Boolean, onClick:
     }
 }
 
+/** One Bot in the list, like the desktop sidebar: round Bot face with on-Bot status and name. */
 @Composable
-internal fun BotRow(b: BotStats, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun BotRow(b: BotStats, modifier: Modifier = Modifier, query: String = "", onClick: () -> Unit) {
     val p = LocalPalette.current
+    val name = highlighted(b.bot.name.ifBlank { b.title }, query, searchHitColor())
     Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == b.id) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClick = onClick).then(modifier).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -103,22 +101,6 @@ internal fun BotRow(b: BotStats, modifier: Modifier = Modifier, onClick: () -> U
     ) {
         BotFace(face = b.bot.face, state = BotAvatarState.from(b), size = IconSize.chat)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(b.bot.name.ifBlank { b.title }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val state = Bots.state(b)
-            Text(
-                state,
-                style = MaterialTheme.typography.labelSmall,
-                color = when { b.needsYou -> p.ink; b.stuck != null -> p.danger; b.working -> p.live; else -> p.inkFaint },
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (b.channel == null && b.budget > 0) {
-            Text(
-                "$" + "%.0f".format(b.spent) + " / $" + "%.0f".format(b.budget),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (b.budgetState == "ok") p.inkFaint else p.danger,
-            )
-        }
+        Text(name, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }

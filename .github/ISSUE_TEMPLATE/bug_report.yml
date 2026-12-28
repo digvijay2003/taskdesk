@@ -20,7 +20,7 @@ body:
     id: log
     attributes:
       label: Log
-      description: The lines around the problem from `~/.taskdesk/service.log`. Remove anything private first.
+      description: The lines around the problem from `~/.dreamshift/service.log`. Remove anything private first.
       render: text
   - type: input
     id: versions

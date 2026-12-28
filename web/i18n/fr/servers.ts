@@ -33,6 +33,7 @@ export const FR_SERVERS: Record<string, string> = {
   "{n} need you there": "{n} vous y attendent",
   "{n} need you on your other servers · {key}": "{n} vous attendent sur vos autres serveurs · {key}",
   "Switch to {server} ({n} need you)": "Passer à {server} ({n} vous attendent)",
+  "Switch to {server} ({n} needs you)": "Passer à {server} ({n} vous attend)",
   "Switch server: your saved servers": "Changer de serveur : vos serveurs enregistrés",
   "Switch to your first to ninth saved server": "Passer à l’un de vos neuf premiers serveurs enregistrés",
   "Open your first to ninth chat or Bot (hold ⌘ to see numbers)": "Ouvrir votre premier au neuvième chat ou Bot (maintenez ⌘ pour voir les numéros)",

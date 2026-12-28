@@ -15,7 +15,7 @@ test('canonicalLink: the shared cases', () => {
   for (const c of CASES) assert.equal(canonicalLink(c.url), c.want, c.name);
 });
 
-test('both schemes are registered; links Taskdesk makes stay taskdesk:// for now', () => {
+test('both schemes are registered; links Dreamshift makes stay taskdesk:// for now', () => {
   assert.deepEqual(SCHEMES, ['taskdesk', 'dreamshift']);
   assert.equal(LINK_SCHEME, 'taskdesk');
   assert.ok(isAppLink('DREAMSHIFT://join?x') && isAppLink('taskdesk://x') && !isAppLink('https://x'));

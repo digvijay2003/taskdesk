@@ -1,13 +1,7 @@
 /* suggested-task: loaded after styles.css (main.tsx imports every file in web/css). */
-/* A suggested task (Dock.tsx DockSplit, propose_split), like Claude's card: grey head, title, three lines of the
-   brief, Options left, Do it here and Start task right. */
-.dock-card.split-card { padding: 0; overflow: visible; }
-.split-head { padding: 9px 16px; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--surface-hover); color: var(--ink-muted); font-size: var(--fs-sm); }
-.split-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 4px; }
-.split-title { font-weight: 600; }
+/* A suggested chat (Dock.tsx DockSplit, propose_split) in the decision look: the start of the brief, the whole brief
+   and why on demand. */
 .split-brief { color: var(--ink-muted); font-size: var(--fs-sm); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .split-brief.whole { display: block; }
 .split-brief p { margin: 0 0 6px; }
 .split-why { color: var(--ink-muted); font-size: var(--fs-sm); border-top: 1px solid var(--line); padding-top: 6px; }
-.split-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 12px 10px; }
-.split-btns { display: inline-flex; gap: 8px; }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Inbox, runFromSnap, snapshotRun } from './runner.ts';
+import { SessionState } from './sessionstate.ts';
 
 function snapshot(shellCalls?: Set<string>) {
   return snapshotRun('task', {
@@ -8,6 +9,7 @@ function snapshot(shellCalls?: Set<string>) {
     inbox: new Inbox('task'),
     mode: 'continue',
     idle: false,
+    session: new SessionState(),
     lastUuid: null,
     live: new Set(),
     tools: new Set(),

@@ -12,7 +12,7 @@ function failurePrompt(v) {
   return [
     `My new Dreamshift server's setup stopped${failed ? ` at "${failed.label}"` : ''}${failed?.text ? `: ${failed.text}` : '.'}`,
     v.server.ip ? `The server: ${[v.server.ip, v.server.meshHost, v.server.providerName].filter(Boolean).join(' · ')} (Ubuntu 24.04).` : '',
-    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://taskdesk.dev/install.sh; running it again on the server goes on where it stopped.',
+    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://dreamshift.dev/install.sh; running it again on the server goes on where it stopped.',
     '',
     'What the server logged:',
     '```',

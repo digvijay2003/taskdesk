@@ -10,6 +10,7 @@
 // - the desktop app on Windows and Linux (electron/computeragent.cjs): its updater (electron/updater.cjs) directly. A
 //   Linux .deb or .rpm is updated by the system's package manager: the app only says so.
 // Pure parts, tested in computerupdate.test.ts.
+import { clip } from '../web/imagerefs.ts';
 
 export type FeedWhere = 'mac' | 'windows';
 export type ComputerFeed = { where: FeedWhere; phase: string; percent?: number; received?: number; total?: number; version?: string; message?: string; at: number };
@@ -40,7 +41,7 @@ export function cleanFeed(raw: unknown, now = Date.now()): ComputerFeed | null {
   const total = num(r.total);
   if (received !== undefined && total !== undefined && total > 0) Object.assign(f, { received, total });
   if (typeof r.version === 'string' && /^[\w.+-]{1,40}$/.test(r.version)) f.version = r.version;
-  if (typeof r.message === 'string' && r.message.trim()) f.message = r.message.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
+  if (typeof r.message === 'string' && r.message.trim()) f.message = clip(r.message.replace(/[\u0000-\u001f\u007f]/g, ' ').trim(), 300);
   return f;
 }
 

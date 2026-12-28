@@ -103,6 +103,14 @@ test('claudeServers: user-wide first, then each project\'s; a taken name gets -2
     'folders sorted; the same setup (also the kit\'s at the same URL) once; a name another setup holds gets the next number',
   )
   assert.deepEqual(collect({ connectors: {}, claudeJson, secret: () => null }).report.extra, ['stripe-y'], 'export-to and use-server: user-wide servers only')
+  assert.deepEqual(
+    claudeServers({
+      mcpServers: { api: { type: 'http', url: 'https://api.example.com/mcp', headersHelper: 'get-token' } },
+      projects: { '/p': { mcpServers: { api: { type: 'http', url: 'https://api.example.com/mcp' } } } },
+    }).map(([n]) => n),
+    ['api', 'api-2'],
+    'a server with headersHelper is not the same setup as one without at the same URL',
+  )
 })
 
 // The CLI on the "server": its own HOME, the file store, a fake `claude` that registers servers in ~/.claude.json.
@@ -310,6 +318,8 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
   assert.match(unit, /sudo systemctl enable 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /sudo systemctl restart 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /127\.0\.0\.1:7392\/health/)
+  // Every health check has a time limit: a port systemd holds while the gateway does not serve it never answers.
+  assert.doesNotMatch(unit, /curl (?!-m \d)/)
 })
 
 test("the server's kit is Dreamshift's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {

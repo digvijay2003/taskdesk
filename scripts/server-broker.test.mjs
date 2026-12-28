@@ -7,8 +7,8 @@ import { normalize } from './server/securitysettings.mjs';
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
 const KEV_HOST = { id: 'aaaaaaaaaaaaaaaa', kind: 'host', pkg: 'openssh-server', kev: ['CVE-2026-1'], exposed: true, why: 'listens on 2200/tcp (sshd), open to the internet', fixed: ['2'] };
-const KEV_IMAGE = { id: 'bbbbbbbbbbbbbbbb', kind: 'image', image: 'web:1', pkg: 'libssl3', kev: ['CVE-2026-2'], exposed: true, why: 'container web publishes a port on a public address', fixed: ['3'] };
-const PLAIN = { id: 'cccccccccccccccc', kind: 'image', image: 'db:1', pkg: 'perl', kev: [], exposed: false, why: '', fixed: [] };
+const KEV_IMAGE = { id: 'bbbbbbbbbbbbbbbb', kind: 'image', image: 'web:1', images: ['web:1'], pkg: 'libssl3', kev: ['CVE-2026-2'], exposed: true, why: 'container web publishes a port on a public address', fixed: ['3'] };
+const PLAIN = { id: 'cccccccccccccccc', kind: 'image', image: 'db:1', images: ['db:1'], pkg: 'perl', kev: [], exposed: false, why: '', fixed: [] };
 const UNREACHABLE_KEV = { ...KEV_IMAGE, id: 'dddddddddddddddd', image: 'db:1', exposed: false };
 
 function ctx(over = {}) {
@@ -77,7 +77,7 @@ test('upgrade: ready updates go; waiting ones only for a KEV finding root itself
   assert.match(decide(req('upgrade', { pkg: 'vim' }), ctx({ updates: { ...ctx().updates, at: NOW - 5 * HOUR } })).message, /fresh/);
 });
 
-test('restart-service: only Taskdesk’s own units', () => {
+test('restart-service: only Dreamshift’s own units', () => {
   assert.equal(decide(req('restart-service', { unit: 'taskdesk-gateway@td-alice.service' }), ctx()).ok, true);  // private-scan: allow systemd unit name, not an address
   assert.equal(decide(req('restart-service', { unit: 'taskdesk.service' }), ctx()).ok, true);
   for (const unit of ['ssh.service', 'taskdesk-gateway@root.service', 'taskdesk.service; reboot', 'ufw.service']) assert.equal(decide(req('restart-service', { unit }), ctx()).ok, false, unit);  // private-scan: allow systemd unit names, not addresses
@@ -92,7 +92,7 @@ test('ignore: only findings of the last scan, never KEV, with a reason; 30 days'
   assert.match(decide(req('ignore', { id: 'zzzz', reason: 'long enough reason' }), ctx()).message, /no such finding/);
 });
 
-test('ports: never SSH or the Taskdesk network; the bot only behind a reachable KEV finding; opening again is the person’s', () => {
+test('ports: never SSH or the Dreamshift network; the bot only behind a reachable KEV finding; opening again is the person’s', () => {
   assert.match(decide(req('close-port', { proto: 'tcp', port: 22 }, 'person'), ctx()).message, /never closed/);
   const em = decide(req('close-port', { proto: 'tcp', port: 2200 }), ctx());
   assert.equal(em.ok, true);

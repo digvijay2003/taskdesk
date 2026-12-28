@@ -16,10 +16,11 @@
 //   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
 //                                  protected-account and SMS-code requests
 // The two POSTs are the person's own: never an agent (the `api` tool, a task's via), never "nobody".
+import { byAgent } from '../ctx.ts';
 import { encodeToken, isManagerId } from '../pwmanagers.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { personOf } from '../requestperson.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
@@ -129,19 +130,19 @@ export function register(router: Router) {
     // Read the lists again now (a login added in 1Password since the Mac's last round): it only asks the person's Mac to
     // read its item vaults, nothing is set up or shown, so the person's agents may ask too.
     if (what === 'sync' && parts.length === 3) {
-      const body = await readBody(req, 4096).catch(() => ({}) as Record<string, unknown>);
+      const body = await readOptionalBody(req, 4096);
       const asked = syncItemVaultsNow(p, typeof body.vault === 'string' ? body.vault : undefined);
       return json(res, 200, { asked, mac: asked.length > 0 });
     }
     // The rest is the person's own setup and decisions. Their agents may only ask the computer or the phone again.
-    if ((ctx.actor.kind === 'agent' || ctx.via) && what !== 'ask-mac' && what !== 'ask-phone') return json(res, 403, { error: 'Only the person changes their website-login setup (Settings › Passwords and keys).' });
+    if (byAgent(ctx) && what !== 'ask-mac' && what !== 'ask-phone') return json(res, 403, { error: 'Only the person changes their website-login setup (Settings › Passwords and keys).' });
     // Not from this server itself: there every local user (any person's agents) would count as the node's owner.
     if (isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'The setup runs on your Mac, not on the server.' });
     try {
       const body = await readBody(req, 4 * 1024 * 1024);
       if (what === 'vault') {
         // The person's own setup (the browser, the Mac's script), never an agent through the `api` tool.
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords and keys, or the setup on their Mac).' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords and keys, or the setup on their Mac).' });
         let index = Array.isArray(body.index) ? body.index : undefined;
         // Settings › Passwords and keys sends a Bitwarden or KeePassXC credential as its fields; it becomes the manager's token here.
         if (body.tier === 'free' && isManagerId(body.manager) && body.manager !== 'onepassword' && body.manager !== 'taskdesk' && body.fields && typeof body.fields === 'object') {
@@ -160,6 +161,7 @@ export function register(router: Router) {
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }
       if (what === 'remove') {
+        if (isOwnVault(p, body.slug)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords and keys.' });
         const ok = removeVault(p, body.slug, { keepOnComputer: body.keepOnComputer === true });
         // The computer forgets its token for it now (or when it connects next).
         if (ok && typeof body.slug === 'string') forgetOnMac(p, [body.slug]);

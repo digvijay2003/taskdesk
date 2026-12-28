@@ -11,7 +11,9 @@ import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { Readable } from 'node:stream';
+import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
+import { clipEnd } from '../web/imagerefs.ts';
 
 export const SKIP_CODE = 1;
 export const SKIP_MARKER = 'TASKDESK_SKIP';
@@ -19,13 +21,18 @@ const GATE_TIMEOUT = 60_000;
 const MAX_OUT = 4000;
 const SKIP_LINE = new RegExp(`^${SKIP_MARKER}\\b`, 'm');
 
-/** `unreachable`: the gate could not run on the chat's place (offline, SSH failed): why, for the log (`gated`). */
-export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean; unreachable?: string };
+/** `unreachable`: the gate could not run on the chat's place (offline, SSH failed): why, for the log (`gated`).
+ *  `skipLine`: a TASKDESK_SKIP line was in output the 64 KB trim cut off. */
+export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean; unreachable?: string; skipLine?: true };
 export type GateDecision = { run: false } | { run: true; note: string };
+
+/** The gate said skip: exit 1, or a TASKDESK_SKIP line (that one wins even after a timeout: the gate had answered).
+ *  Exit 1 after a timeout is not a skip (the shell can exit before a child closes its output). */
+const skipped = (r: GateResult) => (!r.timedOut && r.code === SKIP_CODE) || !!r.skipLine || SKIP_LINE.test(r.out);
 
 /** What a gate's result means for the run (pure). */
 export function gateDecision(r: GateResult): GateDecision {
-  if ((!r.timedOut && r.code === SKIP_CODE) || SKIP_LINE.test(r.out)) return { run: false };
+  if (skipped(r)) return { run: false };
   const out = r.out.trim().slice(-MAX_OUT);
   if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Dreamshift: the gate of this run printed:]\n${out}` : '' };
   const why = r.timedOut ? `did not finish in ${GATE_TIMEOUT / 1000} s` : `exited with ${r.code}`;
@@ -36,15 +43,16 @@ export function gateDecision(r: GateResult): GateDecision {
 /** A gate that went wrong, for the care failure log (care.ts; pure): a timeout, or an exit other than 0 (run) and 1 /
  *  TASKDESK_SKIP (skip). null: the gate worked. */
 export function gateFailure(r: GateResult): 'gate-timeout' | 'gate-error' | null {
-  // As gateDecision: exit 1 after a timeout is not a skip (the shell can exit before a child closes its output).
-  if ((!r.timedOut && r.code === SKIP_CODE) || SKIP_LINE.test(r.out)) return null;
+  if (skipped(r)) return null;
   if (r.timedOut) return 'gate-timeout';
   if (r.code === 0) return null;
   return 'gate-error';
 }
 
 /** Runs the gate as the task's user: in multiplayer through the run-as wrapper, else as this service's user. */
-/** `TASKDESK_TASK` and `TASKDESK_JOB` (stable when the job moves to a Bot) are in the gate's environment. */
+/** `TASKDESK_TASK` and `TASKDESK_JOB` (stable when the job moves to a Bot) are in the gate's environment. Without the
+ *  wrapper the gate gets the PATH of an agent session (env.ts): the agent tries its gate there, and the service's own
+ *  PATH lacks the folder with the tools Dreamshift installed (TOOLS_DIR, the welcome tour's `gh`). */
 export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, taskId: string, timeout = GATE_TIMEOUT, jobId = ''): Promise<GateResult> {
   const dir = fs.existsSync(cwd) ? cwd : os.homedir();
   return new Promise((resolve) => {
@@ -52,7 +60,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     try {
       child = owner
         ? runAs(owner, 'pty', ['-c', cmd], { cwd: dir, env: { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } })
-        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
+        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: cleanEnv().PATH, HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
     } catch (e) {
       resolve({ code: null, out: '', err: e instanceof Error ? e.message : String(e), timedOut: false });
       return;
@@ -80,13 +88,15 @@ export function gateResult(child: EventEmitter & { stdout: Readable | null; stde
     let out = '';
     let err = '';
     let timedOut = false;
+    let skipLine = false;
     child.stdout?.setEncoding('utf8').on('data', (d: string) => {
       out += d;
       if (out.length <= 64_000) return;
-      // A skip line the trim cuts off still counts: it stays in front of the kept end.
-      out = (SKIP_LINE.test(out) ? `${SKIP_MARKER}\n` : '') + out.slice(-64_000);
+      // A skip line the trim cuts off still counts.
+      skipLine ||= SKIP_LINE.test(out);
+      out = clipEnd(out, 64_000);
     });
-    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-8_000)));
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = clipEnd(err + d, 8_000)));
     let settled = false;
     let late: NodeJS.Timeout | undefined;
     const finish = (code: number | null) => {
@@ -94,7 +104,7 @@ export function gateResult(child: EventEmitter & { stdout: Readable | null; stde
       settled = true;
       clearTimeout(timer);
       clearTimeout(late);
-      resolve({ code, out, err, timedOut });
+      resolve({ code, out, err, timedOut, ...(skipLine && { skipLine: true as const }) });
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -118,13 +128,26 @@ export const QUIET_PREFIX = 'Quiet:';
 
 /** The start of the one line a scheduled run ends with when it could not do its work (blocked, a tool or access failed). */
 export const FAILED_PREFIX = 'Failed:';
+/** A line that starts with one of the two words, also when the agent set it in bold, italics or code
+ *  (`**Quiet:** nothing new`, `**Failed**: no login`). */
+const startsWith = (word: 'quiet' | 'failed', line: string) => new RegExp(`^[*_\`]*${word}[*_\`]*:`, 'i').test(line);
+
+/** The last words of a run's one line, without its `Quiet:` or `Failed:` and the marks around them. */
+export function endText(line: string): string {
+  const m = /^([*_`]*)(?:failed|quiet)([*_`]*):([*_`]*)\s*/i.exec(line);
+  if (!m) return line;
+  const rest = line.slice(m[0].length);
+  // `**Quiet: nothing new.**`: the marks open before the word and close at the end of the line.
+  return m[1] && !m[2] && !m[3] && rest.endsWith(m[1]) ? rest.slice(0, -m[1].length).trimEnd() : rest;
+}
+
 /** Failed runs in a row after which Dreamshift pauses the job and asks the person once. */
 export const FAIL_PAUSE = 3;
 
 /** A scheduled run's last text says it failed: one line that starts with `Failed:`. */
 export function isFailedEnd(lastText: string): boolean {
   const t = lastText.trim();
-  return /^failed:/i.test(t) && !t.includes('\n');
+  return startsWith('failed', t) && !t.includes('\n');
 }
 
 /** What a job's failure count becomes after a run, and whether the job pauses now (pure). */
@@ -171,8 +194,8 @@ export function limitServers<T>(servers: Record<string, T>, allowed: string[] | 
  */
 export function isQuietEnd(lastText: string, fyi = false): boolean {
   const t = lastText.trim();
-  if (!t || (/^quiet:/i.test(t) && !t.includes('\n'))) return true;
-  return fyi && /^quiet:/i.test(t.split('\n').pop()!.trim());
+  if (!t || (startsWith('quiet', t) && !t.includes('\n'))) return true;
+  return fyi && startsWith('quiet', t.split('\n').pop()!.trim());
 }
 
 /** The chat line to hide after a scheduled run: its own quiet end ("Quiet: …") when it is the whole message, the newest

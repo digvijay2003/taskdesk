@@ -131,18 +131,29 @@ test('ensureCommandNames: after CLI_COMPAT_UNTIL our taskdesk link goes, dreamsh
   assert.equal(fs.readlinkSync(h.at('dreamshift')), path.join(h.kitBin, 'dreamshift'))
 })
 
+test('ensureCommandNames: keep taskdesk when the existing dreamshift link is broken', ({ mock }) => {
+  const h = home('broken-dreamshift')
+  // Model the links without requiring Windows symlink privileges. The kit's own twin is a real file.
+  mock.method(fs, 'lstatSync', () => ({ isSymbolicLink: () => true }))
+  mock.method(fs, 'readlinkSync', p => path.join(h.kitBin, p === h.at('taskdesk') ? 'taskdesk' : 'missing'))
+  const unlink = mock.method(fs, 'unlinkSync', () => {})
+  assert.deepEqual(ensureCommandNames({ bin: h.bin, day: '2027-07-01', env: {} }), [])
+  assert.equal(unlink.mock.callCount(), 0)
+})
+
 test('wherever taskdesk is installed or linked, dreamshift is too', () => {
   const install = read('scripts/install.sh')
   assert.match(install, /ln -sfn "\$ROOT\/kit\/bin\/dreamshift" "\$DS_LINK"/)
   assert.match(install, /ln -sfn "\$ROOT\/kit\/bin\/taskdesk" "\$TD_LINK"/)
   const server = read('scripts/install-server.sh')
-  assert.match(server, /ln -sfn "\$KIT_DIR\/bin\/dreamshift" \/usr\/local\/bin\/dreamshift/)
-  assert.match(server, /ln -sfn "\$KIT_DIR\/bin\/taskdesk" \/usr\/local\/bin\/taskdesk/)
+  assert.match(server, /^CMD_BIN="\$\{TASKDESK_TEST_ROOT:-\}\/usr\/local\/bin"$/m)
+  assert.match(server, /ln -sfn "\$KIT_DIR\/bin\/dreamshift" "\$CMD_BIN\/dreamshift"/)
+  assert.match(server, /ln -sfn "\$KIT_DIR\/bin\/taskdesk" "\$CMD_BIN\/taskdesk"/)
   assert.match(read('scripts/person-gateway.sh'), /for n in dreamshift taskdesk; do/)
   assert.match(read('kit/lib/setup.mjs'), /\['dreamshift', BIN\]/)
   assert.match(read('electron/localservice.cjs'), /relink\('\.local\/bin\/dreamshift'\)/)
   assert.match(read('scripts/desktop-service.mjs'), /KIT_COMMANDS = \['dreamshift', 'taskdesk'\]/)
-  // The service's own calls and units run the new name, so the hint never shows in Taskdesk's own logs.
+  // The service's own calls and units run the new name, so the hint never shows in Dreamshift's own logs.
   for (const f of ['deploy/taskdesk-gateway@.service', 'deploy/security-shim', 'deploy/taskdesk-as']) {
     assert.match(read(f), /\/opt\/taskdesk\/kit\/bin\/dreamshift/, f)
     assert.doesNotMatch(read(f), /\/opt\/taskdesk\/kit\/bin\/taskdesk\b/, f)

@@ -16,7 +16,7 @@ import { useT } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 
 /** Where self-hosters read how to register their own app. */
-export const GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blob/master/docs/github-app.md";
+export const GITHUB_APP_DOCS = "https://github.com/dreamshiftdev/dreamshift/blob/master/docs/github-app.md";
 
 /** The person's GitHub sign-in from the setup checklist's check (`gh auth status`): the login, null (not signed in) or
  *  undefined while it loads. Read again every `everyMs`. */

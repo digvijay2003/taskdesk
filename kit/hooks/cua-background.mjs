@@ -36,7 +36,7 @@ export function check(call, env = { task: !!process.env.TASKDESK_TASK, mac: proc
   return null
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   let call = {}
   try {

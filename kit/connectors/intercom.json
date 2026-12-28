@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/intercom",
+  "title": "Intercom",
+  "description": "Conversations and contacts",
+  "version": "1.0.0",
+  "websiteUrl": "https://www.intercom.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/intercom.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.intercom.com/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "more-power",
+      "reason": "Intercom's own server, which the official registry does not list",
+      "beats": null,
+      "category": "sales",
+      "serviceDomain": "intercom.com"
+    }
+  }
+}

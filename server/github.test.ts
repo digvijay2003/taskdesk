@@ -23,7 +23,7 @@ test('a managed user\'s login, the name with an underscore and the enterprise\'s
   assert.equal(parseLogin('alex_ac-me'), null);
 });
 
-test('the sign-in goes through Taskdesk\'s GitHub App, never the GitHub CLI\'s own login with its broad scopes', () => {
+test('the sign-in goes through Dreamshift\'s GitHub App, never the GitHub CLI\'s own login with its broad scopes', () => {
   const cmd = ghLoginCommand();
   // A shell command line: cmd.exe on Windows has no shebang and no single quotes, so the kit runs through node there.
   if (process.platform === 'win32') {

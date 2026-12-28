@@ -6,7 +6,7 @@
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level and people.
 import { expression } from "./botface.ts";
 import { Fragment, useEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 import { t, useT, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { record } from "./undo.ts";
@@ -22,6 +22,7 @@ import { Page } from "./Page.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { botAlertOf, BotFace, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
+import { ownerAfterTeam } from "./botlist.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 
 // LEVELS, LEVEL_HINT, WAKES, NEEDS and TEMPLATES keep their English words (the Bot's own prompt reads them, botdir.ts); the UI translates them as it shows them (tr).
@@ -544,7 +545,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
       <div className="bot-tiles" data-testid="bot-tiles">
         {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
-        {tile(tr("Drafts ready"), `${ib.drafts}`, tr("{n} need you", { n: ib.needs }))}
+        {tile(tr("Drafts ready"), `${ib.drafts}`, tr(ib.needs === 1 ? "{n} needs you" : "{n} need you", { n: ib.needs }))}
         {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}
         <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Inbox › Channels and style")} tip={tr("Inbox › Channels and style")}>
           <I.gear />
@@ -581,8 +582,7 @@ function useEsc(onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !inOverlay(e)) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         onClose();
       }
     };
@@ -809,7 +809,7 @@ export function BotPermissions({
             <IconButton label={tr("Remove monthly budget")} size="sm" onClick={() => setBudget(undefined)}><I.close /></IconButton>
           </div>
           <span className="bot-money">
-            $<Input id={budgetId} type="number" min={0} max={100000} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
+            $<Input id={budgetId} type="number" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
           </span>
         </div>
       )}
@@ -856,6 +856,10 @@ function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => 
   const [manager, setManager] = useState<string>(bot.manager ?? task.owner ?? "");
   const [notify, setNotify] = useState<"manager" | "team">(bot.notify ?? "manager");
   const [busy, setBusy] = useState(false);
+  const updateTeam = (next: string[]) => {
+    setTeam(next);
+    setOwner((cur) => ownerAfterTeam(cur, task.owner, next));
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -899,7 +903,7 @@ function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => 
         budgetId={`bot-budget-${task.id}`}
         level={level} setLevel={setLevel}
         budget={budget} setBudget={setBudget}
-        team={team} setTeam={setTeam}
+        team={team} setTeam={updateTeam}
         manager={manager} setManager={setManager}
         notify={notify} setNotify={setNotify}
         showRouting={showRouting} setShowRouting={setShowRouting}

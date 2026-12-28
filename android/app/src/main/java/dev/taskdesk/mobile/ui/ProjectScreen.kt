@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,10 +99,12 @@ fun ProjectScreen(
     var chats by remember(project.id) { mutableStateOf<List<TaskItem>?>(null) }
     var error by remember(project.id) { mutableStateOf<String?>(null) }
     var files by remember(project.id) { mutableStateOf<List<Api.ProjectFile>>(emptyList()) }
+    // The files' first answer came: until then a shimmer, and no Add before the 10-file limit is known (web/ProjectPage.tsx).
+    var filesLoaded by remember(project.id) { mutableStateOf(false) }
     var filesBusy by remember(project.id) { mutableStateOf(false) }
     var filesError by remember(project.id) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var removeError by remember { mutableStateOf<String?>(null) }
 
@@ -142,7 +145,7 @@ fun ProjectScreen(
     }
     LaunchedEffect(project.id) {
         runCatching { loadFiles() }
-            .onSuccess { files = it; filesError = null }
+            .onSuccess { files = it; filesLoaded = true; filesError = null }
             .onFailure { filesError = tr("Could not load project files.") }
     }
 
@@ -198,6 +201,9 @@ fun ProjectScreen(
                 }
             }
             head("files", tr("Project files"), files.size)
+            if (!filesLoaded && filesError == null) item(key = "files-loading") {
+                SkeletonRows(2, meta = false)
+            }
             items(files, key = { "file-${it.id}" }) { f ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -225,7 +231,7 @@ fun ProjectScreen(
             item(key = "files-add") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 84.dp)) {
                     OutlinedButton(
-                        enabled = !filesBusy && !offline && files.size < 10,
+                        enabled = !filesBusy && !offline && (if (filesLoaded) files.size < 10 else filesError != null),
                         onClick = { picker.launch(arrayOf("text/*", "application/json", "application/yaml", "application/x-yaml", "*/*")) },
                     ) {
                         Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
@@ -287,14 +293,14 @@ fun ProjectEditDialog(
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(project?.name.orEmpty()) }
-    var cwd by remember { mutableStateOf(project?.cwd.orEmpty()) }
-    var instructions by remember { mutableStateOf(project?.instructions.orEmpty()) }
-    var icon by remember { mutableStateOf(project?.icon ?: "default") }
-    var color by remember { mutableStateOf(project?.color ?: "default") }
+    var name by rememberSaveable { mutableStateOf(project?.name.orEmpty()) }
+    var cwd by rememberSaveable { mutableStateOf(project?.cwd.orEmpty()) }
+    var instructions by rememberSaveable { mutableStateOf(project?.instructions.orEmpty()) }
+    var icon by rememberSaveable { mutableStateOf(project?.icon ?: "default") }
+    var color by rememberSaveable { mutableStateOf(project?.color ?: "default") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var pickingFolder by remember { mutableStateOf(false) }
+    var pickingFolder by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },

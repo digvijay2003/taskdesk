@@ -56,7 +56,7 @@ function code(dir: string, ext: RegExp, skip: RegExp): string {
 
 const SRC: Record<Platform, string> = {
   web: code("web", /\.[tj]sx?$/, /\.test\.ts$|\/i18n(\/|$)|node_modules|\/dist(\/|$)|\/demo\w*\.tsx?$/),
-  ios: code("ios/Taskdesk", /\.swift$/, /Localizable|\.lproj|\/L10n|\/i18n(\/|$)|Strings\w*\.swift$|InterfaceActions\.swift$|\/Demo\w*\.swift$/),
+  ios: code("ios/Dreamshift", /\.swift$/, /Localizable|\.lproj|\/L10n|\/i18n(\/|$)|Strings\w*\.swift$|InterfaceActions\.swift$|\/Demo\w*\.swift$/),
   android: code("android/app/src/main/java", /\.kt$/, /\/i18n\/|Strings\w*\.kt$|InterfaceActions\.kt$|\/Demo\w*\.kt$/),
 };
 

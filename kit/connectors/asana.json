@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/asana",
+  "title": "Asana",
+  "description": "Projects, tasks and goals",
+  "version": "1.0.0",
+  "websiteUrl": "https://asana.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/asana.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.asana.com/v2/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "oauth-app",
+      "reason": "Asana's server does not let apps register themselves; the steps for your own OAuth app",
+      "category": "tasks",
+      "serviceDomain": "asana.com",
+      "auth": {
+        "kind": "oauth-app",
+        "help": "Asana developer console → Create new app → OAuth: add the redirect address shown here, then copy the client ID and secret.",
+        "url": "https://app.asana.com/0/my-apps"
+      }
+    }
+  }
+}

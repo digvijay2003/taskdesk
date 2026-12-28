@@ -220,6 +220,25 @@ test("Use it here keeps both New task defaults when restored before confirmation
   assert.deepEqual(clashes(palette, "G", next), []);
 });
 
+test("resetting an action to its default asks before taking a key another action took", () => {
+  const palette = actionById("tasks.palette")!;
+  const search = actionById("tasks.search")!;
+  const key = palette.keys[0]!;
+  const worked = reassignKeys(search, key, {}, clashes(search, key, {}));
+  assert.ok(worked.next);
+  assert.deepEqual(keysOf(palette, worked.next), []);
+  const reset = reassignKeys(palette, null, worked.next);
+  assert.ok(reset.ask, "reset must ask before taking the default key back");
+  assert.equal(reset.ask.reset, true);
+  assert.equal(reset.ask.keys, key, "the prompt names the clashing default key");
+  assert.ok(reset.ask.taken.some((b) => b.id === search.id));
+  const confirmed = reassignKeys(palette, null, worked.next, reset.ask.taken);
+  assert.ok(confirmed.next);
+  assert.deepEqual(keysOf(palette, confirmed.next), palette.keys);
+  assert.deepEqual(keysOf(search, confirmed.next), []);
+  assert.deepEqual(clashes(palette, key, confirmed.next), []);
+});
+
 test("Use it here asks again when a new conflict replaces one in the prompt", () => {
   const palette = actionById("tasks.palette")!;
   const todos = actionById("tasks.todos")!;

@@ -1,6 +1,6 @@
 // Projects on every client (the desktop sidebar is web/sidesort.ts; this is the part the phone apps share): how a list
 // of chats falls into the person's projects, and a project page's chats. Pure. The cases in web/projects.cases.json are
-// run here (web/projects.test.ts), on the iPhone (ios/Taskdesk/Projects.swift, ProjectsTests) and on Android
+// run here (web/projects.test.ts), on the iPhone (ios/Dreamshift/Projects.swift, ProjectsTests) and on Android
 // (Projects.kt, ProjectsTest): change them together.
 
 /** What a client knows of the person's projects (GET /api/projects, server/routes/settings.ts). */

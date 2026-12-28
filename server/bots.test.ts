@@ -8,6 +8,11 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bots-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
+// A home of its own and no Claude Code: a Bot wake-up must never start a real session on the developer's account
+// (resolveClaude would find the one installed in ~/.local/bin or on PATH).
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const bots = await import('./bots.ts');
 const store = await import('./store.ts');
@@ -45,6 +50,10 @@ test('company: set, kept on other changes, cleared with ""', () => {
   if ('error' in d) throw new Error(d.error);
   assert.equal(d.company, undefined);
   assert.ok('error' in bots.botFrom({ company: 7 }, c, 'abcdef12'));
+  // Cut at 40: a whole emoji, never half of one.
+  const long = bots.botFrom({ name: 'Long', job: 'j', company: `${'c'.repeat(39)}📅tail` }, null, 'abcdef13');
+  if ('error' in long) throw new Error(long.error);
+  assert.equal(long.company, 'c'.repeat(39));
 });
 
 test('unit: a team path of up to 3 levels, kept on other changes, cleared with ""', () => {
@@ -58,6 +67,8 @@ test('unit: a team path of up to 3 levels, kept on other changes, cleared with "
   if ('error' in d) throw new Error(d.error);
   assert.equal(d.unit, undefined);
   assert.ok('error' in bots.botFrom({ unit: 7 }, c, 'abcdef12'));
+  // Each level is cut at 30: a whole emoji, never half of one.
+  assert.equal(bots.unitOf(`${'u'.repeat(29)}📅tail / Platform`), `${'u'.repeat(29)} / Platform`);
 });
 
 test('botNote: a Bot with a unit knows its team and the other Bots on it', () => {
@@ -218,7 +229,7 @@ test('botsOn: on by default, off for everyone, or only the people named', () => 
 test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, routines, link state)', () => {
   const now = new Date(2026, 11, 3, 12).getTime();
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
-  store.updateTask(t.id, { channel: 'whatsapp', workflow: { jobs: [{ id: 'w1', cron: '30 7 * * *', prompt: 'Morning summary\nmore', nextRunAt: now + 3600_000 }, { id: 'w2', cron: '0 9 * * 1', prompt: 'x', nextRunAt: now + 1, paused: now }] } });
+  store.updateTask(t.id, { channel: 'whatsapp', workflow: { jobs: [{ id: 'w1', cron: '30 7 * * *', prompt: 'Morning summary\nmore', nextRunAt: now + 3600_000 }, { id: 'w2', cron: '0 9 * * 1', prompt: 'x', nextRunAt: now + 1, paused: now }, { id: 'w3', cron: '0 8 * * *', prompt: `${'r'.repeat(89)}📅tail`, nextRunAt: now + 7200_000 }] } });
   const chat = [
     { at: now - 10 * 86_400_000, from: 'person' as const },
     { at: now - 3600_000, from: 'person' as const },
@@ -231,13 +242,32 @@ test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, 
   assert.equal(s.wa?.fromYou, 1);
   assert.equal(s.wa?.fromAssistant, 2);
   assert.equal(s.wa?.lastAt, now - 60_000);
-  assert.deepEqual(s.wa?.routines.map((r) => [r.what, r.paused]), [['Morning summary', false], ['x', true]]);
+  // The third routine's prompt line is cut at 90, keeping a whole emoji.
+  assert.deepEqual(s.wa?.routines.map((r) => [r.what, r.paused]), [['Morning summary', false], ['x', true], ['r'.repeat(89), false]]);
   assert.equal(s.nextWake, now + 3600_000, 'a paused routine does not count');
   assert.equal(s.needsYou, false, 'its cards are answered in WhatsApp');
   assert.equal(s.stuck, null);
-  assert.match(s.bot.metric?.text ?? '', /3 messages this week · 2 routines/);
+  assert.match(s.bot.metric?.text ?? '', /3 messages this week · 3 routines/);
   const off = bots.assistantStats(store.getTask(t.id)!, [], { linked: false, state: 'off', number: null, allowed: 0, guests: 0 }, 0, now);
   assert.equal(off.stuck?.why, 'No messenger is linked');
+});
+
+test('a fixed Bot keeps only what the person changed: renamed with Telegram linked, it still names Telegram', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const { registerChannel } = await import('./channels.ts');
+  registerChannel({ id: 'telegram', label: 'Telegram', available: () => true, live: () => true, linked: () => true, format: (md) => md, maxLen: 4000, async send() {} });
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet', channel: 'whatsapp' });
+  const shown = () => bots.assistantStats(store.getTask(t.id)!, [], { linked: true, via: ['Telegram'], state: 'off', number: null, allowed: 0, guests: 0 }, 0).bot;
+  const job = shown().job;
+  assert.match(job, /^Your personal assistant in Telegram:/);
+  // Bot settings sends the description it shows along with the new name.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Reel', job })).status, 200);
+  assert.equal(shown().name, 'Reel');
+  assert.equal(shown().job, job);
+  const saved = store.getTask(t.id)!.bot!;
+  assert.equal(saved.name, 'Reel');
+  assert.ok(!('job' in saved) && !('face' in saved), 'no copy of the default in task.bot');
 });
 
 test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule; refuses a busy one', () => {
@@ -460,4 +490,22 @@ test('GET /api/bots: editing a fixed Bot keeps one row', async () => {
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${chat.id}/bot`, { aiLimit: { mode: 'spend', usd: 25 } });
   const rows = (await callApi(LOCAL_CTX, 'GET', '/api/bots')).body as { id: string }[];
   assert.equal(rows.filter((b) => b.id === chat.id).length, 1);
+});
+
+test('subscriptionPctFrom: an unpriced Bot still counts its share of the plan by tokens', () => {
+  const owner = new Map([['claude', { cost: 10, tok: 100 }]]);
+  // A Bot whose model has no list price (cost 0) but whose tokens are real: its share comes from the tokens.
+  const unpriced = new Map([['bot1', new Map([['claude', { cost: 0, tok: 90 }]])]]);
+  assert.equal(bots.subscriptionPctFrom(new Set(['bot1']), { owner, byTask: unpriced }, { claude: 50 }), 45);
+  // With a list price, the cost share stays the one used.
+  const priced = new Map([['bot1', new Map([['claude', { cost: 5, tok: 90 }]])]]);
+  assert.equal(bots.subscriptionPctFrom(new Set(['bot1']), { owner, byTask: priced }, { claude: 50 }), 25);
+});
+
+test('botFrom: a name, job or face cut at its limit keeps a whole emoji', () => {
+  const b = bots.botFrom({ name: `${'a'.repeat(39)}📅`, job: `${'j'.repeat(599)}📅`, face: `${'f'.repeat(39)}📅` }, null, 'abcdef12', 1000);
+  if ('error' in b) throw new Error(b.error);
+  assert.equal(b.name, 'a'.repeat(39));
+  assert.equal(b.job, 'j'.repeat(599));
+  assert.equal(b.face, 'f'.repeat(39));
 });

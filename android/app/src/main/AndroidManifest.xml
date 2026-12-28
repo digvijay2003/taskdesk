@@ -35,7 +35,7 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
-        android:name=".TaskdeskApp"
+        android:name=".DreamshiftApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
@@ -44,14 +44,21 @@
         android:label="Dreamshift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Taskdesk"
+        android:theme="@style/Theme.Dreamshift"
         tools:targetApi="35">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|fontWeightAdjustment"
             android:windowSoftInputMode="adjustResize">
+            <!-- Turning the phone, unfolding it, resizing its window, switching light/dark, the system language, the font or
+                 display size or bold text keeps the activity: Compose draws the screen again from LocalConfiguration
+                 (isSystemInDarkTheme, the layout direction, density and font scale; the app's own language is I18n state), so
+                 what the person typed, attached or opened stays everywhere. The system bars and Android's own dialogs follow
+                 the look (MainActivity.followLook, AppTheme.dialogContext). A hardware keyboard (PhoneKeys.connected) still
+                 restarts it, and Android can still end the app in the background. -->
             <!-- Each link below also under the new name, dreamshift:// (DeepLink.kt makes it taskdesk:// for the handlers). The
                  data elements of one filter combine as every scheme with every host, so with one host per filter the second
                  scheme adds exactly dreamshift://<that host> and nothing else. -->
@@ -63,7 +70,7 @@
                 <data android:scheme="taskdesk" android:host="pair" />
                 <data android:scheme="dreamshift" />
             </intent-filter>
-            <!-- An invite link of the Dreamshift network (Settings › Environments › Dreamshift network › Add a phone, docs/mesh.md). -->
+            <!-- An invite link of the Dreamshift network (Settings › Environments › Add › Add phone, docs/mesh.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -142,7 +149,7 @@
             android:name=".autofill.AddCodeActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.Taskdesk">
+            android:theme="@style/Theme.Dreamshift">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -199,14 +206,14 @@
             android:windowSoftInputMode="adjustResize" />
 
         <service
-            android:name=".push.TaskdeskMessaging"
+            android:name=".push.DreamshiftMessaging"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
 
-        <!-- Firebase starts only when the build has its values (TaskdeskApp), never from a google-services.json. -->
+        <!-- Firebase starts only when the build has its values (DreamshiftApp), never from a google-services.json. -->
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             android:authorities="${applicationId}.firebaseinitprovider"

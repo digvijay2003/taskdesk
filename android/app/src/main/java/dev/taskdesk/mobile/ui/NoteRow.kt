@@ -19,12 +19,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Notes
 import dev.taskdesk.mobile.api.ChatEvent
@@ -157,41 +158,44 @@ fun agentSenderTitle(text: String, fallback: String): String =
 private fun stripAgentPrefix(text: String): String =
     AGENT_NOTE_REGEX.replaceFirst(text, "").trim().ifEmpty { text }
 
-/** Automation-sent message: folded bubble with "Automation" + job name, first line summary, tap opens full text, "Open schedule" action. */
+/** Automation-sent message: one quiet line "Automation · <job name>" like the other origin rows; tap opens the whole
+ *  prompt and an "Open schedule" link. */
 @Composable
 fun AutomationRow(e: ChatEvent, jobName: String? = null, onOpenSchedule: (() -> Unit)? = null) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val raw = e.text.orEmpty()
-    val firstLine = AutomationSummary.of(raw)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(p.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, p.line, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tr("Automation"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.ink)
-            if (!jobName.isNullOrBlank()) {
-                Text(jobName, style = MaterialTheme.typography.labelMedium, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            }
-            Spacer(Modifier.weight(1f))
-            if (onOpenSchedule != null) {
-                TextButton(onClick = onOpenSchedule, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(tr("Open schedule"), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(firstLine, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    val name = jobName?.takeIf { it.isNotBlank() } ?: AutomationSummary.of(raw).ifEmpty { raw }
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(LineIcons.Clock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = p.inkMuted)) { append(tr("Automation")) }
+                    append(" · ")
+                    append(name)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = p.inkFaint,
+                maxLines = if (open) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
         }
         if (open) {
-            HorizontalDivider(color = p.line)
-            Markdown(raw)
+            Column(Modifier.padding(start = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Markdown(raw)
+                if (onOpenSchedule != null) {
+                    Text(
+                        tr("Open schedule"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.inkMuted,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClick = onOpenSchedule).padding(vertical = 4.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -227,7 +231,7 @@ fun AgentSentRow(e: ChatEvent, taskTitle: String) {
  *  conversations…] Work…") shows the header's words without the brackets; a standalone preamble line skips to the
  *  next non-blank line. */
 object AutomationSummary {
-    private val header = Regex("""^\[Dreamshift(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
+    private val header = Regex("""^\[(?:Dreamshift|Taskdesk)(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
 
     fun of(text: String): String {
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -239,6 +243,39 @@ object AutomationSummary {
         val inner = if (dot > 0) rawInner.substring(0, dot + 1) else rawInner
         if (inner.isEmpty()) return first
         return inner.substring(0, 1).uppercase() + inner.substring(1)
+    }
+}
+
+/** A scheduled job's short name (shared/items/originsummary.ts jobNameFromPrompt / tidyJobTitle, the same cases). */
+object JobNames {
+    private val ws = Regex("""\s+""")
+    private val sentenceEnd = Regex("""[.!?:] """)
+    private val finalPunct = Regex("""[.!?:]+$""")
+    private val trailingParen = Regex("""\s*\([^)]*\)$""")
+    private val partialWord = Regex("""\s+\S*$""")
+    private val cutTail = Regex("""[\s,;:(–—-]+$""")
+    private val titleTail = Regex("""[\s,;:–—-]+$""")
+
+    /** The prompt's first sentence, without its final period and, when long, without a trailing "(…)", cut at a word
+     *  (at most `max` characters, "…" when cut). */
+    fun fromPrompt(prompt: String, max: Int = 48): String {
+        val flat = prompt.replace(ws, " ").trim()
+        val end = sentenceEnd.find(flat)
+        val first = if (end != null) flat.substring(0, end.range.first + 1) else flat
+        var name = first.replace(finalPunct, "")
+        if (name.length > 40) name = name.replace(trailingParen, "").ifEmpty { name }
+        if (name.length <= max) return name
+        val head = name.take(max - 1)
+        val cut = head.replace(partialWord, "").replace(cutTail, "")
+        return cut.ifEmpty { head } + "…"
+    }
+
+    /** A stored title for display: one cut mid-way loses its unclosed "(…" and a trailing comma. */
+    fun tidy(title: String): String {
+        val t = title.trim()
+        val open = t.lastIndexOf('(')
+        val fixed = if (open > 0 && !t.substring(open).contains(')')) t.substring(0, open) else t
+        return fixed.replace(titleTail, "").ifEmpty { t }
     }
 }
 

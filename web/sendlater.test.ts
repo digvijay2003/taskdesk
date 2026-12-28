@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -117,30 +117,51 @@ test('"No reply yet" conversations go to the top, newest reminder first', () => 
 
 test("send keys: one per attempt, kept after a lost answer, new after an answer or a changed text", async () => {
   const { attemptKey, endAttempt, isNetworkError } = await import("./sendlater.ts");
-  const a = attemptKey("reply:t1", "hello");
-  assert.equal(attemptKey("reply:t1", "hello"), a, "a retry after no answer sends the same key: the service returns the same send");
-  assert.notEqual(attemptKey("reply:t2", "hello"), a, "another conversation has its own");
-  const b = attemptKey("reply:t1", "hello, edited");
+  const reply = { kind: "reply" as const, body: { text: "hello" } };
+  const edited = { ...reply, body: { text: "hello, edited" } };
+  const a = attemptKey("reply:t1", reply);
+  assert.equal(attemptKey("reply:t1", reply), a, "a retry after no answer sends the same key: the service returns the same send");
+  assert.notEqual(attemptKey("reply:t2", reply), a, "another conversation has its own");
+  const b = attemptKey("reply:t1", edited);
   assert.notEqual(b, a, "a changed text is a new attempt");
   endAttempt("reply:t1");
-  assert.notEqual(attemptKey("reply:t1", "hello, edited"), b, "after an answer the next Send is a new attempt");
+  assert.notEqual(attemptKey("reply:t1", edited), b, "after an answer the next Send is a new attempt");
   // Only a lost answer keeps the key; an error the service gave ends it.
   assert.equal(isNetworkError(new TypeError("Failed to fetch")), true);
   assert.equal(isNetworkError(new DOMException("timed out", "TimeoutError")), true);
   assert.equal(isNetworkError(new Error("HTTP 502")), true, "a proxy's bare 502: the service may have it");
   assert.equal(isNetworkError(new Error("The conversation is gone.")), false);
   assert.equal(isNetworkError(new Error("HTTP 400")), false);
+  // Every try of the request rule got no answer (api.ts): the service may have the send.
+  const { LostError } = await import("./connection.ts");
+  assert.equal(isNetworkError(new LostError("Failed to fetch", "noAnswer")), true);
 });
 
 test("a late answer for one mail leaves the next mail's retry key alone", async () => {
   const { attemptKey, endAttempt } = await import("./sendlater.ts");
-  const first = attemptKey("compose", "First mail");
-  const second = attemptKey("compose", "Second mail");
+  const first = attemptKey("compose", { kind: "compose", body: { text: "First mail" } });
+  const secondMail = { kind: "compose" as const, body: { text: "Second mail" } };
+  const second = attemptKey("compose", secondMail);
   endAttempt("compose", first);
-  assert.equal(attemptKey("compose", "Second mail"), second);
+  assert.equal(attemptKey("compose", secondMail), second);
   endAttempt("compose", second);
-  assert.notEqual(attemptKey("compose", "Second mail"), second);
+  assert.notEqual(attemptKey("compose", secondMail), second);
   endAttempt("compose");
+});
+
+test("a send retry key identifies its account, schedule and reminder as well as its text", async () => {
+  const { attemptKey, endAttempt } = await import("./sendlater.ts");
+  const scope = "compose:options";
+  const send = { kind: "compose" as const, source: "mail-a", body: { text: "Hello" } };
+  const first = attemptKey(scope, send);
+  assert.equal(attemptKey(scope, { ...send, body: { ...send.body } }), first);
+  const otherAccount = attemptKey(scope, { ...send, source: "mail-b" });
+  assert.notEqual(otherAccount, first);
+  const scheduled = attemptKey(scope, { ...send, source: "mail-b", sendAt: 600_000 });
+  assert.notEqual(scheduled, otherAccount);
+  const withReminder = attemptKey(scope, { ...send, source: "mail-b", sendAt: 600_000, remind: { after: DAY } });
+  assert.notEqual(withReminder, scheduled);
+  endAttempt(scope, withReminder);
 });
 
 test("givenBackText: a send's text back in the reply box keeps what is there now", () => {
@@ -150,6 +171,13 @@ test("givenBackText: a send's text back in the reply box keeps what is there now
   assert.equal(givenBackText("First reply", "First reply\n\nP.S. one more thing"), "First reply\n\nP.S. one more thing", "an edit of it stays as it is");
   assert.equal(givenBackText("First reply", "A newer draft"), "First reply\n\nA newer draft", "a newer draft stays, under it");
   assert.equal(givenBackText("", "A newer draft"), "A newer draft");
+});
+
+test("givenBackText: the service's copy of a Slack reply, in Slack's form, is not a newer draft", () => {
+  assert.equal(
+    givenBackText("Sure @Ana, Bo & I take it.", "Sure <@U1>, Bo &amp; I take it.", "Sure <@U1>, Bo &amp; I take it."),
+    "Sure @Ana, Bo & I take it.",
+  );
 });
 
 test("Undo while the send is in flight cancels at once, retries once after the send settled, and fails honestly", async () => {
@@ -180,4 +208,30 @@ test("Undo needs a confirmed cancellation when the send response is lost", async
     if (++calls === 1) throw new Error("No such send");
   }, Promise.reject(new Error("HTTP 504")));
   assert.equal(calls, 2);
+});
+
+test("outbox retention keeps recently finished sends regardless of when they were queued", () => {
+  const now = 30 * DAY;
+  const recent = item({ id: "recent", state: "sent", sentAt: now, createdAt: 1, sendAt: now });
+  const cancelled = item({ id: "cancelled", state: "cancelled", cancelledAt: now - 8 * DAY, sendAt: now + DAY });
+  const sending = item({ id: "sending", state: "sending" });
+  const old = Array.from({ length: 500 }, (_, i) => item({
+    id: `older-${i}`, state: "sent", sentAt: now - DAY + i,
+  }));
+  const ids = pruneItems([recent, cancelled, sending, ...old], now).map((entry) => entry.id);
+  assert.equal(ids.length, 501);
+  assert.deepEqual(ids.slice(0, 3), ["recent", "sending", "older-1"]);
+});
+
+test("editing a saved forward keeps the attachment selection, including none", () => {
+  const body = { mode: "forward" as const, msg: "original-message", to: "reader@example.com" };
+  assert.deepEqual(replyComposeOf({ ...body, files: [0] }).files, [0]);
+  assert.deepEqual(replyComposeOf({ ...body, files: [] }).files, []);
+});
+
+test("Undo of Send later gives a new mail back without replacing a newer draft", () => {
+  const mail = item({ kind: "compose", thread: undefined, undo: false, state: "cancelled" });
+  assert.equal(restoreOnScheduleUndo(mail, () => null), true);
+  assert.equal(restoreOnScheduleUndo(mail, () => '{"text":"Another mail"}'), false);
+  assert.equal(restoreOnScheduleUndo(item({ undo: false, state: "cancelled" }), () => null), false);
 });

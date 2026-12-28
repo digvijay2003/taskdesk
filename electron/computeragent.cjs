@@ -33,6 +33,7 @@ const { t: L } = require('./i18n.cjs');
 const { DEVICE_CAPS } = require('./devicekey.cjs');
 const { createAgentsCheck } = require('./agentsready.cjs');
 const { findChrome } = require('./platform.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -82,7 +83,11 @@ function onPath(name, env = process.env, exists = fs.existsSync, platform = proc
 function shellFor(platform, command, env = process.env, exists = fs.existsSync) {
   if (platform === 'windows') {
     const pwsh = onPath('pwsh', env, exists, 'win32');
-    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); ${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
+    // PowerShell 7 colours its own output (an error record, a table's header, Select-String) even into a pipe, and
+    // those escapes would reach the agent's tool result as text: plain text, as Windows PowerShell writes (#5897).
+    // $PSStyle is null in Windows PowerShell 5.1, which has no colour.
+    const plain = `if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; `;
+    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); ${plain}${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
     return { bin: pwsh || 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script] };
   }
   return { bin: env.SHELL || (platform === 'mac' ? '/bin/zsh' : '/bin/bash'), args: ['-lc', command] };
@@ -122,17 +127,40 @@ function samePath(a, b, platform = platformName()) {
   return platform === 'linux' ? x === y : x.toLowerCase() === y.toLowerCase();
 }
 
-/** Inside one of these folders (or the file itself)? */
-function insideAny(file, dirs, platform = platformName()) {
+/** A file's or folder's identity (volume and file id), or null: not there, or a file system without ids (0). */
+function fileId(p, stat = fs.statSync) {
+  try {
+    const s = stat(p, { bigint: true });
+    return s.dev && s.ino ? `${s.dev}:${s.ino}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Inside one of these folders (or the file itself)? By path (links resolved), and by file identity: the same folder
+ *  can have a name the paths never show (Windows: a share of this computer, \\localhost\C$\…, or a mapped drive
+ *  pointing back at the same disk), so the target or any folder above it that is a refused folder counts too.
+ *  `stat` only for tests. */
+function insideAny(file, dirs, platform = platformName(), stat = fs.statSync) {
   const lib = platform === 'windows' ? path.win32 : path.posix;
   const norm = (p) => (platform === 'linux' ? p : p.toLowerCase());
   const resolvedFile = realPath(file, platform);
-  return dirs.some((d) => {
+  const byPath = dirs.some((d) => {
     const resolvedDir = realPath(d, platform);
     if ((platform === 'linux' ? resolvedFile === resolvedDir : resolvedFile.toLowerCase() === resolvedDir.toLowerCase())) return true;
     const rel = lib.relative(norm(resolvedDir), norm(resolvedFile));
     return !!rel && rel !== '..' && !rel.startsWith(`..${lib.sep}`) && !lib.isAbsolute(rel);
   });
+  if (byPath) return true;
+  const ids = new Set(dirs.map((d) => fileId(d, stat)).filter(Boolean));
+  if (!ids.size) return false;
+  for (let cur = resolvedFile; ; ) {
+    const id = fileId(cur, stat);
+    if (id && ids.has(id)) return true;
+    const parent = lib.dirname(cur);
+    if (parent === cur) return false;
+    cur = parent;
+  }
 }
 
 /** Memory, CPU and disk for the server's sidebar line (the same fields as the Mac's). */
@@ -156,7 +184,7 @@ function machine(home = os.homedir()) {
 // "chrome-store": chrome-store opens the extension's Chrome Web Store page in Chrome here (openChromeStore).
 // `device`: this computer holds a key for the person's vaults (devicekey.cjs): it answers what the Mac's logins helper
 // answers (set up, link with the phone, give it vaults, approve a release).
-const capsFor = (platform, cua = false, device = false, channel = false, update = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', 'chrome-store', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : []), ...(channel ? ['update-channel'] : []), ...(update ? ['update-now'] : [])];
+const capsFor = (platform, cua = false, device = false, channel = false, update = false, awake = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', 'chrome-store', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : []), ...(channel ? ['update-channel'] : []), ...(update ? ['update-now'] : []), ...(awake ? ['awake'] : [])];
 
 /** Claude Code's config text → signed in (it names an account) and its email; no secret is read. The same rule as
  *  server/claudethere.ts `claudeOfConfig` (the Mac's service), tested with the same cases. */
@@ -242,6 +270,30 @@ function channelAnswer(channel, wanted) {
   return { ok: true, channel: now };
 }
 
+/** This app's keep awake state for the hello and stats (`awake.get`), or nothing when not wired. */
+function awakeFields(awake) {
+  if (!awake) return {};
+  try {
+    const a = awake.get?.();
+    if (a && typeof a.on === 'boolean') return { awake: { on: a.on, ready: a.ready !== false } };
+  } catch {}
+  return {};
+}
+
+/** Settings › Your computer › Keep awake on the server (server/macchannel.ts setAwakeOn): toggles this app's
+ *  powerSaveBlocker preference (`awake.set`, persisted in prefs.json). Not a job: no command runs, no local OK asked. */
+function awakeAnswer(awake, wanted) {
+  if (!awake) return { ok: false, error: 'This app does not switch keep awake from the server.' };
+  if (typeof wanted !== 'boolean') return { ok: false, error: 'on must be true or false' };
+  try {
+    const cur = awake.set(wanted);
+    if (!cur || typeof cur.on !== 'boolean') return { ok: false, error: 'Keep awake could not be saved on this computer.' };
+    return { ok: true, awake: { on: cur.on, ready: cur.ready !== false } };
+  } catch {
+    return { ok: false, error: 'Keep awake could not be saved on this computer.' };
+  }
+}
+
 /** This computer's display name, as its own system shows it (CLAUDE.md "Rules": people only see this name): Linux's
  *  pretty hostname; Windows has none besides its hostname (the server makes that readable, web/device.ts). */
 function labelHere(platform) {
@@ -264,7 +316,7 @@ function updateResult(r, ms = 0) {
   if (r === 'restarting' || r === 'downloading' || r === true) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms };
   if (r === 'latest') return { exitCode: 0, output: JSON.stringify({ state: 'latest' }), ms };
   if (r === 'package') return { exitCode: 0, output: JSON.stringify({ state: 'package' }), ms };
-  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
+  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with DreamshiftSetup.exe, or use the AppImage, .deb or .rpm.' };
   return { exitCode: 1, output: '', ms, error: 'Could not reach GitHub for the newest version. The app checks again by itself within 5 minutes.' };
 }
 
@@ -281,10 +333,13 @@ function updateFields(update) {
   return { ...(feed && Date.now() - (Number(feed.at) || 0) < 30 * 60_000 ? { update: feed } : {}), ...(typeof available === 'boolean' ? { available } : {}) };
 }
 
+/** A failed first install of Cua Driver (cuadriver.cjs `installStatus`), for the server's setup checklist. */
+const cuaFailedOf = (f) => (f ? { cuaFailed: f } : {});
+
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
+function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null, awake = null } = {}) {
   const ch = channel ? channelNow(channel) : null;
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update, !!awake), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update), ...awakeFields(awake) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -292,6 +347,18 @@ function helloOf({ platform = platformName(), host = os.hostname(), label = labe
 function toolSpawn(m, cuaPath) {
   if (!cuaPath || (typeof m.script === 'string' && m.script) || !Array.isArray(m.argv)) return null;
   return m.argv.length === 2 && m.argv[0] === 'cua-driver' && m.argv[1] === 'mcp' ? { bin: cuaPath, args: ['mcp'] } : null;
+}
+
+/**
+ * How a computer with `spawn` (Linux) starts a process: a script or a command through the login shell (`$SHELL -lc`, the
+ * person's PATH), but Cua Driver by the path the desktop app found or keeps (cuadriver.cjs: the person's own first, else
+ * Dreamshift's own folder, which is on no PATH), with no shell: its MCP server talks JSON-RPC on stdout, which a login
+ * profile that prints something would break, and the shell wrapper needs a POSIX shell (fish has no `c=$(…)`).
+ */
+function procSpawn({ script, argv, cuaPath, shell }) {
+  if (script) return { bin: shell, args: ['-lc', script] };
+  if (argv[0] === 'cua-driver' && cuaPath) return { bin: cuaPath, args: argv.slice(1) };
+  return { bin: shell, args: ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv] };
 }
 
 /** A file action from the server, checked: file.read / file.write with a path (and content), else why not. */
@@ -319,7 +386,8 @@ function taskOf(m) {
   const t = m.task && typeof m.task === 'object' ? m.task : {};
   const env = m.env && typeof m.env === 'object' ? m.env : {};
   const id = typeof t.id === 'string' ? t.id.slice(0, 80) : typeof env.TASKDESK_TASK === 'string' ? env.TASKDESK_TASK.slice(0, 80) : '';
-  return { id, title: typeof t.title === 'string' ? t.title.slice(0, 200) : '' };
+  // By characters, not UTF-16 units: the title shown in the app never ends in half an emoji.
+  return { id, title: typeof t.title === 'string' ? [...t.title].slice(0, 200).join('') : '' };
 }
 
 /** Of the app's environment, never these into a session here (like the Mac's macagent.ts). */
@@ -397,7 +465,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, onBusy = () => {}, toolLeaseMs = TOOL_LEASE_MS, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }), update = null } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, onBusy = () => {}, toolLeaseMs = TOOL_LEASE_MS, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }), update = null, awake = null, cuaFailed = () => null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -530,6 +598,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
           return { exitCode: 1, output: '', ms: Date.now() - started, error: 'config.js must point to /chromebridge and hold a valid token' };
         }
         const out = { ...files, 'config.js': `export const CONFIG = {\n  server: ${JSON.stringify(server)},\n  token: ${JSON.stringify(token)},\n};\n` };
+        // The old name on purpose: Chrome keeps an unpacked extension by the path it was loaded from, and its id comes
+        // from that path. After the Dreamshift move it is a link to ~/.dreamshift/chrome-extension (the same files).
         const dir = path.join(home, '.taskdesk', 'chrome-extension');
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         try {
@@ -654,13 +724,12 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
         // Cua Driver sends no telemetry from Dreamshift's runs.
         if (argv[0] === 'cua-driver' && !script) Object.assign(env, { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' });
-        const shell = process.env.SHELL || '/bin/bash';
-        const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
+        const how = procSpawn({ script, argv, cuaPath: cua(), shell: process.env.SHELL || '/bin/bash' });
         let p;
         try {
           p = tool
             ? spawn(tool.bin, tool.args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-            : spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+            : spawn(how.bin, how.args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         } catch (e) {
           procs.delete(id);
           dropTool(id);
@@ -726,7 +795,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   const statsOf = () => {
     const ch = channel ? channelNow(channel) : null;
-    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel, !!update), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()), ...updateFields(update) };
+    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel, !!update, !!awake), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()), ...updateFields(update), ...awakeFields(awake), ...cuaFailedOf(cuaFailed()) };
   };
 
   /**
@@ -773,7 +842,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort(), update }), ...agentsOf(agents) });
+      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort(), update, awake }), ...agentsOf(agents), ...cuaFailedOf(cuaFailed()) });
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
@@ -813,6 +882,11 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       if (status.state === 'connected' && m.t === 'update-channel' && typeof m.id === 'string') {
         const r = channelAnswer(channel, m.channel === 'trunk' ? 'edge' : m.channel);
         if (r.ok) log(`update channel: ${r.channel}`);
+        return send({ t: 'guard-result', id: m.id, ...r });
+      }
+      if (status.state === 'connected' && m.t === 'awake' && typeof m.id === 'string') {
+        const r = awakeAnswer(awake, m.on);
+        if (r.ok) log(`keep awake: ${r.awake.on ? 'on' : 'off'}`);
         return send({ t: 'guard-result', id: m.id, ...r });
       }
       if (status.state === 'connected' && device && onDevice(m, send)) return;
@@ -902,8 +976,7 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
   if (env.TASKDESK_COMPUTER_CHANNEL === 'on') return true;
   if (env.TASKDESK_SMOKE === '1') return false;
   try {
-    const host = new URL(url).hostname;
-    return !['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host);
+    return !isLoopbackName(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -947,4 +1020,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { updateResult, updateFields, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };
+module.exports = { updateResult, updateFields, awakeFields, awakeAnswer, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, procSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };

@@ -32,7 +32,10 @@ process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'no-sudo');
 process.env.TASKDESK_VERSION_CHECK = 'off';
 process.env.TASKDESK_KIT_SECRETS = 'file';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
-process.env.SHELL = '/bin/sh';
+// The agent runs `$SHELL -lc …`, and a login shell reads the system's profile, which can put an installed Claude Code
+// ahead of the fake `claude` (a Linux /etc/profile.d entry, macOS's path_helper): this SHELL drops the login flag.
+process.env.SHELL = path.join(dir, 'sh');
+fs.writeFileSync(process.env.SHELL, '#!/bin/sh\ncase $1 in -l) shift ;; -l?*) f=-${1#-l}; shift; set -- "$f" "$@" ;; esac\nexec /bin/sh "$@"\n', { mode: 0o755 });
 delete process.env.TASKDESK_KIT_HOME;
 delete process.env.TASKDESK_MEMORY_DIR;
 // The computer's Dreamshift command line: the kit of this checkout.
@@ -143,6 +146,10 @@ test('the list: Claude and GitHub are guides, never copied; parts without the co
   // Ready here: the guides say so instead.
   const ready = partsOf(base, here({ github: 'alex' }));
   assert.equal(ready.find((x) => x.id === 'claude')?.here, true);
+  // Any ready provider counts, not only Claude: the row is "AI account" and names the ready ones.
+  const router = partsOf(base, here({ model: { ready: true, which: ['OpenRouter'] } })).find((x) => x.id === 'claude')!;
+  assert.equal(router.title, 'AI account');
+  assert.equal(router.detail, 'Ready here: OpenRouter');
   assert.equal(ready.find((x) => x.id === 'github')?.guide, undefined);
   // Windows: no command line there; the scan's `winkit` line names Claude's servers and memory notes instead
   // (server/ps, kit/lib/wincomputer.mjs). A password file goes through Settings › Passwords and keys.
@@ -417,6 +424,7 @@ test('the list shows what a local connector that is not a tested recipe would st
     kept: ['python3', 'x.py'],
   };
   assert.deepEqual(ci.newCommands(run, ['kept']), ['mine: node /home/a/mcp/server.js --token …', 'odd: sh -c "curl x | sh"']);
+  assert.equal(ci.newCommands({ long: [`${'.'.repeat(293)}📅`] })[0], `long: ${'.'.repeat(293)}`, 'cut at 300: never half an emoji');
   const raw = { ...parseScan('kit\tnone\n'), kit: { connectors: { names: ['mine'], keys: [], missing: [], signIn: [], stay: [], run: { mine: run.mine } } } };
   assert.deepEqual(partsOf(raw, here()).find((x) => x.id === 'connectors')?.runs, ['mine: node /home/a/mcp/server.js --token …']);
 });

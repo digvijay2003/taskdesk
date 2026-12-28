@@ -1,8 +1,9 @@
 // Cua Driver (github.com/trycua/cua) on this computer, kept by the desktop app, so agents can use its apps in the
-// background: on a Windows PC `cua_pc` for the server's agents, on a Mac `cua_mac` (the server's agents through the
-// Mac's own service, server/macagent.ts) and the Mac's own tasks. Windows: started by main.cjs while the app shows a
-// Dreamshift server (computeragent.cjs). Mac: started by main.cjs in the app from the download (the disk image), which
-// has no scripts/install.sh; a Mac that runs a checkout keeps its driver with install.sh and scripts/cua-maintain.sh.
+// background: on a Windows PC or a Linux desktop `cua_pc` for the server's agents, on a Mac `cua_mac` (the server's
+// agents through the Mac's own service, server/macagent.ts) and the Mac's own tasks. Windows and Linux: started by
+// main.cjs while the app shows a Dreamshift server (computeragent.cjs). Mac: started by main.cjs in the app from the
+// download (the disk image), which has no scripts/install.sh; a Mac that runs a checkout keeps its driver with
+// install.sh and scripts/cua-maintain.sh.
 //
 //   - Missing: installed. Present: once a day, updated to the newest stable release (`cua-driver-rs-v<x.y.z>`, the
 //     tag decides: trycua marks every release as a prerelease on GitHub) that is out for 3 days (the repo's
@@ -30,10 +31,20 @@
 //     binary: it is stopped once no `cua-driver mcp` runs (as scripts/cua-maintain.sh does), the next session starts
 //     the new one.
 //   - Quiet: never blocks the app, never asks; one line per step in the app's log. A failed try is tried again the
-//     next day. TASKDESK_CUA=0: nothing (no install, no computer use); TASKDESK_CUA_UPDATE=0: no updates.
+//     next day; when GitHub's rate limit refused it (#5750), once that limit resets.
+//     TASKDESK_CUA=0: nothing (no install, no computer use); TASKDESK_CUA_UPDATE=0: no updates.
 //
-// Linux desktops: nothing is installed (no signed Linux installer we can run unattended); a `cua-driver` the person
-// installed themselves is found and offered all the same (`find`). Pure parts are exported for cuadriver.test.cjs.
+//   - Linux: the release's tarball of exactly that version for this computer (`cua-driver-rs-<v>-linux-<arch>.tar.gz`),
+//     checked the same way (SHA256SUMS and both GitHub digests), every entry a plain file or folder inside the
+//     release's own folder, unpacked by the system's tar into a folder of Dreamshift's own
+//     (~/.local/share/dreamshift/cua-driver/<version>, `shareDir`), `current` naming the driver in use, the one before
+//     kept until the next update (a running driver reads files beside it), older versions gone. Linux has no OS code signing to check (no Authenticode, no Developer ID): the
+//     checksums are the check, as for the Windows and Mac downloads themselves. No script of trycua runs, no sudo, no
+//     daemon, no systemd unit, no change to the PATH, to ~/.local/bin or to GNOME Shell's extensions (the release's
+//     wayland-helper stays in the folder). A `cua-driver` the person installed themselves (on the PATH or in
+//     ~/.local/bin) comes first (`find`) and is never touched: the app then installs and updates nothing.
+//
+// Pure parts are exported for cuadriver.test.cjs.
 'use strict';
 
 const fs = require('node:fs');
@@ -41,8 +52,11 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+const dreamshiftPaths = require('./dreamshift-paths.cjs');
 
-const DAY = 24 * 3600_000;
+const MINUTE = 60_000;
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 /** A release is used only once it is out this long (pnpm's minimumReleaseAge, Dependabot's cooldown). */
 const MIN_AGE_MS = 3 * DAY;
 const RELEASES = 'https://api.github.com/repos/trycua/cua/releases?per_page=100';
@@ -96,9 +110,12 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 /** GitHub's own digest of an asset ("sha256:<hex>"), or null when the release has none. */
 const digestOf = (asset) => /^sha256:([a-f0-9]{64})$/i.exec(asset?.digest ?? '')?.[1].toLowerCase() ?? null;
 
-/** The zip of this PC's build ("x64" → x86_64, "arm64"), or null when trycua has none for it. */
+/** trycua's name of a Node arch ("x64" → x86_64, "arm64"), or null when trycua has no build for it. */
+const archOf = (arch) => (arch === 'x64' ? 'x86_64' : arch === 'arm64' ? 'arm64' : null);
+
+/** The zip of this PC's build, or null when trycua has none for it. */
 function zipName(version, arch = process.arch) {
-  const a = arch === 'x64' ? 'x86_64' : arch === 'arm64' ? 'arm64' : null;
+  const a = archOf(arch);
   return a ? `cua-driver-rs-${version}-windows-${a}.zip` : null;
 }
 
@@ -134,17 +151,44 @@ const macTop = (version) => `cua-driver-rs-${version}-darwin-universal`;
 
 /**
  * Why a tarball's listing (`tar -tzf`) must not be unpacked, or null: every entry inside the release's own folder,
- * nothing absolute, no `..`, and a CuaDriver.app in it.
+ * nothing absolute, no `..`, and the driver in it (`main`, relative to the folder: the Mac's CuaDriver.app).
  */
-function checkEntries(listing, top) {
+function checkEntries(listing, top, main = `${MAC_APP}/Contents/MacOS/cua-driver`) {
   const entries = String(listing ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!entries.length) return 'the tarball is empty';
   for (const e of entries) {
     const parts = e.replace(/^\.\//, '').split('/');
     if (e.startsWith('/') || parts.includes('..') || parts[0] !== top) return `unexpected entry ${e}`;
   }
-  if (!entries.some((e) => e.replace(/^\.\//, '').startsWith(`${top}/${MAC_APP}/Contents/MacOS/cua-driver`))) return `no ${MAC_APP} in the tarball`;
+  if (!entries.some((e) => e.replace(/^\.\//, '').startsWith(`${top}/${main}`))) return `no ${main} in the tarball`;
   return null;
+}
+
+// ---- Linux --------------------------------------------------------------------------------------------------------
+
+/** The Linux tarball of a version for this computer's arch (the folder variant: one top folder), or null. */
+function linuxTarName(version, arch = process.arch) {
+  const a = archOf(arch);
+  return a ? `cua-driver-rs-${version}-linux-${a}.tar.gz` : null;
+}
+/** The folder the Linux tarball unpacks into. */
+const linuxTop = (name) => String(name).replace(/\.tar\.gz$/, '');
+
+/**
+ * Why a verbose listing (`tar -tvzf`) has an entry that is neither a plain file nor a folder (a link, a device, a
+ * fifo: a link inside the folder could point a later entry outside it), or null.
+ */
+function checkKinds(verbose) {
+  for (const line of String(verbose ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    if (line[0] !== '-' && line[0] !== 'd') return `not a plain file or folder: ${line}`;
+  }
+  return null;
+}
+
+/** Dreamshift's own folder for the driver on Linux (in the app's share folder, `shareDir`, which moves from the name
+ *  taskdesk to dreamshift by itself): one folder per version, `current` names the one in use relative to it. */
+function linuxRoot(home = os.homedir(), fsx = fs) {
+  return path.posix.join(dreamshiftPaths.shareDir(home, fsx), 'cua-driver');
 }
 
 /**
@@ -181,6 +225,18 @@ function linkAction(lstat, { target = null, targetExists = false, app = '', path
 /** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Your computer › Computer use). */
 const consented = (settings) => settings?.features?.computerUse === true;
 
+/** Cua Driver's two macOS switches out of `cua-driver permissions status --json` (read-only, never prompts); anything
+ *  else (an old version, an error text) counts as off. The welcome tour's permissions screen in the Mac app on a server
+ *  reads them here, on the person's Mac (server/macperms.ts is the same for a Mac's own service). */
+function parsePermissions(out) {
+  try {
+    const j = JSON.parse(String(out ?? ''));
+    return { accessibility: j?.accessibility === true, screenRecording: j?.screen_recording === true };
+  } catch {
+    return { accessibility: false, screenRecording: false };
+  }
+}
+
 /** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */
 const REQUEST_FILE = 'cua-install-request.json';
 const RESULT_FILE = 'cua-install-result.json';
@@ -190,7 +246,7 @@ function windowsBin(env = process.env) {
   return env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') : null;
 }
 
-/** Dreamshift's own folder for the driver: one folder per version, `current` names the .exe in use. */
+/** Dreamshift's own folder for the driver on Windows: one folder per version, `current` names the .exe in use. */
 function ownRoot(env = process.env, paths = path) {
   return env.LOCALAPPDATA ? paths.join(env.LOCALAPPDATA, 'Taskdesk', 'cua-driver') : null;
 }
@@ -244,8 +300,23 @@ function wanted(env = process.env) {
   return { on, install: on, update: on && env.TASKDESK_CUA_UPDATE !== '0' };
 }
 
-/** A check is due once a day (from the last try, failed or not). */
-const due = (state, now = Date.now()) => !(Number(state?.checked) > 0) || now - Number(state.checked) >= DAY || Number(state.checked) > now;
+/** A check is due once a day (from the last try, failed or not); after a rate limit already at `retryAt`. */
+const due = (state, now = Date.now()) => !(Number(state?.checked) > 0) || now - Number(state.checked) >= DAY || Number(state.checked) > now || (Number(state.retryAt) > 0 && now >= Number(state.retryAt));
+
+/**
+ * When to ask GitHub again after it refused a call for its rate limit (60 calls an hour per public IP without a login,
+ * shared by everyone behind an office NAT or a VPN), or null when the answer is no rate limit. `retry-after` or
+ * `x-ratelimit-reset` plus a minute; an hour (the limit's window) when neither makes sense, e.g. with a wrong clock.
+ */
+function rateLimitedUntil(res, now = Date.now()) {
+  if (res?.status !== 403 && res?.status !== 429) return null;
+  const header = (name) => res.headers?.get?.(name) ?? null;
+  const after = Number(header('retry-after'));
+  if (after > 0) return now + Math.min(after * 1000 + MINUTE, DAY);
+  if (res.status !== 429 && header('x-ratelimit-remaining') !== '0') return null;
+  const wait = Number(header('x-ratelimit-reset')) * 1000 - now;
+  return now + (wait > 0 && wait <= HOUR ? wait + MINUTE : HOUR);
+}
 
 const readText = (p) => {
   try {
@@ -255,37 +326,63 @@ const readText = (p) => {
   }
 };
 
+/** The driver `current` in Dreamshift's own folder names: only a path inside that folder, with this file name, that is there. */
+function ownCurrent(root, { read = readText, exists = fs.existsSync, paths = path, file = 'cua-driver' } = {}) {
+  if (!root) return null;
+  const named = String(read(paths.join(root, 'current')) ?? '').trim();
+  // Windows writes the full path, Linux one relative to the folder (it survives the folder's move to the new name).
+  const cur = named ? paths.resolve(root, named) : '';
+  const rel = cur ? paths.relative(root, cur) : '';
+  return rel && !rel.startsWith('..') && !paths.isAbsolute(rel) && paths.basename(cur).toLowerCase() === file && exists(cur) ? cur : null;
+}
+
+/** A plain file (or a link to one) this account may run: a folder or a file without x named `cua-driver` is no driver. */
+function isRunnable(p) {
+  try {
+    if (!fs.statSync(p).isFile()) return false;
+    fs.accessSync(p, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Linux: a `cua-driver` the person installed themselves (on the PATH or in ~/.local/bin, one that runs), or null. */
+function linuxOwn({ env = process.env, home = os.homedir(), runnable = isRunnable } = {}) {
+  for (const dir of [...String(env.PATH || '').split(':').filter(Boolean), path.posix.join(home, '.local', 'bin')]) {
+    const p = path.posix.join(dir, 'cua-driver');
+    if (runnable(p)) return p;
+  }
+  return null;
+}
+
 /**
  * The driver here: Windows the one Dreamshift keeps (`current`, only a path inside its own folder), else one trycua's
  * installer put there; a Mac ~/.local/bin/cua-driver (or Homebrew's) with /Applications/CuaDriver.app (as
- * server/installer.ts counts it); Linux a `cua-driver` on the PATH or in ~/.local/bin. null when none.
+ * server/installer.ts counts it); Linux a `cua-driver` of the person's own on the PATH or in ~/.local/bin first, else
+ * the one Dreamshift keeps. null when none.
  */
-function find({ platform, env = process.env, home = os.homedir(), exists = fs.existsSync, read = readText, paths = path, appsDir = '/Applications' } = {}) {
+function find({ platform, env = process.env, home = os.homedir(), exists = fs.existsSync, runnable = isRunnable, read = readText, paths = path, appsDir = '/Applications' } = {}) {
   if (!wanted(env).on) return null;
   if (platform === 'mac') {
     if (!exists(paths.join(appsDir, MAC_APP))) return null;
     return [paths.join(home, '.local', 'bin', 'cua-driver'), '/opt/homebrew/bin/cua-driver', '/usr/local/bin/cua-driver'].find((p) => exists(p)) ?? null;
   }
   if (platform === 'windows') {
-    const root = ownRoot(env, paths);
-    const cur = root ? String(read(paths.join(root, 'current')) ?? '').trim() : '';
-    const rel = cur && paths.isAbsolute(cur) ? paths.relative(root, cur) : '';
-    if (rel && !rel.startsWith('..') && !paths.isAbsolute(rel) && paths.basename(cur).toLowerCase() === 'cua-driver.exe' && exists(cur)) return cur;
+    const cur = ownCurrent(ownRoot(env, paths), { read, exists, paths, file: 'cua-driver.exe' });
+    if (cur) return cur;
     const p = windowsBin(env);
     return p && exists(p) ? p : null;
   }
   if (platform !== 'linux') return null;
-  for (const dir of [...String(env.PATH || '').split(':').filter(Boolean), path.posix.join(home, '.local', 'bin')]) {
-    const p = path.posix.join(dir, 'cua-driver');
-    if (exists(p)) return p;
-  }
-  return null;
+  return linuxOwn({ env, home, runnable }) ?? ownCurrent(linuxRoot(home), { read, exists, paths: path.posix });
 }
 
 function runFile(bin, args, { env, timeout }) {
   return new Promise((resolve) => {
     execFile(bin, args, { env: { ...process.env, ...env }, timeout, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : null) : 0, out: `${stdout || ''}${stderr || ''}`, error: err && typeof err.code !== 'number' ? err.message : null });
+      // `out` both streams, for the logs; `stdout` alone for what is parsed (a tar warning on stderr is no entry).
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : null) : 0, out: `${stdout || ''}${stderr || ''}`, stdout: stdout || '', error: err && typeof err.code !== 'number' ? err.message : null });
     });
   });
 }
@@ -296,8 +393,11 @@ async function download(fetchImpl, url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** The platforms where the app installs the driver itself (Linux only finds one the person installed). */
-const INSTALLS = new Set(['windows', 'mac']);
+/** Where a Linux system keeps its tar: the usual places, then NixOS's and Guix's system profile (root's, never a user's). */
+const LINUX_TARS = ['/usr/bin/tar', '/bin/tar', '/run/current-system/sw/bin/tar', '/run/current-system/profile/bin/tar'];
+
+/** The platforms where the app installs the driver itself. */
+const INSTALLS = new Set(['windows', 'mac', 'linux']);
 
 /**
  * Keeps the driver on this computer. `onChange` after an install or update (the computer agent then tells the server
@@ -306,11 +406,12 @@ const INSTALLS = new Set(['windows', 'mac']);
  * installed one keeps its updates). `skip()`: a reason not to run now (the Mac: the service here is not the app's).
  * `requestDir`: where the welcome tour's install request comes in (the Mac's ~/.taskdesk).
  */
-function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, runnable = isRunnable, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null, consentEvery = 0 } = {}) {
   let busy = null;
   let timer = null;
   let first = null;
   let watch = null;
+  let yes = null;
   const readState = () => {
     try {
       return JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {};
@@ -326,11 +427,29 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       // next time
     }
   };
-  const bin = () => find({ platform, env, exists, read, home, appsDir });
+  const bin = () => find({ platform, env, exists, runnable, read, home, appsDir });
+
+  /** A failed first install on Windows or Linux, for the setup checklist: whether GitHub's rate limit refused it and
+   *  when the next try by itself is (`retryAt`, else a day after the try). Null when the driver is there or nothing failed. */
+  function installStatus() {
+    if (platform === 'mac' || !wanted(env).install || bin()) return null;
+    const state = readState();
+    if (!state.failed) return null;
+    const limited = Number(state.retryAt) > 0;
+    return { rateLimit: limited, retryAt: limited ? Number(state.retryAt) : Number(state.checked) + DAY };
+  }
 
   async function installedVersion(p) {
+    return (await versionRun(p)).version;
+  }
+  /** The driver's `--version`, and what it printed when it said none (a missing library, a noexec mount). */
+  async function versionRun(p) {
     const r = await run(p, ['--version'], { env: TELEMETRY_OFF, timeout: 20_000 });
-    return r.code === 0 ? versionOf(r.out) : null;
+    const version = r.code === 0 ? versionOf(r.out) : null;
+    if (version) return { version, why: '' };
+    const reason = r.error ?? `exit ${r.code ?? 'none'}`;
+    const output = String(r.out ?? '').trim().split(/\r?\n/).slice(-3).join(' | ');
+    return { version, why: output ? `${reason}: ${output}` : reason };
   }
 
   /** The release's file for this computer, downloaded and checked (SHA256SUMS and both GitHub digests). */
@@ -352,7 +471,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     if (!root) throw new Error('no LOCALAPPDATA');
     const zip = await fetchChecked(pick, name);
     // A folder of its own for the checked zip; the driver goes into a fresh folder, renamed into place once checked.
-    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
     fs.mkdirSync(root, { recursive: true });
     const stage = fs.mkdtempSync(path.join(root, `.stage-${pick.version}-`));
     const dest = path.join(root, pick.version);
@@ -383,6 +502,61 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       } catch {
         // in use
       }
+    }
+    return got;
+  }
+
+  /** The system's tar by its path (no program of the PATH stands in for it): /usr/bin/tar or /bin/tar, NixOS's and Guix's
+   *  system profile; else /usr/bin/tar, whose ENOENT then says why. */
+  const linuxTar = () => LINUX_TARS.find((p) => exists(p)) ?? LINUX_TARS[0];
+  /** tar's `-z` starts gzip from the PATH: only the system's folders (and tar's own) are on it, never ~/.local/bin. */
+  const tarOpts = () => ({ timeout: INSTALL_TIMEOUT_MS, env: { PATH: [...new Set([path.posix.dirname(linuxTar()), '/usr/bin', '/bin'])].join(':') } });
+
+  /** Linux: the checked tarball, only plain files and folders inside its own folder, into Dreamshift's own folder. */
+  async function installLinux(pick) {
+    const name = linuxTarName(pick.version, arch);
+    if (!name) throw new Error(`Cua Driver has no Linux build for ${arch}`);
+    const top = linuxTop(name);
+    const root = linuxRoot(home);
+    const tar = await fetchChecked(pick, name);
+    fs.mkdirSync(root, { recursive: true });
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
+    const stage = fs.mkdtempSync(path.join(root, `.stage-${pick.version}-`));
+    const dest = path.join(root, pick.version);
+    let exe;
+    try {
+      const file = path.join(tmp, name);
+      fs.writeFileSync(file, tar);
+      const list = await run(linuxTar(), ['-tzf', file], tarOpts());
+      if (list.code !== 0) throw failed('tar -t', list);
+      const verbose = await run(linuxTar(), ['-tvzf', file], tarOpts());
+      if (verbose.code !== 0) throw failed('tar -tv', verbose);
+      const bad = checkEntries(list.stdout ?? list.out, top, 'cua-driver') ?? checkKinds(verbose.stdout ?? verbose.out);
+      if (bad) throw new Error(`refused: ${bad}`);
+      // Not as root: the files get this account as owner, never the archive's.
+      const x = await run(linuxTar(), ['-xzf', file, '-C', stage, '--no-same-owner', '--no-same-permissions'], tarOpts());
+      if (x.code !== 0) throw failed('tar -x', x);
+      const st = fs.lstatSync(path.join(stage, top, 'cua-driver'));
+      if (!st.isFile()) throw new Error('refused: cua-driver is not a plain file');
+      fs.chmodSync(path.join(stage, top, 'cua-driver'), 0o755);
+      // It must run here before it moves in: one that cannot (a missing library, an older glibc, a noexec mount) leaves
+      // nothing behind, and the error says why.
+      const v = await versionRun(path.join(stage, top, 'cua-driver'));
+      if (v.version !== pick.version) throw new Error(`unpacked, but cua-driver reports ${v.version ?? 'nothing'} instead of ${pick.version}${v.version ? '' : ` (${v.why})`}`);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(path.join(stage, top), dest);
+      exe = path.join(dest, 'cua-driver');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
+    const got = pick.version;
+    // The one in use until now stays until the next update: a running `cua-driver mcp` still reads files beside it.
+    const before = ownCurrent(root, { read, exists, paths: path.posix });
+    const keep = before ? path.posix.basename(path.posix.dirname(before)) : null;
+    fs.writeFileSync(path.join(root, 'current'), path.posix.relative(root, exe));
+    for (const d of fs.readdirSync(root)) {
+      if (d !== pick.version && d !== keep && d !== 'current') quietRm(path.join(root, d));
     }
     return got;
   }
@@ -473,7 +647,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       if (!(await signedByCua(dest))) throw new Error(`${dest} is not Cua AI's signed release: left as it is`);
     }
     const tar = await fetchChecked(pick, name);
-    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
     const backup = macBackup();
     let moved = false;
     try {
@@ -547,7 +721,12 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     const why = await skip();
     if (why) return { did: 'nothing', skipped: why };
     restoreBackup();
-    const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : bin();
+    // Linux: a driver of the person's own is theirs to keep; the app installs and updates only its own.
+    if (platform === 'linux') {
+      const theirs = linuxOwn({ env, home, runnable });
+      if (theirs) return { did: 'nothing', skipped: `a cua-driver of your own is used (${theirs})` };
+    }
+    const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : platform === 'linux' ? ownCurrent(linuxRoot(home), { read, exists, paths: path.posix }) : bin();
     // The Mac reads the version from the app's Info.plist and runs nothing of it here (#1425).
     const version = have ? (platform === 'mac' ? await macVersion() : await installedVersion(have)) : null;
     // An app there whose version cannot be read is not installed over: replacing it is what App Management guards.
@@ -567,13 +746,18 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     // macOS' "App Management" guards, so its notice must not come in the middle of the tour; updates keep their day.
     // macOS refused the last update (App Management): wait (BLOCKED_WAIT_MS) instead of its notice every day.
     if (have && version && (!want.update || !due(state, now()) || updateBlocked(state, now()))) return { did: 'nothing', version };
-    // Missing (or broken): at once, but after a failed try only the next day.
+    // Missing (or broken): at once, but after a failed try only the next day (after a rate limit: once it resets).
     if (!version && state.failed && !request && !due(state, now())) return { did: 'nothing' };
-    writeState({ ...state, checked: now() });
+    // `retryAt` belongs to the last try only: kept, it would make every later check due.
+    const { retryAt: _last, ...rest } = state;
+    writeState({ ...rest, checked: now() });
     let pick = null;
     for (let page = 1; page <= RELEASE_PAGES && !pick; page++) {
       const res = await fetchImpl(`${RELEASES}&page=${page}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-desktop' }, signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
+      if (!res.ok) {
+        const retryAt = rateLimitedUntil(res, now());
+        throw Object.assign(new Error(`GitHub releases: HTTP ${res.status}${retryAt ? ' (rate limit)' : ''}`), retryAt ? { retryAt } : {});
+      }
       const list = await res.json();
       pick = pickRelease(list, version, now());
       // A newer stable release on a later page than an older one is not possible (newest first): the first hit wins.
@@ -581,7 +765,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     }
     if (!pick) return { did: 'nothing', version };
     log(`${version ? `updating ${version} →` : 'installing'} ${pick.version}`);
-    const got = platform === 'mac' ? await installMac(pick) : await installWindows(pick);
+    const got = platform === 'mac' ? await installMac(pick) : platform === 'linux' ? await installLinux(pick) : await installWindows(pick);
     writeState({ checked: now(), version: got, ...(platform === 'mac' && version ? { restart: true } : {}) });
     log(`ready: ${got}`);
     if (platform === 'mac' && version) await restartIfIdle(readState());
@@ -594,12 +778,39 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     busy ??= checkNow(opts)
       .catch((e) => {
         const s = readState();
-        writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}) });
-        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Dreamshift under Privacy & Security › App Management lets the next one through' : 'trying again tomorrow'})`);
+        writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}), ...(e?.retryAt ? { retryAt: e.retryAt } : {}) });
+        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Dreamshift under Privacy & Security › App Management lets the next one through' : e?.retryAt ? `trying again after ${new Date(e.retryAt).toISOString()}` : 'trying again tomorrow'})`);
         return { did: 'failed', error: String(e?.message || e) };
       })
       .finally(() => (busy = null));
     return busy;
+  }
+
+  /** Explicit install request (welcome tour): wait for any in-flight check, then run with { request: true }. */
+  async function request() {
+    await busy?.catch(() => {});
+    return check({ request: true });
+  }
+
+  // `consentEvery`: while the driver is missing, look this often for the person's yes to computer use (the settings
+  // read only, no network beyond it), so a yes installs within that time instead of at the next hourly check. A failed
+  // install waits for the next day (or the rate limit's reset), so a missing admin right never loops or
+  // polls the server.
+  let asking = false;
+  async function onYes() {
+    if (asking || busy || bin()) return false;
+    const state = readState();
+    if (state.failed && !due(state, now())) return false;
+    asking = true;
+    try {
+      if (!(await consent())) return false;
+      await check();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      asking = false;
+    }
   }
 
   // The welcome tour's install on the desktop app's service (server/installer.ts) asks the app through two files in
@@ -623,15 +834,16 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       }
     };
     write({ state: 'running' });
-    // A check already running is not the request's own: wait for it, then run the request.
-    await busy?.catch(() => {});
-    const r = await check({ request: true });
+    const r = await request();
     write({ state: r.did === 'failed' ? 'failed' : 'done', ...(r.error ? { error: r.error } : {}), ...(r.skipped ? { error: r.skipped } : {}), version: r.version ?? null });
   }
 
   return {
     check,
+    request,
     serveRequest,
+    onYes,
+    installStatus,
     /** The driver's path when it is there (and not turned off), else null. */
     path: bin,
     start() {
@@ -644,14 +856,19 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
         watch = setInterval(() => void serveRequest(), 2000);
         watch.unref?.();
       }
+      if (consentEvery > 0) {
+        yes = setInterval(() => void onYes(), consentEvery);
+        yes.unref?.();
+      }
     },
     stop() {
       clearTimeout(first);
       clearInterval(timer);
       clearInterval(watch);
-      first = timer = watch = null;
+      clearInterval(yes);
+      first = timer = watch = yes = null;
     },
   };
 }
 
-module.exports = { plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };
+module.exports = { linuxTarName, linuxTop, checkKinds, linuxRoot, linuxOwn, isRunnable, LINUX_TARS, ownCurrent, plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, rateLimitedUntil, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, parsePermissions, REQUEST_FILE, RESULT_FILE };

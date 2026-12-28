@@ -49,6 +49,18 @@ fi
 # and leaves no service. Wait until the job is gone, and retry the bootstrap a few times.
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 for _ in $(seq 1 40); do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.25; done
+# The job is gone: the one moment the person's folders may move to their Dreamshift names (~/.taskdesk → ~/.dreamshift
+# and the others, once; the old names stay links, so this plist and everything else that names them keeps working).
+# With the service's own Node (the plist's first argument), else the node on the PATH. A failed move changes nothing:
+# the old folders stay in use and the next restart tries again. Off with TASKDESK_MOVE_PATHS=0. docs/dreamshift-paths.md.
+if ! launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+  ENGINE="$(dirname "$SELF")/../kit/lib/dreamshift-paths.cjs"
+  NODE_BIN="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$PLIST" 2>/dev/null || true)"
+  [ -x "$NODE_BIN" ] || NODE_BIN="$(command -v node || true)"
+  if [ -f "$ENGINE" ] && [ -n "$NODE_BIN" ]; then
+    "$NODE_BIN" "$ENGINE" person || echo "Some folders were not moved (see above); the old ones stay in use." >&2
+  fi
+fi
 for i in 1 2 3 4 5; do
   launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
   [ "$i" = 5 ] && { echo "Could not load $LABEL. Run: launchctl bootstrap $DOMAIN $PLIST" >&2; exit 1; }

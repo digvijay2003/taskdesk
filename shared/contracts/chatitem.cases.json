@@ -1,5 +1,5 @@
 {
-  "about": "Items as the server sends them, and the type each app reads them as (unknown: skipped). Run by shared/contracts/contracts.test.ts, ios/TaskdeskTests/ChatItemTests.swift and android ChatItemTest.kt.",
+  "about": "Items as the server sends them, and the type each app reads them as (unknown: skipped). Run by shared/contracts/contracts.test.ts, ios/DreamshiftTests/ChatItemTests.swift and android ChatItemTest.kt.",
   "cases": [
     { "name": "a person's message", "item": { "id": "e1", "type": "user_message", "at": 1, "status": "completed", "text": "Fix it", "origin": { "kind": "person", "person": "alice" } }, "reads": "user_message" },
     { "name": "the final answer", "item": { "id": "e2", "type": "assistant_message", "at": 2, "status": "completed", "text": "Done.", "phase": "final_answer" }, "reads": "assistant_message" },

@@ -26,7 +26,8 @@
 //               says first which prompts come and what to click (PW_SH). A folder macOS did not allow is told apart from
 //               "no export file" (pwDenied). Linux and Windows have no such prompts: there the scan looks at once.
 //   claude      not copied: Claude Code's login is an OAuth login of that computer (same reason as above). A guide:
-//               one click opens the accounts page to add a Claude account on this server.
+//               one click opens the accounts page to add an account on this server. The row is "AI account": any ready provider
+//               here counts (Claude, OpenRouter, Codex, …), and its line names the ready ones.
 //   github      not copied either (the `gh` token): one click starts the GitHub sign-in here.
 // Only the person's own click runs a scan or an import (routes/computerimport.ts refuses agents). Key values stay in
 // memory and go to the kit on stdin; never into a task, a log, an event or an API answer.
@@ -36,7 +37,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanEnv } from './env.ts';
 import { connectorsFromClaude, sameAsScan } from '../kit/lib/wincomputer.mjs';
+import { builtinRuns } from '../kit/lib/manifest.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
 /** The order the list shows. */
@@ -244,13 +247,12 @@ function scanUrls(u: unknown): Record<string, string> {
   return out;
 }
 
-/** Commands the kit's tested recipes start (kit/recipes.json): exactly these need no extra look. */
+/** Commands the kit's built-in manifests start (kit/connectors/*.json): exactly these need no extra look. */
 let recipeRuns: string[] | null = null;
 function knownRuns(): string[] {
   if (recipeRuns) return recipeRuns;
   try {
-    const j = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'kit', 'recipes.json'), 'utf8')) as { recipes?: Record<string, { server?: { command?: string; args?: string[] } }> };
-    recipeRuns = Object.values(j.recipes ?? {}).filter((r) => r.server?.command).map((r) => [r.server!.command!, ...(r.server!.args ?? [])].join('\u0000'));
+    recipeRuns = builtinRuns().map((run) => run.join('\u0000'));
   } catch {
     recipeRuns = [];
   }
@@ -269,7 +271,7 @@ export function newCommands(run: Record<string, string[]>, skip: string[] = []):
   return Object.entries(run)
     .filter(([n, a]) => !skip.includes(n) && a.length > 0 && !!a[0] && !known.has(a.join('\u0000')))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([n, a]) => `${n}: ${a.slice(0, 40).map((x) => shownArg(x.slice(0, 300))).join(' ')}`.slice(0, 300));
+    .map(([n, a]) => clip(`${n}: ${a.slice(0, 40).map((x) => shownArg(clip(x, 300))).join(' ')}`, 300));
 }
 
 /** The kit's names, or 'old' when that line is no JSON of ours (a command line from before `_export-bundle`). */
@@ -383,7 +385,7 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
   const there = !cl.installed ? 'Claude Code is not on your computer' : cl.loggedIn ? `Signed in there${cl.email ? ` as ${cl.email}` : ''}` : 'Not signed in there';
   out.push({
     id: 'claude',
-    title: 'Claude account',
+    title: 'AI account',
     detail: here.model.ready ? `Ready here: ${few(here.model.which)}` : `${there}. A login is not copied between machines: sign in here once.`,
     importable: false,
     tick: false,
@@ -494,7 +496,7 @@ export function resultsOf(parts: PartId[], report: unknown, missing: Partial<Rec
     .filter((p) => p !== 'passwords' && IMPORTABLE.includes(p))
     .map((id) => {
       const r = got[id];
-      if (r && (r.state === 'done' || r.state === 'skipped' || r.state === 'failed')) return { id, state: r.state, detail: String(r.detail ?? '').slice(0, 500) };
+      if (r && (r.state === 'done' || r.state === 'skipped' || r.state === 'failed')) return { id, state: r.state, detail: clip(String(r.detail ?? ''), 500) };
       if (skipped[id] !== undefined && missing[id] === undefined) return { id, state: 'skipped' as const, detail: skipped[id]! };
       return { id, state: 'failed' as const, detail: missing[id] ?? 'Not read from your computer' };
     });

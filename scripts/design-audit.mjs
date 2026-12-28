@@ -279,7 +279,7 @@ export function seedDemoTasks(data, now = Date.now()) {
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 
 /** A throwaway Dreamshift on the built UI. Returns { url, stop }. */
-export async function startTaskdesk() {
+export async function startDreamshift() {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('No built UI: run pnpm build first.')
   const port = await freePort()
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-audit-'))
@@ -320,7 +320,7 @@ export async function startTaskdesk() {
 export async function runAudit({ only = null, shots = null } = {}) {
   const axe = fs.readFileSync(path.join(ROOT, 'node_modules/axe-core/axe.min.js'), 'utf8')
   const names = tokenNames()
-  const td = await startTaskdesk()
+  const td = await startDreamshift()
   const { browser, close } = await launch()
   const findings = [], files = []
   try {

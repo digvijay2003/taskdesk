@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isServer } from '../mode.ts';
+import { homeData } from '../datahome.ts';
 
 const PREPARE_TIMEOUT = 10 * 60_000; // the first time downloads Apple's model
 const TRANSCRIBE_TIMEOUT = 5 * 60_000;
@@ -26,7 +27,7 @@ export function appleSpeechHelper(): string | null {
     if (process.platform !== 'darwin' || isServer()) return null;
     if (Number(os.release().split('.')[0]) < 25) return null;
   }
-  const bin = process.env.TASKDESK_APPLE_SPEECH_BIN || path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-applespeech');
+  const bin = process.env.TASKDESK_APPLE_SPEECH_BIN || path.join(homeData(), 'bin', 'taskdesk-applespeech');
   try {
     fs.accessSync(bin, fs.constants.X_OK);
     return fs.statSync(bin).isFile() ? bin : null;

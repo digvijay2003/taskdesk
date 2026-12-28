@@ -1,4 +1,4 @@
-# Taskdesk desktop app (https://github.com/taskdeskdev/taskdesk, SETUP.md 6b3). The signed index is on taskdesk.dev,
+# Taskdesk desktop app (https://github.com/dreamshiftdev/dreamshift, SETUP.md 6b3). The signed index is on taskdesk.dev,
 # the packages on GitHub Releases. `sudo dnf upgrade` updates it.
 [taskdesk]
 name=Taskdesk desktop app

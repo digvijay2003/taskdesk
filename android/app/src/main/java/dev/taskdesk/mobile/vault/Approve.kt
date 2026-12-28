@@ -11,6 +11,7 @@ import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,21 +24,30 @@ import java.text.DateFormat
 import java.util.Date
 
 /** What to tell the person after a decision. */
-data class Note(val ok: Boolean, val text: String, val retryable: Boolean = false)
+data class Note(val ok: Boolean, val text: String, val retryable: Boolean = false, val denied: Boolean = false)
 
 /**
  * What each kind of approval does on Approve and Deny, in one place (ios ApproveActions.swift): the approval popup
  * and the Protected and Your computer pages call the same code. Every approve returns what to tell the person, or null
- * when the person cancelled the prompt (nothing happened).
+ * when the person cancelled the prompt (nothing happened). `authed` runs the moment the fingerprint, face or screen lock
+ * passed, before the calls to Dreamshift: the popup then shows that it is being approved.
  */
 object Approve {
-    private fun time(minutesFromNow: Int) = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + minutesFromNow * 60_000L))
+    /** The end of an approval made now: "9:30" today, else with its day ("tomorrow 9:30", "Wed 9:30", "8 Dec 9:30"). Your
+     *  computer can be opened for up to 24 h, and "until 9:30" for tomorrow morning read as an approval that was already
+     *  over (web/approval.ts clock, iOS ApproveActions.untilText). */
+    private fun time(minutesFromNow: Int): String {
+        val now = System.currentTimeMillis()
+        val end = now + minutesFromNow * 60_000L
+        return if (dev.taskdesk.mobile.RemindTimes.isToday(end, now)) DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(end))
+        else dev.taskdesk.mobile.RemindTimes.text(end, now)
+    }
     private fun obj(text: String): JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrDefault(JsonObject(emptyMap()))
 
     // Protected connectors (server/vault.ts)
 
     /** The approval reads the sign-in; it mints an access token at the provider (read only, or with writing). */
-    suspend fun connector(api: Api, ctx: Context, g: VaultGrant, page: VaultPage): Note? {
+    suspend fun connector(api: Api, ctx: Context, g: VaultGrant, page: VaultPage, authed: () -> Unit = {}): Note? {
         val path = "/api/vault/grants/${g.id}"
         val acc = page.accounts.firstOrNull { it.id == g.account }
         // A connector whose key or sign-in stays on the server: the lock screen, then the approval alone (nothing to mint).
@@ -46,6 +56,7 @@ object Approve {
             return try {
                 val ok = Auth.confirm(if (g.mode == "write") tr("Read and write access to {name}", "name" to name) else tr("Read access to {name}", "name" to name), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
                 if (!ok) return null
+                authed()
                 api.call("$path/approve", "POST", emptyMap<String, Any?>())
                 Note(true, tr("Approved until {time}.", "time" to time(g.minutes)))
             } catch (e: Cancelled) {
@@ -62,6 +73,7 @@ object Approve {
         val write = g.mode == "write"
         return try {
             Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
+            authed()
             val refresh = SecretStore.read(ctx, acc.secretName) ?: throw IllegalStateException(tr("The sign-in is not on this phone. Remove the account and add it again."))
             // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.
             val scope = if (write) p.access?.get("write") ?: p.accessScope["read"].orEmpty() else OAuth.readScopes(p.id).joinToString(" ")
@@ -184,7 +196,7 @@ object Approve {
     }
 
     /** One approval, then each sealed token of the request opens here and goes to Dreamshift for this request only. */
-    suspend fun login(api: Api, ctx: Context, g: LoginGrant, page: LoginsPage): Note? {
+    suspend fun login(api: Api, ctx: Context, g: LoginGrant, page: LoginsPage, authed: () -> Unit = {}): Note? {
         val path = "/api/vault/logins/${g.id}"
         val shown = g.shown
         var sig: java.security.Signature? = null
@@ -208,6 +220,7 @@ object Approve {
         } catch (e: Exception) {
             return Note(false, e.message ?: tr("Failed."))
         }
+        authed()
         // The demo has no vault: the same prompt, then the demo's task goes on (nothing is read or paid).
         if (api.demo) return try {
             api.call("$path/approve", "POST", mapOf("rev" to (g.rev ?: 1)))
@@ -242,12 +255,15 @@ object Approve {
                 val targetToken = g.mint.moveTo?.let { mv -> LoginsKey.open(mv.keep, SealPurpose.KEEP, page.person, mv.vault, mv.vault) }
                 // Claim before refreshing so only one device uses a rotating refresh token. If another device claimed it
                 // first, return without calling /fail (which would abort the other device's approval).
-                try {
+                val claim = try {
                     api.call("$path/claim", "POST", mapOf("rev" to (g.rev ?: 1)))
                 } catch (e: Exception) {
                     return Note(false, e.message ?: tr("Approved on another device."))
                 }
-                val minted = ConnMint.mintFromAsk(page.person, g.mint, vaultToken, targetToken)
+                // The sign-in as it is now: an approval of it just before may have rotated its refresh token.
+                val fresh = ConnMint.claimAnswer(obj(claim))
+                val (mint, moved) = ConnMint.claimed(g.mint, fresh)
+                val minted = ConnMint.mintFromAsk(page.person, mint, if (moved) targetToken ?: "" else vaultToken, if (moved) null else targetToken, ConnMint.clearRotate(fresh == null))
                 if (minted.held != null) MintHolder.hold(g.id, minted.held, g.minutes)
                 body["tokens"] = tokens
                 body["mint"] = minted.answer
@@ -292,7 +308,7 @@ object Approve {
             if (g.mint?.reveal == true) {
                 return if (state == "active" || state == "ended") Note(true, tr("Handed back to the server.")) else Note(false, tr("Could not hand the sign-in back to the server."))
             }
-            if (state == "active") Note(true, if (g.kind == "card") tr("Approved for one payment.") else tr("Approved for {n} hours.", "n" to g.minutes / 60))
+            if (state == "active") Note(true, if (g.kind == "card") tr("Approved for one payment.") else (if (g.minutes < 60) tr("Approved for {n} min.", "n" to g.minutes) else plural("Approved for 1 hour.", "Approved for {n} hours.", g.minutes / 60)))
             else Note(false, if (g.kind == "card") tr("Approved, but the card could not be read.") else tr("Approved, but no login could be fetched."))
         } catch (e: Exception) {
             failed(api, path, e.message ?: tr("Failed."))
@@ -340,7 +356,11 @@ object Approve {
         for ((v, token, slug) in open) {
             try {
                 val (n, failed) = sendList(api, ctx, page.person, slug, v.name, token.getOrThrow())
-                if (failed != null) { ok = false; lines += tr("{vault}: {n} logins, some not read yet ({error})", "vault" to v.name, "n" to n, "error" to failed.take(80)) } else lines += tr("{vault}: {n} logins", "vault" to v.name, "n" to n)
+                // One login says so in the singular, as on the iPhone (ApproveActions.syncLists).
+                if (failed != null) {
+                    ok = false
+                    lines += plural("{vault}: 1 login, some not read yet ({error})", "{vault}: {n} logins, some not read yet ({error})", n, "vault" to v.name, "error" to failed.take(80))
+                } else lines += plural("{vault}: 1 login", "{vault}: {n} logins", n, "vault" to v.name)
             } catch (e: Exception) {
                 ok = false
                 lines += "${v.name}: ${e.message}"
@@ -360,7 +380,7 @@ object Approve {
 
     // SMS codes (server/smscode.ts)
 
-    suspend fun sms(api: Api, r: SmsRequest, code: String, typed: Boolean, sender: String?): Note? {
+    suspend fun sms(api: Api, r: SmsRequest, code: String, typed: Boolean, sender: String?, authed: () -> Unit = {}): Note? {
         try {
             Auth.confirm(tr("Send the SMS code to {site}", "site" to r.site), r.reason)
         } catch (e: Cancelled) {
@@ -368,6 +388,7 @@ object Approve {
         } catch (e: Exception) {
             return Note(false, e.message ?: tr("Failed."))
         }
+        authed()
         return try {
             api.call("/api/vault/sms/${r.id}/approve", "POST", buildMap { put("code", code); put("via", if (typed) "typed" else "automation"); if (sender != null) put("sender", sender) })
             SmsConsent.remove(code)
@@ -379,10 +400,11 @@ object Approve {
 
     // Your computer (server/macguard.ts)
 
-    suspend fun mac(api: Api, g: MacGrant, window: Int): Note? = try {
+    suspend fun mac(api: Api, g: MacGrant, window: Int, authed: () -> Unit = {}): Note? = try {
         val text = Signed.grant(g.id, g.mac, g.reason, g.taskId, g.scopes, window)
         val signature = if (window == 0) GuardKey.sign(text, tr("Let the server use your computer"), tr("{scope}, this step", "scope" to g.scopeText), g.reason)
         else GuardKey.sign(text, tr("Open your computer to the server"), tr("Every kind of access, all chats, for {time}", "time" to Signed.windowText(window)), g.reason)
+        authed()
         api.call("/api/vault/mac/${g.id}/approve", "POST", mapOf("text" to text, "signature" to signature), long = true)
         Note(true, if (window == 0) tr("Approved for this step.") else tr("Your computer is open for all chats until {time}.", "time" to time(window)))
     } catch (e: Cancelled) {

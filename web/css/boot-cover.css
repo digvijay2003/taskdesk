@@ -1,0 +1,3 @@
+/* Until the first settings read on a device that never showed this app, and under the tour while it loads
+   (web/App.tsx bootCover): above the main screen, one below the tour's z-index 90. */
+.boot-cover { position: fixed; inset: 0; z-index: 89; /* design-lint: allow one below the tour's 90 (styles.css .tour) */ background: var(--bg); display: grid; place-items: center; color: var(--ink-muted); }

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { SiteProxy, isLocalHost, proxyPort, splitHostPort } from './browserproxy.ts';
+import { SiteProxy, proxyPort, splitHostPort } from './browserproxy.ts';
 import { browserNetworkArgs, proxyConfig } from './browsernet.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserproxy-test-'));
@@ -171,8 +171,6 @@ test('host names, CONNECT targets and local hosts', () => {
   assert.equal(splitHostPort('example.com'), null);
   assert.equal(splitHostPort('a b:1'), null);
   assert.equal(splitHostPort('x.com:70000'), null);
-  for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.1.1', '100.64.0.11', 'printer.local', '[::1]']) assert.equal(isLocalHost(h), true, h);
-  for (const h of ['example.com', '8.8.8.8', '100.63.1.1', '172.16.0.1']) assert.equal(isLocalHost(h), false, h); // private-scan: allow range boundary
 });
 
 test('the exit per host: default, env routes, the routes file (subdomains too), local hosts direct', () => {
@@ -189,6 +187,8 @@ test('the exit per host: default, env routes, the routes file (subdomains too), 
     assert.equal(p.upstreamFor('nowhere.test'), SOCKS, 'an exit that is not configured has no effect');
     assert.equal(p.upstreamFor('localhost'), '');
     assert.equal(p.upstreamFor('100.64.0.12'), '');
+    // The narrower rule (kit/lib/localaddr.mjs staysDirect): the cloud's metadata service and names like it take the exit.
+    for (const h of ['169.254.169.254', '[fe80::1]', '[fd00::1]', 'metadata.google.internal', 'nas.lan']) assert.equal(p.upstreamFor(h), SOCKS, h);
     // Sites on a non-Latin domain: routes name them in Unicode or punycode, Chrome asks for the punycode host.
     writeRoutes({ 'госуслуги.рф': 'careful', 'xn--80abap1arsf.xn--p1ai': 'careful', 'a.xn--': 'careful' });
     p.configure({ ...config(), routes: [{ proxy: CAREFUL, sites: ['*.gov.cn.xn--fiqs8s'] }] });
@@ -357,7 +357,7 @@ test('the browser host runs the proxy: "proxy" op, same port on every call, new 
 });
 
 // A real Chrome: one launch, a site moved between exits, the next load takes the new exit.
-const { findChrome } = await import('./browser.ts');
+const { findChrome, mockKeychainArgs } = await import('./browser.ts');
 const BIN = findChrome();
 test('Chrome switches a site to another exit without a restart', { skip: BIN ? false : 'no Chrome or Chromium on this machine', timeout: 120_000 }, async () => {
   writeRoutes({});
@@ -366,7 +366,7 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
   p.configure(config());
   const dir = fs.mkdtempSync(path.join(TMP, 'chrome-'));
   const env = { TASKDESK_DATA: TMP, TASKDESK_BROWSER_PROXY: SOCKS, TASKDESK_BROWSER_EXITS: `careful=${CAREFUL}` };
-  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...mockKeychainArgs, ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const exited = new Promise((r) => chrome.once('exit', r));
   try {
     let err = '';
@@ -392,6 +392,28 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
       chrome.kill('SIGKILL');
     }
     await exited;
+    p.close();
+  }
+});
+
+test('a site whose status line has control characters: the answer goes through with the standard reason phrase', async () => {
+  const raw = net.createServer((c) => {
+    c.on('error', () => {});
+    c.once('data', () => c.end('HTTP/1.1 200 O\x01K\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello'));
+  });
+  const rawPort = await listen(raw);
+  const p = new SiteProxy();
+  const port = await p.listen();
+  p.configure({ fallback: SOCKS, routes: [], exits: {}, routesFile: null });
+  try {
+    // Before the fix writeHead threw and nothing answered: give up after a while instead of hanging.
+    const a = await Promise.race([viaPlain(port, `http://127.0.0.1:${rawPort}/`), new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer from the proxy')), 5_000).unref())]);
+    assert.equal(a.status, 200);
+    assert.equal(a.body, 'hello');
+    // Still serving after it.
+    const b = await viaPlain(port, 'http://x.test/');
+    assert.equal(b.status, 200);
+  } finally {
     p.close();
   }
 });

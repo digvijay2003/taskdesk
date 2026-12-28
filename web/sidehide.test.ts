@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readHidden, setHidden, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
+import { drawerShown, readHidden, setHidden, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
 
 test("sidebar action items span full width with right-aligned counts (styles.css, sidebar-row.css)", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
@@ -43,6 +43,15 @@ test("setHidden: hide and show again", () => {
   assert.deepEqual(setHidden(b, "later", true), ["later", "scheduled"]);
   assert.deepEqual(setHidden(b, "scheduled", false), ["later"]);
   assert.deepEqual(setHidden([], "todos", false), []);
+});
+
+test("hiding Later or Scheduled hides its bottom sidebar drawer; Archived and Ended Bots stay", () => {
+  assert.equal(drawerShown("reminders", []), true);
+  assert.equal(drawerShown("reminders", ["later"]), false);
+  assert.equal(drawerShown("workflows", ["scheduled"]), false);
+  assert.equal(drawerShown("reminders", ["scheduled"]), true);
+  assert.equal(drawerShown("archived", ["later", "scheduled", "todos"]), true);
+  assert.equal(drawerShown("archived-bots", ["later", "scheduled", "todos"]), true);
 });
 
 test("To-dos has its one switch on Settings › To-dos, not under App › Sidebar; its saved hide still counts", () => {

@@ -12,13 +12,28 @@ import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
 import { FR } from './fr.ts';
 import { FR_SERVER } from './fr/server.ts';
+import { LANGUAGES, languageOf, withFallbacks } from '../../shared/i18n/languages.ts';
 
-type Lang = 'en' | 'de' | 'es' | 'fr';
-const SERVER_DICTS: Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }> = {
+/** Every language's dictionaries, the UI's (web/i18n/<lang>.ts) and the server texts' (web/i18n/<lang>/server.ts): the
+ *  languages themselves are shared/i18n/languages.json, and web/i18n-phone.test.ts fails on one of them missing here. */
+const OWN = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
   fr: { server: FR_SERVER, ui: FR },
 };
+/** A UI language: English (the keys) or one with dictionaries. */
+export type Lang = 'en' | keyof typeof OWN;
+/** The server texts by language (web/i18n/<lang>/server.ts), English left out. */
+export const SERVER_TEXTS = withFallbacks(Object.fromEntries(Object.entries(OWN).map(([code, d]) => [code, d.server])));
+const UI = withFallbacks(Object.fromEntries(Object.entries(OWN).map(([code, d]) => [code, d.ui])));
+/** The UI dictionaries by language, English empty (web/i18n.ts). */
+export const UI_DICTS = { en: {}, ...UI } as Record<Lang, Readonly<Record<string, string>>>;
+const SERVER_DICTS = Object.fromEntries(Object.keys(OWN).map((code) => [code, { server: SERVER_TEXTS[code], ui: UI[code] }])) as Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }>;
+
+/** The languages of the list (shared/i18n/languages.json), each with its code as a Lang. */
+export const UI_LANGUAGES = LANGUAGES as readonly ((typeof LANGUAGES)[number] & { code: Lang })[];
+/** `v` when it is a language of the list, else English. */
+export const langOf = (v: unknown): Lang => languageOf(v).code as Lang;
 
 /** The placeholders whose value is itself a server text (or a list of them, "a, b"), translated again. A place can be
  *  the server's or a device's default name ("Alex's server", "Alex's MacBook Pro"): ownedPlace below. */
@@ -39,6 +54,9 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
 };
 
+/** Spanish capitalizes the first word ("Ordenador de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
+export const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
 /** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */
 function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   const m = /^(.+?)'s (.+?)( \(\d+\))?$/s.exec(s);
@@ -46,8 +64,7 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   const word = (Object.keys(DEVICE_WORDS.en) as (keyof (typeof DEVICE_WORDS)['en'])[]).find((k) => DEVICE_WORDS.en[k] === m[2]);
   if (lang === 'es') {
     const base = m[2] === 'server' ? 'servidor' : word ? DEVICE_WORDS.es[word] : m[2];
-    const model = /^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(base) ? base.charAt(0).toUpperCase() + base.slice(1) : base;
-    return `${model} de ${m[1]}${m[3] ?? ''}`;
+    return `${capModel(base)} de ${m[1]}${m[3] ?? ''}`;
   }
   if (lang === 'fr') {
     const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];
@@ -105,11 +122,7 @@ function deep(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Recor
   return s;
 }
 
-const caches: Record<Exclude<Lang, 'en'>, Map<string, string>> = {
-  de: new Map<string, string>(),
-  es: new Map<string, string>(),
-  fr: new Map<string, string>(),
-};
+const caches = Object.fromEntries(Object.keys(OWN).map((code) => [code, new Map<string, string>()])) as Record<Exclude<Lang, 'en'>, Map<string, string>>;
 
 function translateIn(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Record<string, string>, s: string, depth: number, nested: boolean): string | null {
   if (Object.hasOwn(DE_SERVER, s)) return dict[s] ?? s;

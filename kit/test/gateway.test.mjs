@@ -17,6 +17,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const gw = await import('../lib/gateway.mjs')
+const { readCache } = await import('../lib/protected.mjs')
 
 const TOKEN = 'gw-test-token-0123456789'
 const BOB = 'bob-token-abcdefghijklmn'
@@ -100,6 +101,20 @@ test('the bearer key is required; health says nothing else', async () => {
   }
 })
 
+test('a body over the limit gets a 413 the client reads, not a cut connection', async () => {
+  const { g, u } = await start({ a: { type: 'stdio', command: process.execPath, args: [fakeServer] } })
+  try {
+    const big = 'x'.repeat(gw.MAX_BODY + 1)
+    for (const path of ['mcp/a', 'grant']) {
+      const r = await fetch(`${u}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: big })
+      assert.equal(r.status, 413, path)
+      assert.deepEqual(await r.json(), { error: 'The request is too large.' }, path)
+    }
+  } finally {
+    await g.close()
+  }
+})
+
 test("only the person's own key opens their connectors", async () => {
   const { g, base } = await start({ a: { type: 'stdio' } })
   try {
@@ -135,7 +150,10 @@ test('a local connector: one shared process; every client gets its own initializ
     const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
     assert.equal(batch.length, 1)
     assert.equal(batch[0].result.tools[0].name, 'echo')
-    assert.equal((await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405, 'no server stream for local connectors')
+    const ac = new AbortController()
+    const stream = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}`, accept: 'text/event-stream' }, signal: ac.signal })
+    assert.equal(stream.status, 200, 'a server stream for its notifications (gateway-listchanged.test.mjs)')
+    ac.abort()
     assert.equal(fs.readFileSync(STARTS, 'utf8').trim().split('\n').length, 1, 'one process for all clients')
   } finally {
     await g.close()
@@ -376,8 +394,11 @@ test('the port: --port, then TASKDESK_KIT_GATEWAY_PORT, then gateway.json, then 
   assert.throws(() => gw.gatewayPort({ env: 'x' }), /TASKDESK_KIT_GATEWAY_PORT: not a port/)
   const envFile = path.join(root, 'gateway.env')
   fs.writeFileSync(envFile, '# port\nTASKDESK_KIT_GATEWAY_PORT=7395\n')
-  assert.equal(gw.envFilePort(envFile), '7395', 'what the template unit reads, the CLI reads too')
+  assert.equal(gw.envFilePort(envFile), '7395', 'the gateway and the CLI read the port from gateway.env themselves')
   assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
+  // systemd reads an EnvironmentFile as root: one in the person's home would hand them any root-only file they link there.
+  const unit = fs.readFileSync(new URL('../../deploy/taskdesk-gateway@.service', import.meta.url), 'utf8')
+  assert.doesNotMatch(unit, /^\s*EnvironmentFile\s*=.*(%i|%h|\/home\/)/m)
 })
 
 test('validRedirect: https anywhere, http only on this machine', () => {
@@ -419,6 +440,18 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   // connector's address, so that service's sign-in server never issues one for its own API to this connector.
   assert.equal((await gw.authServer('https://helper.example.com/mcp', meta('https://api.other.example.net/mcp'))).resource, 'https://helper.example.com/mcp')
   assert.equal((await gw.authServer('https://paths.example.com/mcp', meta('https://paths.example.com/admin'))).resource, 'https://paths.example.com/mcp')
+})
+
+test('authServer: a malformed sign-in server entry is skipped, the next one is used (#2763)', async () => {
+  const meta = servers => async u => {
+    const x = new URL(u)
+    if (x.pathname.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ authorization_servers: servers })
+    if (x.host === 'auth.example.com' && x.pathname === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  assert.equal((await gw.authServer('https://s2.example.com/mcp', meta(['/auth', 'not an address', 42, 'https://auth.example.com']))).token_endpoint, 'https://auth.example.com/token')
+  // Nothing usable listed: the server's own origin, then the default paths (no throw).
+  assert.equal((await gw.authServer('https://s.example.com/mcp', meta(['not an address']))).token_endpoint, 'https://s.example.com/token')
 })
 
 test('ownResource: the connector\'s address or a parent of it on the same origin', () => {
@@ -723,11 +756,12 @@ test('gateway login: an OAuth app of your own (no registration; its secret from 
   await assert.rejects(gw.startLogin('own', { redirect: 'https://x.example.com/cb', f }), /secret is not stored: taskdesk secret set OWN_OAUTH_CLIENT_SECRET/)
   const store = path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json')
   const before = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : {}
-  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'shh' } }))
+  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'own.client.secret' } }))
   const st = await gw.startLogin('own', { redirect: 'https://x.example.com/cb', f })
   assert.equal(new URL(st.url).searchParams.get('client_id'), 'my-app')
   assert.ok(!calls.includes('/register'), 'no client registration')
-  assert.doesNotMatch(JSON.stringify(st), /shh/)
+  // Dots: no random PKCE value or state (base64url) can hold them, so a match always means the secret leaked.
+  assert.ok(!JSON.stringify(st).includes('own.client.secret'), 'the secret stays out of the login URL')
 })
 
 test('gateway login: a service that takes a client metadata document (CIMD) names it; the document address is the client id', async () => {
@@ -1073,6 +1107,34 @@ test('accessToken: failedToken refreshes once across concurrent and sequential 4
   assert.equal(tokenCalls, 2)
 })
 
+test('a connector at "Asks you" keeps only a whole tool list (the one it answers from once sealed): a page with more after it is passed on, not kept', async () => {
+  let paged = true
+  let asked = 0
+  const f = async (_url, init = {}) => {
+    const m = JSON.parse(init.body ?? '{}')
+    if (m.method !== 'tools/list') return Response.json({ jsonrpc: '2.0', id: m.id, result: {} })
+    asked++
+    return Response.json({ jsonrpc: '2.0', id: m.id, result: paged ? { tools: [{ name: 'first' }], nextCursor: 'p2' } : { tools: [{ name: 'first' }, { name: 'second' }] } })
+  }
+  const { g, u, store } = await start({ pages: { type: 'http', url: 'https://pages.example.com/mcp', level: 'approval', login: 'open' } }, { f })
+  try {
+    const list = async () => (await post(`${u}/mcp/pages`, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()
+    const first = await list()
+    assert.equal(first.result?.nextCursor, 'p2', JSON.stringify(first))
+    assert.equal(readCache(store, 'pages')?.tools, undefined)
+    // Not kept: the next list is asked again, and the whole one is kept and answered from then on.
+    paged = false
+    assert.equal((await list()).result.tools.length, 2)
+    assert.equal(asked, 2)
+    assert.deepEqual(readCache(store, 'pages').tools.map(t => t.name), ['first', 'second'])
+    // renewKept treats a paged answer the same: the kept list goes rather than staying half.
+    await gw.renewKept(store, 'pages', { call: async () => ({ result: { tools: [{ name: 'first' }], nextCursor: 'p2' } }) })
+    assert.equal(readCache(store, 'pages')?.tools, undefined)
+  } finally {
+    await g.close()
+  }
+})
+
 test('sealedCall: a remote connector runs with the minted access token alone and never refreshes it here', async () => {
   const seen = []
   let tokenCalls = 0
@@ -1197,4 +1259,11 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   } finally {
     await g.close()
   }
+})
+
+test('a login error saved for the status line is cut at 300 without half an emoji', () => {
+  const store = gw.storeAt(own({}), 'alice')
+  store.saveLogin('em', { serverUrl: 'https://example.com', clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 3600e3 })
+  gw.noteError(store, 'em', `${'e'.repeat(299)}📅tail`)
+  assert.equal(store.logins().em.error.length, 299)
 })

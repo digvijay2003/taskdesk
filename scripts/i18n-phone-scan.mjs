@@ -11,8 +11,10 @@ import { createRequire } from 'node:module';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// A pull request that changes a file of the phone apps runs the tests that scan them (scripts/affected-tests.mjs).
+// scans: ios/** android/**
 export const APPS = {
-  ios: { dirs: ['ios/Taskdesk', 'ios/TaskdeskShare', 'ios/TaskdeskAutoFill', 'ios/TaskdeskNotify'], ext: '.swift', dict: 'ios/Taskdesk/i18n', prefix: 'i18n-de-' },
+  ios: { dirs: ['ios/Dreamshift', 'ios/DreamshiftShare', 'ios/DreamshiftAutoFill', 'ios/DreamshiftNotify'], ext: '.swift', dict: 'ios/Dreamshift/i18n', prefix: 'i18n-de-' },
   android: { dirs: ['android/app/src/main/java'], ext: '.kt', dict: 'android/app/src/main/assets/i18n', prefix: 'de-' },
 };
 
@@ -147,7 +149,7 @@ export function engineKeys() {
     const re = /(?:\bbusy: |\berror: |onStep\(|ProviderError\('\w+', |const SPEC = )'((?:[^'\\]|\\.)+)'/g;
     for (const m of src.matchAll(re)) keys.add(m[1].replace(/\\'/g, "'"));
   }
-  const bodies = [{}, { message: 'x' }, { error: { code: 'limit_exceeded' } }, { error: { code: 'resource_unavailable' } }, { error: { code: 'payment_required' } }];
+  const bodies = [{}, { message: 'x' }, { error: { code: 'limit_exceeded' } }, { error: { code: 'resource_unavailable' } }, { error: { code: 'payment_required' } }, { error: { code: 'resource_limit_exceeded', message: 'Primary IP limit exceeded' } }];
   for (const p of Object.keys(cc.PROVIDERS)) for (const st of [0, 401, 403, 412, 429, 500]) for (const b of bodies) keys.add(cc.plainError(p, st, b).key);
   return [...keys].sort();
 }
@@ -161,7 +163,15 @@ export function keysUsed(app, files) {
     let m;
     while ((m = re.exec(src))) {
       if (/\\\(|\$\{|\$[a-zA-Z]/.test(m[1])) { out.push({ file, key: m[1], interpolated: true }); continue; }
-      out.push({ file, key: m[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').replace(/\\\\/g, '\\') });
+      out.push({ file, key: m[1].replace(/\\(["n\\])/g, (_, c) => (c === 'n' ? '\n' : c)) });
+    }
+    // plural("1 login", "{n} logins", n): both keys go through tr() (I18n.swift, I18n.kt).
+    const pl = /\bplural\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"/g;
+    while ((m = pl.exec(src))) {
+      for (const k of [m[1], m[2]]) {
+        if (/\\\(|\$\{|\$[a-zA-Z]/.test(k)) { out.push({ file, key: k, interpolated: true }); continue; }
+        out.push({ file, key: k.replace(/\\(["n\\])/g, (_, c) => (c === 'n' ? '\n' : c)) });
+      }
     }
   }
   return out;

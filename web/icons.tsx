@@ -489,6 +489,11 @@ export const I = {
       <path d="m9 6 6 6-6 6" />
     </Svg>
   ),
+  chevronLeft: () => (
+    <Svg>
+      <path d="m15 6-6 6 6 6" />
+    </Svg>
+  ),
   chevronDown: () => (
     <Svg>
       <path d="m6 9 6 6 6-6" />

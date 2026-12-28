@@ -49,3 +49,37 @@ test('a download outlives its place in the list and finishes only once', async t
   assert.equal(list.length, 20);
   assert.ok(list.every(d => d.state === 'canceled'));
 });
+
+test('a completion without a saved file is canceled and releases its frame', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-downloads-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cdp: CdpCaller = new CdpCaller(text => cdp.receive(JSON.stringify({ id: JSON.parse(text).id, result: {} })));
+  let list: Download[] = [];
+  let busy: string[] = [];
+  await watchDownloads({ cdp, dir, taskOf: () => undefined, onChange: (items, frames) => {
+    list = items;
+    busy = frames;
+  } });
+  const guid = 'missing';
+  cdp.emit('event', 'Browser.downloadWillBegin', { guid, frameId: 'tab', suggestedFilename: 'report.txt' });
+  assert.deepEqual(busy, ['tab']);
+  cdp.emit('event', 'Browser.downloadProgress', { guid, state: 'completed', receivedBytes: 3, totalBytes: 3 });
+  assert.equal(list[0]?.state, 'canceled');
+  assert.equal(list[0]?.path, undefined);
+  assert.deepEqual(busy, []);
+});
+
+test('a second logs.tar.gz keeps both extensions: logs (2).tar.gz', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-downloads-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cdp: CdpCaller = new CdpCaller(text => cdp.receive(JSON.stringify({ id: JSON.parse(text).id, result: {} })));
+  let list: Download[] = [];
+  await watchDownloads({ cdp, dir, taskOf: () => undefined, onChange: items => (list = items) });
+  for (const name of ['logs.tar.gz', 'logs.tar.gz', 'notes.gz', 'notes.gz']) {
+    const guid = `file-${list.length}`;
+    fs.writeFileSync(path.join(dir, guid), 'x');
+    cdp.emit('event', 'Browser.downloadWillBegin', { guid, suggestedFilename: name });
+    cdp.emit('event', 'Browser.downloadProgress', { guid, state: 'completed', receivedBytes: 1, totalBytes: 1 });
+  }
+  assert.deepEqual(list.map(d => d.name), ['logs.tar.gz', 'logs (2).tar.gz', 'notes.gz', 'notes (2).gz']);
+});

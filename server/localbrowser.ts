@@ -24,7 +24,8 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { Marked } from 'marked';
+import { Marked, type Tokens } from 'marked';
+import { urlEnd } from '../web/mdurl.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
@@ -33,7 +34,9 @@ import { can, personHome } from './authz.ts';
 import type { Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR, getEvents, getTask } from './store.ts';
+import { dataDirNames } from './datahome.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
+import { acceptLanguages, csvText } from '../web/csvtext.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
 export const LEGACY_PREVIEW_PREFIX = '/preview/';
@@ -79,14 +82,6 @@ const MIME: Record<string, string> = {
 /** Shown as a page of their own (Markdown rendered, the rest as text). */
 const MARKDOWN = new Set(['.md', '.markdown', '.mdx']);
 const TEXT = new Set(['.txt', '.log', '.csv', '.tsv', '.diff', '.patch', '.yaml', '.yml', '.toml', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.rb', '.sh', '.swift', '.kt', '.java', '.c', '.h', '.cpp', '.sql']);
-/** A text or Markdown file's bytes as text: UTF-16 when its byte order mark says so (what Windows PowerShell writes for
- *  `>` and Out-File, Notepad's "UTF-16 LE"), as the CSV page reads them, else UTF-8. The mark is dropped in both: a
- *  UTF-8 one (Notepad's "UTF-8 with BOM", Visual Studio, PowerShell 5's `Out-File -Encoding utf8`) left in front of
- *  `# Title` made Markdown show the heading as a paragraph with its `#`. */
-function fileText(buf: Buffer): string {
-  const utf16 = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
-  return new TextDecoder(utf16 ?? 'utf-8').decode(buf);
-}
 /** Pages that can run scripts: served in the sandbox, with the shim. */
 const ACTIVE = new Set(['text/html', 'image/svg+xml', 'application/xml', 'application/xhtml+xml']);
 
@@ -107,7 +102,7 @@ export function refuseSecret(name: string) {
 /** Folders too wide to share as a root: /, a home, the data folder. Their files are shown from their own folder. */
 export function tooWide(dir: string, homes: string[]): boolean {
   const d = path.resolve(dir);
-  return d === path.parse(d).root || homes.some((h) => path.resolve(h) === d) || d === path.resolve(DATA_DIR) || d.startsWith(path.resolve(DATA_DIR) + path.sep);
+  return d === path.parse(d).root || homes.some((h) => path.resolve(h) === d) || dataDirNames(DATA_DIR).some((r) => d === r || d.startsWith(r + path.sep));
 }
 
 let cache: LocalBrowserRoot[] | null = null;
@@ -140,24 +135,69 @@ export function resetLocalBrowser() {
 const MAX_ROOTS = 500;
 const MAX_OPENED = 100;
 
+const isPermError = (e: unknown): boolean => {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return code === 'EACCES' || code === 'EPERM';
+};
+
+/** Whether an EACCES/EPERM on `abs` happened inside the task owner's own home or per-account folder without crossing a
+ *  symlink (so private 0700 folders like `~/.claude` or `/var/lib/taskdesk-accounts/<user>/…` get a clear permission
+ *  error instead of "does not exist", while paths in another person's home stay indistinguishable from missing ones). */
+function ownPermError(abs: string, task: { owner?: string; home?: string }): boolean {
+  if (!isMultiplayer()) return true;
+  const p = task.owner ? getPerson(task.owner) : undefined;
+  if (!p) return false;
+  const roots = [personHome(p), path.resolve('/var/lib/taskdesk-accounts', p.linuxUser)];
+  if (task.home) roots.push(path.resolve(task.home));
+  const root = roots.find((r) => abs === r || abs.startsWith(r + path.sep));
+  if (!root) return false;
+  try {
+    if (fs.lstatSync(root).isSymbolicLink()) return false;
+  } catch (e) {
+    return isPermError(e);
+  }
+  const rel = path.relative(root, abs);
+  let cur = root;
+  for (const seg of rel ? rel.split(path.sep) : []) {
+    cur = path.join(cur, seg);
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) return false;
+    } catch (e) {
+      return isPermError(e);
+    }
+  }
+  return true;
+}
+
 /**
  * The local browser address of a file or folder for a task: `/local-browser/<token>/<path>`. A file's folder becomes the root,
  * so its pictures, styles and scripts load too; a folder opens its index.html (or a list of its files).
  * Throws with a sentence for the agent when the path cannot be shown.
  */
 export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: string; home?: string }, file: string, homes: string[] = []): string {
+  // A plain path: `file://` links are turned into one by `sourcePath` (tools.ts) before they get here.
   // `~/…` is the task owner's home, as in a shell (not a folder named `~` in the task's folder).
-  const local = file.replace(/^file:\/\//, '');
-  const abs = path.resolve(task.cwd || '/', task.home ? local.replace(/^~(?=\/|$)/, task.home) : local);
+  const abs = path.resolve(task.cwd || '/', task.home ? file.replace(/^~(?=\/|$)/, task.home) : file);
   let real: string;
   try {
     real = fs.realpathSync(abs);
-  } catch {
+  } catch (e) {
+    if (isPermError(e) && ownPermError(abs, task)) {
+      throw new Error(`${abs} is not readable by the Dreamshift service (a parent folder is private, mode 0700). Save files for the local browser in the chat's workspace folder, or use the widget tool.`);
+    }
     throw new Error(`${abs} does not exist.`);
   }
   const st = fs.statSync(real);
   // Multiplayer: only the owner's own files and this task's copies; the same answer as for a missing one (no probing of other homes).
   if (!ownedByOwner(st, real, { owner: task.owner, task: task.id })) throw new Error(`${abs} does not exist.`);
+  try {
+    fs.accessSync(real, st.isDirectory() ? fs.constants.R_OK | fs.constants.X_OK : fs.constants.R_OK);
+  } catch (e) {
+    if (isPermError(e)) {
+      throw new Error(`${abs} is not readable by the Dreamshift service (check file permissions, e.g. chmod g+r, or save in the chat's workspace folder).`);
+    }
+    throw new Error(`${abs} does not exist.`);
+  }
   let root = st.isDirectory() ? real : path.dirname(real);
   let entry = st.isDirectory() ? '' : path.basename(real);
   if (tooWide(root, homes)) {
@@ -246,7 +286,9 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   if (!inside(realRoot, file)) return { kind: 'missing' };
   let fd: number;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    // O_NONBLOCK: a named pipe (FIFO) would block the open, and with it the whole service, until something writes to it;
+    // so it opens at once and the type check below refuses it.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   } catch {
     return { kind: 'missing' };
   }
@@ -296,7 +338,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /**
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
  * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
- * sound pauses). It talks only to its parent window. (Anyone who
+ * sound pauses), and says it again when the pane asks (`hello`: the pane's proof that the page arrived, web/framecheck.ts).
+ * It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
 export function shimOf(): string {
@@ -320,6 +363,7 @@ addEventListener("message",function(e){
   else if(d.kind==="stop"){try{P({stop:true})}catch(_){}}
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
   else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
+  else if(d.kind==="hello"){last="";info()}
 });
 })();</script>`;
 }
@@ -348,12 +392,98 @@ function page(title: string, body: string, shim: string): string {
 }
 
 // Raw HTML in Markdown is shown as text: the page gets no markup (or scripts) the file did not mean as Markdown.
-const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } });
+const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, urlEnd); // bare links end as in the chat
 
-/** A Markdown file as a page. Raw HTML in it is shown as text, so the page stays without scripts of its own. */
+/** How deep lists and quotes may nest, counted per line from its leading `>`s, list markers and indent (two columns a
+ *  level, so it counts high rather than low). marked recurses once a level: thousands overflow the stack, and its time
+ *  grows much faster than the text (1,000 nested items took 45 s); real files stay far below this. */
+const MAX_MD_NESTING = 40;
+/** marked's time for one paragraph inside a list item grows with the square of its lines (8,000 lines took 1.5 s,
+ *  50,000 minutes). Each such line adds the length of its paragraph so far; past this sum the file shows as text. */
+const MAX_MD_LIST_WORK = 4_000_000;
+
+/** Whether a Markdown text would take marked too long (or overflow its stack): a cheap pass over the lines before it
+ *  is parsed, so the service never stalls on one file. Lines inside a fenced block count as well; a file past a limit
+ *  only shows as plain text. Tested in `server/localbrowser.test.ts`. */
+export function markdownTooHeavy(md: string): boolean {
+  let inList = false;
+  let afterBlank = false;
+  let run = 0;
+  let work = 0;
+  let start = 0;
+  while (start <= md.length) {
+    let next = md.indexOf('\n', start);
+    if (next < 0) next = md.length;
+    // A Windows line end's \r is not part of the line.
+    const end = next > start && md.charCodeAt(next - 1) === 13 ? next - 1 : next;
+    let i = start;
+    let cols = 0;
+    let quotes = 0;
+    let markers = 0;
+    let indent = 0;
+    for (;;) {
+      const c = md.charCodeAt(i);
+      if (c === 32) cols++;
+      else if (c === 9) cols += 4;
+      else if (c === 62 /* > */) {
+        quotes++;
+        indent = 0;
+      } else {
+        // A list marker: -, * or + or up to nine digits and . or ), then a space, a tab or the end of the line.
+        let j = i;
+        if (c === 45 || c === 42 || c === 43) j++;
+        else {
+          while (j < end && j - i < 9 && md.charCodeAt(j) >= 48 && md.charCodeAt(j) <= 57) j++;
+          if (j > i && (md.charCodeAt(j) === 46 || md.charCodeAt(j) === 41)) j++;
+          else j = i;
+        }
+        const after = md.charCodeAt(j);
+        if (j === i || !(j === end || after === 32 || after === 9)) break;
+        markers++;
+        i = j;
+        continue;
+      }
+      if (c === 32 || c === 9) indent++;
+      i++;
+    }
+    if (quotes + markers > 0 && quotes + markers + Math.floor(cols / 2) > MAX_MD_NESTING) return true;
+    if (i >= end && markers === 0) {
+      // A blank line (or only `>`s): the paragraph ends, the list may go on.
+      run = 0;
+      afterBlank = true;
+    } else {
+      if (markers > 0) {
+        inList = true;
+        run = 0;
+      } else if (afterBlank && indent === 0) inList = false;
+      if (inList) {
+        run++;
+        work += run;
+        if (work > MAX_MD_LIST_WORK) return true;
+      }
+      afterBlank = false;
+    }
+    start = next + 1;
+  }
+  return false;
+}
+
+/** A Markdown file as a page. Raw HTML in it is shown as text, so the page stays without scripts of its own. A file
+ *  marked would take too long on, or fails on, shows as text instead (`markdownTooHeavy`). */
 export function markdownPage(name: string, md: string, shim: string): string {
-  const html = md2html.parse(md, { async: false }) as string;
-  const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() || name;
+  if (markdownTooHeavy(md)) return textPage(name, md, shim);
+  let tokens: ReturnType<typeof md2html.lexer>;
+  let html: string;
+  try {
+    tokens = md2html.lexer(md);
+    html = md2html.parser(tokens);
+  } catch {
+    // Whatever marked throws on (a RangeError from a nesting the guard missed): the text, never a dead request.
+    return textPage(name, md, shim);
+  }
+  // The title is the page's first h1, read from the same tokens: a `# comment` in a code block is code, not a heading.
+  const h1 = tokens.find((t): t is Tokens.Heading => t.type === 'heading' && t.depth === 1);
+  const title = h1?.text.trim() || name;
   return page(title, html, shim);
 }
 
@@ -361,8 +491,8 @@ export function markdownPage(name: string, md: string, shim: string): string {
 const MEDIA_KIND: Record<string, 'video' | 'audio'> = { '.mp4': 'video', '.webm': 'video', '.mov': 'video', '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio' };
 
 /** A video or sound file in a player: controls, no autoplay; the file itself comes from `?raw=1`. */
-export function mediaPage(name: string, kind: 'video' | 'audio', shim: string): string {
-  const src = `${encodeURIComponent(name)}?raw=1`;
+export function mediaPage(name: string, kind: 'video' | 'audio', shim: string, alone = false): string {
+  const src = alone ? '?raw=1' : `${encodeURIComponent(name)}?raw=1`;
   const player = kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(src)}" style="max-width:100%;max-height:80vh"></video>` : `<audio controls preload="metadata" src="${esc(src)}" style="width:100%"></audio>`;
   return page(name, `<h1>${esc(name)}</h1>${player}`, shim);
 }
@@ -411,7 +541,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
+  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
     const file = root && allow(root) ? libFile(lib[2]!) : null;
@@ -500,7 +631,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
     } finally {
       fs.closeSync(r.fd);
     }
-    documentPage(doc, name, buf, shim).then(
+    documentPage(doc, name, buf, shim, acceptLanguages(req.headers['accept-language'])).then(
       (html) => send('text/html', html),
       () => notFound(),
     );
@@ -511,13 +642,16 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   const media = MEDIA_KIND[ext];
   if (media && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
     fs.closeSync(r.fd);
-    return send('text/html', mediaPage(path.basename(r.file), media, shim));
+    return send('text/html', mediaPage(path.basename(r.file), media, shim, !r.rel));
   }
   // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
     let text: string;
     try {
-      text = fileText(fs.readFileSync(r.fd));
+      // The same rule as the CSV preview and the to-do import (web/csvtext.ts): a byte order mark picks UTF-8 or UTF-16
+      // (what Windows PowerShell writes for `>`) and is dropped, so `# Title` stays a heading; without one, valid UTF-8
+      // is UTF-8 and anything else Windows-1252 (an old Windows editor's ü and €).
+      text = csvText(fs.readFileSync(r.fd));
     } finally {
       fs.closeSync(r.fd);
     }

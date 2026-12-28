@@ -292,7 +292,7 @@ export function WhatsAppPage({ onChanged, flash, inboxOn }: { onChanged: () => v
 
       {!st.line && linked && <ShareLine number={st.number} />}
 
-      {!st.line && (linked || st.allow.length > 0) && (
+      {(st.line || linked || st.allow.length > 0) && (
         <AllowList
           allow={st.allow}
           busy={busy}

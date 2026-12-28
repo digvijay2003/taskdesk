@@ -9,15 +9,22 @@ import path from 'node:path'
 import { port, stateDir, statusFile } from './coordinator.mjs'
 import { currentUsage, threshold, usageItem, usageLine } from './usage.mjs'
 import { KIT, readJson } from './util.mjs'
+import { clip } from './clip.mjs'
 
 const INDEX = path.join(KIT, 'coordinator', 'dashboard', 'index.html')
 const CACHE_MS = 60_000
 const gh = {} // repo → { at, data, busy }
 
+/** The last line of a failed command's answer, at most 200 characters, never half an emoji (a cut inside one goes
+ *  one character earlier). */
+export const errorLine = (errOut, message) => {
+  const line = String(errOut || message || '').trim().split('\n').at(-1) ?? ''
+  return clip(line, 200)
+}
 const ghJson = args =>
   new Promise(resolve =>
     execFile('gh', args, { timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } }, (err, out, errOut) => {
-      if (err) return resolve({ error: (errOut || err.message).trim().split('\n').at(-1).slice(0, 200) })
+      if (err) return resolve({ error: errorLine(errOut, err.message) })
       try {
         resolve({ data: JSON.parse(out) })
       } catch {

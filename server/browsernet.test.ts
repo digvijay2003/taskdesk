@@ -78,6 +78,7 @@ test('with a site list only those sites use the proxy (PAC), the rest goes direc
   assert.equal(find('https://notopenai.com/', 'notopenai.com'), 'DIRECT');
   assert.equal(find('https://github.com/', 'github.com'), 'DIRECT');
   assert.match(proxyPac('http://10.0.0.1:8080', ['a.com']), /"PROXY 10\.0\.0\.1:8080"/);
+  assert.match(proxyPac('https://192.0.2.1:8443', ['a.com']), /"HTTPS 192\.0\.2\.1:8443"/);
 });
 
 test('a site list with non-Latin domains: the punycode hosts, typed in either form; a bad xn-- label is left out', () => {
@@ -108,8 +109,12 @@ test('routes: listed sites use their own exit, local hosts go direct, everything
   assert.equal(find('https://www.miles-and-more.com/', 'www.miles-and-more.com'), 'SOCKS5 127.0.0.1:25345');
   assert.equal(find('https://ignored.com/', 'ignored.com'), 'SOCKS5 127.0.0.1:25345');
   assert.equal(find('http://localhost:3000/', 'localhost'), 'DIRECT');
+  // Any name under .localhost is loopback too (RFC 6761), as isThisMachine in kit/lib/localaddr.mjs says.
+  assert.equal(find('http://app.localhost:3000/', 'app.localhost'), 'DIRECT');
+  assert.equal(find('https://mylocalhost.com/', 'mylocalhost.com'), 'SOCKS5 127.0.0.1:25345');
   assert.equal(find('http://100.64.0.12/', '100.64.0.12'), 'DIRECT');
   assert.equal(find('http://127.0.0.1:8080/', '127.0.0.1'), 'DIRECT');
+  assert.equal(find('https://10.example.com/', '10.example.com'), 'SOCKS5 127.0.0.1:25345');
   const direct = Buffer.from(browserNetworkArgs({ TASKDESK_BROWSER_PROXY_ROUTES: env.TASKDESK_BROWSER_PROXY_ROUTES })[0].split('base64,')[1], 'base64').toString();
   assert.match(direct, /return "DIRECT";\n}$/);
 });

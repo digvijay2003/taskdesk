@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleared, coachFor, STEPS } from './practice.ts';
+import { cleared, coachFor, coachSpot, STEPS } from './practice.ts';
 import { finishWork, handle, nextFinish, seed } from './demo.ts';
 import data from './demo.json' with { type: 'json' };
 import { setLang, t } from './i18n.ts';
@@ -88,4 +88,21 @@ test('every line the coach says has German', () => {
   } finally {
     setLang('en');
   }
+});
+
+test('the coach card steps aside for an open dialog (Remind me at 1024x768)', () => {
+  const card = { width: 340, height: 217 };
+  // No dialog, or one it does not cover: its usual place.
+  assert.equal(coachSpot(card, null, 1024, 768), null);
+  assert.equal(coachSpot(card, { left: 40, top: 40, width: 300, height: 200 }, 1024, 768), null);
+  // The Remind me dialog at 1024x768: no room below or above, so beside it on the right, narrower.
+  const remind = { left: 272, top: 92, width: 480, height: 454 };
+  const s = coachSpot(card, remind, 1024, 768)!;
+  assert.ok(s.left >= remind.left + remind.width, 'right of the dialog');
+  assert.ok(s.width >= 220 && s.width <= 340);
+  assert.ok(s.left + s.width <= 1024);
+  // A short dialog: below it, same width.
+  assert.deepEqual(coachSpot(card, { left: 272, top: 400, width: 480, height: 200 }, 1024, 900), { left: 1024 - 20 - 340, top: 612, width: 340 });
+  // A tall dialog filling a narrow window: no room anywhere, it stays.
+  assert.equal(coachSpot(card, { left: 20, top: 20, width: 600, height: 700 }, 640, 768), null);
 });

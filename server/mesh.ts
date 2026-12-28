@@ -12,12 +12,13 @@
 // person's device). The key never goes into a log or a task event.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import type { Ctx } from './ctx.ts';
+import { byAgent, type Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
+import { clip } from '../web/imagerefs.ts';
 import { LINK_SCHEME } from '../web/deeplink.ts';
+import { homeData } from './datahome.ts';
 
 export const MESH_DOMAIN = 'taskdesk.invalid';
 /** The Headscale user of the single person of a server without people.json. */
@@ -36,8 +37,8 @@ export function meshConfig(env = process.env): { control: string; target: string
 export function notAPersonText(api: boolean, mesh: boolean): string {
   if (mesh)
     return api
-      ? 'Forbidden: this device is not on this server\'s Dreamshift network as one of its people. Connect to it with an invite link from Settings › Environments › Dreamshift network on a device that is in already.'
-      : 'Forbidden: open Dreamshift in the desktop app or the phone app after connecting to this server\'s Dreamshift network with an invite link from Settings › Environments › Dreamshift network on a device that is in already.';
+      ? 'Forbidden: this device is not on this server\'s Dreamshift network as one of its people. Connect to it with an invite link from Settings › Environments › Add on a device that is in already.'
+      : 'Forbidden: open Dreamshift in the desktop app or the phone app after connecting to this server\'s Dreamshift network with an invite link from Settings › Environments › Add on a device that is in already.';
   return 'Forbidden: this server has no Dreamshift network yet. An admin sets it up (scripts/server/mesh.sh, docs/mesh.md); then people join with an invite link.';
 }
 
@@ -70,11 +71,8 @@ export function setHeadscaleForTest(fn: Headscale | null) {
 }
 
 type HsUser = { id: number | string; name: string };
-type HsNode = { id: number | string; name?: string; given_name?: string; givenName?: string; user?: { name?: string }; ip_addresses?: string[]; ipAddresses?: string[]; last_seen?: unknown; lastSeen?: unknown; online?: boolean; tags?: string[]; pre_auth_key?: { id?: number | string } | null; preAuthKey?: { id?: number | string } | null };
+type HsNode = { id: number | string; name?: string; given_name?: string; givenName?: string; user?: { name?: string }; ip_addresses?: string[]; ipAddresses?: string[]; last_seen?: unknown; lastSeen?: unknown; online?: boolean; expiry?: unknown; tags?: string[]; pre_auth_key?: { id?: number | string } | null; preAuthKey?: { id?: number | string } | null };
 
-/** An agent (or another task's agent through `api`) asks: never for joining or removing devices. Single-user: the
- *  person's own clicks act as 'system' (LOCAL_CTX), an agent as 'agent' or with `via`. */
-const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 /** The Headscale user of a context (the person, or the one owner of a server without people.json). */
 function userFor(ctx: Ctx): string | null {
@@ -98,7 +96,7 @@ export type JoinResult = { ok: true; code: string; control: string; target: stri
 export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', now = Date.now()): Promise<JoinResult> {
   const cfg = meshConfig();
   if (!cfg) return { ok: false, status: 409, error: 'The Dreamshift network is not set up on this server (scripts/server/mesh.sh).' };
-  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Environments › Dreamshift network.' };
+  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Environments › Add.' };
   const user = userFor(ctx);
   if (!user) return { ok: false, status: 403, error: 'Forbidden' };
   const id = await userId(user, true);
@@ -145,7 +143,7 @@ export async function peopleWithDevices(): Promise<Set<string>> {
 // their desktop keys is theirs by their own click (the code is the person's only, never an agent's), so the channel to
 // it is paired at once instead of asking again (macchannel.ts ownJoin). Kept 30 days, far past a key's 30 minutes.
 type KeyNote = { user: string; kind: 'desktop' | 'phone'; at: number };
-const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'mesh-keys.json');
+const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? homeData(), 'mesh-keys.json');
 const KEEP_MS = 30 * 24 * 3600_000;
 /** The desktop codes root made for a person's first device (scripts/server/mesh.sh --join: the code on the setup page
  *  of a new server, taskdesk-claim's fresh ones, `sudo taskdesk-join`). The service never writes it. Only root makes
@@ -210,7 +208,7 @@ export async function keyUsed(keyId: string): Promise<boolean> {
 
 /** What a device of the network is: the phone apps, a desktop app's computer, or another Dreamshift server. */
 export type DeviceKind = 'phone' | 'computer' | 'server';
-export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; kind: DeviceKind };
+export type MeshDevice = { id: string; name: string; ip: string | null; ips?: string[]; online: boolean; lastSeen: string | null; kind: DeviceKind };
 
 /**
  * The kind of a device: the code it joined with says it when the person made it here (a phone code or a desktop
@@ -245,6 +243,34 @@ export function deviceOnline(kind: DeviceKind, online: boolean, lastSeen: string
 }
 
 /** The person's own devices on the mesh. */
+/** Every device of every person on the network (no tagged nodes: the server's own), for the new-device alert
+ *  (meshwatch.ts): node id, name, the person it belongs to (null: the one owner of a single-user server). */
+export async function allMeshNodes(): Promise<{ id: string; name: string; person: string | null }[] | null> {
+  if (!meshConfig()) return null;
+  const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+  const out: { id: string; name: string; person: string | null }[] = [];
+  for (const n of nodes) {
+    if ((n.tags ?? []).length) continue;
+    const id = personOfMeshLogin(n.user?.name ?? '');
+    if (!id) continue;
+    const person = !isMultiplayer() && id === SOLO_USER ? null : id;
+    out.push({ id: String(n.id), name: prettyHost(String(n.given_name ?? n.givenName ?? n.name ?? '')), person });
+  }
+  return out;
+}
+
+/**
+ * A node that signed out (the desktop app's Sign out or a new join logs its old node out, `taskdesk-net --logout`) or
+ * was expired: Headscale keeps it with an expiry in the past, and it can never come back without a new invite link.
+ * Nodes never expire by themselves here (`node.expiry: 0`, scripts/server/mesh.sh), so only a sign-out sets one.
+ */
+export function signedOut(n: { expiry?: unknown }, now = Date.now()): boolean {
+  const e = n.expiry as { seconds?: number | string } | string | null | undefined;
+  const at = typeof e === 'string' ? Date.parse(e) : e && e.seconds != null ? Number(e.seconds) * 1000 : NaN;
+  // Go's zero time (0001-01-01) and a missing expiry: none.
+  return Number.isFinite(at) && at > 0 && at <= now;
+}
+
 export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   const user = userFor(ctx);
   if (!user || !meshConfig()) return [];
@@ -254,7 +280,8 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   const paired = await import('./macchannel.ts').then((m) => ({ list: m.macStatus(ctx.person ?? null).macs, same: m.sameComputer })).catch(() => null);
   const shown = (name: string, kind: DeviceKind) => (kind === 'phone' ? name : (paired?.list.find((m) => paired.same(m, { name }))?.label ?? prettyHost(name)));
   return nodes
-    .filter((n) => n.user?.name === user && !(n.tags ?? []).length)
+    // A signed-out node is no device of the person's any more: it does not show as one that is offline.
+    .filter((n) => n.user?.name === user && !(n.tags ?? []).length && !signedOut(n))
     .map((n) => {
       const seen = (n.last_seen ?? n.lastSeen) as { seconds?: number | string } | string | undefined;
       const lastSeen = typeof seen === 'string' ? seen : seen?.seconds ? new Date(Number(seen.seconds) * 1000).toISOString() : null;
@@ -262,7 +289,9 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
       const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
       const note = keyId != null ? keys[String(keyId)] : undefined;
       const kind = deviceKind(name, note?.user === user ? note.kind : null);
-      return { id: String(n.id), name: shown(name, kind), ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
+      const ips = n.ip_addresses ?? n.ipAddresses ?? [];
+      const ip = ips.find((x) => !x.includes(':')) ?? ips[0] ?? null;
+      return { id: String(n.id), name: shown(name, kind), ip, ...(ips.length > 1 ? { ips } : {}), online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
     });
 }
 
@@ -275,7 +304,7 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
 export function selfDeviceId(devices: MeshDevice[], ip: string | null): string | null {
   if (!ip) return null;
   const a = ip.replace(/^::ffff:/, '').toLowerCase();
-  return devices.find((d) => d.ip && d.ip.toLowerCase() === a)?.id ?? null;
+  return devices.find((d) => (d.ip && d.ip.toLowerCase() === a) || (d.ips?.some((x) => x.toLowerCase() === a) ?? false))?.id ?? null;
 }
 
 const NAMES_FILE = () => path.join(path.dirname(KEYS_FILE()), 'mesh-names.json');
@@ -306,7 +335,7 @@ export function customDeviceName(ctx: Ctx, id: string): string | null {
 /** Gives one of the person's own mesh devices a custom display name. */
 export async function renameDevice(ctx: Ctx, id: string, name: string): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
   if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can rename a device.' };
-  const clean = name.trim().slice(0, 80);
+  const clean = clip(name.trim(), 80);
   if (!clean) return { ok: false, status: 400, error: 'The name is empty.' };
   const user = userFor(ctx);
   if (!user || !/^\d+$/.test(id)) return { ok: false, status: 404, error: 'No such device of yours.' };

@@ -8,7 +8,7 @@ import android.os.Bundle
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Where a web link opens (Settings › App › Links › Open links in), like ios/Taskdesk/InAppBrowser.swift: the default browser
+ * Where a web link opens (Settings › App › Links › Open links in), like ios/Dreamshift/InAppBrowser.swift: the default browser
  * (default), a Custom Tab over the app with an X at the top to close it again, the server browser's live view (only
  * where the server has one, like the web's), or Ask each time: a small chooser on every tap, as the web's link popup
  * (web/LinkChoice.tsx). Every link of a card and a message follows it (the root's `LocalUriHandler` in MainActivity);
@@ -90,7 +90,7 @@ object LinkOpening {
         val choices = listOfNotNull(if (serverBrowser.value) SERVER else null, APP, BROWSER)
         val labels = choices.map { when (it) { SERVER -> tr("Server browser"); APP -> tr("In the app"); else -> tr("In your browser") } }
         runCatching {
-            android.app.AlertDialog.Builder(a)
+            android.app.AlertDialog.Builder(AppTheme.dialogContext(a))
                 .setTitle(tr("Open link"))
                 .setItems(labels.toTypedArray()) { _, i -> openAs(a, url, choices[i]) }
                 .setNegativeButton(tr("Cancel"), null)

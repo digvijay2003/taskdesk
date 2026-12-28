@@ -1,4 +1,4 @@
-name: Taskdesk
+name: Dreamshift
 options:
   bundleIdPrefix: dev.taskdesk
   deploymentTarget:
@@ -11,7 +11,7 @@ settings:
     # The version name (CFBundleShortVersionString): package.json's version, on every platform the same (docs/RELEASING.md,
     # "Version names"). Kept equal to package.json (release-lib.test.mjs; promote.mjs raises both); testflight.yml sets it
     # from package.json too. The build number (CURRENT_PROJECT_VERSION) is the counter.
-    MARKETING_VERSION: "0.6.0"
+    MARKETING_VERSION: "0.6.5"
     CURRENT_PROJECT_VERSION: "1"
     # Defaults for a plain `xcodegen generate` without the TASKDESK_* variables: xcodegen leaves an unset ${VAR} as is and
     # Xcode resolves it from these. Without a bundle id the app's Info.plist has no CFBundleIdentifier and Xcode's
@@ -21,28 +21,31 @@ settings:
     TASKDESK_NOTIFY_ENTITLEMENTS: ""
     TASKDESK_AUTOFILL_ENTITLEMENTS: ""
     TASKDESK_SHARE_ENTITLEMENTS: ""
-    # The Keychain group the app shares with TaskdeskNotify (PushSeal.swift). Written in by xcodegen like the bundle id:
+    # The Keychain group the app shares with DreamshiftNotify (PushSeal.swift). Written in by xcodegen like the bundle id:
     # a build setting $(TASKDESK_BUNDLE_ID) would be the default above, not the bundle id this build has.
     TASKDESK_PUSH_GROUP: ${TASKDESK_BUNDLE_ID}.push
-    # The Keychain group the app shares with TaskdeskAutoFill (PasswordShared.swift): the vaults as last seen, sealed.
+    # The Keychain group the app shares with DreamshiftAutoFill (PasswordShared.swift): the vaults as last seen, sealed.
     TASKDESK_PW_GROUP: ${TASKDESK_BUNDLE_ID}.passwords
-    # The App Group the app shares with TaskdeskShare (ShareInbox.swift): what another app shared, until the app takes it.
+    # The App Group the app shares with DreamshiftShare (ShareInbox.swift): what another app shared, until the app takes it.
     TASKDESK_SHARE_GROUP: group.${TASKDESK_BUNDLE_ID}
 targets:
-  Taskdesk:
+  Dreamshift:
     type: application
     platform: iOS
     sources:
-      - path: Taskdesk
+      - path: Dreamshift
         excludes: [phonesetup.bundle.js]
       # Create my server on the phone (CreateServer.swift): the desktop app's flow as one script for the hidden web
       # view, made by scripts/phonesetup-bundle.mjs. A resource, never compiled (Xcode would put a .js into Compile Sources).
-      - path: Taskdesk/phonesetup.bundle.js
+      - path: Dreamshift/phonesetup.bundle.js
         buildPhase: resources
       - path: ../web/mobile-pick.js
         buildPhase: resources
       # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
       - path: ../web/demo.json
+        buildPhase: resources
+      # The UI languages (I18n.swift), the one list the web, the desktop app and Android read.
+      - path: ../shared/i18n/languages.json
         buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
@@ -50,13 +53,13 @@ targets:
         buildPhase: resources
     dependencies:
       # The Dreamshift network (mesh/mobile, MeshNet.swift), built by scripts/mesh-ios.sh; static, so not embedded.
-      - framework: TaskdeskNet.xcframework
+      - framework: DreamshiftNet.xcframework
         embed: false
-      - target: TaskdeskNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
-      - target: TaskdeskAutoFill  # embedded: Dreamshift as an iOS password manager (PasswordShared.swift)
-      - target: TaskdeskShare  # embedded: the share sheet's Dreamshift, a new task with what was shared (ShareInbox.swift)
+      - target: DreamshiftNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
+      - target: DreamshiftAutoFill  # embedded: Dreamshift as an iOS password manager (PasswordShared.swift)
+      - target: DreamshiftShare  # embedded: the share sheet's Dreamshift, a new task with what was shared (ShareInbox.swift)
     scheme:
-      testTargets: [TaskdeskTests, TaskdeskUITests]  # TaskdeskTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
+      testTargets: [DreamshiftTests, DreamshiftUITests]  # DreamshiftTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}  # mobile-install.sh sets it (default dev.taskdesk.mobile)
@@ -78,7 +81,7 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: DreamshiftIcon
     info:
-      path: Taskdesk/Info.plist
+      path: Dreamshift/Info.plist
       properties:
         CFBundleURLTypes:
           - CFBundleURLName: dev.taskdesk.pair
@@ -91,24 +94,26 @@ targets:
             127.0.0.1:
               NSExceptionAllowsInsecureHTTPLoads: true
         UILaunchScreen: {}
-        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
-        TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)  # PasswordShared.swift, shared with TaskdeskAutoFill
-        TDShareGroup: $(TASKDESK_SHARE_GROUP)  # ShareInbox.swift: the App Group shared with TaskdeskShare
+        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with DreamshiftNotify
+        TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)  # PasswordShared.swift, shared with DreamshiftAutoFill
+        TDShareGroup: $(TASKDESK_SHARE_GROUP)  # ShareInbox.swift: the App Group shared with DreamshiftShare
         UIBackgroundModes: [remote-notification, fetch]  # silent pushes (push.ts retractTask) and notifications wake the app to load the list; fetch: BackgroundRefresh
-        BGTaskSchedulerPermittedIdentifiers: [dev.taskdesk.refresh]  # BackgroundRefresh.id (TaskdeskApp.swift)
+        BGTaskSchedulerPermittedIdentifiers: [dev.taskdesk.refresh]  # BackgroundRefresh.id (DreamshiftApp.swift)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
         CADisableMinimumFrameDurationOnPhone: true  # ProMotion iPhones: scrolls and animations at up to 120 Hz, not capped at 60
-  TaskdeskNotify:
+  DreamshiftNotify:
     # Notification service extension: opens notifications that came sealed through the Dreamshift push relay
     # (server/pushrelay.ts, push-relay/README.md) and puts in the real text, buttons and task.
     type: app-extension
     platform: iOS
     sources:
-      - TaskdeskNotify
-      - Taskdesk/PushSeal.swift
-      - Taskdesk/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
-      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - DreamshiftNotify
+      - Dreamshift/PushSeal.swift
+      - Dreamshift/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
+      - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -118,25 +123,27 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
     info:
-      path: TaskdeskNotify/Info.plist
+      path: DreamshiftNotify/Info.plist
       properties:
         CFBundleDisplayName: Dreamshift
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
-  TaskdeskAutoFill:
+  DreamshiftAutoFill:
     # AutoFill credential provider: Dreamshift's own vaults fill passwords in Safari and other apps (Face ID per fill).
     type: app-extension
     platform: iOS
     sources:
-      - TaskdeskAutoFill
-      - Taskdesk/Sealing.swift
-      - Taskdesk/PasswordShared.swift
-      - Taskdesk/Passkeys.swift
-      - Taskdesk/Loading.swift  # the one loading look (shimmer), system colours and tr() only
-      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - DreamshiftAutoFill
+      - Dreamshift/Sealing.swift
+      - Dreamshift/PasswordShared.swift
+      - Dreamshift/Passkeys.swift
+      - Dreamshift/Loading.swift  # the one loading look (shimmer), system colours and tr() only
+      - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -147,7 +154,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the login you picked before Dreamshift fills it.
     info:
-      path: TaskdeskAutoFill/Info.plist
+      path: DreamshiftAutoFill/Info.plist
       properties:
         CFBundleDisplayName: Dreamshift
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)
@@ -163,16 +170,18 @@ targets:
               ProvidesTextToInsert: true  # iOS 18+: long-press a field › AutoFill › Passwords
               ProvidesPasskeys: true  # iOS 17+: passkeys made and signed here (Passkeys.swift, docs/passwords.md "Passkeys")
             ASCredentialProviderExtensionShowsConfigurationUI: true
-  TaskdeskShare:
+  DreamshiftShare:
     # Share extension: text, links and files from another app's share sheet start a new task (as Android's share
     # target). It leaves them in the App Group and opens the app on New task (ShareInbox.swift).
     type: app-extension
     platform: iOS
     sources:
-      - TaskdeskShare
-      - Taskdesk/ShareInbox.swift
-      - Taskdesk/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
-      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - DreamshiftShare
+      - Dreamshift/ShareInbox.swift
+      - Dreamshift/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -182,7 +191,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Dreamshift
     info:
-      path: TaskdeskShare/Info.plist
+      path: DreamshiftShare/Info.plist
       properties:
         CFBundleDisplayName: Dreamshift
         TDShareGroup: $(TASKDESK_SHARE_GROUP)
@@ -197,36 +206,58 @@ targets:
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsMovieWithMaxCount: 10
               NSExtensionActivationSupportsFileWithMaxCount: 10
-  TaskdeskUITests:
+  DreamshiftUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - TaskdeskUITests
+      - DreamshiftUITests
       - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioUITests)
         buildPhase: resources
     dependencies:
-      - target: Taskdesk
+      - target: Dreamshift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: Taskdesk
+        TEST_TARGET_NAME: Dreamshift
         PRODUCT_BUNDLE_IDENTIFIER: dev.taskdesk.uitests
-  TaskdeskTests:
+  DreamshiftTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - TaskdeskTests
+      - DreamshiftTests
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
         buildPhase: resources
+      - path: ../web/connmint.cases.json  # a sealed sign-in's rotate and claim rules (ConnMint.swift), the same cases as electron/connmint.test.cjs
+        buildPhase: resources
+      - path: ../web/tourmodel.cases.json  # the tour's AI account picker (TourModel.swift), the same cases as web/tourmodel.test.ts
+        buildPhase: resources
       - path: ../web/search.cases.json  # the one search rule (SearchMatch.swift), the same cases as web/search.test.ts
+        buildPhase: resources
+      - path: ../web/count.cases.json  # the short form of a count (ShortCount.swift), the same cases as kit/test/count.test.mjs
+        buildPhase: resources
+      - path: ../web/localaddr.cases.json  # whether a host is this device (ThisMachine.swift), the same cases as kit/test/localaddr.test.mjs
+        buildPhase: resources
+      - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts
+        buildPhase: resources
+      - path: ../web/textin.cases.json  # typed text as the app reads it (TextIn.swift), the same cases as web/textin.test.ts
         buildPhase: resources
       - path: ../web/demo.json  # DemoTests: the demo shows exactly these sample tasks
         buildPhase: resources
       - path: ../web/connection.cases.json  # the request rule, the same cases as Android's ConnectionRulesTest
         buildPhase: resources
+      - path: ../web/liststatus.cases.json  # the chat list's status while it updates (ListStatus.swift), the same cases as Android's ListStatusTest
+        buildPhase: resources
+      - path: ../web/todos.cases.json  # the to-do list's due label and heading (TodoRulesTests), the same cases as web/todos.test.ts and Android
+        buildPhase: resources
+      - path: ../web/outbox.cases.json  # the outbox rule (OutboxRulesTests), the same cases as web/outbox.test.ts and Android
+        buildPhase: resources
       - path: ../web/rowstatus.cases.json  # a task row's status line, the same cases as web/rowstatus.test.ts
         buildPhase: resources
       - path: ../web/pins.cases.json  # pinned tasks, the same cases as web/pins.test.ts
+        buildPhase: resources
+      - path: ../web/readmark.cases.json  # the read mark (TaskPatch.seen), the same cases as Android's ReadMarkTest
+        buildPhase: resources
+      - path: ../web/unread.cases.json  # which chats show bold (Unread.swift), the same cases as web/unread.test.ts and Android's UnreadTest
         buildPhase: resources
       - path: ../web/picker.cases.json  # elements picked in the preview, the same cases as web/picker.test.ts
         buildPhase: resources
@@ -236,7 +267,11 @@ targets:
         buildPhase: resources
       - path: ../web/linkcard.cases.json  # the card of a page or a visual, the same cases as web/linkcard.test.ts
         buildPhase: resources
+      - path: ../web/cardexp.cases.json  # a card's typed expiry (PwCardValue.expiry), the same cases as web/pwcard.test.ts
+        buildPhase: resources
       - path: ../shared/items/toolargs.cases.json  # the lines of an opened step, the same cases as shared/items/toolitem.test.ts
+        buildPhase: resources
+      - path: ../shared/items/itemonly.cases.json  # both shapes of each chat row (ItemFieldsTests), the same cases as server/phoneitems.test.ts and Android's ItemFieldsTest
         buildPhase: resources
       - path: ../shared/feed/turnfold.cases.json  # the fold of finished turns, the same cases as shared/feed/turnfold.test.ts
         buildPhase: resources
@@ -252,9 +287,15 @@ targets:
         buildPhase: resources
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/undo.cases.json  # Undo of a chat just made (NewChatUndo.swift), the same cases as web/undo.test.ts and Android's NewChatUndoTest
+        buildPhase: resources
+      - path: ../shared/oauth/tokenretry.cases.json  # when a token refresh is tried again (TokenRetry.swift), the same cases as kit/test/tokenretry.test.mjs
+        buildPhase: resources
       - path: ../web/chatscroll.cases.json  # the chat holds still while scrolled up, the same cases as web/chatscroll.test.ts
         buildPhase: resources
       - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
+        buildPhase: resources
+      - path: ../web/chatpaging.cases.json  # the open chat in pages (ChatPaging.swift), the same cases as the Android app's ChatPagingTest
         buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
         buildPhase: resources
@@ -264,7 +305,11 @@ targets:
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
         buildPhase: resources
+      - path: ../web/chatpath.cases.json  # file paths in the chat's text, the same cases as web/chatpath.test.ts
+        buildPhase: resources
       - path: ../web/cardparts.cases.json  # card parts (links, callouts, fields), the same cases as web/cardparts.test.ts
+        buildPhase: resources
+      - path: ../web/omnibox.cases.json  # what an address bar opens, the same cases as web/omnibox.test.ts
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
         buildPhase: resources
@@ -278,6 +323,12 @@ targets:
         buildPhase: resources
       - path: ../web/cardfold.cases.json  # the open card's fold, the same cases as web/dock.test.ts
         buildPhase: resources
+      - path: ../web/dock.cases.json  # the open card and how past cards were answered (DockTests), the same cases as web/dock.test.ts and Android's DockTest
+        buildPhase: resources
+      - path: ../web/chatrows.cases.json  # the chat's rows in order (ChatRowsTests), the same cases as web/chatitems.test.ts and Android's ChatRowsTest
+        buildPhase: resources
+      - path: ../web/headline.cases.json  # Markdown marks out of a line (noMarks), the same cases as web/headline.test.ts
+        buildPhase: resources
       - path: ../web/multiask.cases.json  # a card with several questions (Other, Skip, the answer), the same cases as web/multiask.test.ts
         buildPhase: resources
       - path: ../web/takeover.cases.json  # who sees a Bot takeover card, the same cases as web/takeover.test.ts
@@ -285,6 +336,8 @@ targets:
       - path: ../web/netlinks.cases.json  # where a link opens on the Dreamshift network, the same cases as web/netlinks.test.ts
         buildPhase: resources
       - path: ../web/deeplink.cases.json  # dreamshift:// as taskdesk:// (DeepLink.swift), the same cases as web/deeplink.test.ts
+        buildPhase: resources
+      - path: ../web/settingsask.cases.json  # an agent's Settings page for its chat (SettingsAsk.swift), the same cases as web/settingsask.test.ts
         buildPhase: resources
       - path: ../web/brand.cases.json  # v0.6.0 rebrand reveal state machine (BrandReveal.swift), the same cases as web/brand.test.ts
         buildPhase: resources
@@ -316,10 +369,12 @@ targets:
         buildPhase: resources
       - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
         buildPhase: resources
+      - path: ../web/keystep.cases.json  # the API key screen (S3): KeyStepTests checks KeyStep in CreateServer.swift against it
+        buildPhase: resources
       - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioTests)
         buildPhase: resources
     dependencies:
-      - target: Taskdesk
+      - target: Dreamshift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

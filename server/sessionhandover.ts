@@ -6,18 +6,14 @@ import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
 import { EDIT_TOOLS } from './gitplace.ts';
 import { clip } from '../web/imagerefs.ts';
+import { scrubSecrets } from './secretmask.ts';
+import { botOf } from './bots.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 
-/** Keys and tokens that must never appear in handover or history tool outputs. */
-const SECRET_PATTERNS = /\b(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
-
-export function scrubSecrets(text: string): string {
-  return text.replace(SECRET_PATTERNS, (_m, _key, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));
-}
 
 /** Formats one card option with its label, description, reply text (when distinct), and remind info. */
 export function formatOption(o: Option): string {
@@ -131,8 +127,9 @@ export function routineInfo(ev: UserEv, task?: Task): RoutineInfo | null {
     if (!jobId || jobId === 'setup') return null;
     const job = task?.workflow?.jobs.find((j) => j.id === jobId);
     // Only a real workflow job's scheduled prompt collapses. Inbox manager messages (jobId "inbox"), care repair
-    // prompts (which carry the failed job's id) and unknown automation notices stay verbatim in handovers.
-    if (!job || ev.text.startsWith('[Taskdesk care:')) return null;
+    // prompts (which carry the failed job's id; "[Taskdesk care:" in chats from before the rename) and unknown
+    // automation notices stay verbatim in handovers.
+    if (!job || /^\[(?:Dreamshift|Taskdesk) care:/.test(ev.text)) return null;
     const p = job.prompt?.trim() ?? '';
     if (p.length >= 20 && !ev.text.includes(p)) return null;
     const label = job.title?.trim() || jobId;
@@ -256,8 +253,9 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
   const headerLines = [`Title: ${task.title}`];
   if (firstGoal) headerLines.push(`Goal: ${firstGoal}`);
   if (task.brief?.trim()) headerLines.push(`Brief: ${task.brief.trim()}`);
-  if (task.bot) {
-    headerLines.push(`Bot: ${task.bot.name} | Folder: ${task.bot.dir} (bot.md, memory.md, threads.md, journal.md)`);
+  const bot = botOf(task);
+  if (bot) {
+    headerLines.push(`Bot: ${bot.name} | Folder: ${bot.dir} (bot.md, memory.md, threads.md, journal.md)`);
   }
   sections.push(headerLines.join('\n'));
 

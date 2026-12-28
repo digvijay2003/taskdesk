@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.ChatEvent
 
-/** Images and videos in the chat, like `Media` in ios/Taskdesk/TaskDetailView.swift. Pure, tested. */
+/** Images and videos in the chat, like `Media` in ios/Dreamshift/TaskDetailView.swift. Pure, tested. */
 object Media {
     private val EXTS = setOf("mp4", "webm", "mov", "png", "jpg", "jpeg", "gif", "webp")
     private val IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp")
@@ -44,6 +44,21 @@ object Attachments {
         val lead = if (text.isNotEmpty() && !text.last().isWhitespace()) " " else ""
         return "$text$lead[image #$n] "
     }
+
+    /** The text without its "[image #n]" labels (images show as tiles, not in the text), spaces and empty lines
+     *  tidied (web/imagerefs.ts `stripRefs`). */
+    fun stripRefs(text: String): String =
+        text.split("\n")
+            .mapNotNull { line ->
+                if (!ANY_REF.containsMatchIn(line)) return@mapNotNull line
+                line.replace(Regex("""[ \t]*\[image[ \u00A0]#\d+][ \t]*"""), " ")
+                    .replace(Regex(""" +([.,;:!?])"""), "$1")
+                    .trim()
+                    .ifEmpty { null }
+            }
+            .joinToString("\n")
+            .trim()
+    private val ANY_REF = Regex("""\[image[ \u00A0]#\d+]""")
 
     /** Removes `[image #n]` and renumbers later `[image #k]` labels down by one. */
     fun dropRef(text: String, n: Int): String {

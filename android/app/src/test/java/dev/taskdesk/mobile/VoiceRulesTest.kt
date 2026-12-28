@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/voicebubble.cases.json (the test resources include web/), the cases web/voice.test.ts and
- *  ios/TaskdeskTests/VoiceBubbleTests.swift run too. */
+ *  ios/DreamshiftTests/VoiceBubbleTests.swift run too. */
 class VoiceRulesTest {
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("voicebubble.cases.json")!!.readText()).jsonObject
 

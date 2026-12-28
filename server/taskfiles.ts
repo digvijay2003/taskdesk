@@ -51,7 +51,7 @@ export function looksBinary(buf: Buffer): boolean {
   return buf.subarray(0, 8192).includes(0);
 }
 
-/** `find -printf '%y\t%s\t%f\0'` output to entries: folders first, then A-Z (case-insensitive). */
+/** `find -printf '%Y\t%s\t%f\0'` output to entries: folders first, then A-Z (case-insensitive). */
 export function parseListing(out: string): FileEntry[] {
   const entries: FileEntry[] = [];
   for (const rec of out.split('\0')) {
@@ -107,10 +107,12 @@ if git -c core.fsmonitor=false rev-parse --is-inside-work-tree >/dev/null 2>&1; 
   while IFS= read -r -d '' f; do { [ -e "$f" ] || [ -L "$f" ]; } && printf '%s\\0' "$f"; done
 else find . -mindepth 1 \\( -name .git -o -name node_modules \\) -prune -o -type f -print0 2>/dev/null; fi | ${SWAP} | head -n ${MAX_ALL + 1} | ${SWAP}`;
 // Text search in the folder's files ($3, fixed text, any case): git grep in a repository (tracked and untracked, not
-// ignored), else grep. Each hit: path NUL line NUL text (grep: path NUL line:text), at most MAX_HITS, lines cut.
+// ignored), else grep. Each hit: path NUL line NUL text (grep: path NUL line:text), one more than MAX_HITS to tell
+// there are more, lines cut at 4096 bytes (the longest Linux path) so a long path keeps its line number. LC_ALL=C: a Mac's
+// cut stops at the first line that is not UTF-8.
 const GREP = `cd -- "$p" || exit 4
 if git -c core.fsmonitor=false rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -c core.fsmonitor=false -c grep.fallbackToNoIndex=false grep -z -I -n -i -F --untracked --no-color -e "$3" -- . 2>/dev/null
-else grep -rIniF --null --exclude-dir=.git --exclude-dir=node_modules -e "$3" . 2>/dev/null; fi | head -n ${MAX_HITS} | cut -c1-600`;
+else grep -rIniF --null --exclude-dir=.git --exclude-dir=node_modules -e "$3" . 2>/dev/null; fi | head -n ${MAX_HITS + 1} | LC_ALL=C cut -c1-4096`;
 
 export const SCRIPTS = {
   all: `${RESOLVE}
@@ -119,9 +121,11 @@ ${ALL}`,
   grep: `${RESOLVE}
 [ -d "$p" ] || exit 5
 ${GREP}`,
+  // %Y: the type after following a link, so a linked folder is a folder, as on the service's own side (N, a broken
+  // link, and L, a loop, stay files there too).
   list: `${RESOLVE}
 [ -d "$p" ] || exit 5
-find "$p" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\0' 2>/dev/null | head -z -n ${MAX_ENTRIES + 1}`,
+find "$p" -mindepth 1 -maxdepth 1 -printf '%Y\\t%s\\t%f\\0' 2>/dev/null | head -z -n ${MAX_ENTRIES + 1}`,
   read: `${RESOLVE}
 [ -f "$p" ] || exit 5
 stat -c '%s %Y' -- "$p" || exit 6
@@ -293,6 +297,12 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
     return { size, mtime: mtime * 1000 };
   }
   const real = realIn(root, rel);
+  // The rename below needs only a writable folder: ask for the file's own permission, as the person's script does.
+  try {
+    fs.accessSync(real, fs.constants.W_OK);
+  } catch {
+    throw new FileError(400, 'Not a file you can open here.');
+  }
   const fd = openRegular(real, fs.constants.O_RDONLY);
   let mode: number;
   try {
@@ -371,7 +381,7 @@ export function parseAll(out: string): AllFiles {
 export function parseHits(out: string): Hits {
   const hits: Hit[] = [];
   const lines = out.split('\n').filter(Boolean);
-  for (const l of lines) {
+  for (const l of lines.slice(0, MAX_HITS)) {
     const a = l.indexOf('\0');
     if (a < 0) continue;
     const file = l.slice(0, a).replace(/^\.\//, '');
@@ -382,7 +392,7 @@ export function parseHits(out: string): Hits {
     if (!file || !Number.isInteger(line) || line < 1) continue;
     hits.push({ path: file, line, text: text.slice(0, 300) });
   }
-  return { hits, more: lines.length >= MAX_HITS };
+  return { hits, more: lines.length > MAX_HITS };
 }
 
 /** Run one of the scripts on the folder: as the person on a shared server, else as the service (bash, no keys). */

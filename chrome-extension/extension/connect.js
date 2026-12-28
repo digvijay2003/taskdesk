@@ -1,10 +1,9 @@
-import { ARM_MS, CONNECT_WAIT_MS, bridgeErrorText, confirmState, fetchFailText, hostOf, originOf, pairUrl, permissionsPage } from './shared.js'
+import { ARM_MS, bridgeErrorText, confirmState, fetchFailText, hostOf, originOf, pairUrl, permissionsPage, shouldRetry, waitConnected } from './shared.js'
 
 const $ = (id) => document.getElementById(id)
 
 // Inside a frame a hostile page could lay this page, invisible, over a button of its own: show nothing at all.
 const framed = (() => { try { return window.top !== window } catch { return true } })()
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const status = () => chrome.runtime.sendMessage({ type: 'status' }).catch(() => null)
 
 /** Chrome's Local network access permission for this extension ('granted', 'denied', 'prompt'), '' when Chrome does not say. */
@@ -14,24 +13,6 @@ async function lnaState() {
     try { return (await navigator.permissions.query({ name })).state } catch {}
   }
   return ''
-}
-
-/**
- * After pairing: wakes the service worker and waits until it says the server accepted this Chrome on `server` (through
- * the relay: the challenge answered). The pair call only proves the code; the bridge connection is a second way in
- * (the service worker's WebSocket), which Chrome, the desktop app or the server can still refuse.
- */
-async function waitConnected(server) {
-  await chrome.runtime.sendMessage({ type: 'reconnect' }).catch(() => null)
-  const until = Date.now() + CONNECT_WAIT_MS
-  let s = null
-  while (Date.now() < until) {
-    s = await status()
-    if (s?.connected && s.server === server) return ''
-    if (s?.error === 'unauthorized') return s.error
-    await sleep(400)
-  }
-  return s?.error || 'unreachable'
 }
 
 async function main() {
@@ -76,15 +57,17 @@ async function main() {
   const verify = async () => {
     $('waitHost').textContent = originOf(server)
     only('wait')
-    const error = await waitConnected(server)
+    // Wakes the service worker, then waits for its bridge to be accepted (shared.js waitConnected).
+    await chrome.runtime.sendMessage({ type: 'reconnect' }).catch(() => null)
+    const error = await waitConnected(server, status)
     if (!error) {
       $('doneHost').textContent = hostOf(server)
       only('done')
       return
     }
     $('failText').textContent = bridgeErrorText(error, server)
-    // A refused key needs a new Connect from Dreamshift; anything else this Chrome retries by itself.
-    $('failKeep').hidden = error === 'unauthorized'
+    // A refused key needs a new Connect from Dreamshift; replaced also stops retrying until the person asks again.
+    $('failKeep').hidden = !shouldRetry(error)
     $('retry').hidden = error === 'unauthorized'
     $('perm3').hidden = error !== 'unreachable'
     only('fail')

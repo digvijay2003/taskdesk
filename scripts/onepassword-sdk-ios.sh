@@ -1,5 +1,5 @@
 #!/bin/sh
-# The official 1Password SDK for the iPhone app (ios/Taskdesk/OnePassword.swift runs it in a WKWebView): the exact
+# The official 1Password SDK for the iPhone app (ios/Dreamshift/OnePassword.swift runs it in a WKWebView): the exact
 # version of package.json, fetched from the npm registry and checked against the sha512 in pnpm-lock.yaml, unpacked
 # into ios/OnePasswordSDK/ (not in the repo, ~14 MB), together with server/vaultops.cjs (the code the Mac runs too).
 # Run before xcodegen (ios/ci_scripts/ci_post_clone.sh, scripts/mobile-install.sh, the iOS workflows).

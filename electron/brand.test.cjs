@@ -27,3 +27,16 @@ test('brandOf and brandTitle normalize values safely', () => {
   assert.equal(brandTitle('taskdesk'), 'Taskdesk');
   assert.equal(brandTitle('dreamshift'), 'Dreamshift');
 });
+
+test('titled: every native message box gets the brand name as its title, an own title stays', () => {
+  const { titled } = require('./brand.cjs');
+  const win = { id: 1 };
+  assert.deepEqual(titled([{ message: 'Hi' }], 'Dreamshift'), [{ message: 'Hi', title: 'Dreamshift' }]);
+  const [w, o] = titled([win, { message: 'Hi' }], 'Dreamshift');
+  assert.equal(w, win);
+  assert.deepEqual(o, { message: 'Hi', title: 'Dreamshift' });
+  assert.equal(titled([win, { message: 'Hi', title: 'Own' }], 'Dreamshift')[1].title, 'Own');
+  const opts = { message: 'Hi' };
+  titled([opts], 'Dreamshift');
+  assert.equal(opts.title, undefined); // the caller's object is left as it was
+});

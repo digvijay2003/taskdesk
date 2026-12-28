@@ -46,7 +46,7 @@ import {
   serverAccountReady,
 } from '../accounts.ts';
 import { listTasks } from '../store.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { byAgent, byHand, type Ctx } from '../ctx.ts';
 import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
@@ -59,19 +59,35 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
+import { forwardToAgyLoopback, parseGoogleAuthUrl, parseGoogleCallbackInput } from '../agylogin.ts';
+import { invalidateAgyFresh } from '../agyfresh.ts';
+import { linkFromTerminal } from '../signinoncomputer.ts';
+import { cancelCodexLogin, getCodexLogin, startCodexLogin, submitCodexCallback } from '../codexlogin.ts';
 import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
 import { forwardedHost } from '../identity.ts';
+import { recordSignIn } from '../authevents.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
 import { signinReturnOrigin, startLink } from '../signinreturn.ts';
+import { isThisMachine } from '../../kit/lib/localaddr.mjs';
 
 const mp = () => isServer() && isMultiplayer();
+/** A browser on this same computer, with no proxy hops: from loopback, to the plain localhost or 127.0.0.1 name (the
+ *  Host stays exact, so a page whose name rebinds to this machine is not taken for it). */
+const directFromThisMachine = (req: http.IncomingMessage): boolean =>
+  !req.headers['x-forwarded-for'] &&
+  !req.headers['x-forwarded-host'] &&
+  !req.headers['forwarded'] &&
+  isThisMachine(req.socket?.remoteAddress ?? '') &&
+  /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(req.headers.host ?? ''));
+/** True only when the browser is on the same computer as this local (non-server-mode) service, with no proxy hops. */
+const isLocalDirect = (req: http.IncomingMessage): boolean => !isServer() && directFromThisMachine(req);
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
  * their agent), adds, edits or removes a provider, since its address and key name decide where every person's prompts
  * and keys go. Keys and sign-ins stay each person's own. */
-const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via);
+const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && byHand(ctx));
 const PROVIDERS_ADMIN = 'Only an admin can change the providers of a shared server.';
 /** A provider of a fixed kind with its own address and key name, the first of its kind (the welcome tour's Connect
  *  for Codex, Antigravity, OpenRouter or a local model): anyone may add it, since it sends nothing anywhere new. */
@@ -177,14 +193,27 @@ async function findExistingEmailAccount(
   return null;
 }
 
-function completedLogin(p: Provider, person?: string | null, verifiedThrough = 0) {
+/** Sign-ins of these kinds go into the sign-in log (authevents.ts); a key of an open-model provider does not. */
+const LOGGED_KINDS = new Set(['claude', 'codex', 'antigravity', 'acp']);
+
+function completedLogin(p: Provider, person: string | null | undefined, how: string, verifiedThrough = 0) {
+  // Logged once the duplicate check below passed: a sign-in it undoes (an email of another account) is no sign-in.
+  let dropped = false;
+  let logged = false;
+  const logSignIn = () => {
+    if (dropped || logged) return;
+    logged = true;
+    if (LOGGED_KINDS.has(p.kind)) recordSignIn(p.kind as 'claude' | 'codex' | 'antigravity' | 'acp', p.id, person ?? null, how);
+  };
   if (verifiedThrough > 0) confirmGoogleVerification(p, person ?? null, verifiedThrough);
+  if (p.kind === 'antigravity') invalidateAgyFresh(person, p.id);
   refreshSignInModels(p, person);
   if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
   void providerStatus(p, person).then(async (st) => {
     if (st.ready && st.email && (p.kind === 'codex' || p.kind === 'antigravity')) {
       const other = await findExistingEmailAccount(p.kind, st.email, person, p.id, { includeManual: false });
       if (other) {
+        dropped = true;
         duplicateNotices.set(loginKey(person, p.id), { email: st.email, otherName: other.name, at: Date.now() });
         forgetAccountEmail(person, p.id);
         if (mp() && person) providerShares.forget(p.id, person);
@@ -192,9 +221,14 @@ function completedLogin(p: Provider, person?: string | null, verifiedThrough = 0
         return;
       }
     }
+    logSignIn();
     if (st.ready) duplicateNotices.delete(loginKey(person, p.id));
     if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage, verifiedThrough));
-  }).catch((e) => console.warn('Provider sign-in status check failed', p.id, (e as Error).message));
+  }).catch((e) => {
+    // The status check failed, not the sign-in: it still counts (unless the duplicate check had dropped it).
+    logSignIn();
+    console.warn('Provider sign-in status check failed', p.id, (e as Error).message);
+  });
 }
 
 function antigravityVerifiedOutput(output: string): boolean {
@@ -311,7 +345,9 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       return json(res, 200, { ...r, resumed });
     }
     if (parts[2] === 'order' && parts.length === 3) return json(res, 200, { ok: true, order: setAccountOrder(ctx, body.order) });
-    if (parts[2] === 'add' && parts.length === 3) return json(res, 200, await startAddAccount(ctx, body));
+    if (parts[2] === 'add' && parts.length === 3) {
+      return json(res, 200, await startAddAccount(ctx, body, { localLoopback: directFromThisMachine(req) }));
+    }
     if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, await addAccountCodeAny(ctx, parts[3], String(body.code ?? '')));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel') return json(res, 200, addAccountCancel(ctx, parts[3]) ?? { ok: true });
@@ -367,7 +403,8 @@ function openRouterResult(res: http.ServerResponse, status: number, message: str
   return true;
 }
 
-/** Each provider that points to this key must start private after the key is replaced or cleared. */
+/** A cleared key is no account any more: each provider that points to it forgets the person's sharing entry. A replaced
+ *  key keeps it (the admin's owner and grants stay; providersharing.ts observe). */
 function forgetGrantsForKey(key: string, person: string) {
   for (const p of listProviders()) if (p.key === key) providerShares.forget(p.id, person);
 }
@@ -375,7 +412,7 @@ function forgetGrantsForKey(key: string, person: string) {
 export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<true> {
   const code = url.searchParams.get('code');
   const host = forwardedHost(req);
-  if (req.method !== 'GET' || ctx.via || (mp() && ctx.actor.kind !== 'person') || !host || !code || code.length > 4096) {
+  if (req.method !== 'GET' || byAgent(ctx) || (mp() && !byHand(ctx)) || !host || !code || code.length > 4096) {
     return openRouterResult(res, 400, 'OpenRouter sign-in did not finish. Return to Dreamshift to try again.');
   }
   const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
@@ -392,10 +429,9 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
   try {
     const key = await exchangeOpenRouterCode(code, flow.verifier);
     if (mp() && person) {
-      forgetGrantsForKey(provider.key, person);
       storeKeyFor(person, provider.key, key);
     } else setLocalKey(provider.key, key);
-    completedLogin(provider, person);
+    completedLogin(provider, person, 'browser');
     return [200, 'OpenRouter is connected. You can close this tab and return to Dreamshift.'];
   } catch {
     return [400, 'Dreamshift could not connect OpenRouter. Return to Dreamshift to try again or use an API key.'];
@@ -416,7 +452,7 @@ export function openAccountTerminal(ctx: Ctx, options: Parameters<typeof openTer
 /** OpenRouter's browser sign-in (PKCE, openrouterlogin.ts): the link to open, or why not. Also "Sign in on <computer>"
  *  (signinoncomputer.ts, routes/computerimport.ts), which opens the same link in the paired computer's browser. */
 export function openRouterAuthorize(ctx: Ctx, req: http.IncomingMessage, providerId: string): { url: string; own: string | null } | { status: number; error: string } {
-  if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
+  if (DEMO || byAgent(ctx) || (mp() && !byHand(ctx)) || (!mp() && !caps.keychain)) {
     return { status: 403, error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' };
   }
   // The server's own sign-in address (signinreturn.ts) works from every device, whatever page asked.
@@ -488,7 +524,7 @@ export function register(router: Router) {
         return json(res, 200, { terminalId: openAccountTerminal(ctx, {
           cwd: os.homedir(),
           command: accountLoginCommand(String(body.email ?? ''), body.method),
-          onExit: (code) => { if (code === 0) { invalidateClaudeLogin(); completedLogin(getProvider('claude'), ctx.person); } },
+          onExit: (code) => { if (code === 0) { invalidateClaudeLogin(); completedLogin(getProvider('claude'), ctx.person, 'terminal'); } },
         }) });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
@@ -554,7 +590,7 @@ export function register(router: Router) {
           const kind = String(body.kind ?? '');
           const email = body.email === undefined ? '' : providerEmail(body.email);
           if (email === undefined) return json(res, 400, { error: 'Enter a valid email address.' });
-          if (email && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+          if (email && mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
           if (email && (kind === 'codex' || kind === 'antigravity')) {
             const dup = await findExistingEmailAccount(kind, email, ctx.person);
             if (dup) return json(res, 409, { error: `${email} is added already. Sign it in again instead.` });
@@ -623,20 +659,97 @@ export function register(router: Router) {
     // whether Antigravity waits for the code Google shows (providersignin.ts), and that code typed in. Only the person
     // whose sign-in it is, never an agent.
     if (parts[1] === 'providers' && parts[3] === 'login' && (parts.length === 5 || (parts.length === 6 && parts[5] === 'code'))) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The sign-in is the person’s own.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own.' });
       const started = providerLogins.get(parts[4]);
       if (!started || started.provider !== parts[2] || started.person !== (ctx.person ?? null) || !canAttachTerminal(ctx, parts[4])) return json(res, 404, { error: 'No such sign-in.' });
       res.setHeader('cache-control', 'no-store');
       if (parts.length === 5 && method === 'GET') {
         const out = terminalOutput(parts[4]);
         if (!out) return json(res, 404, { error: 'No such sign-in.' });
-        return json(res, 200, providerSignInOf(started.kind, out.output, out.exitCode));
+        return json(res, 200, { ...providerSignInOf(started.kind, out.output, out.exitCode), localLoopback: isLocalDirect(req) });
       }
       if (parts.length === 6 && method === 'POST') {
-        const code = String((await readBody(req)).code ?? '').trim();
-        if (!PASTE_CODE.test(code)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
-        if (!writeTerminal(parts[4], `${code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+        const body = await readBody(req);
+        const rawInput = String(body.url ?? body.code ?? '').trim();
+        if (started.kind === 'antigravity') {
+          const parsed = parseGoogleCallbackInput(rawInput);
+          if (!parsed) return json(res, 400, { error: 'Paste the code or callback link from Google’s sign-in page.' });
+          const out = terminalOutput(parts[4]);
+          if (!out || out.exitCode !== null) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+          const link = linkFromTerminal('antigravity', out.output);
+          const auth = link ? parseGoogleAuthUrl(link.url) : null;
+          if (parsed.kind === 'url') {
+            if (auth?.mode === 'loopback') {
+              if (!parsed.state || parsed.state !== auth.state) {
+                return json(res, 400, { error: 'That link is from another sign-in. Open the link from this sign-in and try again.' });
+              }
+              try {
+                const fwd = await forwardToAgyLoopback(auth.port, auth.path, parsed.query);
+                if (!fwd.ok) return json(res, 400, { error: `Antigravity refused the sign-in callback (HTTP ${fwd.status || 'error'}).` });
+                return json(res, 200, { ok: true, forwarded: true });
+              } catch (e) {
+                return json(res, 400, { error: `Could not deliver the sign-in callback to Antigravity: ${(e as Error).message}` });
+              }
+            }
+            if (auth?.state && parsed.state && parsed.state !== auth.state) {
+              return json(res, 400, { error: 'That link is from another sign-in. Open the link from this sign-in and try again.' });
+            }
+            // Headless/OOB flow: user pasted the https://antigravity.google/oauth-callback?code=... URL; extract code.
+            if (parsed.code && PASTE_CODE.test(parsed.code)) {
+              if (!writeTerminal(parts[4], `${parsed.code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+              return json(res, 200, { ok: true });
+            }
+            return json(res, 400, { error: 'Paste the code from Google’s sign-in page.' });
+          }
+          if (auth?.mode === 'loopback' && !/paste (?:the )?(?:authorization )?code here/i.test(out.output)) {
+            return json(res, 400, { error: 'Paste the full callback link from your browser address bar (starting with http://127.0.0.1: or http://localhost:).' });
+          }
+          if (!writeTerminal(parts[4], `${parsed.code}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
+          return json(res, 200, { ok: true });
+        }
+        if (!PASTE_CODE.test(rawInput)) return json(res, 400, { error: 'Paste the code from the sign-in page.' });
+        if (!writeTerminal(parts[4], `${rawInput}\r`)) return json(res, 409, { error: 'The sign-in has ended. Start it again.' });
         return json(res, 200, { ok: true });
+      }
+      return false;
+    }
+    // Codex browser sign-in through `codex app-server` (`account/login/start { type: "chatgpt" }`, codexlogin.ts):
+    // works without enabling device-code sign-in in ChatGPT settings. Desktop app catches the loopback redirect;
+    // remote browsers/phones paste the redirected URL and the server forwards it to Codex's local listener.
+    if (parts[1] === 'providers' && parts[2] && parts[3] === 'codex-login') {
+      if (DEMO) return json(res, 403, { error: 'Not available in demo mode.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own.' });
+      if (isMultiplayer() && (!byHand(ctx) || !ctx.person)) return json(res, 403, { error: 'Only a signed-in person can sign in to a provider.' });
+      const p = listProviders().find((x) => x.id === parts[2]);
+      if (!p || p.kind !== 'codex') return json(res, 404, { error: 'No such Codex provider.' });
+      res.setHeader('cache-control', 'no-store');
+      const person = ctx.person ?? null;
+      const localLoopback = isLocalDirect(req);
+      try {
+        if (parts.length === 4 && method === 'POST') {
+          // The sharing entry stays: the same account comes back as it was, another one keeps its sharing (observe).
+          duplicateNotices.delete(loginKey(person, p.id));
+          recentLogins.set(loginKey(person, p.id), Date.now());
+          const flow = await startCodexLogin({
+            provider: p,
+            person,
+            onSuccess: () => completedLogin(p, person, 'browser'),
+          });
+          return json(res, 200, { ...flow, localLoopback });
+        }
+        if (parts.length === 5 && method === 'GET') {
+          return json(res, 200, { ...getCodexLogin(parts[4], p.id, person), localLoopback });
+        }
+        if (parts.length === 6 && parts[5] === 'callback' && method === 'POST') {
+          const urlStr = String((await readBody(req)).url ?? '');
+          return json(res, 200, { ...(await submitCodexCallback(parts[4], p.id, person, urlStr)), localLoopback });
+        }
+        if (parts.length === 6 && parts[5] === 'cancel' && method === 'POST') {
+          return json(res, 200, { ...cancelCodexLogin(parts[4], p.id, person), localLoopback });
+        }
+      } catch (e) {
+        const msg = (e as Error).message;
+        return json(res, msg === 'No such sign-in.' ? 404 : 400, { error: msg });
       }
       return false;
     }
@@ -647,7 +760,7 @@ export function register(router: Router) {
         // The order of the agent's accounts (Codex, Antigravity): account ids, and on a shared server the ids of the
         // grants the person may use, across all of the agent's accounts. Saved under the agent's own id.
         const viewer = mp() && ctx.person && ctx.actor.kind !== 'system' && ctx.actor.person === ctx.person ? getPerson(ctx.person) : undefined;
-        if (mp() ? !viewer : ctx.actor.kind === 'agent' || !!ctx.via) return json(res, 403, { error: 'A shared server member is required.' });
+        if (mp() ? !viewer : byAgent(ctx)) return json(res, 403, { error: 'A shared server member is required.' });
         const body = await readBody(req);
         const base = baseIdOf(p.id);
         const accounts = accountsOf(base);
@@ -674,7 +787,7 @@ export function register(router: Router) {
         return json(res, 200, { account: selected });
       }
       if (parts[3] === 'sharing' && parts.length === 4) {
-        if (!mp() || !ctx.person || ctx.via || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !isAdmin(ctx))
+        if (!mp() || !ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person || !isAdmin(ctx))
           return json(res, 403, { error: 'Only a signed-in admin can change account sharing.' });
         const body = await readBody(req);
         const editor = getPerson(ctx.person)!;
@@ -688,7 +801,7 @@ export function register(router: Router) {
         }
       }
       if (parts[3] === 'email' && parts.length === 4) {
-        if (mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        if (mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         const body = await readBody(req);
         const email = typeof body.email === 'string' ? body.email.trim() : null;
         if (email !== '' && !providerEmail(email)) return json(res, 400, { error: 'Enter a valid email address.' });
@@ -707,15 +820,15 @@ export function register(router: Router) {
       // Multiplayer: each person's own key, typed in the app and kept in the token store; never sent back.
       if (parts[3] === 'key' && mp()) {
         if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
-        if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
+        if (!byHand(ctx) || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
         const body = await readBody(req);
         const value = typeof body.value === 'string' ? body.value : '';
         try {
-          // A replacement may belong to a different account. Its access must be granted again.
-          forgetGrantsForKey(p.key, ctx.person);
+          // A replaced key keeps the account's sharing as an admin set it; a cleared one drops it.
+          if (!value.trim()) forgetGrantsForKey(p.key, ctx.person);
           storeKeyFor(ctx.person, p.key, value);
           if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
-          if (value) completedLogin(p, ctx.person);
+          if (value) completedLogin(p, ctx.person, 'key');
           else refreshSignInModels(p, ctx.person);
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
@@ -725,7 +838,7 @@ export function register(router: Router) {
       // A subscription account's usage cap and Check again (Codex, Antigravity, Grok Build), like a Claude account's (fallback.ts overWindowCap).
       // The cap: an admin (any person on a computer) or the person who owns a share of the account.
       if (parts[3] === 'cap' && parts.length === 4 && takesCap(p)) {
-        if (ctx.actor.kind === 'agent' || ctx.via || (mp() && ctx.actor.kind !== 'person')) return json(res, 403, { error: 'Only a person can set an account cap.' });
+        if (byAgent(ctx) || (mp() && !byHand(ctx))) return json(res, 403, { error: 'Only a person can set an account cap.' });
         try {
           const cap = normalizeCap(await readBody(req));
           const status = await providerStatus(p, ctx.person);
@@ -743,7 +856,7 @@ export function register(router: Router) {
         }
       }
       if (parts[3] === 'check' && parts.length === 4 && takesCap(p)) {
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only a person can check an account again.' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'Only a person can check an account again.' });
         if (p.kind === 'acp' && p.agent) forgetProbe(p.agent, ctx.person);
         invalidateProviderStatus(p.id);
         const status = await providerStatus(p, ctx.person, { refresh: true });
@@ -780,7 +893,7 @@ export function register(router: Router) {
           const body = await readBody(req);
           if (typeof body.value === 'string' && !isServer()) {
             setLocalKey(p.key, body.value);
-            if (body.value) completedLogin(p, ctx.person);
+            if (body.value) completedLogin(p, ctx.person, 'key');
             if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
             return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
           }
@@ -800,7 +913,7 @@ export function register(router: Router) {
           const who = isMultiplayer() && ctx.person ? getPerson(ctx.person) : undefined;
           // Another Codex or Antigravity account (accountOf): the wrapper gives the terminal that account's folder.
           const account = who ? providerAccount(p) : undefined;
-          if (who) providerShares.forget(p.id, who.id);
+          // The sharing entry stays (observe keeps it for the same account and carries it over to another one).
           if (p.kind === 'codex' || p.kind === 'antigravity') {
             duplicateNotices.delete(loginKey(ctx.person, p.id));
             recentLogins.set(loginKey(ctx.person, p.id), Date.now());
@@ -810,7 +923,7 @@ export function register(router: Router) {
             command,
             ...(account ? { account } : {}),
             onExit: (code, output) => {
-              if (code === 0) completedLogin(p, ctx.person, p.kind === 'antigravity' && antigravityVerifiedOutput(output) ? Date.now() : 0);
+              if (code === 0) completedLogin(p, ctx.person, 'terminal', p.kind === 'antigravity' && antigravityVerifiedOutput(output) ? Date.now() : 0);
             },
           });
           // The phone apps follow it on GET …/login/<terminalId>; long past any sign-in, it is forgotten.
@@ -821,7 +934,7 @@ export function register(router: Router) {
         if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
         if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
-        if (body.email !== undefined && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        if (body.email !== undefined && mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         if (body.email !== undefined && !providerEmail(body.email)) return json(res, 400, { error: 'Enter a valid email address.' });
         const nextEmail = typeof body.email === 'string' ? providerEmail(body.email) : undefined;
         if (nextEmail && (p.kind === 'codex' || p.kind === 'antigravity')) {

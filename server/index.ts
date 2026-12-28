@@ -15,16 +15,21 @@
 import './envalias.ts';
 // Then: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
 import { startPreviewWatch } from './previewwatch.ts';
-import { AVATAR_PATH, serveAvatar } from './avatars.ts';
+import { AVATAR_PATH, OWNER_AVATAR, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
+import './codexfresh.ts';
+import './agyfresh.ts';
+import { refreshService } from './auth/refresh.ts';
 import { toWire } from './publictask.ts';
+import { streamTexts } from './streamtext.ts';
 import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
+import { systemdFd } from '../kit/lib/loopowner.mjs';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import { assetEncodings } from './assetencoding.ts';
@@ -37,14 +42,16 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
-import { runMigrations } from './migrate.ts';
+import { migrateUndoFields, runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
 import { syncOfferCard } from './handover.ts';
-import { attachTerminal, isPersonTerminal } from './terminal.ts';
+import { attachTerminal, isPersonTerminal, killPersonTerminals } from './terminal.ts';
 import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
+import { startMeshWatch } from './meshwatch.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
@@ -61,13 +68,16 @@ import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } 
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
-import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, endShareConnections, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
 import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
+import * as connectorCatalogRoutes from './routes/connectorcatalog.ts';
+import { ICON_PREFIX, serveIcon } from './connectoricons.ts';
+import { startConnectorIndex } from './connectorindex.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
 import { handleKitApi } from './kitlink.ts';
@@ -90,13 +100,14 @@ import * as peopleAdminRoutes from './routes/peopleadmin.ts';
 import { dropInvited, watchAddStatus } from './invites.ts';
 import * as reportRoutes from './routes/reports.ts';
 import { startReportTimers } from './bugreport.ts';
+import { startSiteReports } from './sitereport.ts';
 import * as mobilePair from './routes/mobile.ts';
 import * as siteLogins from './routes/sitelogins.ts';
 import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
 import * as soundRoutes from './routes/sounds.ts';
 import * as inboxRoutes from './routes/inbox.ts';
-import { guardTick } from './securityguard.ts';
+import { guardTick, offerToUpdatedServer } from './securityguard.ts';
 import * as inboxSendRoutes from './routes/inboxsend.ts';
 import * as snippetRoutes from './routes/snippets.ts';
 import * as issuesRoutes from './routes/issues.ts';
@@ -111,7 +122,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
-import { meshConfig, notAPersonText } from './mesh.ts';
+import { allMeshNodes, meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -123,7 +134,7 @@ import { watchDevServers } from './devservers.ts';
 import * as webhookRoutes from './routes/webhooks.ts';
 import * as approvalRoutes from './routes/approvals.ts';
 import { WEBHOOK_PREFIX } from './webhooks.ts';
-import { flushUsage } from './usagelog.ts';
+import { flushUsage, forgetDeletedChats } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
 import { startTodoReminders } from './todos.ts';
@@ -133,8 +144,6 @@ import { startStreams } from './streams.ts';
 import { startOverlap } from './overlap.ts';
 import { ensureRetro } from './retro.ts';
 import { startTaskTmpSweep } from './tasktmp.ts';
-import { requestRelogin } from './relogin.ts';
-import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask, chatContextFor, CHAT_CONTEXT } from './runner.ts';
 import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
@@ -142,6 +151,7 @@ import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
 // service with every running task in it: log it and go on (Node's default for an unhandled rejection is to exit).
@@ -159,7 +169,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes, approvalRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectorCatalogRoutes, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes, approvalRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -205,7 +215,7 @@ function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): 
   return resolveCtx(req, opts);
 }
 
-const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+const isLoopback = (req: http.IncomingMessage) => isThisMachine(req.socket.remoteAddress ?? '');
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -310,14 +320,14 @@ const onRequest: http.RequestListener = (req, res) => {
   if (shareHostId) {
     const share = getShare(shareHostId);
     if (!share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
       return;
     }
-    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer() });
+    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (url.pathname.startsWith(MAIL_IMG)) {
@@ -333,11 +343,22 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith(AVATAR_PATH) && req.method === 'GET') {
     // A person's profile picture (avatars.ts): an <img> cannot send the x-taskdesk header, so the Host check and a
     // person of this server (ctx above) are the key. Pictures are not secret among the people of the server.
-    if (!allowedHost(req) || !isMultiplayer()) {
+    // Alone there is no people list: only the owner's own picture (OWNER_AVATAR) is served.
+    if (!allowedHost(req) || (!isMultiplayer() && url.pathname !== `${AVATAR_PATH}${OWNER_AVATAR}`)) {
       res.writeHead(isMultiplayer() ? 403 : 404).end();
       return;
     }
     serveAvatar(res, url.pathname);
+    return;
+  }
+  if (url.pathname.startsWith(ICON_PREFIX) && req.method === 'GET') {
+    // A catalog entry's icon from outside Dreamshift (connectoricons.ts): an <img> cannot send the x-taskdesk header,
+    // so only the Host check, like the built-in icons in /connectors/. Only addresses the catalog named are fetched.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void serveIcon(res, url.pathname).catch(() => res.headersSent || res.writeHead(500).end());
     return;
   }
   if (url.pathname === '/media') {
@@ -356,7 +377,7 @@ const onRequest: http.RequestListener = (req, res) => {
     const parsed = parseSharePath(url.pathname);
     const share = parsed ? getShare(parsed.id) : undefined;
     if (!parsed || !share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {
@@ -368,7 +389,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
       return;
     }
-    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
+    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (isLocalBrowserPath(url.pathname)) {
@@ -409,7 +430,7 @@ const onRequest: http.RequestListener = (req, res) => {
   // app's proxy reaches only this port. Bearer key, no x-taskdesk header (Claude Code calls it); the Host check stops
   // DNS rebinding, and only the caller's own gateway.
   if (url.pathname.startsWith('/gateway/') && isServer()) {
-    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, singlePort: singleGatewayPort() });
+    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, userOf: (id) => getPerson(id)?.linuxUser, singlePort: singleGatewayPort() });
     return;
   }
   if (url.pathname.startsWith('/api/')) {
@@ -544,8 +565,36 @@ const clients = new Map<import('ws').WebSocket, Ctx>();
 // A person removed from the server (Settings › Team): their open windows get no more live messages.
 onPersonRemoved((id) => {
   for (const [c, ctx] of clients) if (ctx.person === id) c.close(4003, 'removed');
+  // Every other connection they opened before (terminals, the browser live view, the computer's channel, the Chrome
+  // bridge, shared dev servers) ends too, and so do the terminals that run as them: a check at the upgrade alone
+  // would leave them open.
+  for (const s of personSockets.get(id) ?? []) s.destroy();
+  personSockets.delete(id);
+  // Their open streams through shared app links (a plain HTTP response, not an upgrade) end as well.
+  endShareConnections({ person: id });
+  killPersonTerminals(id);
   dropInvited(id);
 });
+/** Each person's upgraded connections, so that removing them from the server ends them all (onPersonRemoved). */
+const personSockets = new Map<string, Set<import('node:stream').Duplex>>();
+/** Notes an upgrade of a person's connection; false (and the socket refused) when they are no longer on the server,
+ *  e.g. removed while the connection was still opening. */
+function keepUpgrade(ctx: Ctx, socket: import('node:stream').Duplex): boolean {
+  const id = ctx.person;
+  if (!id) return true;
+  if (isMultiplayer() && !getPerson(id)) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+    return false;
+  }
+  let set = personSockets.get(id);
+  if (!set) personSockets.set(id, (set = new Set()));
+  set.add(socket);
+  socket.once('close', () => {
+    set.delete(socket);
+    if (!set.size && personSockets.get(id) === set) personSockets.delete(id);
+  });
+  return true;
+}
 // A person added in Settings › Team: root's status says done, so people.json has them: read it again now, without a
 // restart (invites.ts). Only on a shared server.
 if (isMultiplayer()) watchAddStatus();
@@ -591,16 +640,21 @@ function liveTask(msg: unknown): unknown {
   sentCommands.set(m.task.id, now);
   return now ? msg : { ...m, task: { ...m.task, commands: [] } };
 }
-onChange((msg) => {
-  // The WhatsApp chat's and an Inbox conversation's task and events reach only its owner's app.
+/** Does this window get the live message? authz.ts `visibleTo`, and the WhatsApp chat's and an Inbox conversation's
+ *  task and events reach only its owner's app. Also for the text of the moment a window gets when it connects. */
+function liveVisible(ctx: Ctx, msg: unknown): boolean {
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
+  return visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo);
+}
+forgetDeletedChats();
+onChange((msg) => {
   if (!clients.size) return;
   const live = liveTask(msg);
   if (live === null) return;
   const data = toWire(live);
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
+  for (const [c, ctx] of clients) if (liveVisible(ctx, msg)) sendLive(c, data);
 });
 
 /** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
@@ -651,6 +705,7 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
 };
 
 function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, url: URL) {
+  if (!keepUpgrade(ctx, socket)) return;
   // Per-share origin WebSocket upgrades (`<id>.share.*`): route strictly to the shared port, never Dreamshift's `/ws`.
   const shareHostId = shareIdOf(requestHost(req), req.headers[SHARE_HEADER], meshName());
   if (shareHostId) {
@@ -663,7 +718,7 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
       socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
       return;
     }
-    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer() });
+    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer(), person: ctx.person });
     return;
   }
   const origin = req.headers.origin ?? '';
@@ -720,8 +775,29 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
       if (ctx.person && ctx.actor.kind === 'person') dropInvited(ctx.person);
       noteWindow(ws, ctx.person, req.headers['user-agent']);
       if (url.searchParams.get('batch') === '1') batches.set(ws, []);
+      // First, in this same tick: the text each chat's agent writes right now (streamtext.ts), so every later piece
+      // follows it. Also when there is none: the window drops text left from an answer that ended while it was away.
+      const texts = Object.fromEntries([...streamTexts()].filter(([taskId]) => liveVisible(ctx, { type: 'delta', taskId })));
+      sendLive(ws, toWire({ type: 'streams', texts }));
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
+      // The window's own check that this connection still carries (web/liveprobe.ts: browsers cannot send or see
+      // pings): `{"type":"ping","id":n}` gets `{"type":"pong","id":n}` at once, outside any batch. Anything else a
+      // window sends is ignored, as before.
+      ws.on('message', (d, binary) => {
+        if (binary || (d as Buffer).length > 100) return;
+        let m: { type?: unknown; id?: unknown };
+        try {
+          m = JSON.parse(String(d));
+        } catch {
+          return;
+        }
+        if (m?.type !== 'ping') return;
+        alive.add(ws);
+        try {
+          ws.send(JSON.stringify({ type: 'pong', id: typeof m.id === 'number' ? m.id : 0 }));
+        } catch {}
+      });
       ws.on('close', () => {
         clients.delete(ws);
         dropWindow(ws);
@@ -764,6 +840,8 @@ try {
 } catch (e) {
   console.error(`migrate: ${(e as Error).message}`);
 }
+// Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
+migrateUndoFields();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
@@ -774,8 +852,11 @@ server.once('error', (e: NodeJS.ErrnoException) => {
   console.error(`Port ${PORT} is in use (another Dreamshift running?). Set TASKDESK_PORT to another port.`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Dreamshift on http://127.0.0.1:${PORT}`);
+// A server's systemd socket (deploy/taskdesk.socket) holds the port while the service restarts, so no other Linux user
+// can take it and collect the keys the kits send (kit/lib/loopowner.mjs); without one (a computer, a test instance) as before.
+const sdFd = systemdFd();
+const onListening = () => {
+  console.log(`Dreamshift on http://127.0.0.1:${PORT}${sdFd === null ? '' : ' (systemd socket)'}`);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
   if (isServer() && !DEMO) {
     const n = endOpStrays();
@@ -789,6 +870,8 @@ server.listen(PORT, '127.0.0.1', () => {
   // Before the timers: a reminder that came due while the service was off fires in their first tick and must notify.
   if (!DEMO) startPush();
   startTimers();
+  // A new device on a person's Dreamshift network is told to them on all their devices (meshwatch.ts).
+  if (!DEMO && meshConfig()) startMeshWatch({ nodes: allMeshNodes, file: path.join(DATA_DIR, 'mesh-seen.json'), notify: (p, t, b) => notifyPerson(p, t, b, null), broadcast });
   // Open previews reload when the agent writes their file again (server/previewwatch.ts).
   startPreviewWatch();
   // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
@@ -801,16 +884,25 @@ server.listen(PORT, '127.0.0.1', () => {
   // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
   if (isServer() && !DEMO) {
     const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
+    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer). Remove
+    // after 2027-06-30, with offerToUpdatedServer and wantsUpdateOffer: every server is past that update by then.
+    const offer = () => void offerToUpdatedServer().catch((e) => console.error(`[server-security] offer: ${(e as Error).message}`));
+    setTimeout(offer, 150_000).unref();
+    setInterval(offer, 5 * 60_000).unref();
     setTimeout(tick, 120_000).unref();
     setInterval(tick, 5 * 60_000).unref();
   }
+  // The MCP Registry's index for the connector catalog (connectorindex.ts): read now, fetched in the background.
+  if (!DEMO) startConnectorIndex();
   // Model prices for Settings › AI cost, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);
   // A fresh server with no speech to text downloads the recommended local model once (dictate.ts speechFirstRun).
   if (!DEMO) setTimeout(() => void speechFirstRun().catch((e) => console.error('[speech] first run failed', e)), 60_000).unref();
   startReportTimers();
+  startSiteReports();
   startOpenModelRefresh();
+  if (!DEMO) refreshService.start(3_600_000, 60_000); // every provider's logins renewed on schedule (server/auth/refresh.ts)
   // Every person's nightly care task (retro.ts; new people too, so it checks again every hour).
   // Care (care.ts): stuck Bots go into their owner's failure log, checked every hour too.
   const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };
@@ -818,14 +910,9 @@ server.listen(PORT, '127.0.0.1', () => {
   setInterval(retro, 3_600_000).unref();
   // Shared server: the /tmp folders of archived and deleted tasks go (tasktmp.ts).
   startTaskTmpSweep();
-  // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.
-  const relogin = (a: { id: string; email: string; owner: string }, person: string | null, force = false) =>
-    requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
-  onAccountRejected((a, person) => relogin(a, person));
-  setReloginStarter(relogin);
   // The server's own sign-in address on its Dreamshift network's public name (signinreturn.ts), when mesh.sh set it up.
   if (isServer() && !DEMO) startSigninReturn();
-  startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
+  startMobile(api, sendMedia, (req, socket, head, url, ctx) => void (keepUpgrade(ctx, socket) && browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx))));
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
   if (!DEMO && process.env.TASKDESK_WHATSAPP !== 'off') startWhatsApp(isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
   // The assistant chat on every messenger (channels.ts): the other adapters connect again too.
@@ -875,7 +962,9 @@ server.listen(PORT, '127.0.0.1', () => {
     planBrowsers(false);
     console.error(`[browser] ${(e as Error).message}`);
   });
-});
+};
+if (sdFd === null) server.listen(PORT, '127.0.0.1', onListening);
+else server.listen({ fd: sdFd }, onListening);
 
 // Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
 // the relay (deploy/taskdesk-relay.mjs): Claude Code, Codex and Antigravity go on in their units and recover() attaches
@@ -890,6 +979,17 @@ if (isServer()) {
     stopping = true;
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
+    // The open apps hear it first, so they show "Updating your server…" (or "Dreamshift is restarting…") while it is
+    // away instead of an error (serverupdate.ts restartNotice). Out at once, not in the next batch.
+    try {
+      const notice = restartNotice();
+      noteStopping(notice);
+      broadcast(notice);
+      flushBatches();
+    } catch (e) {
+      console.error(`restart notice: ${(e as Error).message}`);
+    }
+    refreshService.stop();
     void drain(Math.max(0, secs) * 1000)
       .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))
       .catch((e) => console.error(`drain: ${(e as Error).message}`))

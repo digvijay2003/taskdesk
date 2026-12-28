@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import dev.taskdesk.mobile.R
 
-/** The palette of ios/Taskdesk/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
+/** The palette of ios/Dreamshift/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
 @Immutable
 data class Palette(
     val bg: Color, val surface: Color, val surfaceStrong: Color, val line: Color, val ink: Color, val onInk: Color,
@@ -73,6 +73,9 @@ private val Dark = Palette(
 
 val LocalPalette = staticCompositionLocalOf { Light }
 
+/** The palette of a look, also outside Compose (the window background before the first frame). */
+fun palette(dark: Boolean): Palette = if (dark) Dark else Light
+
 /** Whether the app renders dark right now (Settings › App › Appearance, else the system's look). */
 @Composable
 fun isAppDark(): Boolean {
@@ -98,9 +101,9 @@ fun providerColor(kind: String): Color {
 }
 
 @Composable
-fun TaskdeskTheme(content: @Composable () -> Unit) {
+fun DreamshiftTheme(content: @Composable () -> Unit) {
     val dark = isAppDark()
-    val p = if (dark) Dark else Light
+    val p = palette(dark)
     val scheme = if (dark) {
         darkColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
@@ -119,7 +122,7 @@ fun TaskdeskTheme(content: @Composable () -> Unit) {
             onTertiaryContainer = p.ink, inverseSurface = p.ink, inverseOnSurface = p.onInk, inversePrimary = p.surfaceStrong, scrim = Color.Black)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, typography = TaskdeskType, content = content)
+        MaterialTheme(colorScheme = scheme, typography = DreamshiftType, content = content)
     }
 }
 
@@ -134,7 +137,7 @@ val GeistMono = FontFamily(Font(R.font.geist_mono_regular, FontWeight.Normal))
 
 /** Material's type scale in Geist: tighter tracking than Roboto's defaults (body 0, titles a touch negative), so text
  *  reads compact and calm like the desktop app. */
-private val TaskdeskType = Typography().let { t ->
+private val DreamshiftType = Typography().let { t ->
     fun TextStyle.g(track: Double = 0.0, weight: FontWeight? = null) = copy(fontFamily = Geist, letterSpacing = track.em, fontWeight = weight ?: fontWeight)
     Typography(
         displayLarge = t.displayLarge.g(-0.02), displayMedium = t.displayMedium.g(-0.02), displaySmall = t.displaySmall.g(-0.02),

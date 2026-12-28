@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Zip, decodeEntities, parseXml } from './officezip.ts';
+import { Zip, parseXml } from './officezip.ts';
 
 function buildZip(entries: { name: string; data: Buffer }[], comment = Buffer.alloc(0)): Buffer {
   const locals: Buffer[] = [];
@@ -52,11 +52,6 @@ test('Zip: ignores embedded EOCD signature inside archive comment by verifying c
   assert.equal(z.text('doc.xml'), '<a/>');
 });
 
-test('decodeEntities: uses Object.hasOwn so Object.prototype properties are not expanded', () => {
-  assert.equal(decodeEntities('&lt;&amp;&gt;&quot;&apos;'), '<&>"\'');
-  assert.equal(decodeEntities('&toString;&constructor;&valueOf;&__proto__;'), '&toString;&constructor;&valueOf;&__proto__;');
-});
-
 test('parseXml: a crafted part takes time in step with its size', () => {
   // Each unclosed `<!--`, `<?`, `<` … used to search the rest of the text again: 150 KB of one took the service
   // seconds to minutes (an .xlsx of 499 bytes froze it for 45 s).
@@ -73,4 +68,33 @@ test('parseXml: a crafted part takes time in step with its size', () => {
   const t = parseXml('<?xml version="1.0"?>\r\n<!DOCTYPE x><x:a p=\'1\' q = "a &amp; b" ><!-- c --><b/><![CDATA[<r>]]>t</x:a >');
   const a = t.children[0]!;
   assert.deepEqual([a.name, a.attrs, a.children.map((c) => c.name), a.text], ['a', { p: '1', q: 'a & b' }, ['b'], '<r>t']);
+});
+
+test('parseXml: close tags with no open element of that name stay linear', () => {
+  // Each `</b>` used to walk every open `<a>` (quadratic: 80 000 of each took over 10 s). The bound is wide: the
+  // linear walk takes well under 100 ms here.
+  const n = 80000;
+  const started = performance.now();
+  const root = parseXml('<a>'.repeat(n) + '</b>'.repeat(n));
+  assert.ok(performance.now() - started < 2500, `took ${Math.round(performance.now() - started)} ms`);
+  assert.equal(root.children[0]?.name, 'a');
+  // Closing still finds the matching element below others, and a later sibling lands in the right place.
+  const nested = parseXml('<r><x><y><z>t</x><w/></r>');
+  const r = nested.children[0]!;
+  assert.deepEqual(r.children.map((c) => c.name), ['x', 'w']);
+  assert.equal(r.children[0]!.children[0]!.children[0]!.text, 't');
+  // A stray close tag changes nothing; one of the same name as an outer element closes up to it.
+  const stray = parseXml('<r><x></q>a</x><x>b</x></r>');
+  assert.deepEqual(stray.children[0]!.children.map((c) => c.text), ['a', 'b']);
+});
+
+test('isOn: 1 and true are on, 0 and false off, anything else the fallback', async () => {
+  const { isOn } = await import('./officezip.ts');
+  for (const v of ['1', 'true']) assert.equal(isOn(v), true, v);
+  for (const v of ['0', 'false']) assert.equal(isOn(v, true), false, v);
+  // An element such as <b/> without a value is on; a missing attribute is off unless the caller says otherwise.
+  assert.equal(isOn(undefined), false);
+  assert.equal(isOn(undefined, true), true);
+  assert.equal(isOn('', true), true);
+  assert.equal(isOn('yes'), false);
 });

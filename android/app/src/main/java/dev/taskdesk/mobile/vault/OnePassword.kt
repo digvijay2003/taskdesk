@@ -36,7 +36,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 1Password on this phone (ios/Taskdesk/OnePassword.swift, docs/logins.md "One item per approval"): the official
+ * 1Password on this phone (ios/Dreamshift/OnePassword.swift, docs/logins.md "One item per approval"): the official
  * 1Password SDK and server/vaultops.cjs (the code the Mac runs too) in a hidden WebView. The files are bundled under
  * assets/OnePasswordSDK by scripts/onepassword-sdk-ios.sh (pinned, checked against pnpm-lock.yaml).
  *
@@ -116,7 +116,7 @@ object OnePassword {
         }
     }
 
-    private const val GONE = "\"__taskdesk_page_gone__\""
+    private const val GONE = "\"__dreamshift_page_gone__\""
 
     private fun reset() {
         loading?.cancel()

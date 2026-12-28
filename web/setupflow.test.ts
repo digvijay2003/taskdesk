@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, finishLater, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, finishLater, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, retrace, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
-const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true, keys: true };
-const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: true };
-const browserServer: Ctx = { app: false, onServer: true, canLocal: false, computer: false, mac: false, bring: true, keys: true };
+const desktopMac: Ctx = { app: true, onServer: false, computer: true, mac: true, bring: true, keys: true };
+const windowsStart: Ctx = { app: true, onServer: false, computer: false, mac: false, bring: false, keys: true };
+const browserServer: Ctx = { app: false, onServer: true, computer: false, mac: false, bring: true, keys: true };
 
 const all = allContexts().flatMap((c) => walk(c).map((w) => ({ c, ...w })));
 
@@ -71,12 +71,18 @@ test('Back returns to exactly the screen shown before, with the answers kept; ne
 });
 
 test('skipped screens are skipped both ways: GitHub only for code, the permissions only after a yes', () => {
-  const c = { ...desktopMac };
+  let c = { ...desktopMac };
   let f = begin(c);
   assert.equal(f.at, 'where');
-  f = forward(f, c, { where: 'local' }).flow;
-  assert.equal(f.at, 'practice', '“Use this computer anyway” goes straight to the practice (P0): nothing is installed before the AI account');
-  assert.equal(back(f).at, 'where', 'Back on P0 returns to S1');
+  f = forward(f, c, { where: 'existing' }).flow;
+  f = forward(f, c, { ownServer: 'invite' }).flow;
+  assert.equal(f.at, 'invite');
+  const joined = forward(f, c);
+  assert.ok(joined.connect, 'Connect leaves the page for the server');
+  c = { ...c, onServer: true };
+  f = joined.flow;
+  assert.equal(f.at, 'practice', 'the server goes on at the practice (P0): nothing is installed before the AI account');
+  assert.equal(canBack(f), false, 'no Back behind the connect');
   f = forward(f, c).flow;
   assert.equal(f.at, 'hello');
   f = forward(f, c, { dev: false }).flow;
@@ -119,7 +125,7 @@ test('renting cannot be walked back; the company follows the path', () => {
   assert.equal(done.flow.at, 'practice');
 });
 
-test('another hosting company: its steps, Hostinger’s API key, the coding agent', () => {
+test('another hosting company: its steps, Hostinger’s API key, the AI agent', () => {
   const c = windowsStart;
   let f = forward(forward(begin(c), c, { where: 'rent' }).flow, c, { host: 'other' }).flow;
   assert.equal(f.at, 'host-other');
@@ -154,27 +160,53 @@ test('where it starts: a server at P0, the desktop app at S1, a browser on a com
   assert.equal(begin(windowsStart, 'nope').at, 'where');
 });
 
-test('Finish later never starts an agent: the warning in the server phase, then it only closes setup', () => {
+test('Finish later never starts an agent: it pauses the server phase (S1 too), then it only closes setup', () => {
   for (const c of allContexts()) {
     for (const s of SCREENS) {
-      const want = s.id === 'where' ? undefined : s.phase !== 'server' ? 'none' : c.canLocal ? 'warn' : undefined;
+      const want = s.phase !== 'server' ? 'none' : c.app && !c.onServer ? 'pause' : undefined;
       assert.equal(finishLater(s.id, c), want, s.id);
     }
     assert.equal(finishLater(END, c), undefined);
   }
 });
 
-test('the phase bar: Server ticked on a server, no server phase in a browser, "This computer" when only here', () => {
+test('the phase bar: Server ticked on a server, no server phase in a browser', () => {
   const onServer = { ...desktopMac, onServer: true };
   const st = phaseStates(begin(onServer), onServer);
   assert.deepEqual(st.map((p) => `${p.label}:${p.state}`), ['Server:done', 'You:now', 'AI account:todo', 'Extras:todo', 'Start:todo']);
   assert.deepEqual(phaseStates(begin(browserServer), browserServer).map((p) => p.id), ['you', 'ai', 'extras', 'start']);
-  const here = forward(begin(desktopMac), desktopMac, { where: 'local' }).flow;
-  assert.deepEqual(phaseStates(here, desktopMac).slice(0, 2).map((p) => `${p.label}:${p.state}`), ['This computer:done', 'You:now']);
+  assert.deepEqual(phaseStates(begin(desktopMac), desktopMac).slice(0, 2).map((p) => `${p.label}:${p.state}`), ['Server:now', 'You:todo']);
   assert.deepEqual(phaseStates(begin({ ...browserServer, onServer: false }), { ...browserServer, onServer: false }).map((p) => p.id), ['you', 'ai', 'extras', 'start']);
   // No Extras screen applies: no Extras phase.
   const bare = { ...browserServer, bring: false };
   assert.deepEqual(phaseStates(begin(bare), bare).map((p) => p.id), ['you', 'ai', 'start']);
+});
+
+test('S5 Try again after a failed rent: S4 has the Back it had before the rent (retrace)', () => {
+  const c = desktopMac;
+  let f = begin(c);
+  f = forward(f, c, { where: 'rent' }).flow;
+  f = forward(f, c, { host: 'hetzner' }).flow;
+  f = forward(f, c, { byHand: false }).flow;
+  assert.equal(f.at, 'host-plan');
+  const before = f.history;
+  const rented = forward(f, c).flow;
+  assert.equal(rented.at, 'progress');
+  assert.equal(canBack(rented), false, 'renting is a commit');
+  const again = retrace(rented, c, 'host-plan');
+  assert.equal(again.at, 'host-plan');
+  assert.deepEqual(again.history, before);
+  assert.equal(back(again).at, 'host-key', 'Back as S4 always goes: to the key');
+  // Hostinger reached from its steps (S6 › S7 › S3): Back walks that way too.
+  let h = forward(begin(c), c, { where: 'rent' }).flow;
+  h = forward(h, c, { host: 'other' }).flow;
+  h = forward(h, c, { other: 'hostinger' }).flow;
+  h = forward(h, c, { useKey: true }).flow;
+  h = forward(h, c, { byHand: false }).flow;
+  assert.equal(h.at, 'host-plan');
+  assert.deepEqual(retrace(forward(h, c).flow, c, 'host-plan').history, h.history);
+  // Answers that do not lead there: no Back, as a jump with commit.
+  assert.deepEqual(retrace(forward(begin(c), c, { where: 'existing' }).flow, c, 'host-plan').history, []);
 });
 
 test('jump (an agent did the screen shown, Start over) and the saved flow', () => {
@@ -194,7 +226,7 @@ test('jump (an agent did the screen shown, Start over) and the saved flow', () =
 });
 
 test('every title, main button and phase has German', () => {
-  const keys = [...SCREENS.flatMap((s) => [s.title, s.primary]), ...PHASES.map((p) => p.label), 'This computer'];
+  const keys = [...SCREENS.flatMap((s) => [s.title, s.primary]), ...PHASES.map((p) => p.label)];
   const missing = keys.filter((k) => !(k in DE));
   assert.deepEqual(missing, []);
 });
@@ -250,11 +282,21 @@ test('S2 recommends Hetzner in Europe and DigitalOcean elsewhere', () => {
   assert.equal(recommendedHost(undefined), 'digitalocean');
 });
 
-test('Welcome tour from the menu asks for Mac permissions only on a local Mac service', () => {
+test('Welcome tour from the menu asks for Mac permissions in the Mac app, also on a server', () => {
+  // `mac`: the Mac app that reads Cua Driver on the Mac itself (canAllowMac); on a server an older one passes false.
   for (const onServer of [true, false]) {
     const ctx = menuTourContext(true, onServer);
     const question = begin(ctx, 'computer');
-    assert.equal(forward(question, ctx, { computerUse: true }).flow.at, onServer ? 'intro' : 'access');
+    assert.equal(forward(question, ctx, { computerUse: true }).flow.at, 'access');
     assert.equal(forward(question, ctx, { computerUse: false }).flow.at, 'intro');
   }
+  // The Windows or Linux app on a server (no macOS permissions): the yes goes on to the launch screen.
+  const pc: Ctx = { app: false, onServer: true, computer: true, mac: false, bring: true, keys: true };
+  assert.equal(forward(begin(pc, 'computer'), pc, { computerUse: true }).flow.at, 'intro');
+  // ⌘K › Welcome tour in the Windows or Linux app on a server asks the computer-use question too.
+  const menuPc = menuTourContext(false, true, true);
+  assert.equal(isShown('computer', menuPc, {}), true);
+  assert.equal(forward(begin(menuPc, 'computer'), menuPc, { computerUse: true }).flow.at, 'intro');
+  // A browser on a server (no desktop app): never.
+  assert.equal(isShown('computer', menuTourContext(false, true, false), {}), false);
 });

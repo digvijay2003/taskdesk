@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 need_root
 
-DATA="${1:?Taskdesk data directory is required}"
+DATA="${1:?Dreamshift data directory is required}"
 STATE_DIR="${TASKDESK_SECURITY_DIR:-/var/lib/taskdesk-security}"
 PINS=/etc/apt/preferences.d/90-taskdesk-security-delay
 UPDATES="$STATE_DIR/updates.json"

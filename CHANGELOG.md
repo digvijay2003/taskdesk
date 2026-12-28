@@ -4,10 +4,45 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+## 0.6.4 (2026-12-22)
+
+- Shared server: a chat's Linear tile looks issues up with your own Linear key; the server's key stands in only for an admin, as in the Linear import.
+- Server restore: after a restore to `/` on a new server, the service's access to each person's home uses the service's own user id there, so it never ends up with another person.
+- With a side chat open beside the chat, the chat that does not get your shortcuts and typing fades a little, so you see at once where a key lands. A click in a chat gives it the keys.
+- The local browser fills the whole side panel again while a Side chat tab is open next to it, instead of stopping halfway with the rest of the panel black.
+- Slack: after the computer slept or the VPN dropped, the assistant connects again within minutes instead of staying silent while Settings says connected.
+
+## 0.6.3 (2026-12-20)
+
+- Bots: Back to Bots closes the open done card, so its button goes away, and Undo brings the card back.
+- Desktop dictation: French or Spanish speech is no longer switched to English after the first words.
+- A done card's next-step preview matches what the click sends; Rewind cancels an agent follow-up when its reminder leaves the chat.
+- Excel previews show custom text formats and conditional number formats right; calendar, inbox snippet, server browser and team connector catalog fixes.
+
+## 0.6.2 (2026-12-20)
+
+- Onboarding works all the way through on web, desktop, iPhone and Android: the AI account step uses the same provider catalog as Settings, Finish later asks first, and the setup checklist and demo are in German, Spanish and French.
+- Renting a server goes on at once after a failed try, explains a Hetzner IP limit and a pricier location, and a server that updates itself shows "Updating your server…" instead of connection errors.
+- One connectors catalog on every app (our setups, `server.json` files and GitHub's MCP Registry); a saved key only goes to the connector it was saved for.
+- Agent runs: one failure policy for retries, account moves and error cards; retries and limits survive a restart; coding agents (ACP) count as ready only once signed in.
+- Cards share one look, form fields are typed into the reply box, answered cards fold to one line, and the phones have native foot buttons.
+- Installers, disk image, Windows installer, dialogs and download names all say Dreamshift; the desktop app has a Start at sign-in switch.
+- Fixes: a done card's next step without a description is no longer refused; Rewind's Restore code keeps ignored files; saved cards fill each payment field with its own value; phone server switcher and second servers; Ollama context and errors; Linux keep-awake; bug reports mask more secrets; more Spanish and French.
+
+## 0.6.1 (2026-12-19)
+
+- Security: on a server shared by several people, a member's connectors in Codex, Antigravity and ACP chats could fill `${VAR}` in their headers from the service's own environment, so the server's own keys could reach that member. Connectors now take `${VAR}` only from the environment a chat gets, a person's connectors never use the service's environment, and headers a connector's helper prints are checked and sent as they are. Update shared servers now; single-person installs were not affected.
+- Sign-ins: an address saved with capitals signs in to Google as the same account, and Microsoft 365 sign-in works with an encrypted token cache.
+- Server and network: Oracle Cloud servers find their public IPv4, a firewall rule that shadowed ufw is gone, and a server update that stopped halfway is tried again.
+- Many small fixes across the desktop, iPhone and Android apps.
+
+## 0.6.0 (2026-12-19)
+
 - Dreamshift 0.6.0 introduces the new Obsidian Corona mark and Source Serif 4 wordmark across web, desktop, iPhone, iPad, and Android. Existing installations keep the familiar Taskdesk icon and name until a one-time reveal plays on first launch, then switch the app icon and title automatically; fresh installs start directly as Dreamshift.
 - Taskdesk is now called Dreamshift. The apps, the website (dreamshift.dev) and the texts say Dreamshift; nothing changes in how it works. Commands, folders, settings and links that say `taskdesk` (`taskdesk secret get`, `~/.taskdesk`, `TASKDESK_*`, `taskdesk://`) keep working, and your data, sign-ins and connections stay where they are. On a Mac the app file stays `Taskdesk.app`; Windows replaces its Taskdesk shortcuts with Dreamshift ones on the first update.
 - The usage cap of a Claude account in the phone app takes 0 and 100 like the web: empty, 0 and 100 all mean no cap, so a cap can be set back to the full window from the phone.
 - Tailscale is no longer supported: the Taskdesk network is the only way your computers and phones reach a server, and every device is on it. People join with a code (Settings › Environments › Taskdesk network on a device that is in already, or `sudo taskdesk-join` on the server); `add-person.sh --login` and Tailscale logins are gone. The phone app needs a Taskdesk server: an old Tailscale pairing or code says how to get a phone code. The Chrome extension talks only to the desktop app's relay or a Taskdesk service on the same computer. Server security closes public SSH only once SSH over the Taskdesk network works. A new server is set up only with the Taskdesk network (`TS_AUTHKEY` and `TASKDESK_NETWORK=tailscale` are ignored, and the banner of the last release is gone). `SKIP_TAILSCALE=1` is now `SKIP_MESH_ENGINE=1` (the old name works until 2027-03-31), and `taskdesk use-server --port` is ignored until then. Tailscale itself may stay on a machine for anything else (SSH, other services): Taskdesk never stops, changes or removes a tailscaled that was there before.
+- A server that still ran without the Dreamshift network switches over by itself on its next update (it checks first that port 443 is free and that the server has a public IPv4 address, and never takes over another web server). If that fails, admins see a notice at the top of the app with the reason and the one command to run; after the switch a one-time notice asks to pair phones and other computers again (Settings › Environments › Add). `TASKDESK_MESH_AUTO=off` in the server's env file turns this off.
 - Linux AppImage: Claude Code's hooks, status line and connectors and the `taskdesk` command keep working after the app restarts or updates. What an older version set up is repaired the next time the app starts.
 - Server updates wait at most 15 minutes (down from 45 minutes) to bundle a service restart while chats work, and routine server deploys skip redundant system package and Playwright checks.
 - Nightly care no longer gets the warning meant for a forgotten monitor, which asked its agent to unschedule it, and its done report is no longer turned back because of its own schedule.
@@ -15,15 +50,10 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 - Icons line up with the first line of longer labels and scale with text on iPhone and iPad. Buttons keep a comfortable touch area on phones.
 - Filters, status labels and counts now share one look on desktop and phones. Notification badges in the system navigation keep their familiar colour.
 - Chats, setup and steps now use the same status symbols across the desktop and phone apps. A muted check means done, a key means approval and a live wave means working.
-
 - Green and amber status text on the web is easier to read in light mode: Running now, Working now, done ticks in the setup checklist, welcome tour and setup steps, All decided, and a scheduled chat's priority time use the darker green and amber. Dark mode looks the same.
-
 - Buttons, switches and badges stay readable in dark mode: the phone app's Report it (via GitHub) button and its other main buttons no longer show white text on a white button, switches show their knob, and on the web and Android the banners, counts and done ticks on red, green and blue no longer use white text that vanished on the light dark-mode colors. The Inbox's Sending… countdown bar shows in light mode.
-
 - The provider sign-in dialog groups the account and email, puts Check again beside the status and keeps Sign in easy to find on narrow screens. After Google asks for verification, waiting chats resume only once Antigravity accepts a prompt on that account.
-
 - Send now skips a ten-second shutdown delay on shared servers and includes a correction in the first prompt when a chat is still starting, even while an upload is being copied. Later replies stay queued.
-
 - Add Codex and Antigravity subscriptions by email. Hiding the sign-in terminal keeps the login open, and completing verification resumes chats waiting for that account.
 
 ## 0.5.0 (2026-12-15)

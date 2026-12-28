@@ -175,6 +175,14 @@ test('Codex keeps the JSONL failure when exec exits with only the stdin banner',
   assert.equal(show(failure), 'The selected model is unavailable.');
   assert.equal(show({ error: null, limit: null }), 'Codex stopped (exit code 1) without saying why. Send the message again to go on.');
   assert.match(show({ error: '401 Unauthorized', limit: null }) ?? '', /not signed in for Alice/);
+  // The app-server named the kind: its 401 in the codexErrorInfo is the sign-in, and a named outage is not read again
+  // from the words (a log line about a 401 on its stderr).
+  const signedOut = { error: null, limit: null };
+  codexStreamFailure(signedOut, 'Your session ended.', 'unauthorized');
+  assert.match(show(signedOut) ?? '', /not signed in for Alice/);
+  const outage = { error: null, limit: null };
+  codexStreamFailure(outage, 'stream disconnected: 401 Unauthorized while reconnecting', 'serverOverloaded');
+  assert.equal(show(outage), 'stream disconnected: 401 Unauthorized while reconnecting');
 });
 
 test('a Codex exit without a failure of its own drops the banner and connector warnings, keeps real errors', async () => {

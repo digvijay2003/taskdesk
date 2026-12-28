@@ -100,8 +100,12 @@ export async function undoCard(taskId: string, stackId: string, cardId: string, 
 
 const timers = new Map<string, NodeJS.Timeout>();
 
-/** Sets the timer for the task's waiting picks (and Task.stackDue, so a restart sends them too). */
-export function scheduleFlush(taskId: string, now = Date.now()) {
+/** How long after a failed send the picks are tried again. */
+export const SEND_RETRY_MS = 60_000;
+
+/** Sets the timer for the task's waiting picks (and Task.stackDue, so a restart sends them too). `wait`: at least
+ *  this long (a retry after a failed send), even when the picks' time has passed already. */
+export function scheduleFlush(taskId: string, now = Date.now(), wait = 0) {
   const due = stacksOf(taskId)
     .map((e) => flushAt(asStack(e)))
     .filter((t): t is number => t !== null);
@@ -110,7 +114,7 @@ export function scheduleFlush(taskId: string, now = Date.now()) {
   timers.delete(taskId);
   setStackDue(taskId, at);
   if (at === null) return;
-  const t = setTimeout(() => void flushStacks(taskId), Math.max(0, at - now));
+  const t = setTimeout(() => void flushStacks(taskId), Math.max(wait, at - now));
   t.unref?.();
   timers.set(taskId, t);
 }
@@ -124,6 +128,7 @@ export async function flushStacks(taskId: string, now = Date.now()) {
     return;
   }
   const parts: string[] = [];
+  const marked = new Map<string, Set<string>>();
   for (const ev of stacksOf(taskId)) {
     if (ev.closed) continue;
     const s = asStack(ev);
@@ -131,13 +136,32 @@ export async function flushStacks(taskId: string, now = Date.now()) {
     if (at === null || at > now) continue;
     const cards = unsent(s);
     const sent = new Set(cards.map((c) => c.id));
+    marked.set(ev.id, sent);
     patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
     parts.push(bundleText(task, s, cards));
   }
   // The timer for the picks that are not due yet is set before the send, while `now` is still the time: `send` can
   // take the agent's whole turn, and a pick made in it sets its own timer, which a call after it would push back (#2817).
   scheduleFlush(taskId, now);
-  if (parts.length) await sender?.(taskId, parts.join('\n\n'));
+  if (!parts.length) return;
+  await sendStack(taskId, parts.join('\n\n'), marked, now);
+}
+
+/** Hands a bundle to the agent. When that fails the agent never got it: the picks it had marked sent are marked unsent
+ *  again (they stay decided, Undo still works) and tried again `SEND_RETRY_MS` later, instead of losing the person's
+ *  answers as "sent". */
+async function sendStack(taskId: string, text: string, marked: Map<string, Set<string>>, now: number) {
+  try {
+    await sender?.(taskId, text);
+  } catch (e) {
+    for (const ev of stacksOf(taskId)) {
+      const ids = marked.get(ev.id);
+      if (!ids?.size) continue;
+      patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (ids.has(c.id) && c.decision?.sent ? { ...c, decision: { ...c.decision, sent: undefined } } : c)) });
+    }
+    scheduleFlush(taskId, now, SEND_RETRY_MS);
+    console.error('stack flush send failed:', (e as Error).message);
+  }
 }
 
 export type FlushNowOutcome =
@@ -159,7 +183,7 @@ export function flushStackNow(taskId: string, stackId: string, now = Date.now())
   scheduleFlush(taskId, now);
   const updated = stackById(taskId, ev.id) ?? ev;
   const text = bundleText(task, s, cards);
-  void Promise.resolve(sender?.(taskId, text)).catch((e) => console.error('stack flush send failed:', e));
+  void sendStack(taskId, text, new Map([[ev.id, sent]]), now);
   return { ok: true, flushed: cards.length, stack: snapshot(updated) };
 }
 

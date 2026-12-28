@@ -36,7 +36,7 @@ export const FR_KEYBINDINGS: Record<string, string> = {
   "Delete the to-do": "Supprimer la tâche",
   "Quote an older message": "Citer un message plus ancien",
   "Quote a newer message": "Citer un message plus récent",
-  "Decision stack: add custom instructions": "Pile de décisions : ajouter des instructions personnalisées",
+  "Decision stack: question or instructions in the reply box": "Pile de décisions : question ou instructions dans la zone de réponse",
   "Previous side chat of this chat": "Discussion annexe précédente de cette discussion",
   "Next side chat of this chat": "Discussion annexe suivante de cette discussion",
   "Open the priority chat that needs you (the pop-up)": "Ouvrir la discussion prioritaire qui vous attend (fenêtre contextuelle)",
@@ -108,4 +108,7 @@ export const FR_KEYBINDINGS: Record<string, string> = {
   "Load, with a paired computer": "Charge, avec un ordinateur jumelé",
   "Hand over to…: offer the chat to another person; it moves once they accept": "Transférer à… : proposer la discussion à une autre personne ; elle est transférée dès qu’elle accepte",
   "Rename the open chat": "Renommer le chat ouvert",
+  "A card: question or instructions in the reply box": "Une carte : question ou instructions dans le champ de saisie",
+  "A card: skip it (the agent goes on without an answer)": "Une carte : la passer (l’agent continue sans réponse)",
+  "A card with several questions: previous or next question": "Une carte à plusieurs questions : question précédente ou suivante",
 };

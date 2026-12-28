@@ -1,5 +1,7 @@
 // Dreamshift's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
-//   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected }
+//   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected, connectGuides }
+//                                           connectGuides: step-by-step guides for connecting 1Password, Bitwarden or
+//                                           KeePassXC, with their pitfalls (server/pwguides.ts), for the agent that walks the person through it
 //   GET  /api/passwords/switch              { phone, viewer, computers }: the one-time switch to the bound key
 //   POST /api/passwords/switch-phone        { mac }: a push to the person's phone that opens linking that computer again
 //                                           (the switch's last step; the person only)
@@ -27,9 +29,9 @@
 // call reads a secret or loses one: an agent's change goes through login_change, which keeps the history). Revealing a
 // password is the person's own click in the app only (never an agent, never a request from this server itself).
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { personOf } from '../requestperson.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { agentTask, byAgent, type Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
@@ -44,6 +46,7 @@ import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { OWN_FILES, WIN_FILE, readWindowsFile, recycleWindowsFile } from '../winfile.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 import { computerLabel } from '../../web/device.ts';
+import { CONNECT_GUIDES, GUIDE_RULES } from '../pwguides.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
@@ -56,9 +59,11 @@ const formatOf = (body: Record<string, unknown>) =>
   typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Dreamshift's own folders. */
+/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Dreamshift's own folders.
+ *  Both names: after the Dreamshift move (docs/dreamshift-paths.md) `~/.taskdesk` is a link and the real path is
+ *  `~/.dreamshift`, so a guard on the old name alone would let the person's own keys through. */
 const POSIX_SAFE_FILE = (fileExpr: string) =>
-  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*) echo "Dreamshift's own files stay on the computer" >&2; exit 4 ;; esac`;
+  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*|*/.dreamshift|*/.dreamshift/*|*/dreamshift|*/dreamshift/*) echo "Dreamshift's own files stay on the computer" >&2; exit 4 ;; esac`;
 
 /** Shell script that reads an export file on a macOS/Linux computer after verifying it is not a symlink or inside Dreamshift's own folders. */
 export function macReadScript(p: string, maxBytes = MAX_FILE): string {
@@ -99,7 +104,7 @@ export async function readMacFile(person: string | null, taskId: string, macPath
   return { name: p.split('/').pop() || 'export', data: r.out };
 }
 
-/** After a full import (`deleteAfter: true`): the plaintext export file goes to the computer's Trash (macOS ~/.Trash,
+/** After a complete import (`deleteAfter: true`, nothing failed or left out): the plaintext export file goes to the computer's Trash (macOS ~/.Trash,
  *  Linux `gio trash`, Windows the Recycle Bin), so no readable copy of the passwords stays on its disk. Returns why not, or null when it went. */
 async function trashMacFile(person: string | null, taskId: string, macPath: string, mac?: unknown): Promise<string | null> {
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
@@ -114,7 +119,7 @@ async function trashMacFile(person: string | null, taskId: string, macPath: stri
 
 const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
   if (body.macPath !== undefined) {
-    const taskId = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords';
+    const taskId = agentTask(ctx) ?? 'passwords';
     const f = await readMacFile(isMultiplayer() ? p : null, taskId, body.macPath, body.mac, byAgent(ctx));
     return parseImport(f.name.slice(0, 200), f.data, formatOf(body));
   }
@@ -196,6 +201,8 @@ export function register(router: Router) {
           available: true,
           vaults: overviewOf(p),
           formats: FORMATS,
+          // How to connect a password manager, step by step (pwguides.ts): read by agents, not shown in the app.
+          connectGuides: { rules: GUIDE_RULES, managers: CONNECT_GUIDES },
           phone: !!phoneKeyOf(p),
           // The person's computers as devices of their own (computersView).
           computers: computersView(p, here),
@@ -225,6 +232,22 @@ export function register(router: Router) {
       }
       if (method !== 'POST' || parts.length !== 3) return json(res, 404, { error: 'Not found' });
       const what = parts[2];
+      // An agent that wants a secret is pointed to the tool that uses it without showing it: card_fill for a card.
+      if (byAgent(ctx) && (what === 'reveal' || what === 'code')) {
+        const b = await readOptionalBody(req, 64 * 1024);
+        let kind: string | undefined;
+        try {
+          kind = itemsOf(p, b.slug).find((i) => i.id === b.id)?.kind;
+        } catch {
+          // no such vault: the general answer
+        }
+        return json(res, 403, {
+          error:
+            kind === 'card'
+              ? "Agents never see a card's number or code. Pay with card_fill: it types the card into the payment form after the person's approval (card_list lists the cards)."
+              : 'Only the person sees a secret, in Settings › Passwords and keys. Agents sign in with login_fill and login_otp, pay with card_fill (card_list lists the cards), and save and change logins with login_change.',
+        });
+      }
       if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords and keys. Agents save and change logins with login_change.' });
       const body = await readBody(req, 45 * 1024 * 1024);
       // An agent adds; changing an item is login_change (which keeps the old values).
@@ -271,12 +294,19 @@ export function register(router: Router) {
           changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });
         }
-        case 'delete-item':
-          return json(res, 200, { ok: deleteItem(p, body.slug, body.id, body.archive !== false) });
-        case 'restore-item':
-          return json(res, 200, { ok: restoreItem(p, body.slug, body.id) });
+        case 'delete-item': {
+          const ok = deleteItem(p, body.slug, body.id, body.archive !== false);
+          if (ok) changed(p);
+          return json(res, 200, { ok });
+        }
+        case 'restore-item': {
+          const ok = restoreItem(p, body.slug, body.id);
+          if (ok) changed(p);
+          return json(res, 200, { ok });
+        }
         case 'move': {
           const it = moveItem(p, body.slug, body.id, body.to);
+          changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });
         }
         case 'move-many': {
@@ -317,21 +347,22 @@ export function register(router: Router) {
           const done = importItems(p, body.slug, r.items, r.format, byAgent(ctx)); // an agent's import only adds
           console.log(`[passwords] ${p || 'single'}: imported ${done.added} new, ${done.updated} updated from ${r.format} into ${String(body.slug)}`);
           changed(p);
-          // The export is the whole password list in plain text: after a full import it goes to the computer's Trash.
+          // The export is the whole password list in plain text: after a complete import it goes to the computer's Trash.
+          // Complete means nothing failed and nothing was left out (no warning): the file may hold the only copy of that.
           let trashed: boolean | undefined;
           let trashNote: string | undefined;
           if (body.deleteAfter === true && typeof body.macPath === 'string') {
-            if (done.failed === 0 && done.added + done.updated > 0) {
-              const why = await trashMacFile(isMultiplayer() ? p : null, ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
+            if (done.failed === 0 && done.added + done.updated > 0 && r.warnings.length === 0) {
+              const why = await trashMacFile(isMultiplayer() ? p : null, agentTask(ctx) ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
               trashed = why === null;
               trashNote = why === null ? `${body.macPath} is in the Trash now.` : `${body.macPath} stays (${why}): delete it by hand.`;
             } else {
               trashed = false;
-              trashNote = `${body.macPath} stays: the import was not complete.`;
+              trashNote = `${body.macPath} stays: the import was not complete${r.warnings.length ? ' (see warnings)' : ''}.`;
             }
           }
           const suggestions = splitSuggestionsOf(p, body.slug);
-          return json(res, 200, { ...done, skipped: r.skipped, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
+          return json(res, 200, { ...done, skipped: r.skipped, warnings: r.warnings, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
         }
         case 'copy': {
           const r = await copyConnected(p, body.from, body.to, body.sync === true);
@@ -340,6 +371,7 @@ export function register(router: Router) {
         }
         case 'stop-sync':
           stopSync(p, body.slug);
+          changed(p);
           return json(res, 200, { ok: true });
         case 'generate':
           return json(res, 200, { password: generatePassword(typeof body.length === 'number' ? body.length : 24, body.symbols !== false) });

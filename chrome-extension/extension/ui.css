@@ -1,17 +1,20 @@
-:root { color-scheme: light dark; --fg: #16181d; --mut: #5b6270; --line: #eceef1; --bg: #fff; --soft: #f1f2f4; --ok: #16a34a; --btn: #16181d; --btnfg: #fff; --err: #b42318; }
-@media (prefers-color-scheme: dark) { :root { --fg: #eceef1; --mut: #a1a7b3; --line: #2a2d34; --bg: #17191d; --soft: #25282e; --btn: #eceef1; --btnfg: #16181d; --err: #f97066; } }
+/* Dreamshift brand: Source Serif 4 wordmark, Obsidian #090B12, Ink #1C1917, Paper #FAFAF8. */
+@font-face { font-family: "Source Serif 4"; src: url("fonts/source-serif-4.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: block; }
+:root { color-scheme: light dark; --fg: #1C1917; --mut: #57534e; --line: #ecebe8; --bg: #fff; --soft: #f3f2ef; --ok: #16a34a; --btn: #090B12; --btnfg: #fff; --err: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --fg: #eceef1; --mut: #a1a7b3; --line: #2a2d34; --bg: #121318; --soft: #23252c; --btn: #FAFAF8; --btnfg: #090B12; --err: #f97066; } }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: var(--fg); background: var(--bg); }
 .hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
-.hd img { width: 20px; height: 20px; border-radius: 5px; }
+.hd img { width: 20px; height: 20px; }
+.wm { font: 600 17px/1 "Source Serif 4", Georgia, "Times New Roman", serif; letter-spacing: -0.025em; }
 .bd { padding: 14px; }
 .mut { color: var(--mut); font-size: 12.5px; margin: 8px 0 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; margin-right: 6px; vertical-align: 1px; }
 .dot.off { background: #a1a7b3; }
-button { display: block; width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid #d6d9df; background: var(--bg); color: var(--fg); font: inherit; font-weight: 600; font-size: 13.5px; margin-top: 10px; cursor: pointer; }
+button { display: block; width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid #dcdad5; background: var(--bg); color: var(--fg); font: inherit; font-weight: 600; font-size: 13.5px; margin-top: 10px; cursor: pointer; }
 button.p { background: var(--btn); color: var(--btnfg); border-color: var(--btn); }
 button:disabled { opacity: .5; cursor: default; }
-input { width: 100%; padding: 8px 10px; border: 1px solid #d6d9df; border-radius: 8px; font: inherit; font-size: 13px; margin-top: 8px; background: var(--bg); color: var(--fg); }
+input { width: 100%; padding: 8px 10px; border: 1px solid #dcdad5; border-radius: 8px; font: inherit; font-size: 13px; margin-top: 8px; background: var(--bg); color: var(--fg); }
 .claim { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 5px 0; }
 .claim span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-size: 11.5px; background: var(--soft); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }

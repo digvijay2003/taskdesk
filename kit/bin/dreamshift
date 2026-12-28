@@ -6,8 +6,10 @@ import '../lib/envstart.mjs'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { directory, search } from '../lib/catalog.mjs'
-import { addConnector, annotate, renameConnector, applyAll, blockers, describe, loadConnectors, saveConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
+import { search } from '../lib/catalog.mjs'
+import { addSource, listSources, removeSource, sourceEntries } from '../lib/sources.mjs'
+import { catalogEntries, teamManifests } from '../lib/manifest.mjs'
+import { accountRename, addConnector, annotate, connectorState, renameConnector, applyAll, describe, loadConnectors, saveConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
 import { exportCred, sealable } from '../lib/credseal.mjs'
 import { DEFAULT_SERVICE, checkItem, getItem, listItems, listSecrets, localValues, ownSecret, promptSecret, readValueOrThrow, removeKey, secretBackend, setItem, setLink, setSecret, setSecrets, tidyNow, vaultLink } from '../lib/secrets.mjs'
 import { LINK_NAME, callLink } from '../lib/vaultlink.mjs'
@@ -59,16 +61,22 @@ setDefaultAutoSelectFamilyAttemptTimeout(2000)
 const HELP = `taskdesk: Claude Code without anything tied to one Claude account
 
 Connectors
-  search <words> [--all]     find a connector: tested recipes, Anthropic's directory, then servers the
-                             vendor itself publishes in the official MCP Registry (--all: everyone's)
-  add <name|url> [--name n]  connect it: recipes ask for their key, everything else logs in via /mcp
+  search <words> [--all]     find a connector: Dreamshift setups, the team's entries, then the official MCP
+                             Registry (--all: every hit, not only the first 25)
+  catalog --json             Dreamshift setups and the team's entries (docs/connectors-catalog.md)
+  sources add|list|remove [url]
+                             team registries: any server that answers the MCP Registry API (/v0.1/servers)
+  add <name|url|server.json> [--name n] [--var NAME=value]…
+                             connect it: keys are asked for, vars filled in, everything else signs in
+  add <…> --plan --json      what it would need (name, keys, vars, missing), nothing saved
   add <name> --account a [--email e]
                              one more login to the same service (another workspace or Google account),
                              as its own connector <name>-<a> with its own key or login
   add <url> --client-id id [--client-secret-key KEY]
                              with an OAuth app of your own (a service that does not let apps register)
   remove <name>              disconnect it
-  rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login
+  rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login and keys
+  rename <name> --account <a>  give it an account name (notion → notion-work; "" for plain notion)
   list [--json]              your connectors and whether their keys are set
   level <name> [free|approval|never]
                              its level: free (Fills at once, the default), approval (Asks you: a chat gets it
@@ -158,9 +166,10 @@ Accounts
   memory setup <ssh host> [--user u] [--remote dir] [--local dir] | memory off | memory
                              where it syncs to (export-to sets it); memory: show the setting
   memory list|get|search|brief|save|forget|restore|reindex|lint|import [--adopt] [--json]
+                             the memory store every engine shares (~/.taskdesk/memory, docs/memory.md); input as JSON on stdin,
+                             and get, forget and restore also take the note's name: memory get <name>
   sessions list [--days n] | sessions show <claude|codex|antigravity> <id>
                              this computer's own Claude Code, Codex and Antigravity sessions as JSON (Dreamshift takes them over)
-                             the memory store every engine shares (~/.taskdesk/memory, docs/memory.md); input as JSON on stdin
 
 Setup
   setup [--profile a,b] [--profile-dir d,…] [--strict|--strict=all|--no-strict] [--focus|--no-focus] [--awake|--no-awake]
@@ -229,11 +238,14 @@ const [cmd, ...rest] = process.argv.slice(2)
 // command it starts, and not past a `--`.
 const wantsHelp = cmd !== 'run' && rest.slice(0, rest.includes('--') ? rest.indexOf('--') : undefined).some(a => a === '--help' || a === '-h')
 const flag = f => rest.includes(f)
+// A value comes after its option (`--pr 42`) or after `=` (`--pr=42`), as most commands take it; positional() leaves
+// both forms out.
 const opt = f => {
   const i = rest.indexOf(f)
-  return i >= 0 ? rest[i + 1] : undefined
+  if (i >= 0) return rest[i + 1]
+  return rest.find(a => a.startsWith(`${f}=`))?.slice(f.length + 1)
 }
-const positional = () => rest.filter((a, i) => !a.startsWith('--') && !rest[i - 1]?.match(/^--(name|profile|profile-dir|user|memory|person|port|redirect|finish|account|email|note|where|url|pr|repo|by|session|minutes|coordinator-dir|coordinator-port|usage-threshold|context-window|context-threshold|partner-name|partner-slack|partner-dm|partner-interval|at|signed-in-at|hash|service|remote|local|host|slug|client-id|client-secret-key|parts|dir)$/))
+const positional = () => rest.filter((a, i) => !a.startsWith('--') && !rest[i - 1]?.match(/^--(name|profile|profile-dir|user|memory|person|port|redirect|finish|account|email|note|where|url|pr|repo|by|session|minutes|coordinator-dir|coordinator-port|usage-threshold|context-window|context-threshold|partner-name|partner-slack|partner-dm|partner-interval|at|signed-in-at|hash|service|remote|local|host|slug|client-id|client-secret-key|parts|dir|var)$/))
 
 async function listAccounts() {
   const all = await accounts.list()
@@ -272,28 +284,50 @@ async function main() {
     case 'search': {
       const q = positional().join(' ')
       if (!q) throw new Error('taskdesk search <words>')
-      const hits = await search(q, { all: flag('--all') })
+      const hits = await search(q)
       if (!hits.length) return console.log(`Nothing for "${q}". Any MCP URL works too: taskdesk add https://…`)
-      const label = { tested: 'tested', anthropic: 'anthropic', vendor: 'vendor', community: 'community', proxy: 'proxy' }
-      for (const h of hits.slice(0, 25)) {
-        const how = h.kind === 'recipe' ? 'recipe' : h.package ? 'local' : h.headers?.some(x => x.secret) ? 'key' : 'login'
-        console.log(`${h.id.padEnd(34)} ${label[h.trust].padEnd(9)} ${how.padEnd(6)} ${h.title}${h.description ? ` · ${h.description.slice(0, 60)}` : ''}`)
-      }
-      if (hits.length > 25) console.log(`… ${hits.length - 25} more`)
+      // server/kit.ts parseSearch reads these columns (id, source, how, title · description): keep them.
+      const shown = flag('--all') ? hits : hits.slice(0, 25)
+      for (const h of shown) console.log(`${h.id.padEnd(34)} ${h.source.padEnd(10)} ${h.how.padEnd(6)} ${h.title}${h.description ? ` · ${h.description.slice(0, 60)}` : ''}`)
+      if (hits.length > shown.length) console.log(`… ${hits.length - shown.length} more (--all)`)
       return
     }
     case 'add': {
       const [input] = positional()
-      if (!input) throw new Error('taskdesk add <name|url> [--name n] [--client-id id [--client-secret-key KEY_NAME]]')
-      // GitHub: one connector per person, on the GitHub App login (lib/github.mjs), never a key of its own.
-      if (input === 'github' || /^https:\/\/api\.githubcopilot\.com\//.test(input)) {
-        if (!loadToken()) throw new Error('Sign in first: taskdesk github login (it adds the github connector).')
-        const { adoptGithubConnector } = await import('../lib/connectors.mjs')
-        adoptGithubConnector()
-        return console.log('GitHub connector "github" uses your Dreamshift GitHub App sign-in (only the repositories you picked).')
-      }
-      await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key') })
+      if (!input) throw new Error('taskdesk add <name|url|server.json> [--name n] [--var NAME=value]… [--client-id id [--client-secret-key KEY_NAME]] [--plan] [--json]')
+      // --var NAME=value, as often as the connector has vars.
+      const vars = {}
+      rest.forEach((a, i) => {
+        const v = a === '--var' ? rest[i + 1] : a.startsWith('--var=') ? a.slice(6) : null
+        if (v == null) return
+        const eq = v.indexOf('=')
+        if (eq < 1) throw new Error(`--var ${v}: use --var NAME=value`)
+        vars[v.slice(0, eq)] = v.slice(eq + 1)
+      })
+      const json = flag('--json')
+      const r = await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key'), vars, plan: flag('--plan'), details: json, noPrompt: json, quiet: json })
+      if (json) console.log(JSON.stringify(r))
       return
+    }
+    case 'catalog': {
+      if (!flag('--json')) throw new Error('taskdesk catalog --json')
+      // Team registries are fetched here, as this person (lib/sources.mjs): the service never fetches an address a person typed.
+      const extra = await sourceEntries().catch(() => [])
+      console.log(JSON.stringify({ entries: catalogEntries(Object.keys(loadConnectors()), loadConnectors(), {}, extra) }))
+      return
+    }
+    case 'sources': {
+      const [sub, url] = positional()
+      if (sub === 'add' && url) return console.log(`+ ${await addSource(url)}`)
+      if (sub === 'remove' && url) return console.log(removeSource(url) ? `- ${url}` : `No team registry ${url}`)
+      if (sub === 'list' || !sub) {
+        const all = listSources()
+        if (flag('--json')) return console.log(JSON.stringify({ sources: all }))
+        if (!all.length) return console.log('No team registries. Add one: taskdesk sources add https://registry.example.com')
+        for (const s of all) console.log(s.url)
+        return
+      }
+      throw new Error('taskdesk sources add <url> | sources list [--json] | sources remove <url>')
     }
     case 'cred': {
       // A connector's credential (lib/credseal.mjs), for Dreamshift only (server/connseal.ts): export prints it in the
@@ -364,21 +398,29 @@ async function main() {
     }
     case 'list':
     case 'ls': {
+      // A remote connector's address without query or fragment (the catalog matches it to a registry entry; a key never
+      // sits in it, and a query is left out in case one does).
+      const listUrl = u => {
+        try {
+          const x = new URL(u)
+          return x.protocol === 'https:' || x.protocol === 'http:' ? `${x.origin}${x.pathname}`.replace(/\/+$/, '') : null
+        } catch {
+          return null
+        }
+      }
       const registered = readJson(path.join(HOME, '.claude.json'), {}).mcpServers ?? {}
       if (flag('--json')) {
         // For tools (Dreamshift): offline, names and states only, never a key.
         const list = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => {
-          const missing = blockers(c)
-          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state: c.level === 'never' ? 'off' : missing.length ? 'waiting' : c.level === 'approval' && !c.protected ? 'asks' : registered[name] ? 'registered' : 'not registered', waitsFor: missing, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
+          const { state, waitsFor } = connectorState(c, !!registered[name])
+          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state, waitsFor, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.recipe ? { recipe: c.recipe } : {}), ...(c.registryName ? { registryName: c.registryName } : {}), ...(listUrl(c.url) ? { url: listUrl(c.url) } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
         })
         return console.log(JSON.stringify({ connectors: list }, null, 2))
       }
       const all = Object.entries(await annotate())
       if (!all.length) return console.log('No connectors yet. Try: taskdesk search slack')
       for (const [name, c] of all.sort()) {
-        const missing = blockers(c)
-        const state = c.level === 'never' ? 'off for agents' : missing.length ? `waits for: ${missing.join(', ')}` : c.level === 'approval' && !c.protected ? 'asks you (through Dreamshift)' : registered[name] ? 'registered' : 'not registered'
-        console.log(`${name.padEnd(20)} ${state.padEnd(15)} ${describe(c)}${c.email ? ` (${c.email})` : ''}`)
+        console.log(`${name.padEnd(20)} ${connectorState(c, !!registered[name]).text.padEnd(15)} ${describe(c)}${c.email ? ` (${c.email})` : ''}`)
       }
       return
     }
@@ -456,10 +498,11 @@ async function main() {
           // open: a server that answers without a sign-in (and none was made, and it has not asked for one since).
           const kind = c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : isOpen(c, l) ? 'open' : 'login'
           // keys: the names of the stored keys it uses (Logins offers "Replace" right on the connector); email: the
-          // account a Google/Microsoft connector signs in to; protected: its sign-in lives on the person's iPhone.
+          // account a Google/Microsoft connector signs in to; account: its account name (linear-work → work, Rename);
+          // protected: its sign-in lives on the person's iPhone.
           const keys = secretsOf(c).filter(k => ownSecret(k) || builtinSecret(k, () => null) == null)
           const email = c.email ?? ms365EmailOf(c)
-          const extra = { ...(keys.length ? { keys } : {}), ...(email ? { email } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
+          const extra = { ...(keys.length ? { keys } : {}), ...(email ? { email } : {}), ...(c.account ? { account: c.account } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
           // A Google account (lib/signin.mjs): signed in while its token file is there; past its maximum age the
           // file goes here. loginable: Dreamshift can sign it in again (taskdesk login in the server browser).
           const g = signinState(n, c)
@@ -634,8 +677,10 @@ async function main() {
     }
     case 'rename':
     case 'mv': {
-      const [from, to] = positional()
-      if (!from || !to) throw new Error('taskdesk rename <old> <new>')
+      const [from, named] = positional()
+      const account = opt('--account')
+      if (!from || (!named && account === undefined) || (named && account !== undefined)) throw new Error('taskdesk rename <old> <new>, or taskdesk rename <name> --account <short name> ("" for the plain service name)')
+      const to = named ?? accountRename(from, account)
       const r = renameConnector(from, to)
       console.log(`${from} → ${to}${r.login ? ' (login kept)' : ''}${r.registered ? '' : ' (not registered yet: waits for its key)'}`)
       return
@@ -669,7 +714,7 @@ async function main() {
       return
     }
     case 'headers':
-      return printHeaders(positional()[0], { gateway: flag('--gateway') })
+      return printHeaders(positional()[0], { gateway: flag('--gateway'), gatewayPort })
     case 'run':
       return runServer(positional()[0])
     case 'accounts':
@@ -830,6 +875,8 @@ async function main() {
           if (raw) input = JSON.parse(raw)
         }
         if (sub === 'import' && flag('--adopt')) input.adopt = true
+        // The note's name as the help says (memory get <name>); JSON on stdin wins when it names one.
+        if (host && !('name' in input) && ['get', 'forget', 'restore'].includes(sub)) input.name = host
         try {
           const out = runMemoryOp(sub, input, opt('--dir') ? { dir: opt('--dir') } : {})
           console.log(flag('--json') ? JSON.stringify(out) : JSON.stringify(out, null, 2))
@@ -1011,11 +1058,9 @@ async function doctor() {
   console.log(`Watcher:   ${watchStatus()} (log ${WATCH_LOG.replace(HOME, '~')})`)
   const saved = await accounts.list()
   console.log(`Terminal:  ${saved.find(a => a.active)?.email ?? (await accounts.current())?.email ?? 'not logged in'}; ${saved.length} saved login(s)`)
-  try {
-    console.log(`Directory: ${(await directory()).length} connectors`)
-  } catch (err) {
-    console.log(`Directory: unreachable (${err.message})`)
-  }
+  const team = teamManifests()
+  console.log(`Team:      ${team.manifests.length} connector file(s)${team.problems.length ? `, ${team.problems.length} refused` : ''}${listSources().length ? `, ${listSources().length} team registr${listSources().length === 1 ? 'y' : 'ies'}` : ''}`)
+  for (const p of team.problems) console.log(`           ! ${tilde(p.file)}: ${p.errors.join('; ')}`)
   console.log('\nToken budget')
   for (const l of budgetLines()) console.log(`  ${l}`)
   console.log('\nLeftovers')
@@ -1024,9 +1069,7 @@ async function doctor() {
   const registered = readJson(path.join(HOME, '.claude.json'), {}).mcpServers ?? {}
   const own = await annotate()
   for (const [name, c] of Object.entries(own).sort()) {
-    const missing = blockers(c)
-    const state = missing.length ? `waits for: ${missing.join(', ')}` : registered[name] ? 'ok' : 'not registered (taskdesk apply)'
-    console.log(`  ${name.padEnd(20)} ${state.padEnd(8)} ${describe(c)}${c.email ? `  (${c.email})` : ''}`)
+    console.log(`  ${name.padEnd(20)} ${connectorState(c, !!registered[name]).text.padEnd(15)} ${describe(c)}${c.email ? `  (${c.email})` : ''}`)
   }
   const foreign = Object.keys(registered).filter(k => !own[k])
   if (foreign.length) console.log(`  not managed by taskdesk: ${foreign.join(', ')}`)

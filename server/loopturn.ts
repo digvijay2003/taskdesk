@@ -7,6 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { KINDS, type Provider } from './providers.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
+import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
+import { homeData } from './datahome.ts';
+import { modelfileContext } from './ollamacontext.ts';
 
 /** A function name chat completions accept (^[a-zA-Z0-9_-]{1,64}$) for an MCP tool, unique per server and tool. */
 export function loopFunctionName(server: string, tool: string): string {
@@ -26,16 +29,32 @@ export function loopEndpoint(p: Provider, key: string | null): { baseUrl: string
   return { baseUrl, apiKey: key, headers };
 }
 
-/** Ollama's OpenAI endpoint takes no num_ctx per request: a model runs with the num_ctx of its Modelfile, else the
- *  server's default (OLLAMA_CONTEXT_LENGTH, often 4k-8k), never its trained length (model_info's context_length), and
- *  cuts a longer prompt silently. So: num_ctx from `/api/show`'s parameters, else OLLAMA_DEFAULT_WINDOW; never above the
- *  trained length. TASKDESK_LOOP_CONTEXT sets it for a server with a bigger default. */
-export const OLLAMA_DEFAULT_WINDOW = 8192;
+/** The context Dreamshift asks Ollama for (`options.num_ctx` on its native chat API, agentloop.ts `ollamaContext`): its
+ *  OpenAI endpoint takes no num_ctx, and the server's default (OLLAMA_CONTEXT_LENGTH, 4k in many installs) cuts
+ *  Dreamshift's prompt without a word (#5783). At least OLLAMA_LOOP_WINDOW, more when the Modelfile sets more, never above
+ *  the length the model was trained for (model_info's context_length). TASKDESK_LOOP_CONTEXT sets it by hand. */
+export const OLLAMA_LOOP_WINDOW = 32_768;
 export function ollamaWindow(show: { model_info?: Record<string, unknown>; parameters?: string }): number {
   const trained = Object.entries(show.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1];
-  const set = Number(/(?:^|\n)\s*num_ctx\s+(\d+)/.exec(show.parameters ?? '')?.[1]);
-  const n = set > 0 ? set : OLLAMA_DEFAULT_WINDOW;
+  const n = Math.max(modelfileContext(show) ?? 0, OLLAMA_LOOP_WINDOW);
   return typeof trained === 'number' && trained > 0 ? Math.min(n, trained) : n;
+}
+
+/** An API's error status as the chat shows it: "Ollama answered 500: <the server's words>", and for a local server what
+ *  to do (it ends with "pick another model", so no bug report is offered). */
+export function loopHttpText(provider: Pick<Provider, 'name'>, status: number, words: string, local: boolean): string {
+  const said = `${provider.name} answered ${status}${words ? `: ${words.replace(/[.\s]+$/, '')}` : ' without a reason'}.`;
+  return local ? `${said} Check that ${provider.name} runs and has the memory for the model, press Resume to try again, or pick another model: ⌘⇧M (⌘K → Model…).` : said;
+}
+
+/** The context LM Studio runs `model` with, from its `/api/v1/models` (`loaded_instances`), or null while it is not
+ *  loaded. The person picks it when they load the model; `max_context_length` is only the most it could have. */
+export function lmStudioWindow(list: unknown, model: string): number | null {
+  const models = (list as { models?: { key?: string; loaded_instances?: { id?: string; config?: { context_length?: number } }[] }[] } | null)?.models;
+  if (!Array.isArray(models)) return null;
+  const loaded = models.flatMap((m) => (m.loaded_instances ?? []).map((i) => ({ id: i.id, key: m.key, n: i.config?.context_length ?? 0 })));
+  const hit = loaded.find((i) => i.id === model) ?? loaded.find((i) => i.key === model);
+  return hit && hit.n > 0 ? hit.n : null;
 }
 
 const WINDOW_TTL = 12 * 3_600_000;
@@ -45,6 +64,9 @@ const WINDOW_FAIL_TTL = 60_000;
 const windows = new Map<string, { until: number; value: number }>();
 /** Context windows of OpenRouter's models (its public list), kept for 12 h. */
 let routerList: { at: number; list: Map<string, number> } | null = null;
+/** A model's window in that list. A routing variant (`:nitro`, `:floor`, `:exacto`) is not in it and has its plain id's
+ *  window; `:free` has an entry of its own. */
+const routerWindow = (model: string) => routerList?.list.get(model) ?? routerList?.list.get(model.replace(/:[\w-]+$/, ''));
 
 /** Clear the in-memory window caches (for tests). */
 export function _resetLoopWindowCache(): void {
@@ -53,8 +75,9 @@ export function _resetLoopWindowCache(): void {
 }
 
 /**
- * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else what Ollama runs the
- * model with (ollamaWindow), else 32k for LM Studio and 128k for other endpoints.
+ * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
+ * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
+ * time: the person can load it again with another one; 32k while it is not loaded), else 128k for other endpoints.
  */
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
@@ -76,16 +99,20 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
         if (!list.size) throw new Error('empty model list');
         routerList = { at: Date.now(), list };
       }
-      value = routerList.list.get(model) ?? value;
+      value = routerWindow(model) ?? value;
     } else if (p.kind === 'ollama') {
       const r = await f(`${(p.baseUrl ?? KINDS.ollama.baseUrl)!.replace(/\/+$/, '')}/api/show`, { method: 'POST', body: JSON.stringify({ model }), signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = (await r.json()) as { model_info?: Record<string, unknown>; parameters?: string };
       value = ollamaWindow(j);
+    } else if (p.kind === 'lmstudio') {
+      const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return lmStudioWindow(await r.json(), model) ?? value;
     }
   } catch {
     ok = false;
-    if (p.kind === 'openrouter') value = routerList?.list.get(model) ?? value;
+    if (p.kind === 'openrouter') value = routerWindow(model) ?? value;
     /* the default (or a stale OpenRouter entry) */
   }
   windows.set(id, { until: Date.now() + (ok ? WINDOW_TTL : WINDOW_FAIL_TTL), value });
@@ -112,12 +139,13 @@ export const INSTRUCTIONS_MAX = { person: 24_000, project: 48_000 };
 const IMPORT_HOPS = 4;
 
 /**
- * A file with its `@path` imports, as Claude Code reads them: an `@` reference anywhere in the text (at the start or
- * after a space; `\ ` escapes a space in the path), relative to the file, `@~/…` in the home folder; none inside a code
- * span or a fenced code block, none in quotes, and only a file that exists. A line that is only an import is replaced by
- * the file; the files of imports inside a sentence ("See @README.md for …") follow the text. Up to IMPORT_HOPS deep.
+ * A file with its `@path` imports, as Claude Code reads them, by the rule `taskdesk doctor` counts them with
+ * (`importRefs` and `importTarget` in kit/lib/claudeimports.mjs): an `@` reference anywhere in the text, relative to the
+ * file, `@~/…` in the home folder; none in code or quotes, and only a file that exists. A line that is only an import
+ * is replaced by the file; the files of imports inside a sentence ("See @README.md for …") follow the text. Up to
+ * IMPORT_HOPS deep.
  */
-function withImports(file: string, depth = 0, seen = new Set<string>()): string {
+function withImports(file: string, home: string, depth = 0, seen = new Set<string>()): string {
   if (seen.has(file)) return '';
   seen.add(file);
   let text: string;
@@ -127,53 +155,22 @@ function withImports(file: string, depth = 0, seen = new Set<string>()): string 
     return '';
   }
   if (depth >= IMPORT_HOPS) return text;
+  const refs = importRefs(text);
+  if (!refs.length) return text;
   // The imported file's text, or null when the reference is no file (a handle, a decorator, a path that is gone).
-  const load = (ref: string): { p: string; inner: string } | null => {
-    const raw = ref.replace(/\\ /g, ' ');
-    if (/^["'`]/.test(raw)) return null;
-    // "See @README.md." : the sentence's own punctuation is no part of the path, unless a file has that name.
-    for (const r of new Set([raw, raw.replace(/[.,;:!?)\]]+$/, '')])) {
-      if (!r) continue;
-      const p = r.startsWith('~/') ? path.join(os.homedir(), r.slice(2)) : path.resolve(path.dirname(file), r);
-      let isFile = false;
-      try {
-        isFile = fs.statSync(p).isFile();
-      } catch {
-        /* not there */
-      }
-      if (!isFile) continue;
-      const inner = withImports(p, depth + 1, seen).trim();
-      return inner ? { p, inner } : null;
-    }
-    return null;
+  const load = (ref: string) => {
+    const p = importTarget(ref, file, home);
+    const inner = p ? withImports(p, home, depth + 1, seen).trim() : '';
+    return p && inner ? `Contents of ${p}:\n\n${inner}\n` : null;
   };
+  const lines = text.split('\n');
   const after: string[] = [];
-  let fence: string | null = null;
-  const lines = text.split('\n').map((line) => {
-    const f = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(line.indexOf(f[1]) + f[1].length).trim()) fence = null;
-      return line;
-    }
-    if (f) {
-      fence = f[1];
-      return line;
-    }
-    // Code spans become blanks of the same length, so an `@x` in backticks is no import and the places stay right.
-    const masked = line.replace(/(`+)[\s\S]*?(?<!`)\1(?!`)/g, (m) => ' '.repeat(m.length));
-    const refs = [...masked.matchAll(/(^|\s)@((?:\\ |[^\s\\])+)/g)].map((m) => m[2]);
-    if (!refs.length) return line;
-    // A line that is only one import: the file takes its place.
-    if (refs.length === 1 && line.trim() === `@${refs[0]}`) {
-      const got = load(refs[0]);
-      return got ? `Contents of ${got.p}:\n\n${got.inner}\n` : line;
-    }
-    for (const ref of refs) {
-      const got = load(ref);
-      if (got) after.push(`Contents of ${got.p}:\n\n${got.inner}\n`);
-    }
-    return line;
-  });
+  for (const { ref, line, alone } of refs) {
+    const got = load(ref);
+    if (!got) continue;
+    if (alone) lines[line] = got;
+    else after.push(got);
+  }
   return [lines.join('\n'), ...after].join('\n\n');
 }
 
@@ -182,13 +179,13 @@ const capped = (file: string, text: string, max: number) =>
 
 /**
  * The instructions Claude Code would load for a session in `cwd`: the person's `~/.claude/CLAUDE.md`, then each
- * CLAUDE.md and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
+ * CLAUDE.md, .claude/CLAUDE.md (Claude Code reads a project's instructions from either) and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
  * `cwd`, with `@` imports, each part capped (INSTRUCTIONS_MAX). '' when there are none.
  */
 export function loopInstructions(cwd: string, home = os.homedir()): string {
   const parts: string[] = [];
-  for (const own of [path.join(home, '.taskdesk', 'AGENTS.md'), path.join(home, '.claude', 'CLAUDE.md')]) {
-    const mine = withImports(own).trim();
+  for (const own of [path.join(homeData(home), 'AGENTS.md'), path.join(home, '.claude', 'CLAUDE.md')]) {
+    const mine = withImports(own, home).trim();
     if (mine) {
       parts.push(`Contents of ${own} (the person's own instructions for all projects):\n\n${capped(own, mine, INSTRUCTIONS_MAX.person)}`);
       break;
@@ -201,10 +198,11 @@ export function loopInstructions(cwd: string, home = os.homedir()): string {
   }
   let left = INSTRUCTIONS_MAX.project;
   for (const d of dirs)
-    for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'AGENTS.md']) {
       const f = path.join(d, name);
-      if (left <= 0 || !fs.existsSync(f)) continue;
-      const text = withImports(f).trim();
+      // The home folder's .claude/CLAUDE.md is the person's own file, already read above.
+      if (left <= 0 || f === path.join(home, '.claude', 'CLAUDE.md') || !fs.existsSync(f)) continue;
+      const text = withImports(f, home).trim();
       if (!text) continue;
       const shown = capped(f, text, left);
       left -= Math.min(text.length, left);

@@ -18,7 +18,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
-const { setAgendaReader, calendarSources } = await import('./inboxcalendar.ts');
+const { setAgendaReader, calendarSources, agendaFor } = await import('./inboxcalendar.ts');
 const api = async (method: 'GET' | 'POST', p: string, body?: Record<string, unknown>, ctx = LOCAL_CTX) => (await callApi(ctx, method, p, body)) as { status: number; body: any };
 
 test('GET /api/inbox/calendar: every Google account of the Inbox, merged, labelled; agents read it; another person sees only their own', async () => {
@@ -74,6 +74,33 @@ test('GET /api/inbox/calendar: every Google account of the Inbox, merged, labell
   // Nothing writes: no other method on the route.
   assert.equal((await api('POST', '/api/inbox/calendar', { day: '2026-12-11' })).status, 404);
   setAgendaReader(null);
+});
+
+test('a slow read never overwrites a newer fresh read of the same day in the cache', async () => {
+  await api('POST', '/api/inbox/sources', { channel: 'email', account: 'race@example.com', connector: 'google-race' });
+  const ev = (summary: string) => ({ id: summary, summary, start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' } });
+  let reads = 0;
+  let releaseSlow!: () => void;
+  const slowGate = new Promise<void>((r) => (releaseSlow = r));
+  setAgendaReader(async (_person, s) => {
+    if (s.connector !== 'google-race') return { ok: true, events: [] };
+    reads++;
+    if (reads === 1) {
+      await slowGate;
+      return { ok: true, events: [ev('Old')] };
+    }
+    return { ok: true, events: [ev('New')] };
+  });
+  const slow = agendaFor(null, '2026-12-11', 'Europe/Berlin');
+  const fast = agendaFor(null, '2026-12-11', 'Europe/Berlin', { fresh: true });
+  await fast;
+  releaseSlow();
+  await slow;
+  // The cache holds the newer read: a plain read asks nobody and shows it.
+  const before = reads;
+  const again = await agendaFor(null, '2026-12-11', 'Europe/Berlin');
+  assert.equal(reads, before, 'read from the cache');
+  assert.deepEqual(again.events.map((e) => e.title), ['New']);
 });
 
 test('calendarSources: Gmail channels with a connector, one per connector', () => {

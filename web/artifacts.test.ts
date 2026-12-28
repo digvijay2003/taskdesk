@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { artifactMeta, collectArtifacts } from './artifacts.ts';
+import { artifactMeta, claudeSignInPage, collectArtifacts, isArtifact } from './artifacts.ts';
 
 const w = (id: string, at: number, title: string, html = '<p>x</p>') => ({ id, at, kind: 'activity', act: 'widget', title, html });
 
@@ -36,4 +36,25 @@ test('previews of the task join the tiles', () => {
   const items = collectArtifacts([w('a', 5, 'Designs')], [{ url: 'https://host.example.com:5173/', label: 'Dev server', at: 9 }]);
   assert.deepEqual(items.map((i) => [i.kind, i.title]), [['local-browser', 'Dev server'], ['page', 'Designs']]);
   assert.equal(artifactMeta(items[0]), 'Local browser');
+});
+
+test('the claude.ai sign-in hint shows only for claude.ai, not for another site\'s sign-in page', () => {
+  const art = 'https://claude.ai/public/artifacts/0f1e2d3c-aaaa-bbbb-cccc-1234567890ab';
+  assert.ok(isArtifact(art));
+  assert.ok(!isArtifact('https://intranet.example.com/'));
+  // A claude.ai artifact that lands on claude.ai's login or on the Google page it sends one to.
+  assert.ok(claudeSignInPage('Log in - Claude', art, 'https://claude.ai/login'));
+  // The sign-in page names itself in the UI's other languages too (the app is English, German, Spanish, French).
+  assert.ok(claudeSignInPage('Iniciar sesión: cuentas de Google', art, 'https://accounts.google.com/v3/signin/identifier'));
+  assert.ok(claudeSignInPage('Connexion - comptes Google', art, 'https://accounts.google.com/v3/signin/identifier'));
+  assert.ok(!claudeSignInPage('Se déconnecter - Claude', art, 'https://claude.ai/logout'), 'a sign-out title is not a sign-in');
+  assert.ok(claudeSignInPage('Anmelden – Google Konten', art, 'https://accounts.google.com/v3/signin/identifier'));
+  // A claude.ai page opened in the local browser.
+  assert.ok(claudeSignInPage('Sign in - Claude', 'https://claude.ai/new', 'https://claude.ai/login'));
+  // Another site's sign-in in the local browser: no claude.ai hint.
+  assert.ok(!claudeSignInPage('Anmeldung – Google Konten', 'https://intranet.example.com/', 'https://accounts.google.com/v3/signin/identifier'));
+  assert.ok(!claudeSignInPage('Sign in', 'http://localhost:5173/', 'http://localhost:5173/login'));
+  assert.ok(!claudeSignInPage('Sign in', 'https://intranet.example.com/', 'https://claude.ai.example.com/login'));
+  // No sign-in title: no hint, also on claude.ai.
+  assert.ok(!claudeSignInPage('My artifact', art, art));
 });

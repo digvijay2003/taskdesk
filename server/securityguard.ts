@@ -14,10 +14,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SECURITY_DIR, SECURITY_STATUS, requestSecurity, serverSecurity } from './serversecurity.ts';
+import { SECURITY_DIR, SECURITY_STATUS, requestSecurity, securityDone, serverSecurity } from './serversecurity.ts';
 import { addEvent, createTask, getEvents, getTask, updateTask, type Task } from './store.ts';
 import type { Bot } from './bots.ts';
-import { getPerson } from './people.ts';
+import { adminOnServer, getPerson } from './people.ts';
+import { botDataDirFor } from './botdatadir.ts';
+import { writeAtomic } from './writeatomic.ts';
 
 export const STATE_DIR = process.env.TASKDESK_SECURITY_STATE ?? path.dirname(SECURITY_STATUS);
 /** The root side of Server Security is installed (install-server.sh puts the broker's path unit there). */
@@ -64,12 +66,8 @@ export function readGuardSettings(dir = SECURITY_DIR, now = Date.now()): GuardSe
   }
 }
 
-function writeAtomic(file: string, text: string, mode: number) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o750 });
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.renameSync(tmp, file);
-}
+/** The guard's own files: its folder made, only the service and the admin group read them. */
+const writeGuardFile = (file: string, text: string) => writeAtomic(file, text, { mode: 0o640, dirMode: 0o750 });
 
 /** A settings change from the app: checked fields only, anything else is an error text. Pure. */
 export function settingsPatch(body: Record<string, unknown>, now = Date.now()): Partial<GuardSettings> | string {
@@ -103,7 +101,7 @@ export function saveGuardSettings(patch: Partial<GuardSettings>, person: string 
   const cur = readGuardSettings(dir, now);
   const next = normalizeSettings({ ...cur, ...patch, ...(patch.mode && patch.mode !== cur.mode ? { chosenAt: now, ...(person ? { chosenBy: person } : {}) } : {}) }, now);
   if (patch.pausedUntil === 0) next.pausedUntil = 0;
-  writeAtomic(settingsFile(dir), `${JSON.stringify(next, null, 1)}\n`, 0o640);
+  writeGuardFile(settingsFile(dir), `${JSON.stringify(next, null, 1)}\n`);
   return next;
 }
 
@@ -131,7 +129,7 @@ export async function applyGuardSettings(patch: Partial<GuardSettings>, person: 
 
 /** The three choices: the setup's card (an agent asks, the person clicks; routes/tasks.ts applies it). */
 export const MODE_CHOICES: { mode: Mode; label: string; reply: string }[] = [
-  { mode: 'full', label: 'Taskdesk takes care of it (recommended)', reply: 'guard-full' },
+  { mode: 'full', label: 'Dreamshift takes care of it (recommended)', reply: 'guard-full' },
   { mode: 'basic', label: 'Base layer only', reply: 'guard-basic' },
   { mode: 'off', label: "I'll take care of it myself", reply: 'guard-off' },
 ];
@@ -142,9 +140,9 @@ export function proposeGuardMode(taskId: string): string {
   if (open) return 'Not asked again: the Server Security card is still open in this chat. Wait for the person.';
   addEvent(taskId, {
     kind: 'ask',
-    question: 'How should Taskdesk keep this server safe?',
+    question: 'How should Dreamshift keep this server safe?',
     context: [
-      `**Taskdesk takes care of it** (recommended): a firewall and SSH rules, Ubuntu's security updates at once, every other update after a ${DEFAULTS.delayDays}-day safety delay, reboots only in a quiet window at night, an hourly scan, and a Server Security bot that fixes what matters through a fixed list of allowed actions. It never gets root and runs only when the scan finds something new.`,
+      `**Dreamshift takes care of it** (recommended): a firewall and SSH rules, Ubuntu's security updates at once, every other update after a ${DEFAULTS.delayDays}-day safety delay, reboots only in a quiet window at night, an hourly scan, and a Server Security bot that fixes what matters through a fixed list of allowed actions. It never gets root and runs only when the scan finds something new.`,
       '**Base layer only**: the same without the bot.',
       "**I'll take care of it myself**: nothing changes.",
       '',
@@ -155,7 +153,71 @@ export function proposeGuardMode(taskId: string): string {
     commands: [],
     proposal: { kind: 'security-mode' },
   });
-  return 'Only the person chooses this: Taskdesk put its card with the three choices up in this chat (do not make one of your own). Taskdesk tells you the answer.';
+  return 'Only the person chooses this: Dreamshift put its card with the three choices up in this chat (do not make one of your own). Dreamshift tells you the answer.';
+}
+
+// ---- Servers from before Server Security -------------------------------------------------------------------------
+
+const offeredFile = (dir: string) => path.join(dir, 'offered.json');
+/** The chat the card goes into when the admin's setup chat is gone (not the bot's, which mode full makes). */
+export const OFFER_TITLE = 'Keep this server safe';
+/** The chat's first line, above the card: why Dreamshift asks now, without anyone having asked it. */
+export const OFFER_INTRO =
+  "This server was set up before Server Security existed, so nobody has chosen yet how Dreamshift keeps it safe: it is off for now. Dreamshift asks this once. Each choice is explained on the card below; any answer, Not now too, ends the question. You can change it any time in Settings › Maintenance › Server security.";
+
+/**
+ * Whether a server updated from before Server Security (0.5.x) should get the three choices now (#5178). Its setup
+ * item `security` is already done (the old hardening), so the setup never asks, and the mode stays off without
+ * anyone choosing it. Asked once: only while nobody chose a mode, the setup's step is done (hardened, or marked done)
+ * and no admin declined it, and never again once offered. Pure.
+ */
+export function wantsUpdateOffer(o: { installed: boolean; settings: GuardSettings; offered: boolean; setupDone: boolean; declined: boolean }): boolean {
+  return o.installed && !o.offered && o.settings.mode === 'off' && !o.settings.chosenAt && o.setupDone && !o.declined;
+}
+
+/**
+ * Put Server Security's card (proposeGuardMode) up once for a server updated from before it (wantsUpdateOffer): in the
+ * first admin's (or, on a server for one person, that person's) setup chat while it is still there, else in a chat of
+ * its own. Any answer, "Not now" too, ends it. Returns the chat's id, or null when there is nothing to ask.
+ * Remove after 2027-06-30 (servers from before Server Security, 2026-12-19).
+ */
+export async function offerToUpdatedServer(dir = SECURITY_DIR, now = Date.now()): Promise<string | null> {
+  if (fs.existsSync(offeredFile(dir))) return null;
+  const { isMultiplayer, listPeople } = await import('./people.ts');
+  const { loadStored } = await import('./setupitems.ts');
+  // A server for one person has no people.json: that person (null) is its admin, as in isAdmin.
+  const people: { id: string | null }[] = isMultiplayer() ? listPeople().filter((p) => p.admin) : [{ id: null }];
+  const admin = people[0];
+  if (!admin) return null;
+  const admins = people.map((p) => loadStored(p.id));
+  const setupDone = securityDone(serverSecurity()) || admins.some((s) => !!s.done.security);
+  const declined = admins.some((s) => !!s.declined?.security);
+  if (!wantsUpdateOffer({ installed: guardInstalled(), settings: readGuardSettings(dir, now), offered: false, setupDone, declined })) return null;
+  const own = loadStored(admin.id).task;
+  const setup = own ? getTask(own) : undefined;
+  let taskId = setup && setup.status !== 'archived' && (setup.owner ?? null) === admin.id ? setup.id : null;
+  // Its agent is at work in it: the card waits for the next tick rather than cutting into the turn.
+  if (setup && taskId && (setup.busy || setup.status === 'working')) return null;
+  // Noted before the card goes up: a crash in between leaves it unasked rather than asked twice.
+  writeGuardFile(offeredFile(dir), `${JSON.stringify({ at: now, person: admin.id })}\n`);
+  if (!taskId) {
+    const { draftModel, homeFor } = await import('./inboxmanager.ts');
+    const model = await draftModel(admin.id);
+    const task = createTask({
+      prompt: `${BOT_NAME}: this server was set up before Server Security existed. Dreamshift asks the admin once how it should keep the server safe (the card in this chat); answer their choice briefly.`,
+      cwd: homeFor(admin.id),
+      provider: model.provider,
+      model: model.model,
+      title: OFFER_TITLE,
+      ...(admin.id ? { owner: admin.id } : {}),
+    });
+    taskId = task.id;
+  }
+  // Says why the card is there before it: it comes without anyone asking, often in a chat of its own.
+  addEvent(taskId, { kind: 'assistant', text: OFFER_INTRO });
+  proposeGuardMode(taskId);
+  updateTask(taskId, { status: 'input', pending: null });
+  return taskId;
 }
 
 // ---- What root wrote -----------------------------------------------------------------------------------------------
@@ -165,6 +227,8 @@ export type Finding = {
   kind: 'host' | 'image' | 'kernel';
   target: string;
   image?: string;
+  /** Every name the image runs under, the scanned one first (scripts/server/scan.mjs). */
+  images?: string[];
   owners?: string[];
   pkg: string;
   installed: string;
@@ -218,6 +282,7 @@ export function parseScan(raw: unknown): Scan | null {
         kind: f.kind as Finding['kind'],
         target: str(f.target, 200),
         ...(typeof f.image === 'string' ? { image: str(f.image, 200) } : {}),
+        ...(Array.isArray(f.images) ? { images: strs(f.images, 20, 200) } : {}),
         ...(Array.isArray(f.owners) ? { owners: strs(f.owners, 20, 64) } : {}),
         pkg: str(f.pkg, 200),
         installed: str(f.installed, 120),
@@ -355,7 +420,7 @@ export function requestAction(r: ActionRequest, by: 'bot' | 'person', person: st
   // Root's log names the Linux user of the person who asked (or whose agent asked).
   const user = person ? getPerson(person)?.linuxUser : undefined;
   const body = { id, action: r.action, args: r.args, reason: r.reason, by, ...(user && /^td-[a-z0-9-]{1,40}$/.test(user) ? { person: user } : {}) };
-  writeAtomic(path.join(dir, 'requests', `${id}.json`), `${JSON.stringify(body)}\n`, 0o640);
+  writeGuardFile(path.join(dir, 'requests', `${id}.json`), `${JSON.stringify(body)}\n`);
   return id;
 }
 
@@ -376,7 +441,7 @@ export function proposeGuardAction(taskId: string, r: ActionRequest): string {
     commands: [],
     proposal: { kind: 'security-action', action: r.action, args: r.args, reason: r.reason },
   });
-  return 'Only the person allows this step: Taskdesk put a card up for it in this chat. Do not ask again; Taskdesk tells you the answer.';
+  return 'Only the person allows this step: Dreamshift put a card up for it in this chat. Do not ask again; Dreamshift tells you the answer.';
 }
 
 // ---- The overview ----------------------------------------------------------------------------------------------------
@@ -415,10 +480,12 @@ export function guardOverview(dir = SECURITY_DIR, state = STATE_DIR, now = Date.
 // ---- The bot -----------------------------------------------------------------------------------------------------
 
 const botFile = (dir: string) => path.join(dir, 'bot.json');
+/** The bot's task, or null when there is none that can work: it acts as its owner's agent, so its owner must still be
+ *  an admin of the server (removed or made a member: the bot counts as missing, and the next admin's choice makes one). */
 export function botTaskId(dir = SECURITY_DIR): string | null {
   const r = readJson(botFile(dir)) as { taskId?: unknown } | null;
-  const id = typeof r?.taskId === 'string' ? r.taskId : null;
-  return id && getTask(id) ? id : null;
+  const task = typeof r?.taskId === 'string' ? getTask(r.taskId) : undefined;
+  return task && adminOnServer(task.owner) ? task.id : null;
 }
 
 export const BOT_JOB = 'Keeps this server safe: looks at what the hourly security scan found, judges what really matters here, fixes it through Server Security\'s allowed actions, and tells you only what needs you.';
@@ -427,19 +494,19 @@ export const BOT_JOB = 'Keeps this server safe: looks at what the hourly securit
 export function botMd(): string {
   return `# Server Security
 
-You are this server's built-in security bot (docs/server-security.md in the Taskdesk repository). You own one outcome:
+You are this server's built-in security bot (docs/server-security.md in the Dreamshift repository). You own one outcome:
 nothing the internet reaches on this server stays vulnerable longer than it has to, and nothing you do breaks the server.
 
 ## How you work
 
-- You have no root and never use sudo. Everything you change goes through the Taskdesk API, which hands it to root;
+- You have no root and never use sudo. Everything you change goes through the Dreamshift API, which hands it to root;
   root checks it against its own scan before anything runs:
   - \`GET /api/server-security\` (field \`guard\`): settings, the last scan (findings at level act and watch), updates
     that wait, recent actions. \`GET /api/server-security/findings\`: every finding.
   - \`POST /api/server-security/action\` {"action", "args", "reason"}: actions are upgrade {pkg}, rescan, restart-service
     {unit}, ignore {id} (30 days), unignore {id}, reboot, close-port {port, proto}, stop-container {owner, name}.
     \`GET /api/server-security/action/<id>\` gives root's answer (done or refused, and why).
-  - What only the person may do (open a port again, start a container): ask with the same POST; Taskdesk puts a card up.
+  - What only the person may do (open a port again, start a container): ask with the same POST; Dreamshift puts a card up.
 - You are woken only when the scan found something new that matters. Each wake-up: read the findings it names, decide,
   act or ignore with a clear reason, and end with one or two lines. No card when nothing needs the person.
 
@@ -463,10 +530,10 @@ export function ensureSecurityBot(person: string | null, cwd: string, model: { p
   const t = had ? getTask(had) : undefined;
   if (t) return t.status === 'archived' ? (updateTask(t.id, { status: 'input', pending: null }) ?? t) : t;
   const task = createTask({ prompt: `${BOT_NAME}: ${BOT_JOB}`, cwd, provider: model.provider, model: model.model, title: BOT_NAME, ...(person ? { owner: person } : {}) });
-  const bot: Bot = { name: BOT_NAME, face: BOT_FACE, job: BOT_JOB, budget: 0, level: 2, dir: `~/.taskdesk/bots/server-security-${task.id.slice(0, 6)}`, since: now, metric: null };
+  const bot: Bot = { name: BOT_NAME, face: BOT_FACE, job: BOT_JOB, budget: 0, level: 2, dir: `~/${botDataDirFor(task)}/bots/server-security-${task.id.slice(0, 6)}`, since: now, metric: null };
   updateTask(task.id, { bot, status: 'input', pending: null });
   makeDir(task, bot.dir, botMd());
-  writeAtomic(botFile(dir), `${JSON.stringify({ taskId: task.id, at: now })}\n`, 0o640);
+  writeGuardFile(botFile(dir), `${JSON.stringify({ taskId: task.id, at: now })}\n`);
   return getTask(task.id) ?? task;
 }
 
@@ -498,8 +565,8 @@ export function newsOf(scan: Scan | null, seen: Seen | null, now: number, enable
     errors: errors && errors !== prev.errors ? scan.errors : [],
     stale: false,
   };
-  // The first scan establishes the port baseline.
-  if (!seen) news.ports = [];
+  // The first scan establishes the port baseline (even after a stale missing-scan alert saved `seen`).
+  if (!seen || seen.scanAt === undefined) news.ports = [];
   return { news: news.act.length || news.ports.length || news.errors.length ? news : null, seen: next };
 }
 
@@ -508,7 +575,7 @@ export function wakeText(n: News): string {
   if (n.stale) return '[Server Security] There is no security scan report from the last 3 hours. Look at `GET /api/server-security` and tell the person in one card what is wrong and how to fix it.';
   const lines = ['[Server Security] The scan found something new. Judge each (your bot.md), act through the API or ignore with a reason, then one or two lines here.'];
   for (const f of n.act.slice(0, 15)) {
-    lines.push(`- ${f.kev.length ? 'KNOWN EXPLOITED ' : ''}${f.severity} ${f.pkg} ${f.installed} in ${f.kind === 'image' ? `image ${f.image ?? f.target}` : f.target}${f.fixed.length ? `, fixed in ${f.fixed.join(', ')}` : ', no fix yet'}; ${f.cveCount} CVE${f.cveCount === 1 ? '' : 's'}${f.kev.length ? ` (KEV: ${f.kev.join(', ')})` : ''}; ${f.why} (id ${f.id})`);
+    lines.push(`- ${f.kev.length ? 'KNOWN EXPLOITED ' : ''}${f.severity} ${f.pkg} ${f.installed} in ${f.kind === 'image' ? `image ${f.images?.join(', ') ?? f.image ?? f.target}` : f.target}${f.fixed.length ? `, fixed in ${f.fixed.join(', ')}` : ', no fix yet'}; ${f.cveCount} CVE${f.cveCount === 1 ? '' : 's'}${f.kev.length ? ` (KEV: ${f.kev.join(', ')})` : ''}; ${f.why} (id ${f.id})`);
   }
   if (n.act.length > 15) lines.push(`- and ${n.act.length - 15} more: GET /api/server-security/findings`);
   if (n.ports.length) lines.push(`- Newly open to the internet: ${n.ports.join(', ')}. Is that intended?`);
@@ -530,6 +597,6 @@ export async function guardTick(wake: (taskId: string, text: string) => Promise<
   if (!task || task.status === 'archived' || task.busy || task.status === 'working') return false;
   const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now, s.chosenAt ?? task.bot?.since);
   if (news) await wake(task.id, wakeText(news));
-  writeAtomic(seenFile(dir), `${JSON.stringify(seen)}\n`, 0o640);
+  writeGuardFile(seenFile(dir), `${JSON.stringify(seen)}\n`);
   return !!news;
 }

@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.BotStats
 
-/** The Bots section's groups (ios/Taskdesk/TaskListView.swift `botGroups`). Pure, tested. */
+/** The Bots section's groups (ios/Dreamshift/TaskListView.swift `botGroups`). Pure, tested. */
 object Bots {
     private fun company(b: BotStats) = b.bot.company.orEmpty().trim()
     private fun personal(b: BotStats) = company(b).lowercase() == "personal"

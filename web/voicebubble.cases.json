@@ -1,5 +1,5 @@
 {
-  "_": "A voice bubble's line and its button (web/voice.ts voiceBubble, iOS VoiceBubble.look, Android VoiceRules.look): run by web/voice.test.ts, ios/TaskdeskTests/VoiceBubbleTests.swift and Android VoiceRulesTest. Change all three together. note: transcribing | empty | cancelled | stopped | failed | text. action: cancel (POST voice-cancel) | retry (POST voice-retry) | null. A message still on its way (id empty or \"local\") is not on the service yet: no button.",
+  "_": "A voice bubble's line and its button (web/voice.ts voiceBubble, iOS VoiceBubble.look, Android VoiceRules.look): run by web/voice.test.ts, ios/DreamshiftTests/VoiceBubbleTests.swift and Android VoiceRulesTest. Change all three together. note: transcribing | empty | cancelled | stopped | failed | text. action: cancel (POST voice-cancel) | retry (POST voice-retry) | null. A message still on its way (id empty or \"local\") is not on the service yet: no button.",
   "bubble": [
     { "name": "transcribing: Cancel", "voice": { "id": "v1", "state": "pending" }, "note": "transcribing", "action": "cancel" },
     { "name": "transcribing, still uploading: no Cancel", "voice": { "id": "local", "state": "pending" }, "note": "transcribing", "action": null },

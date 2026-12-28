@@ -14,8 +14,18 @@
 /* The sidebar row of a task with side chats: how many chats it holds. */
 .srow-sides { flex: none; margin-left: 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 /* The side panel's Side chat tab on a wide screen (App.tsx): one tab per side chat on top, the chat picked there below,
-   filling the tab and scrolling inside (no chat header: the tabs name it). */
-.rp-pane.rp-chat { overflow: hidden; display: flex; flex-direction: column; }
+   filling the tab and scrolling inside (no chat header: the tabs name it). Only while shown: a hidden Side chat tab
+   must not win over `.rp-pane[hidden]` (right-panel.css, same weight), or it takes half the panel under another tab. */
+.rp-pane.rp-chat:not([hidden]) { overflow: hidden; display: flex; flex-direction: column; }
 .side-chat-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-chat-pane > .side-tabs { padding: 0 6px; }
 .side-chat-pane > .chat { flex: 1; min-height: 0; height: auto; }
+/* Two chats on screen (a main chat and the Side chat tab): the keys and the typing go to one of them (chatowner.ts).
+   The other one's title, tabs and reply box fade, so it is clear at a glance where a shortcut lands. A click in a chat
+   gives it the keys. */
+.center .chat-head .chat-title, .center .chat-foot, .side-chat-pane > .side-tabs, .side-chat-pane .chat-foot { transition: opacity 120ms ease; }
+.center.keys-in-side .chat-head .chat-title, .center.keys-in-side .chat-foot,
+.side-chat-pane.no-keys > .side-tabs, .side-chat-pane.no-keys .chat-foot { opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) {
+  .center .chat-head .chat-title, .center .chat-foot, .side-chat-pane > .side-tabs, .side-chat-pane .chat-foot { transition: none; }
+}

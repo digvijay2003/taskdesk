@@ -26,3 +26,16 @@ test("seenNow keeps the newest event time", () => {
   assert.equal(seenNow([], 7), 7);
   assert.equal(seenNow(undefined, null), null);
 });
+
+test("on a shared server a teammate's message gets the New divider; old messages without a name are the owner's", async () => {
+  const { authorOf } = await import("./team.ts");
+  const shared = [
+    { type: "event", ev: { id: "legacy", kind: "user", by: "person", at: 20 } },
+    { type: "event", ev: { id: "own", kind: "user", by: "person", person: "alex", at: 30 } },
+    { type: "event", ev: { id: "other", kind: "user", by: "person", person: "bea", at: 40 } },
+  ];
+  const mine = (viewer: string) => (e: object) => authorOf(e as Parameters<typeof authorOf>[0], { owner: "alex" }) === viewer;
+  assert.equal(newMarkIndex(shared, 10, mine("alex")), 2);
+  assert.equal(newMarkIndex(shared, 10, mine("bea")), 0);
+  assert.equal(newMarkIndex(shared, 10), -1);
+});

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/ms365",
+  "title": "Microsoft 365",
+  "description": "Outlook mail and calendar, OneDrive, To Do",
+  "version": "0.193.0",
+  "repository": {
+    "url": "https://github.com/Softeria/ms-365-mcp-server",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/ms365.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@softeria/ms-365-mcp-server",
+      "version": "0.193.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MS365_MCP_TENANT_ID",
+          "value": "consumers"
+        },
+        {
+          "name": "MS365_MCP_TOKEN_CACHE_PATH",
+          "value": "{TASKDESK_KIT_HOME}/ms365/token-cache.json"
+        },
+        {
+          "name": "MS365_MCP_SELECTED_ACCOUNT_PATH",
+          "value": "{TASKDESK_KIT_HOME}/ms365/selected-account.json"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "account",
+      "reason": "Signs in with Dreamshift's own Microsoft app by a device code, several accounts, one per address",
+      "category": "work",
+      "serviceDomain": "office.com",
+      "auth": {
+        "kind": "account",
+        "provider": "microsoft"
+      },
+      "accounts": {
+        "env": "MS365_MCP_EXPECTED_USERNAME"
+      },
+      "note": "Log in once with a device code: taskdesk login <name>. Several accounts: taskdesk add ms365 --account <name> --email <address>, one instance per address."
+    }
+  }
+}

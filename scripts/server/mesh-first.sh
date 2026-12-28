@@ -17,8 +17,8 @@
 #     login (key only, no passwords) when root has an authorized key, else it leaves SSH as it is and says so.
 #  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh invite link until the first device is connected) and an invite
 #     link with a QR code for a computer: paste it into the desktop app's start page. 30 minutes, one device; a new
-#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Environments › Dreamshift network
-#     › Add a phone).
+#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Environments › Add
+#     › Add phone).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -122,9 +122,9 @@ else
   SSH_NOTE="as before: no SSH key for root, so passwords still work (add a key to /root/.ssh/authorized_keys, then sudo $DEPLOY_DIR/scripts/server/harden.sh)"
 fi
 motd "Dreamshift is on its own Dreamshift network (${CONTROL:-not set up}), nothing else of it is public." \
-  "  Open it:  the desktop app on a computer (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop), with an invite link:" \
+  "  Open it:  the desktop app on a computer (https://github.com/dreamshiftdev/dreamshift/releases/tag/desktop), with an invite link:" \
   "            sudo taskdesk-join   (one computer, 30 minutes; for $OWNER_ID, the admin)" \
-  "  Phone:    after that, on the computer: Settings › Environments › Dreamshift network › Add a phone, and scan that code" \
+  "  Phone:    after that, on the computer: Settings › Environments › Add › Add phone, and scan that code" \
   "  SSH:      $SSH_NOTE" \
   "  Update:   sudo $DEPLOY_DIR/scripts/update-server.sh" \
   "  Check:    sudo /srv/taskdesk/app/scripts/doctor-server.sh" \
@@ -161,6 +161,6 @@ else
   JOIN_REF="invite link above"
 fi
 echo "SSH: $SSH_NOTE"
-echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). Connecting also sets that computer up as yours."
-echo "Your phone: after that, open Settings › Environments › Dreamshift network › Add a phone on the computer and scan that code with the phone app."
+echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/dreamshiftdev/dreamshift/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). Connecting also sets that computer up as yours."
+echo "Your phone: after that, open Settings › Environments › Add › Add phone on the computer and scan that code with the phone app."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

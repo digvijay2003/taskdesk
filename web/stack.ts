@@ -1,5 +1,5 @@
 // The decision stack on every client (docs/cards.md "Decision stack"): which card shows, in which order, what it waits
-// for, the counts. Pure. The iPhone (ios/Taskdesk/Stack.swift) and Android (Stack.kt) port these rules and run the
+// for, the counts. Pure. The iPhone (ios/Dreamshift/Stack.swift) and Android (Stack.kt) port these rules and run the
 // cases of stack.cases.json, like web/stack.test.ts: change them together.
 import type { ChatEvent, StackCard, StackData } from './api.ts';
 
@@ -10,6 +10,15 @@ export const SKIP = -1;
 /** Grace window before queued picks go to the agent (matches server/stack.ts GRACE_MS / BUNDLE_MAX_MS). */
 export const GRACE_MS = 5_000;
 export const BUNDLE_MAX_MS = 15_000;
+
+/** The card on screen and its revision (id null: none, the monitor view). */
+export type Shown = { id: string | null; rev: number };
+/** What a change of the card on screen clears: another card starts clean (`all`: every item ticked, no error), a newer
+ *  revision of the same card ticks every item again (`items`). A failed pick hands its own card as `seen` before it
+ *  returns there, so the way back is a retry that keeps both (`none`). */
+export function shownReset(seen: Shown, now: Shown): 'none' | 'items' | 'all' {
+  return seen.id !== now.id ? 'all' : seen.rev !== now.rev ? 'items' : 'none';
+}
 
 /** A card that waits for the person: open, or brought back by the agent. */
 export const waitingCard = (c: Pick<StackCard, 'state'>) => c.state === 'open' || c.state === 'back';
@@ -114,7 +123,7 @@ export function nextAfter(s: StackData, skipped: string[], from: string | null):
   if (!q.length) return null;
   const order = shownCards(s).map((c) => c.id);
   const at = from ? order.indexOf(from) : -1;
-  return q.find((id) => order.indexOf(id) > at && !skipped.includes(id)) ?? q[0];
+  return q.find((id) => order.indexOf(id) > at && !skipped.includes(id) && !s.cards.some((c) => c.id === id && askingCard(c))) ?? q[0];
 }
 
 /** ←: the card before `from` in the stack's order (decided ones too), or null at the start. */

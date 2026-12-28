@@ -45,7 +45,7 @@ function fakeHetzner() {
       if (req.method === 'GET' && url.pathname === '/v1/locations') return page('locations', LOCATIONS);
       if (req.method === 'GET' && url.pathname === '/v1/server_types') return page('server_types', TYPES);
       if (req.method === 'POST' && url.pathname === '/v1/servers') {
-        if (body.name === 'taskdesk') return send(409, { error: { code: 'uniqueness_error', message: 'server name is already used' } });
+        if (body.name === 'dreamshift') return send(409, { error: { code: 'uniqueness_error', message: 'server name is already used' } });
         return send(201, { server: { id: 4711, name: body.name, status: 'initializing', public_net: { ipv4: null } } });
       }
       if (req.method === 'GET' && url.pathname === '/v1/servers/4711') return send(200, { server: { id: 4711, status: 'running', public_net: { ipv4: { ip: '203.0.113.9' } } } });
@@ -100,7 +100,7 @@ test('Hetzner end to end over HTTP: catalog, prices, create with the setup token
   assert.equal(created.length, 1, JSON.stringify(last()));
   const made = created[0];
   // "taskdesk" was taken: the next name; the IP came from polling the server.
-  assert.deepEqual({ provider: made.server.provider, id: made.server.id, name: made.server.name, ip: made.server.ip }, { provider: 'hetzner', id: '4711', name: 'taskdesk-2', ip: '203.0.113.9' });
+  assert.deepEqual({ provider: made.server.provider, id: made.server.id, name: made.server.name, ip: made.server.ip }, { provider: 'hetzner', id: '4711', name: 'dreamshift-2', ip: '203.0.113.9' });
   const posts = seen.filter((s) => s.method === 'POST' && s.path === '/v1/servers');
   assert.equal(posts.length, 2);
   const sent = posts[1].body;

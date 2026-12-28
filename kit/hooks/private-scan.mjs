@@ -171,7 +171,7 @@ export function check(call, env = process.env) {
   return out.filter(f => !seen.has(`${f.where}|${f.rule}|${f.value}`) && seen.add(`${f.where}|${f.rule}|${f.value}`))
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   let call = {}
   try {

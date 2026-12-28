@@ -128,7 +128,7 @@ let loaded: Partial<Record<ManagerId, Manager>> | null = null;
 async function others(): Promise<Partial<Record<ManagerId, Manager>>> {
   if (!loaded) {
     const [bw, kpx, own] = await Promise.all([import('./bitwarden.ts'), import('./keepassxc.ts'), import('./pwstore.ts')]);
-    loaded = { bitwarden: bw.bitwarden, keepassxc: kpx.keepassxc, taskdesk: own.taskdeskManager };
+    loaded = { bitwarden: bw.bitwarden, keepassxc: kpx.keepassxc, taskdesk: own.dreamshiftManager };
   }
   return loaded;
 }

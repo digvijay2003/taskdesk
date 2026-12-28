@@ -65,6 +65,7 @@ const PROJECT = 'body[data-page="project"]';
 const TODOS = '.issues-pg'; // the To-dos page, also beside a task (⇧J)
 const DISPLAY = '.is-display'; // Display options on To-dos
 const LOGINS = 'body[data-settings="logins"]'; // Connectors with several people
+const CONNECTORS = 'body[data-settings="connectors"]'; // Connectors of one person (this computer)
 const CREATING = 'body[data-creating]';
 const COMPOSER = '.composer'; // a task's reply box
 const STACK = '.stack-card'; // the decision stack
@@ -85,7 +86,7 @@ const USAGE = 'body[data-settings="usage"]';
 const LOAD = 'body[data-settings="load"]';
 const PASSWORDS = 'body[data-settings="passwords"]';
 const SECRETS = 'body[data-settings="secrets"]';
-const NETWORK = 'body[data-settings="places"]'; // Environments › Dreamshift network
+const NETWORK = 'body[data-settings="places"]'; // Environments
 const COMPUTER = 'body[data-settings="mac"]'; // Your computer (⇧D)
 
 export const KEYMAP: KeyAction[] = [
@@ -182,8 +183,10 @@ export const KEYMAP: KeyAction[] = [
   // ---------- Connectors (several people) ----------
   { id: 'connectors.reload', group: 'Connectors', label: 'Read again', keys: ['R'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.search', group: 'Connectors', label: 'Search the catalog', keys: ['/'], where: LOGINS, when: 'multiplayer' },
+  { id: 'connectors.search-own', group: 'Connectors', label: 'Search the catalog', keys: ['/'], where: CONNECTORS },
   { id: 'connectors.folders', group: 'Connectors', label: 'Per folder', keys: ['F'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level', group: 'Connectors', label: 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents', keys: ['L'], where: LOGINS, when: 'multiplayer' },
+  { id: 'connectors.rename', group: 'Connectors', label: 'Rename the row under the pointer (else the first): its account name, like work', keys: ['N'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-fill', group: 'Connectors', label: 'Fills at once', keys: ['1'], note: 'level open', where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-ask', group: 'Connectors', label: 'Asks you', keys: ['2'], note: 'level open', where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-never', group: 'Connectors', label: 'Never for agents', keys: ['3'], note: 'level open', where: LOGINS, when: 'multiplayer' },
@@ -221,13 +224,14 @@ export const KEYMAP: KeyAction[] = [
   { id: 'cards.tick', group: 'Cards', label: 'Tick several, then send them', keys: [], fixed: '⇧1 – ⇧9, then ⇧↵' },
   { id: 'cards.explain', group: 'Cards', label: 'Ask the agent to explain an option', keys: [], fixed: '⌥1 – ⌥9' },
   { id: 'cards.next-task', group: 'Cards', label: 'After a decision: open the next chat that needs you', keys: ['→'], note: 'Next chat', where: TOAST_NEXT },
-  { id: 'cards.stack-plain', group: 'Cards', label: 'Decision stack: the card in plain words, with its risks', keys: ['W'], where: STACK },
+  { id: 'cards.ask-instructions', group: 'Cards', label: 'A card: question or instructions in the reply box', keys: [], fixed: '⌘I' },
+  { id: 'cards.ask-skip', group: 'Cards', label: 'A card: skip it (the agent goes on without an answer)', keys: [], fixed: 'S' },
+  { id: 'cards.ask-pages', group: 'Cards', label: 'A card with several questions: previous or next question', keys: [], fixed: '← →' },
   { id: 'cards.stack-skip', group: 'Cards', label: 'Decision stack: next card, wrapping to the first', keys: ['→'], where: STACK },
   { id: 'cards.stack-done', group: 'Cards', label: 'Decision stack: skip the card (done without an option; Z opens it again)', keys: ['S'], where: STACK },
   { id: 'cards.stack-back', group: 'Cards', label: 'Decision stack: previous card, wrapping to the last', keys: ['←'], where: STACK },
-  { id: 'cards.stack-overview', group: 'Cards', label: 'Decision stack: every card with its state', keys: ['B'], where: STACK },
   { id: 'cards.stack-undo', group: 'Cards', label: 'Decision stack: undo the last action', keys: ['Z'], where: STACK },
-  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: add custom instructions', keys: [STACK_INSTRUCTIONS_KEY], where: STACK },
+  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: question or instructions in the reply box', keys: [STACK_INSTRUCTIONS_KEY], where: STACK },
 
   // ---------- This task ----------
   { id: 'task.find', group: 'This chat', label: 'Find in this chat: ↵ older match, ⇧↵ newer', keys: ['⌘F'] },
@@ -326,7 +330,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.browser-downloads', group: 'Dreamshift', label: 'Server browser: downloaded files', keys: ['⇧⌘J'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.browser-pick', group: 'Dreamshift', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.report', group: 'Dreamshift', label: 'Report a bug or share an idea with the Dreamshift team', keys: ['⇧Q'] },
-  { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat', keys: ['⇧S'] },
+  { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat (in it: show or hide the checklist)', keys: ['⇧S'] },
   { id: 'taskdesk.update', group: 'Dreamshift', label: 'Update Dreamshift', keys: ['⇧U'], feature: 'update' },
   { id: 'taskdesk.awake', group: 'Dreamshift', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
   { id: 'taskdesk.escape', group: 'Dreamshift', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
@@ -341,10 +345,10 @@ export const KEYMAP: KeyAction[] = [
   { id: 'settings.usage-month-before', group: 'Settings pages', label: 'Month before', keys: ['←'], note: 'AI cost, month', where: USAGE },
   { id: 'settings.usage-month-after', group: 'Settings pages', label: 'Month after', keys: ['→'], note: 'AI cost, month', where: USAGE },
   { id: 'settings.usage-this-month', group: 'Settings pages', label: 'Back to this month', keys: ['T'], note: 'AI cost, month', where: USAGE },
-  { id: 'settings.provider-add', group: 'Settings pages', label: 'Add a provider or coding agent: step by step, then sign in', keys: ['A'], note: 'AI providers', where: ACCOUNTS },
+  { id: 'settings.provider-add', group: 'Settings pages', label: 'Add a provider or agent: step by step, then sign in', keys: ['A'], note: 'AI providers', where: ACCOUNTS },
   { id: 'settings.provider-add-account', group: 'Settings pages', label: 'Add an account (Claude, Codex, Antigravity): in ⇧A to the section under the keyboard', keys: ['N'], note: 'AI providers', where: ACCOUNTS },
   { id: 'settings.wizard-search', group: 'Settings pages', label: 'Search providers and agents', keys: ['/'], note: 'Add a provider', where: WIZARD },
-  { id: 'settings.wizard-more', group: 'Settings pages', label: 'Show more: every coding agent (ACP)', keys: ['M'], note: 'Add a provider', where: WIZARD },
+  { id: 'settings.wizard-more', group: 'Settings pages', label: 'Show more: every agent (ACP)', keys: ['M'], note: 'Add a provider', where: WIZARD },
   { id: 'settings.wizard-pick', group: 'Settings pages', label: 'Pick a provider; on Sign in: a sign-in method', keys: [], fixed: '1 – 9', note: 'Add a provider' },
   { id: 'settings.wizard-next', group: 'Settings pages', label: 'Next step, start the sign-in, save the key', keys: ['↵'], note: 'Add a provider', where: WIZARD, inText: true },
   { id: 'settings.wizard-docs', group: 'Settings pages', label: "Open the provider's docs", keys: ['D'], note: 'Add a provider, Sign in', where: WIZARD },
@@ -360,6 +364,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'settings.key-replace', group: 'Settings pages', label: 'Replace key', keys: ['R'], note: 'Keys, a key open', where: SECRETS },
   { id: 'settings.key-check', group: 'Settings pages', label: 'Check the key', keys: ['C'], note: 'Keys, a key open', where: SECRETS },
   { id: 'settings.key-reveal', group: 'Settings pages', label: 'Show the value', keys: ['V'], note: 'Keys, a key open', where: SECRETS },
-  { id: 'settings.network-desktop', group: 'Settings pages', label: 'An invite link for the desktop app on another computer', keys: ['C'], note: 'Dreamshift network', where: NETWORK, feature: 'mesh' },
-  { id: 'settings.network-phone', group: 'Settings pages', label: 'An invite link for the phone app', keys: ['P'], note: 'Dreamshift network', where: NETWORK, feature: 'mesh' },
+  { id: 'settings.network-desktop', group: 'Settings pages', label: 'An invite link for the desktop app on another computer', keys: ['C'], note: 'Environments', where: NETWORK, feature: 'mesh' },
+  { id: 'settings.network-phone', group: 'Settings pages', label: 'An invite link for the phone app', keys: ['P'], note: 'Environments', where: NETWORK, feature: 'mesh' },
 ];

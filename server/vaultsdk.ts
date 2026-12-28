@@ -1,5 +1,5 @@
 // The Mac's way into the person's 1Password vaults: the official 1Password SDK (@1password/sdk, Node, a WASM core)
-// through the shared server/vaultops.cjs, which the iPhone runs too (ios/Taskdesk/OnePassword.swift). One client
+// through the shared server/vaultops.cjs, which the iPhone runs too (ios/Dreamshift/OnePassword.swift). One client
 // per token, kept for a while (each sign-in costs about eight requests, and family accounts allow service accounts
 // only 1,000 a day). Tokens come from the Keychain (macitemlogins.ts) and stay in this process.
 import { createHash } from 'node:crypto';

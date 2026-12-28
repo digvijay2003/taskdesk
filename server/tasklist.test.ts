@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import zlib from 'node:zlib';
 import { parseBriefTitle } from './firsttitle.ts';
 import { nowOf } from './now.ts';
-import { ARCHIVED_TEXT, PHONE_FULL_PROMPT, archiveCounts, archivePage, matches, parseCursor, phoneTask, slimTask } from './tasklist.ts';
+import { ARCHIVED_TEXT, PHONE_FULL_PROMPT, PHONE_JOB_PROMPT, PHONE_WORK_NOTE, archiveCounts, archivePage, matches, parseCursor, phoneTask, slimTask } from './tasklist.ts';
 import { CACHED_BODY_MS, DELTA_VERSIONS, jsonCached, jsonCachedBy, jsonListBy } from './routes/router.ts';
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, prompt: 'p', cwd: '/w', status: 'input' as const, updatedAt: 1, createdAt: 1, ...extra });
@@ -40,9 +40,11 @@ test('a text cut for the list never ends in half an emoji (the iPhone refuses th
 });
 
 test('phoneTask: leaves out what the phone never reads, keeps what its rows and chat use', () => {
-  const t = task('a', { sessionId: 's', lastUuid: 'u', account: 'acc', prs: [1], commands: [], workflow: { jobs: [] }, now: { text: 'x' }, busy: true });
+  const t = task('a', { sessionId: 's', lastUuid: 'u', account: 'acc', prs: ['acme/app#12'], commands: [], workflow: { jobs: [] }, now: { text: 'x' }, busy: true });
   const s = phoneTask(t) as Record<string, unknown>;
-  for (const k of ['sessionId', 'lastUuid', 'account', 'prs', 'commands']) assert.equal(k in s, false, k);
+  for (const k of ['sessionId', 'lastUuid', 'account', 'commands']) assert.equal(k in s, false, k);
+  // The phones' chat search finds a chat by its pull request (search.cases.json "pr").
+  assert.deepEqual(s.prs, ['acme/app#12']);
   assert.deepEqual(s.workflow, { jobs: [] });
   assert.deepEqual(s.now, { text: 'x' });
   assert.equal(s.busy, true);
@@ -54,6 +56,24 @@ test('phoneTask: a new task keeps its whole prompt, an older one only its start'
   const now = 10 * PHONE_FULL_PROMPT;
   assert.equal(phoneTask(task('a', { prompt: long, createdAt: now - 60_000 }), now).prompt.length, long.length);
   assert.equal(phoneTask(task('a', { prompt: long, createdAt: now - 2 * PHONE_FULL_PROMPT }), now).prompt.length, ARCHIVED_TEXT);
+});
+
+test('phoneTask: cuts long workflow job prompts and Bot work notes, keeps short ones and the stored task', () => {
+  const long = 'y'.repeat(PHONE_JOB_PROMPT * 4);
+  const note = 'n'.repeat(PHONE_WORK_NOTE * 2);
+  const t = task('a', {
+    workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: long, nextRunAt: 1 }, { id: 'j2', cron: '0 9 * * *', prompt: 'short', nextRunAt: 1 }] },
+    work: [{ id: 'w1', title: 'One', status: 'done', note, createdAt: 1, updatedAt: 1 }, { id: 'w2', title: 'Two', status: 'open', note: 'ok', createdAt: 1, updatedAt: 1 }],
+  });
+  const s = phoneTask(t) as unknown as { workflow: { jobs: { prompt: string }[] }; work: { note: string }[] };
+  assert.equal(s.workflow.jobs[0].prompt.length, PHONE_JOB_PROMPT);
+  assert.equal(s.workflow.jobs[1].prompt, 'short');
+  assert.equal(s.work[0].note.length, PHONE_WORK_NOTE);
+  assert.equal(s.work[1].note, 'ok');
+  assert.equal(((t as Record<string, unknown>).workflow as { jobs: { prompt: string }[] }).jobs[0].prompt.length, long.length, 'the stored job is not changed');
+  assert.equal(((t as Record<string, unknown>).work as { note: string }[])[0].note.length, note.length, 'the stored work item is not changed');
+  const plain = task('b', { workflow: { jobs: [{ id: 'j', cron: '* * * * *', prompt: 'p', nextRunAt: 1 }] } });
+  assert.equal((phoneTask(plain) as unknown as { workflow: unknown }).workflow, (plain as Record<string, unknown>).workflow, 'nothing to cut: the same object');
 });
 
 test('archive totals follow Mine and Everyone across pages and separate ended Bots from chats', () => {
@@ -83,6 +103,16 @@ test('archivePage: newest archived first, pages by a cursor without gaps or repe
   // A task archived after the first page went out does not move the second page.
   const later = [...list, task('a5', { status: 'archived', archivedAt: 500 })];
   assert.deepEqual(archivePage(later, { before: p1.next, limit: 2 }).tasks.map((t) => t.id), ['a4', 'a1']);
+});
+
+test('archivePage leaves out what archiveCounts leaves out for the viewer (an archived workflow, a task offered to them)', () => {
+  const list = [
+    task('job', { status: 'archived', archivedAt: 5, workflow: { jobs: [{}] } }),
+    task('offer', { status: 'archived', archivedAt: 4, owner: 'bob', ownerOffer: { to: 'ann', from: 'bob', at: 1 } }),
+    task('plain', { status: 'archived', archivedAt: 3 }),
+  ];
+  const page = archivePage(list, { person: 'ann' });
+  assert.deepEqual([page.tasks.map((t) => t.id), page.total], [['plain'], 1]);
 });
 
 test('archivePage: limits and search', () => {
@@ -160,9 +190,24 @@ test('inActiveList: open tasks, and archived ones still shown outside the Archiv
   assert.equal(inActiveList({ ...old, workflow: { jobs: [] } } as never, now), false);
   assert.equal(inActiveList({ ...old, openTodos: [{ i: 0, text: 'x' }] } as never, now), true, 'open to-dos');
   assert.equal(inActiveList({ ...old, bot: {} } as never, now), true, 'a Bot');
+  assert.equal(inActiveList({ ...old, ownerOffer: { to: 'ben', from: 'ana', at: 1 } } as never, now), true, 'an open handover offer');
+  assert.equal(inActiveList({ ...old, ownerOffer: { to: 'ben', from: 'ana', at: 1, taken: true } } as never, now), false, 'a taken handover offer');
   const all = [{ id: 'a', status: 'input' as const, updatedAt: 1 }, { id: 'b', ...old }];
   assert.deepEqual(listOf(all, new URL('http://x/api/tasks?archived=none'), now).map((t) => t.id), ['a']);
   assert.deepEqual(listOf(all, new URL('http://x/api/tasks'), now).map((t) => t.id), ['a', 'b']);
+});
+
+test("the phones' list keeps a plain archived chat for an hour (PHONE_RECENT_ARCHIVE); Bots, workflows and open to-dos stay", async () => {
+  const { inActiveList, listOf, PHONE_RECENT_ARCHIVE, RECENT_ARCHIVE } = await import('./tasklist.ts');
+  const now = 10 * RECENT_ARCHIVE;
+  const twoHours = { status: 'archived' as const, archivedAt: now - 2 * 3600_000, updatedAt: 1 };
+  assert.equal(inActiveList(twoHours, now), true, 'the web keeps it the whole day');
+  assert.equal(inActiveList(twoHours, now, PHONE_RECENT_ARCHIVE), false, 'the phone gets it with the Archive');
+  assert.equal(inActiveList({ ...twoHours, archivedAt: now - 60_000 }, now, PHONE_RECENT_ARCHIVE), true, 'archived a minute ago');
+  assert.equal(inActiveList({ ...twoHours, bot: {} } as never, now, PHONE_RECENT_ARCHIVE), true);
+  assert.equal(inActiveList({ ...twoHours, openTodos: [{ i: 0, text: 'x' }] } as never, now, PHONE_RECENT_ARCHIVE), true);
+  const all = [{ id: 'a', status: 'input' as const, updatedAt: 1 }, { id: 'b', ...twoHours }];
+  assert.deepEqual(listOf(all, new URL('http://x/api/tasks?archived=none'), now, PHONE_RECENT_ARCHIVE).map((t) => t.id), ['a']);
 });
 
 test('jsonCachedBy: builds the body once per version (all phones share it), again after a change or CACHED_BODY_MS', async () => {

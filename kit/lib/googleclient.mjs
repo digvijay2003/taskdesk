@@ -3,7 +3,7 @@
 //   { "phone": "<iOS client id>", "desktop": { "id": "<Desktop client id>", "secret": "<its secret>" } }
 //   - `phone`: the iOS client of the phone apps (protected connectors, server/vault.ts; Android signs in with the same
 //     client's redirect scheme, Google's Android client type has no browser redirect).
-//   - `desktop`: the Desktop client of the open Google connector (workspace-mcp, kit/recipes.json `google`).
+//   - `desktop`: the Desktop client of the open Google connector (workspace-mcp, kit/connectors/google.json).
 // A self-hosted server has no such file: each install uses a Google Cloud project of its own
 // (kit/docs/connectors.md > Google). The person's own client always wins; TASKDESK_GOOGLE_CLIENT=off turns it off.
 import { fileURLToPath } from 'node:url'

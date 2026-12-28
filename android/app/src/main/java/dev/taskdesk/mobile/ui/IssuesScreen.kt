@@ -55,6 +55,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -170,8 +171,8 @@ fun IssuesScreen(
     var openDone by rememberSaveable { mutableStateOf(false) }
     val doneExpanded = openDone || searching
     val toggleDone = if (searching) Modifier else Modifier.clickable { openDone = !openDone }
-    var editing by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var display by remember { mutableStateOf(false) }
     val ctx = IssueRules.GroupCtx(list.me, list.people.map { it.id }, list.groups.map { it.id }, list.labels.map { it.name })
     var draft by remember { mutableStateOf<IssueDefaults?>(null) }
@@ -249,7 +250,7 @@ fun IssuesScreen(
                 }
                 if (!offline) {
                     IconButton(onClick = { newGroup = true }) { Icon(Icons.Filled.Add, tr("New group")) }
-                    TextButton(onClick = { tagsOpen = true }) { Text(tr("Manage tags")) }
+                    if (!simple) TextButton(onClick = { tagsOpen = true }) { Text(tr("Manage tags")) }
                 }
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -381,6 +382,7 @@ private fun SimpleIssueRow(i: Issue, list: IssueList, ticked: Boolean, showGroup
                 highlighted(i.text, query, searchHitColor()), color = if (ticked) p.inkFaint else p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (ticked) TextDecoration.LineThrough else null,
             )
+            if (!ticked) IssueRules.waitLabel(i, IssueRules.byId(list.issues))?.let { (w, off) -> WaitChip(w, off) }
             val g = if (showGroup) list.groups.firstOrNull { it.id == i.group } else null
             val due = if (ticked) null else i.due
             if (due != null || g != null || others) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -399,7 +401,7 @@ private fun SimpleIssueRow(i: Issue, list: IssueList, ticked: Boolean, showGroup
             }
         }
         if (onAgent != null) IconButton(onClick = onAgent) {
-            if (i.agentTask == null) Icon(Icons.Filled.PlayArrow, tr("Let an agent do it"))
+            if (i.agentTask == null) Icon(Icons.Filled.PlayArrow, tr("Let an agent do it"), tint = if (i.agentWhenReady == true) p.live else LocalContentColor.current)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.PlayArrow, tr("Open the agent's chat"), tint = p.live)
                 Text(agentStatus ?: tr("Chat"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -445,7 +447,7 @@ private fun DisplaySheet(view: Store.IssueView, onDismiss: () -> Unit, onSimple:
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 mapOf("priority" to tr("Priority"), "status" to tr("Status"), "labels" to tr("Labels"), "due" to tr("Due date"),
                     "group" to tr("Group"), "assignee" to tr("Who does it"), "task" to tr("Chat")).forEach { (id, label) ->
-                    Chip(on = id !in view.hidden, onClick = { onChange(view.copy(hidden = if (id in view.hidden) view.hidden - id else view.hidden + id)) }, label = label)
+                    Chip(on = id !in view.hidden, onClick = { onChange(view.copy(hidden = if (id in view.hidden) view.hidden - id else view.hidden + id)) }, label = label, leading = { PropIcon(id) })
                 }
             }
             val default = Store.IssueView(who = view.who, board = view.board)
@@ -457,6 +459,17 @@ private fun DisplaySheet(view: Store.IssueView, onDismiss: () -> Unit, onSimple:
             HorizontalDivider(color = p.line, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = onSimple, modifier = Modifier.padding(top = 4.dp)) { Text(tr("Simple checklist"), color = p.ink) }
         }
+    }
+}
+
+/** A display property's icon, as the to-do row shows it (web Issues.tsx PROP_ICON): priority bars, the status circle,
+ *  a tag, the calendar, a folder, a person, the chat bubble. */
+@Composable
+private fun PropIcon(id: String) {
+    when (id) {
+        "priority" -> PriorityGlyph(2)
+        "status" -> StatusGlyph("progress", size = 16)
+        else -> Icon(when (id) { "labels" -> LineIcons.Tag; "due" -> LineIcons.Calendar; "group" -> LineIcons.Folder; "assignee" -> LineIcons.Account; else -> LineIcons.Message }, null, Modifier.size(IconSize.inline))
     }
 }
 
@@ -566,6 +579,7 @@ fun IssueRow(i: Issue, list: IssueList, hidden: Set<String> = emptySet(), onStat
                     Text(g.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            IssueRules.waitLabel(i, IssueRules.byId(list.issues))?.let { (w, off) -> WaitChip(w, off) }
         }
     }
 }
@@ -668,15 +682,15 @@ private fun IssueEditor(
     onSave: (Map<String, Any?>) -> Unit,
 ) {
     val p = LocalPalette.current
-    var text by remember { mutableStateOf(issue?.text.orEmpty()) }
-    var notes by remember { mutableStateOf(issue?.notes.orEmpty()) }
-    var status by remember { mutableStateOf(issue?.status ?: defaults?.status ?: "backlog") }
-    var priority by remember { mutableStateOf(issue?.priority ?: defaults?.priority ?: 0) }
-    var assignee by remember { mutableStateOf(issue?.assignee ?: defaults?.assignee) }
-    var group by remember { mutableStateOf(issue?.group ?: defaults?.group) }
-    var labels by remember { mutableStateOf((issue?.labels ?: defaults?.labels).orEmpty().toSet()) }
-    var due by remember { mutableStateOf(issue?.due) }
-    var remind by remember { mutableStateOf(issue?.remind.orEmpty().toSet()) }
+    var text by rememberSaveable { mutableStateOf(issue?.text.orEmpty()) }
+    var notes by rememberSaveable { mutableStateOf(issue?.notes.orEmpty()) }
+    var status by rememberSaveable { mutableStateOf(issue?.status ?: defaults?.status ?: "backlog") }
+    var priority by rememberSaveable { mutableStateOf(issue?.priority ?: defaults?.priority ?: 0) }
+    var assignee by rememberSaveable { mutableStateOf(issue?.assignee ?: defaults?.assignee) }
+    var group by rememberSaveable { mutableStateOf(issue?.group ?: defaults?.group) }
+    var labels by rememberSaveable { mutableStateOf((issue?.labels ?: defaults?.labels).orEmpty().toSet()) }
+    var due by rememberSaveable { mutableStateOf(issue?.due) }
+    var remind by rememberSaveable { mutableStateOf(issue?.remind.orEmpty().toSet()) }
     val from = issue?.taskId
     // Archived tasks may be absent from the active list.
     val agent = issue?.agentTask
@@ -767,9 +781,23 @@ private fun IssueEditor(
                     }
                 }
 
+                // Waits for: saved at once, like the web's details; the picker offers open to-dos that make no loop.
+                val cur = issue?.let { x -> list.issues.firstOrNull { it.id == x.id } ?: x }
+                if (cur != null) WaitsFor(cur, list, offline) { ids -> actions.edit(cur, mapOf("blockedBy" to ids)) }
+                val waiting = cur != null && IssueRules.blockState(cur, IssueRules.byId(list.issues)) == IssueRules.BlockState.WAITING
                 if (issue != null && agent != null) {
                     HorizontalDivider(color = p.line)
                     TextButton(onClick = { onOpenTask(agent) }) { Text(tr("Open the agent's chat")) }
+                } else if (cur != null && !IssueRules.closed(cur) && waiting) {
+                    // Waits for: the agent starts by itself once every blocker is done.
+                    HorizontalDivider(color = p.line)
+                    val keys = IssueRules.waitsFor(cur, IssueRules.byId(list.issues)).joinToString(", ")
+                    val queued = cur.agentWhenReady == true
+                    TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(null) }) {
+                        Icon(if (queued) Icons.Filled.Close else Icons.Filled.PlayArrow, null, Modifier.padding(end = 4.dp).size(IconSize.inline))
+                        Text(if (queued) tr("Don't start it by itself") else tr("Let an agent do it when ready"))
+                    }
+                    Text(if (queued) tr("An agent starts it when {keys} is done", "keys" to keys) else tr("Waits for {keys}", "keys" to keys), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 } else if (issue != null && !IssueRules.closed(issue)) {
                     HorizontalDivider(color = p.line)
                     TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
@@ -793,7 +821,7 @@ private fun IssueEditor(
                     if (issue.activity.isNotEmpty()) Text(tr("Activity"), style = MaterialTheme.typography.titleSmall)
                     issue.activity.asReversed().forEach { item ->
                         val who = list.people.find { it.id == item.by }?.name ?: item.by
-                        val whenText = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date(item.at.toLong()))
+                        val whenText = java.text.DateFormat.getDateTimeInstance(3, 3, dev.taskdesk.mobile.I18n.locale).format(java.util.Date(item.at.toLong()))
                         Text("$who · $whenText\n${item.text}", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(enabled = !offline, onClick = { onDismiss(); actions.delete(issue) }) { Text(tr("Delete"), color = p.danger) }
@@ -978,6 +1006,43 @@ private fun AdvancedIssues(columns: List<IssueColumn>, list: IssueList, view: St
         } else LazyColumn(Modifier.fillMaxSize()) {
             visible.forEach { section(it) }
             item { Spacer(Modifier.height(88.dp)) }
+        }
+    }
+}
+
+/** Waits for: "Waits for TAS-9" under a to-do's title (web `WaitChip`, web/IssueBlockers.tsx); `off`: a blocker is Won't do. */
+@Composable
+private fun WaitChip(text: String, off: Boolean) {
+    val p = LocalPalette.current
+    Text(text, style = MaterialTheme.typography.labelSmall, color = if (off) p.danger else p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** The editor's Waits for: each blocker with × to take it off, and "Add a to-do it waits for" (IssueRules.blockerChoices). */
+@Composable
+private fun WaitsFor(i: Issue, list: IssueList, offline: Boolean, onChange: (List<String>) -> Unit) {
+    val p = LocalPalette.current
+    val by = IssueRules.byId(list.issues)
+    val ids = i.blockedBy.orEmpty()
+    var picking by remember { mutableStateOf(false) }
+    Text(tr("Waits for"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+    ids.forEach { id ->
+        val b = by[id]
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(b?.key ?: "…", fontWeight = FontWeight.SemiBold, textDecoration = if (b != null && IssueRules.closed(b)) TextDecoration.LineThrough else null)
+            Text(b?.text ?: tr("A to-do you don't see"), color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            IconButton(enabled = !offline, onClick = { onChange(ids - id) }) { Icon(Icons.Filled.Close, tr("Stop waiting for {key}", "key" to (b?.key ?: ""))) }
+        }
+    }
+    val choices = IssueRules.blockerChoices(i, list.issues, by)
+    Box {
+        TextButton(enabled = !offline && choices.isNotEmpty(), onClick = { picking = true }) {
+            Icon(Icons.Filled.Add, null, Modifier.padding(end = 4.dp).size(IconSize.inline))
+            Text(tr("Add a to-do it waits for"))
+        }
+        DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+            choices.forEach { c ->
+                DropdownMenuItem(text = { Text("${c.key}  ${c.text}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { picking = false; onChange(ids + c.id) })
+            }
         }
     }
 }

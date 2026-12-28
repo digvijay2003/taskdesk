@@ -5,13 +5,13 @@ PackageVersion: 0.3.51
 PackageLocale: en-US
 Publisher: Taskdesk
 PublisherUrl: https://taskdesk.dev/
-PublisherSupportUrl: https://github.com/taskdeskdev/taskdesk/issues
+PublisherSupportUrl: https://github.com/dreamshiftdev/dreamshift/issues
 PrivacyUrl: https://taskdesk.dev/privacy.html
 Author: Taskdesk contributors
 PackageName: Taskdesk
 PackageUrl: https://taskdesk.dev/
 License: MIT
-LicenseUrl: https://github.com/taskdeskdev/taskdesk/blob/master/LICENSE
+LicenseUrl: https://github.com/dreamshiftdev/dreamshift/blob/master/LICENSE
 Copyright: MIT License, Taskdesk contributors
 ShortDescription: Background Claude Code agents that work until they are done or need you
 Description: |-
@@ -27,7 +27,7 @@ Tags:
 - coding-agent
 - developer-tools
 - open-source
-ReleaseNotesUrl: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop-v0.3.51
+ReleaseNotesUrl: https://github.com/dreamshiftdev/dreamshift/releases/tag/desktop-v0.3.51
 Documentations:
 - DocumentLabel: Docs
   DocumentUrl: https://taskdesk.dev/docs/

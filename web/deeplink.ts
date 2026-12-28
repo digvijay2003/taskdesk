@@ -7,7 +7,7 @@
 /** Every scheme the apps open. */
 export const SCHEMES = ["taskdesk", "dreamshift"] as const;
 /**
- * The scheme of the links Taskdesk makes (shareLink, the server's invite and share links): still taskdesk, since apps
+ * The scheme of the links Dreamshift makes (shareLink, the server's invite and share links): still taskdesk, since apps
  * from before know only that. Switch to dreamshift once every app in use opens it.
  */
 export const LINK_SCHEME = "taskdesk";

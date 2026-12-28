@@ -30,15 +30,20 @@ How it works
 Privacy
 • The extension talks only to the Dreamshift server you connect it to, through the Dreamshift desktop app on your computer and the server's own encrypted network.
 • No analytics, no ads, no tracking, no remote code. Nothing is sent to the publisher.
-• The source code is public: https://github.com/taskdeskdev/taskdesk/tree/master/chrome-extension
+• The source code is public: https://github.com/dreamshiftdev/dreamshift/tree/master/chrome-extension
 
-You need a Dreamshift server to use this extension: https://github.com/taskdeskdev/taskdesk
+You need a Dreamshift server to use this extension: https://github.com/dreamshiftdev/dreamshift
 
 ## Links
 
 - Website: https://dreamshift.dev
 - Privacy policy: https://dreamshift.dev/privacy.html#chrome-extension
-- Support: https://github.com/taskdeskdev/taskdesk/issues
+- Support: https://github.com/dreamshiftdev/dreamshift/issues
+
+## Promo tiles
+
+- Small (440x280): `promo/promo-small-440x280.png`
+- Marquee (1400x560): `promo/promo-marquee-1400x560.png`
 
 ## Screenshots (1280x800)
 

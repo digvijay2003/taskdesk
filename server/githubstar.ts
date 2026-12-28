@@ -9,7 +9,7 @@ import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
 
 /** The public repository the prompt asks for a star on. */
-export const STAR_REPO = 'taskdeskdev/taskdesk';
+export const STAR_REPO = 'dreamshiftdev/dreamshift';
 
 /** `owner/name` only: nothing that could walk to another API path. */
 export const starPath = (repo: string): string | null => (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && !repo.split('/').some((p) => p === '.' || p === '..') ? `user/starred/${repo}` : null);

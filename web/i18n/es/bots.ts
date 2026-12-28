@@ -194,6 +194,7 @@ export const ES_BOTS: Record<string, string> = {
   "{n} people": "{n} personas",
   "{n} pull requests merged in the last 7 days.": "{n} pull requests fusionados en los últimos 7 días.",
   "{n} readings": "{n} mediciones",
+  "1 reading": "1 medición",
   "{n} runs left": "Quedan {n} ejecuciones",
   "{n}% progress": "{n}% de progreso",
   "≤ at most": "≤ como máximo",

@@ -13,7 +13,7 @@ import org.junit.Test
 import java.io.File
 
 /** A subagent's progress on its step (StepSub.kt): every case of shared/items/stepsub.cases.json (the same cases
- *  shared/items/stepsub.test.ts and ios/TaskdeskTests/StepSubTests.swift run), German, and a fuzz. */
+ *  shared/items/stepsub.test.ts and ios/DreamshiftTests/StepSubTests.swift run), German, and a fuzz. */
 class StepSubTest {
     private val english: ToolTr = { k, v -> translate(Lang.EN, k, emptyMap(), *v.toList().toTypedArray()) }
     private val german: Map<String, String> by lazy {

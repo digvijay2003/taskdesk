@@ -27,7 +27,7 @@ A person's own client always wins over the Cloud's.
 
 ## How a Dreamshift Cloud server gets them
 
-- The clients live in the private repository `taskdeskdev/cloud`: `oauth/<provider>.json` holds the client IDs and
+- The clients live in the private repository `dreamshiftdev/cloud`: `oauth/<provider>.json` holds the client IDs and
   names each secret by its key in the operator's key store, never the value.
 - Its `scripts/install-oauth.sh` writes one file per provider to `/etc/taskdesk/oauth/<provider>.json` on a Cloud
   server (root-owned, mode 0644: every person's connector gateway reads it), with the secrets filled in.
@@ -47,7 +47,7 @@ Google (`kit/lib/googleclient.mjs`): `{ "desktop": { "id": "…", "secret": "…
 out). `desktop.scopes` is the list of data scopes the Google app is verified for, short names or full URLs; the
 connector asks Google for exactly these plus `openid` and the email address and offers only the tools they run
 (`cloudScopes`, `kit/lib/google-scopes.py`). Without it: Calendar only. Google checks that the code asks for the same
-list as the app's Data Access page, so change both together (taskdeskdev/cloud `oauth/google-verification.md`).
+list as the app's Data Access page, so change both together (dreamshiftdev/cloud `oauth/google-verification.md`).
 
 Microsoft (`kit/lib/msclient.mjs`): `{ "phone": "<application id>", "desktop": "<application id>" }`, both public
 clients without a secret (they may name the same Entra app). `phone` serves the protected Microsoft connectors,
@@ -66,7 +66,7 @@ a build whose client differs from the server's says so instead of signing in.
 ## Adding a provider
 
 1. Register the provider's app in Dreamshift's own account (the company's, not a person's) and put its IDs into
-   `taskdeskdev/cloud` (`oauth/<provider>.json`), secrets into the operator's key store.
+   `dreamshiftdev/cloud` (`oauth/<provider>.json`), secrets into the operator's key store.
 2. In this repository read it with `cloudClient('<provider>')` where the provider's sign-in is set up, behind the
    person's or server's own client, and keep the own-client path working for self-hosted servers.
 3. Say it in the provider's guide and in its tests (a temp `TASKDESK_OAUTH_DIR`).

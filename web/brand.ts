@@ -35,6 +35,15 @@ export function brandState(input: BrandInput): BrandDecision {
   return { brand: 'taskdesk', showReveal: true };
 }
 
+/**
+ * The brand while the first settings read has not answered yet (whether this person is new). The brand this device
+ * stored last wins (an existing user keeps Taskdesk until the reveal); with none stored the person is new, so
+ * Dreamshift: a fresh install never shows the old name and icon while it loads.
+ */
+export function brandBeforeKnown(stored: Brand | null): Brand {
+  return stored ?? 'dreamshift';
+}
+
 /** Reads `?brand=reveal|taskdesk|dreamshift` from a query string (null for anything else). */
 export function parseBrandOverride(search: string): BrandOverride | null {
   try {

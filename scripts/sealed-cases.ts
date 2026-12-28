@@ -1,5 +1,5 @@
 // Writes server/sealed.cases.json: boxes sealed by server/sealed.ts to a throwaway P-256 key, one per purpose, with
-// the exact AAD text. The iPhone (ios/TaskdeskTests/SealingTests.swift) and Android (android/.../CryptoTest.kt) open
+// the exact AAD text. The iPhone (ios/DreamshiftTests/SealingTests.swift) and Android (android/.../CryptoTest.kt) open
 // each box with that key for its own purpose and must fail for the other one; server/sealed.test.ts does the same here.
 // The boxes are random (an ephemeral key each run), so the file is made once and only checked, not compared.
 // Run: node scripts/sealed-cases.ts server/sealed.cases.json

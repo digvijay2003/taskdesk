@@ -21,7 +21,7 @@ test('linkcard.cases.json: the card of each event in English and German', () => 
 
 test('every key of a card has German on the web, iOS and Android', () => {
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  for (const [where, dict] of [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
+  for (const [where, dict] of [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
     for (const k of CARD_KEYS) {
       assert.ok(k in dict, `${where}: ${k}`);
       assert.equal(dict[k], DE[k], `${where}: the web's German for ${k}`);
@@ -37,7 +37,7 @@ test('fuzz: linkCardOf never throws and never gives an address that is not a web
     const ev = { kind: pick(['activity', 'activity', 'tool', undefined]), act: pick(['page', 'widget', 'rename', undefined]), url: pick(vals), label: pick(vals), title: pick(vals), where: pick(['browser', 'preview', undefined, 3]) } as CardEvent;
     const c = linkCardOf(ev);
     if (!c) continue;
-    if (c.url !== null) assert.ok(/^https?:\/\/[^\s/?#]+/i.test(c.url) || c.url.startsWith('/preview/'), `${JSON.stringify(ev)}: ${c.url}`);
+    if (c.url !== null) assert.ok(/^https?:\/\/[^\s/?#]+/i.test(c.url) || c.url.startsWith('/local-browser/') || c.url.startsWith('/preview/'), `${JSON.stringify(ev)}: ${c.url}`);
     if (c.kind === 'page') assert.ok(c.url, 'a page card always has its address');
     const title = cardText(c.title, en);
     assert.ok(title.length > 0 && Array.from(title).length <= CARD_TITLE_MAX, title);

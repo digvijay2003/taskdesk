@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Every case of web/chatscroll.cases.json (the test resources include web/), the cases web/chatscroll.test.ts and
- *  ios/TaskdeskTests/ChatScrollTests.swift run too. */
+ *  ios/DreamshiftTests/ChatScrollTests.swift run too. */
 class ChatScrollTest {
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("chatscroll.cases.json")!!.readText()).jsonObject
 
@@ -32,6 +32,14 @@ class ChatScrollTest {
             val rows = o["events"]!!.jsonArray.map { e -> e.jsonObject["kind"]!!.jsonPrimitive.content to (e.jsonObject["hidden"] != null) }
             val seen = o["seen"].let { if (it == null || it is JsonNull) null else it.jsonPrimitive.int }
             assertEquals(o["name"]!!.jsonPrimitive.content, o["want"]!!.jsonPrimitive.int, ChatScroll.newSince(rows, seen))
+        }
+    }
+
+    @Test
+    fun showsJumpDownCases() {
+        for (c in cases["showsJumpDown"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["want"]!!.jsonPrimitive.boolean, ChatScroll.showsJumpDown(o["atEnd"]!!.jsonPrimitive.boolean, o["newCount"]!!.jsonPrimitive.int))
         }
     }
 

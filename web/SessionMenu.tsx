@@ -23,6 +23,8 @@ export type SessionMenuProps = {
   onUnread: () => void;
   onPin: (() => void) | null;
   onLater?: (() => void) | null;
+  /** Priority (web/priority.ts, ⇧X): the ⚡ the row shows; on: one item to turn it off, off: the timed choices. */
+  priority?: { on: boolean; choices: { label: string; minutes: number }[]; onSet: (on: boolean, minutes?: number) => void } | null;
   onBotEdit?: (() => void) | null;
   botProjects?: {
     projects: string[];
@@ -109,6 +111,27 @@ export function SessionMenu(p: SessionMenuProps) {
           <span>{p.pinned ? tr('Unpin') : tr('Pin')}</span>
         </DropdownMenuItem>
       )}
+      {p.priority &&
+        (p.priority.on ? (
+          <DropdownMenuItem onSelect={() => p.priority!.onSet(false)}>
+            <I.zap />
+            <span>{tr('Priority off')}</span>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <I.zap />
+              <span>{tr('Priority')}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {p.priority.choices.map((c) => (
+                <DropdownMenuItem key={c.minutes} onSelect={() => p.priority!.onSet(true, c.minutes)}>
+                  <span>{tr(c.label)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ))}
       {!p.bot && (
         <DropdownMenuItem disabled={!p.can.rename} onSelect={toRename}>
           <I.pencil />

@@ -1,7 +1,6 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.UsageSummary
-import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -102,18 +101,8 @@ object UsageRules {
      *  older servers send none and keep the share rows (as on the web). */
     fun whoWhen(s: UsageSummary): Boolean = people(s).isNotEmpty() && s.perDay.any { it.tokensByPerson != null }
 
-    /** Tokens short, like the web's compact numbers: 950, 1.2K, 12K, 3.4M, 1M, 1.2B (one decimal below 10 of a unit). */
-    fun tokens(n: Double): String {
-        if (n < 999.5) return n.roundToLong().toString()
-        val units = listOf(1e3 to "K", 1e6 to "M", 1e9 to "B")
-        var i = units.indexOfLast { n >= it.first }.coerceAtLeast(0)
-        // 999,960 is "1M", not "1000K".
-        if (i < units.size - 1 && Math.rint(n / units[i].first) >= 1000) i++
-        val v = n / units[i].first
-        val one = Math.rint(v * 10) / 10
-        if (one < 10 && one != Math.rint(one)) return String.format(Locale.US, "%.1f", one).replace('.', DecimalFormatSymbols.getInstance(I18n.locale).decimalSeparator) + units[i].second
-        return Math.rint(v).roundToLong().toString() + units[i].second
-    }
+    /** Tokens short, the one rule of every count (ShortCount): 950, 1.2k, 12k, 3.4M, 1.2B. */
+    fun tokens(n: Double): String = ShortCount.text(n)
 
     /** The biggest day of any one person: one scale for everyone, so rows compare by eye. */
     fun tokenMax(s: UsageSummary): Double = s.perDay.flatMap { (it.tokensByPerson ?: emptyMap()).values }.maxOrNull()?.takeIf { it > 0 } ?: 1.0
@@ -135,9 +124,9 @@ object UsageRules {
     }
 
     /** "Mon 14 Dec" in the app's language (a cell's read-out). */
-    fun dayName(d: String): String = runCatching { LocalDate.parse(d).format(DateTimeFormatter.ofPattern("EEE d MMM", I18n.locale)) }.getOrDefault(d)
+    fun dayName(d: String): String = runCatching { LocalDate.parse(d).let { "${DateText.weekday(it)} ${DateText.day(it)}" } }.getOrDefault(d)
 
-    /** One cell read out (the web's tip): "Mon 14 Dec · Alice: 12K tokens · $3.20 at API prices", or "…: nothing". */
+    /** One cell read out (the web's tip): "Mon 14 Dec · Alice: 12k tokens · $3.20 at API prices", or "…: nothing". */
     fun cellText(d: UsageSummary.Day, p: UsageSummary.Share, listPrice: Boolean = true): String {
         val n = d.tokensByPerson?.get(p.id) ?: 0.0
         return if (n > 0) tr(if (listPrice) "{day} · {person}: {tokens} tokens · {cost} at API prices" else "{day} · {person}: {tokens} tokens · {cost}", "day" to dayName(d.day), "person" to p.label, "tokens" to tokens(n), "cost" to money(d.byPerson[p.id] ?: 0.0))
@@ -148,15 +137,15 @@ object UsageRules {
     fun personText(s: UsageSummary, p: UsageSummary.Share, listPrice: Boolean = true): String =
         tr(if (listPrice) "{tokens} tokens on {n} of {days} days · {cost} at API prices, {share} of the work" else "{tokens} tokens on {n} of {days} days · {cost}, {share} of the cost", "tokens" to NumberFormat.getIntegerInstance(I18n.locale).format(p.tokens.roundToLong()), "n" to activeDays(s, p.id), "days" to s.perDay.size, "cost" to money(p.cost), "share" to pct(p.share))
 
-    /** Today as the ledger's day (UTC), outlined in the strip. */
-    fun today(now: Instant = Instant.now()): String = now.atZone(ZoneOffset.UTC).toLocalDate().toString()
+    /** Today as the server counts the days (the viewer's zone), outlined in the strip; an older server's: the UTC day. */
+    fun today(s: UsageSummary? = null, now: Instant = Instant.now()): String = s?.today ?: now.atZone(ZoneOffset.UTC).toLocalDate().toString()
 
     /** The day's split, read out by TalkBack (the web's hover tip): "12-10: $3.69 · Claude $3.18 · …". */
     fun dayText(d: UsageSummary.Day, s: UsageSummary): String =
         (listOf(d.day.takeLast(5) + ": " + money(d.cost)) + s.providers.filter { (d.byProvider[it.kind] ?: 0.0) > 0 }.map { "${it.label} ${money(d.byProvider.getValue(it.kind))}" }).joinToString(" · ")
 
-    /** `YYYY-MM` of now (UTC, like the ledger's days) and the month `by` steps away. */
-    fun monthOf(now: Instant = Instant.now()): String = YearMonth.from(now.atZone(ZoneOffset.UTC)).toString()
+    /** `YYYY-MM` of now where this device is (before the server's `today` came) and the month `by` steps away. */
+    fun monthOf(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String = YearMonth.from(now.atZone(zone)).toString()
     fun shiftMonth(m: String, by: Int): String = YearMonth.parse(m).plusMonths(by.toLong()).toString()
     /** The month's name in the app's language ("December 2026"). */
     fun monthName(m: String): String = YearMonth.parse(m).format(DateTimeFormatter.ofPattern("LLLL yyyy", I18n.locale))

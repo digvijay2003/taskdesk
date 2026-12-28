@@ -5,12 +5,11 @@
 //   `scripts/logins-setup.ts --item`. They never leave this Mac.
 // - sync: every SYNC_MS (and after a change) the vaults' lists (title, URLs, username, a card's last 4; no secrets)
 //   go to the server, so agents can name what they need. No secret ever goes along: the iPhone reads 1Password itself
-//   (its own tokens, the same SDK code, ios/Taskdesk/OnePassword.swift).
+//   (its own tokens, the same SDK code, ios/Dreamshift/OnePassword.swift).
 // - 1Password through the official SDK (vaultsdk.ts + vaultops.cjs, the code the iPhone runs too), no `op` here.
 // - live reads and changes: only for a request the iPhone signed (Face ID; checked here with the trusted key and this
 //   Mac's clock, each signature once) or that the person approved here with Touch ID (the helper's "confirm").
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange, readRelease, sameItem } from './itemlogins.ts';
@@ -24,11 +23,12 @@ import { checkSigned } from './macguardsig.ts';
 import { loginsHelperPath, loginsKeyFile } from './loginsmac.ts';
 import { spawn } from 'node:child_process';
 import { cardLine, changeLine, loginLine, sourceOf } from './macprompt.ts';
+import { homeData } from './datahome.ts';
 
-export const tokensFile = () => process.env.TASKDESK_LOGINS_TOKENS || path.join(os.homedir(), '.taskdesk', 'logins-tokens.json');
+export const tokensFile = () => process.env.TASKDESK_LOGINS_TOKENS || path.join(homeData(), 'logins-tokens.json');
 /** What this Mac already read and sent (per item its version and list entry; no secrets), kept across restarts: a
  *  restart must not read a whole vault again (family accounts allow 1,000 reads a day). */
-export const seenFile = () => process.env.TASKDESK_LOGINS_SEEN || path.join(os.homedir(), '.taskdesk', 'logins-seen.json');
+export const seenFile = () => process.env.TASKDESK_LOGINS_SEEN || path.join(homeData(), 'logins-seen.json');
 export const SYNC_MS = 3 * 60_000;
 /** 1Password's family accounts allow service accounts only 1,000 reads a day (business: 50,000), so their vaults
  *  sync once an hour; business vaults every SYNC_MS. A rate limit pauses that vault for an hour. */
@@ -374,7 +374,7 @@ const once = (sig: string) => (used.has(sig) ? false : (used.add(sig), used.size
 
 // Each change request runs once on this Mac, however it arrives (the iPhone's signed change, Touch ID here, again after
 // a reconnect): its id is noted in a file before the change runs, with the result after.
-export const doneFile = () => process.env.TASKDESK_LOGINS_DONE || path.join(os.homedir(), '.taskdesk', 'logins-done.json');
+export const doneFile = () => process.env.TASKDESK_LOGINS_DONE || path.join(homeData(), 'logins-done.json');
 type Ran = { at: number; result?: { ok: boolean; item?: string; error?: string } };
 function loadDone(): Record<string, Ran> {
   try {

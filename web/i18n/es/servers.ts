@@ -36,6 +36,7 @@ export const ES_SERVERS: Record<string, string> = {
   "{n} need you there": "{n} te necesitan allí",
   "{n} need you on your other servers · {key}": "{n} te necesitan en tus otros servidores · {key}",
   "Switch to {server} ({n} need you)": "Cambiar a {server} ({n} te necesitan)",
+  "Switch to {server} ({n} needs you)": "Cambiar a {server} ({n} te necesita)",
   // The ? help (web/dialogs.tsx)
   "Switch server: your saved servers": "Cambiar de servidor: tus servidores guardados",
   "Switch to your first to ninth saved server": "Cambiar a tu primer hasta noveno servidor guardado",

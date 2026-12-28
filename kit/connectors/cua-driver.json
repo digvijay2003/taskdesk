@@ -1,0 +1,57 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/cua-driver",
+  "title": "Cua Driver",
+  "description": "Drives native Mac apps in the background (accessibility tree, clicks, typing)",
+  "version": "1.0.0",
+  "websiteUrl": "https://trycua.com",
+  "repository": {
+    "url": "https://github.com/trycua/cua",
+    "source": "github"
+  },
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "this-computer",
+      "reason": "Drives native Mac apps through CuaDriver.app on this computer; never moves to a gateway",
+      "category": "other",
+      "serviceDomain": "trycua.com",
+      "platforms": [
+        "darwin"
+      ],
+      "thisMachine": {
+        "command": "cua-driver",
+        "args": [
+          "mcp"
+        ],
+        "env": {
+          "CUA_DRIVER_RS_TELEMETRY_ENABLED": "0",
+          "DO_NOT_TRACK": "1"
+        },
+        "launchArgs": {
+          "check": [
+            "status"
+          ],
+          "args": [
+            "--grant",
+            "existing-profile"
+          ],
+          "start": [
+            "open",
+            "-g",
+            "-n",
+            "/Applications/CuaDriver.app",
+            "--args",
+            "serve",
+            "--no-overlay",
+            "--grant",
+            "existing-profile"
+          ]
+        }
+      },
+      "requires": [
+        "cua-driver"
+      ],
+      "note": "Needs CuaDriver.app (cua-driver on the PATH; install from github.com/trycua/cua). All sessions share one daemon: --grant existing-profile is passed only when no daemon runs yet, because cua-driver refuses it against a running one. The first session starts the daemon itself with serve --no-overlay (no agent cursor drawn over the person's screen); if that fails, cua-driver mcp starts it as before."
+    }
+  }
+}

@@ -1,4 +1,4 @@
-module github.com/taskdeskdev/taskdesk/mesh
+module github.com/dreamshiftdev/dreamshift/mesh
 
 go 1.27.5
 

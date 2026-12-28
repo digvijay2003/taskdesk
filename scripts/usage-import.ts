@@ -9,7 +9,7 @@
 // next message of someone else; task = the rest of a task's sessions; outside = sessions of no task.
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 
 const arg = (name: string, dflt: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -109,7 +109,7 @@ for (const [person, root] of roots) {
     const parts = path.relative(root, file).split(path.sep);
     const sub = parts.includes('subagents');
     const sid = sub ? parts[parts.indexOf('subagents') - 1] : path.basename(file, '.jsonl');
-    const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+    const rl = jsonLines(fs.createReadStream(file, { encoding: 'utf8' }));
     for await (const line of rl) {
       if (!sub && !firstText.has(sid) && line.includes('"type":"user"')) {
         try {
@@ -179,7 +179,8 @@ for (const [day, rows] of byDay) {
 const catFile = path.join(USAGE, 'categories.json');
 const cats = fs.existsSync(catFile) ? (JSON.parse(fs.readFileSync(catFile, 'utf8')) as Record<string, { c: string; title?: string; at: number }>) : {};
 const seed = CATS && fs.existsSync(CATS) ? (JSON.parse(fs.readFileSync(CATS, 'utf8')) as Record<string, { category: string; title?: string }>) : {};
-for (const [id, v] of Object.entries(seed)) if (!cats[id] && v.category) cats[id] = { c: v.category, title: v.title, at: Date.now() };
+// Only outside sessions keep a title (a chat's title lives with the chat and goes when it is deleted).
+for (const [id, v] of Object.entries(seed)) if (!cats[id] && v.category) cats[id] = { c: v.category, at: Date.now() };
 for (const [sid, title] of outside) {
   const id = `s:${sid}`;
   cats[id] = { c: cats[id]?.c ?? 'other', title: title || 'Claude Code session outside Dreamshift', at: cats[id]?.at ?? Date.now() };

@@ -5,6 +5,7 @@
 // (taskdesk-demo://leave, electron/main.cjs), in a browser to the page it came from.
 // With ?practice=1 it is the welcome tour's practice (web/Practice.tsx loads it in a frame): the coach card
 // introduces the app (web/PracticeCoach.tsx) and leaving skips the practice.
+import './desktopbridge.ts';
 import { installDemo } from './demomode.ts';
 import { DEMO_LEAVE_URL, LEAVE_DEMO_EVENT, leaveKey } from './demolink.ts';
 import { t } from './i18n.ts';

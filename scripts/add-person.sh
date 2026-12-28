@@ -5,7 +5,7 @@
 #   sudo ./scripts/add-person.sh alice --name "Alice Example" --admin --docker
 #
 # <id>: lower-case letters, digits, "-" (starts with a letter). The person's Linux user is td-<id>. They join with a
-# code from the Dreamshift network (sudo taskdesk-join <id>, or Settings › Environments › Dreamshift network): their devices
+# code from the Dreamshift network (sudo taskdesk-join <id>, or Settings › Environments › Add): their devices
 # then sign in as <id>@taskdesk.invalid. --login (a Tailscale login) is no longer accepted (TAS-298).
 # Options:
 #   --name N         display name (default: the id)
@@ -61,7 +61,7 @@ shift
 NAME="" ADMIN=false GIT_NAME="" GIT_EMAIL="" PORT="" COLOR="" ACCOUNTS="" WAKE=notify DOCKER=0 SUDO=0 GATEWAY=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --login) die "--login is gone: Dreamshift no longer uses Tailscale logins. People join with a code: Settings › Environments › Dreamshift network." ;;
+    --login) die "--login is gone: Dreamshift no longer uses Tailscale logins. People join with a code: Settings › Environments › Add." ;;
     --name) NAME="${2:?}"; shift 2 ;;
     --admin) ADMIN=true; shift ;;
     --git-name) GIT_NAME="${2:?}"; shift 2 ;;
@@ -94,6 +94,8 @@ ALLOW="$ETC/people.allow"
 SUDO_LIST="$ETC/people.sudo"
 id taskdesk >/dev/null 2>&1 || dry || die "no user taskdesk: run scripts/install-server.sh first"
 have jq || die "jq is missing: run scripts/install-server.sh first"
+# No person ever gets an id Dreamshift's code uses for something else (shared/people/reserved-ids.json `never`).
+jq -e --arg id "$ID" '.never | index($id) == null' "$ROOT/shared/people/reserved-ids.json" >/dev/null || die "id '$ID' is reserved"
 
 # Run a command as the person, with a clean login-like environment and their user manager's bus.
 as_person() {
@@ -297,7 +299,7 @@ cat <<NEXT
      (with scripts/server/limits.sh in use, run it again: it caps the new user's slice)
   2. Added from the app: the app shows their invite link. By hand: an invite link for their first device (one device,
      30 minutes; the desktop app's start page):  sudo taskdesk-join $ID
-     (or make it in Settings › Environments › Dreamshift network on a device that is in already)
+     (or make it in Settings › Environments › Add on a device that is in already)
   3. Optional, their connectors and keys from their computer:  taskdesk export-to <this machine> --user $U --use-server
   4. Optional, GitHub for their agents:  sudo -u $U -H gh auth login
 NEXT

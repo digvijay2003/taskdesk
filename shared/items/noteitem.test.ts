@@ -24,7 +24,7 @@ test('noteitem.cases.json: the item of each line, and the line in English and Ge
 test('every note key and part has German on the web, iOS and Android, with the same placeholders', () => {
   const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
+  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
   for (const [where, dict] of dicts)
     for (const k of [...NOTE_KEYS, ...NOTE_PARTS]) {
       assert.ok(k in dict, `${where}: ${k}`);

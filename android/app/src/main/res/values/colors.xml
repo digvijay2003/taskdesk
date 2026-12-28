@@ -3,4 +3,6 @@
     <color name="bg">#FAFAFA</color>
     <color name="ink">#09090B</color>
     <color name="icon_bg">#09090B</color>
+    <!-- Obsidian, behind the adaptive icon's artwork (shows only where a launcher's mask reaches past it) -->
+    <color name="ic_launcher_dreamshift_background">#090B12</color>
 </resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full-bleed Dreamshift artwork (web/public/brand/dreamshift-icon-square.png) in the adaptive icon's
+     visible 72dp of 108dp: launchers mask it to their own shape instead of shrinking the squircle onto a white plate. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_dreamshift_art"
+    android:inset="16.667%" />

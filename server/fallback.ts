@@ -10,6 +10,7 @@ import { agentSpec } from './acpagents.ts';
 import type { Engine } from './engines.ts';
 import type { Kind } from './providers.ts';
 import { providerRank } from '../web/vendors.ts';
+import { instantOf, wallOf } from '../web/wallclock.ts';
 
 /** How the next provider is picked: the person's own order, or the one with the most room left. */
 export type FallbackBy = 'order' | 'room';
@@ -192,8 +193,19 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
 }
 
 /** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
- *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. */
-export function resetsIn(text: string): number | null {
+ *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. Codex with a
+ *  ChatGPT sign-in says a clock time in its own zone `tz`: "try again at 3:04 PM" (today) or "try again at Dec 22nd,
+ *  2026 1:57 AM"; a time not ahead of `now` is null. */
+export function resetsIn(text: string, tz?: string, now = Date.now()): number | null {
+  const at = text.match(/[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
+  if (at) {
+    const [, mon, day, year, h, min, ampm] = at;
+    const today = new Date(wallOf(now, tz));
+    const month = mon ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(mon) / 3 : today.getUTCMonth();
+    const wall = Date.UTC(year ? Number(year) : today.getUTCFullYear(), month, day ? Number(day) : today.getUTCDate(), (Number(h) % 12) + (ampm === 'PM' ? 12 : 0), Number(min));
+    const t = instantOf(wall, now, tz);
+    return t === null ? null : t - now;
+  }
   // Allow a following digit (4h55m), but don't read the first letter of an unknown unit as a duration.
   const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:days?|hours?|hrs?|milliseconds?|ms|minutes?|mins?|seconds?|secs?|[dhms])(?![a-z])\s*)+)/i);
   if (!m) return null;
@@ -238,17 +250,54 @@ export function limitNote(lastText: string | undefined, mark: LimitMark): string
  */
 export const signedOutError = (error: string | null | undefined): boolean => !!error && / is not signed in for /.test(error);
 
-/** Providers that hit their limit, per person, until when (ms). */
+/** One limit of a LimitBook as it is kept on disk. */
+export type LimitEntry = { person: string | null; provider: string; until: number };
+/** Where a LimitBook keeps its limits across a restart (wakeups.ts `stateFile`). */
+export type LimitStore = { read: () => unknown; write: (entries: LimitEntry[]) => void };
+
+/** Providers that hit their limit, per person, until when (ms). With a store it survives a restart: read at its first
+ *  use (limits that passed meanwhile are left out), written on every change. */
 export class LimitBook {
   private map = new Map<string, number>();
+  private loaded = false;
+  private store?: LimitStore;
+  constructor(store?: LimitStore) {
+    this.store = store;
+  }
   private key = (person: string | null, provider: string) => `${person ?? ''}\u0000${provider}`;
+  private load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    const saved = this.store?.read();
+    const now = Date.now();
+    for (const e of Array.isArray(saved) ? (saved as Partial<LimitEntry>[]) : []) {
+      const person = e?.person === null || typeof e?.person === 'string' ? e.person : undefined;
+      if (person !== undefined && typeof e.provider === 'string' && typeof e.until === 'number' && Number.isFinite(e.until) && e.until > now) this.map.set(this.key(person, e.provider), e.until);
+    }
+  }
+  private save() {
+    if (!this.store) return;
+    const now = Date.now();
+    const entries: LimitEntry[] = [];
+    for (const [k, until] of this.map) {
+      if (until <= now) continue;
+      const i = k.indexOf('\u0000');
+      entries.push({ person: k.slice(0, i) || null, provider: k.slice(i + 1), until });
+    }
+    this.store.write(entries);
+  }
   mark(person: string | null, provider: string, until: number) {
+    this.load();
+    if (this.map.get(this.key(person, provider)) === until) return;
     this.map.set(this.key(person, provider), until);
+    this.save();
   }
   clear(person: string | null, provider: string) {
-    this.map.delete(this.key(person, provider));
+    this.load();
+    if (this.map.delete(this.key(person, provider))) this.save();
   }
   until(person: string | null, provider: string, now = Date.now()): number | null {
+    this.load();
     const u = this.map.get(this.key(person, provider));
     return u !== undefined && u > now ? u : null;
   }

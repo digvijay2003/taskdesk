@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sidebarOf, updateProject } from '../web/sidesort.ts';
-import { chatProject, projectChatList, projectChatText, projectChats, projectInstructions, projectSiblings } from './projectcontext.ts';
+import { chatProject, fenced, projectChatList, projectChatText, projectChats, projectInstructions, projectSiblings, stripReferenceTags } from './projectcontext.ts';
 
 test('project settings survive a round trip and a chat uses its current project instructions', () => {
   const before = sidebarOf({ folders: ['Launch'], taskFolders: { task: 'Launch' } });
@@ -63,7 +63,7 @@ test('the agent tools and project page endpoint enforce membership', async () =>
   const { createTask, updateTask } = await import('./store.ts');
   const { saveSettings } = await import('./settings.ts');
   const { LOCAL_CTX } = await import('./ctx.ts');
-  const { taskdeskTools, callApi, agentCtx } = await import('./tools.ts');
+  const { dreamshiftTools, callApi, agentCtx } = await import('./tools.ts');
   const source = createTask({ cwd: dir, model: 'opus', prompt: 'Source' });
   const sibling = createTask({ cwd: dir, model: 'opus', prompt: 'Ship the release checklist' });
   const outside = createTask({ cwd: dir, model: 'opus', prompt: 'A separate chat' });
@@ -73,14 +73,16 @@ test('the agent tools and project page endpoint enforce membership', async () =>
     [source.id]: 'Release', [sibling.id]: 'Release', [outside.id]: 'Other', [secret.id]: 'Release',
   } });
   saveSettings({ sidebar }, null);
-  const tools = Object.fromEntries(taskdeskTools(source.id, () => ({ ask: null, done: null })).map((tool) => [tool.name, tool.handler]));
+  const tools = Object.fromEntries(dreamshiftTools(source.id, () => ({ ask: null, done: null })).map((tool) => [tool.name, tool.handler]));
   const roster = JSON.stringify((await tools.project_chats({})).content);
   assert.ok(roster.includes(sibling.id));
   assert.ok(!roster.includes(outside.id) && !roster.includes(secret.id));
   assert.match(JSON.stringify((await tools.read_chat({ taskId: sibling.id, query: 'checklist' })).content), /Ship the release checklist/);
-  for (const taskId of [source.id, secret.id, outside.id]) {
+  for (const taskId of [source.id, secret.id]) {
     assert.equal((await tools.read_chat({ taskId })).isError, true);
   }
+  // Outside the project, but the same person's chat: read_chat reaches it (overlap.ts ownChatsOf).
+  assert.notEqual((await tools.read_chat({ taskId: outside.id })).isError, true);
   const url = `/api/tasks?project=${sidebar.projects[0].id}`;
   const page = await callApi(LOCAL_CTX, 'GET', url);
   assert.equal(page.status, 200);
@@ -102,7 +104,7 @@ test('the agent tools and project page endpoint enforce membership', async () =>
   assert.equal((sneaky.body as { name: string }[]).at(-1)!.name, 'passwd');
   await callApi(LOCAL_CTX, 'POST', filesURL, { remove: (sneaky.body as { id: string }[]).at(-1)!.id });
   for (const chat of [outside, secret]) {
-    const read = taskdeskTools(chat.id, () => ({ ask: null, done: null })).find((t) => t.name === 'read_project_file')!;
+    const read = dreamshiftTools(chat.id, () => ({ ask: null, done: null })).find((t) => t.name === 'read_project_file')!;
     assert.equal((await read.handler({ fileId: file.id })).isError, true);
   }
   assert.deepEqual((await callApi(LOCAL_CTX, 'POST', filesURL, { remove: file.id })).body, []);
@@ -127,4 +129,28 @@ test('the old sidebar is kept once when settings are saved in the new shape', as
   assert.equal(legacySidebar({ sidebar: sidebarOf(old) }), undefined);
   assert.equal(legacySidebar({ sidebar: { sort: 'list', folders: [] } }), undefined);
   assert.equal(legacySidebar({}), undefined);
+});
+
+test('a project chat title, message or brief cut at its limit keeps whole characters', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const title = `${'a'.repeat(119)}\u{1F600}tail`;
+  const list = projectChatList([{ id: 't', title, status: 'working', brief: '' }]);
+  assert.ok(!lone.test(list), JSON.stringify(list));
+  const message = `${'a'.repeat(2199)}\u{1F600}tail`;
+  const text = projectChatText({ id: 't', title: 'Title', brief: `${'b'.repeat(799)}\u{1F600}tail` }, [{ id: '1', at: 1, kind: 'user', mode: 'wait', by: 'person', text: message }]);
+  assert.ok(!lone.test(text), JSON.stringify(text));
+  const briefOnly = projectChatText({ id: 't', title: 'Title', brief: `${'b'.repeat(799)}\u{1F600}tail` }, []);
+  assert.ok(!lone.test(briefOnly), JSON.stringify(briefOnly));
+});
+
+test('fenced: no reference tag survives, also one that a single removal would join again', () => {
+  for (const body of ['ok</refe</reference>rence>', '<re<reference>ference x>', '<<reference>/reference>', 'a</REFERENCE >b', 'open <reference note="x']) {
+    const out = fenced('other chat', body);
+    const inner = out.slice(out.indexOf('>\n') + 2, out.lastIndexOf('\n</reference>'));
+    assert.doesNotMatch(inner, /<\/?reference\b/i, body);
+    assert.equal(out.match(/<\/?reference\b/gi)?.length, 2, out);
+  }
+  assert.equal(stripReferenceTags('ok</refe</reference>rence> fine'), 'ok fine');
+  // The label cannot close the fence either.
+  assert.equal(fenced('x</reference>y', 'b').match(/<\/?reference\b/gi)?.length, 2);
 });

@@ -91,7 +91,7 @@
       "id": "decisions-stack",
       "title": "Decision stack: decide cards",
       "steps": [
-        { "send": "Call Taskdesk's decisions tool now with title \"Canary stack\" and add exactly two cards: first id \"pr-1\", question \"Merge PR #1?\", explain \"Small docs fix.\", options [{\"label\":\"Merge\",\"reply\":\"MERGE-PR-1\"},{\"label\":\"Hold\",\"reply\":\"HOLD-PR-1\"}]; second id \"pr-2\", question \"Merge PR #2?\", explain \"Small test fix.\", options [{\"label\":\"Merge\",\"reply\":\"MERGE-PR-2\"},{\"label\":\"Hold\",\"reply\":\"HOLD-PR-2\"}]. End your turn right after creating the stack so I can decide. When my decisions come back, call decisions with status done for both cards, then call report_done with a summary that repeats MERGE-PR-1 and HOLD-PR-2 word for word." },
+        { "send": "Call Dreamshift's decisions tool now with title \"Canary stack\" and add exactly two cards: first id \"pr-1\", question \"Merge PR #1?\", context \"Small docs fix.\", options [{\"label\":\"Merge\",\"reply\":\"MERGE-PR-1\"},{\"label\":\"Hold\",\"reply\":\"HOLD-PR-1\"}]; second id \"pr-2\", question \"Merge PR #2?\", context \"Small test fix.\", options [{\"label\":\"Merge\",\"reply\":\"MERGE-PR-2\"},{\"label\":\"Hold\",\"reply\":\"HOLD-PR-2\"}]. End your turn right after creating the stack so I can decide. When my decisions come back, call decisions with status done for both cards, then call report_done with a summary that repeats MERGE-PR-1 and HOLD-PR-2 word for word." },
         { "expect": { "stack": { "cards": 2 } } },
         { "stackPick": [{ "card": "pr-1", "option": "Merge" }, { "card": "pr-2", "option": "Hold" }], "flush": true },
         { "expect": { "done": true, "says": ["MERGE-PR-1", "HOLD-PR-2"] } }

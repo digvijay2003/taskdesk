@@ -28,7 +28,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32;
 
-static class TaskdeskSetup
+static class DreamshiftSetup
 {
     const string AppFolder = "taskdesk"; // Squirrel's package id: %LOCALAPPDATA%\taskdesk
     const string Exe = "Taskdesk.exe";
@@ -196,7 +196,7 @@ static class TaskdeskSetup
     /// <summary>Squirrel's Setup.exe out of this file into a folder of its own, run with our arguments.</summary>
     static int RunSquirrel(string[] args)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "TaskdeskSetup-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "DreamshiftSetup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string setup = Path.Combine(dir, "TaskdeskSetup.exe");
         try

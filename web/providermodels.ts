@@ -1,6 +1,6 @@
 // Pure rules for editing a provider's pinned models ("Models shown first in the model picker"):
 // display names from the provider's model catalog, ordering, toggling, search and custom IDs.
-// Mirrored in ios/Taskdesk/ProviderWizard.swift and android/.../ProviderWizardRules.kt.
+// Mirrored in ios/Dreamshift/ProviderWizard.swift and android/.../ProviderWizardRules.kt.
 import { score, terms } from './search.ts';
 
 export type CatalogModel = { id: string; label?: string };

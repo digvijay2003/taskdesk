@@ -21,6 +21,15 @@ object PhoneSetupRules {
     /** A request's body goes only with a method that has one. */
     fun hasBody(method: String): Boolean = method != "GET" && method != "HEAD"
 
+    /** The rent stopped (createflow.cjs `view()`): it failed, or the hosting company refused it before a server was made
+     *  and the flow is back at its plan step with the error (a limit, a size sold out). Not while it creates. The same
+     *  as the web's and the iPhone's `createFailed`. */
+    fun rentFailed(model: JsonObject): Boolean {
+        if (model.bool("creating")) return false
+        val step = model.str("step")
+        return step == "failed" || (step == "plan" && model.str("error").isNotEmpty())
+    }
+
     /** The done share of the watch's steps, 0..1. */
     fun progress(view: JsonObject): Float {
         val steps = view.arr("steps")
@@ -68,6 +77,23 @@ object PhoneSetupRules {
         }
         view.str("error").takeIf { it.isNotEmpty() }?.let { append("Error: ").append(it).append('\n') } // i18n-ignore: for an agent
     }.trimEnd()
+}
+
+/**
+ * The wizard's API key screen (S3): when it goes on to S4 and when it starts the company's key step. Both read only the
+ * engine's own model, never a flag of the screen, so a taken key never sits on S3 in silence (the screen was drawn again,
+ * an earlier key's error was still on it). The same rule as web/keystep.ts, the same cases: web/keystep.cases.json.
+ */
+object KeyStep {
+    /** S3 → S4: the engine at its plan step, not busy. `leftPlan`: Back on S4, the engine has not left its plan step yet. */
+    fun taken(m: JsonObject?, leftPlan: Boolean): Boolean =
+        m != null && m.str("step") == "plan" && m.str("busy").isEmpty() && !m.bool("creating") && !leftPlan
+
+    /** S3 shown while the engine is not at this company's key step: start it there, so a pasted key is taken. */
+    fun start(m: JsonObject?, who: String?, known: Boolean): Boolean {
+        if (!known || who.isNullOrEmpty() || who == "other" || m?.bool("creating") == true) return false
+        return m == null || m.str("step") == "provider" || m.str("provider") != who
+    }
 }
 
 // Small readers for the models the web view sends (plain JSON objects).

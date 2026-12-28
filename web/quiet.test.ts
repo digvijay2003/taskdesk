@@ -10,13 +10,16 @@ function fakePage(n: number) {
       paused: false,
       isConnected: true,
       plays: 0,
+      emitPlay() {
+        onPlay?.({ target: m });
+      },
       pause() {
         m.paused = true;
       },
       play() {
         m.paused = false;
         m.plays++;
-        onPlay?.({ target: m });
+        m.emitPlay();
         return Promise.resolve();
       },
     };
@@ -67,4 +70,14 @@ test('a medium gone from the page is not played again', () => {
 
 test('it runs as its own source (the webview and the shim run its text)', () => {
   assert.doesNotThrow(() => new Function(`return (${quietInPage.toString()})`)());
+});
+
+test('a queued play event for media already paused by the page does not restart it', () => {
+  const [a] = fakePage(1);
+  a.paused = true;
+  quietInPage(true);
+  // Play events are queued. The page can pause the media before its play event is delivered.
+  a.emitPlay();
+  assert.equal(quietInPage(false), 0);
+  assert.equal(a.plays, 0);
 });

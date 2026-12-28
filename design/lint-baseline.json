@@ -1,4 +1,7 @@
 {
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/BrandRevealOverlay.kt": {
+    "ink-raw": 1
+  },
   "android/app/src/main/java/dev/taskdesk/mobile/ui/ChatHistory.kt": {
     "icon-size": 1,
     "part-raw": 2
@@ -56,22 +59,31 @@
   "android/app/src/main/java/dev/taskdesk/mobile/ui/ToolSteps.kt": {
     "icon-size": 2
   },
-  "ios/Taskdesk/BotFace.swift": {
+  "ios/Dreamshift/ApprovalPrompt.swift": {
+    "ink-raw": 2
+  },
+  "ios/Dreamshift/BotFace.swift": {
     "color-raw": 4
   },
-  "ios/Taskdesk/IconCells.swift": {
+  "ios/Dreamshift/IconCells.swift": {
     "icon-size": 4
   },
-  "ios/Taskdesk/PasswordSettings.swift": {
+  "ios/Dreamshift/LiveBrowserView.swift": {
+    "ink-raw": 1
+  },
+  "ios/Dreamshift/PasswordSettings.swift": {
     "icon-size": 1
   },
-  "ios/Taskdesk/TaskDetailView.swift": {
+  "ios/Dreamshift/SetupFlow.swift": {
+    "ink-raw": 1
+  },
+  "ios/Dreamshift/TaskDetailView.swift": {
     "icon-size": 1
   },
-  "ios/Taskdesk/TaskListView.swift": {
+  "ios/Dreamshift/TaskListView.swift": {
     "color-raw": 2
   },
-  "ios/Taskdesk/TurnFold.swift": {
+  "ios/Dreamshift/TurnFold.swift": {
     "icon-size": 1
   },
   "web/AccountRow.tsx": {

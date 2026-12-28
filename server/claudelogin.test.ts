@@ -23,6 +23,8 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 const login = await import('./claudelogin.ts');
 const accounts = await import('./accounts.ts');
 const store = await import('./tokenstore.ts');
+const { readAuthEvents } = await import('./authevents.ts');
+const signIns = (account: string) => readAuthEvents(Date.now() - 864e5, Date.now() + 1, null).filter((r) => r.kind === 'signed_in' && r.account === account);
 
 const FULL = login.FULL_SCOPES.join(' ');
 type Call = Record<string, string>;
@@ -52,6 +54,63 @@ test('the sign-in link is Claude Code\'s own: claude.ai page, manual code, PKCE,
   assert.ok(u.searchParams.get('scope')!.split(' ').includes('user:mcp_servers'));
   assert.deepEqual(login.splitCode(' abc#def '), { code: 'abc', state: 'def' });
   assert.deepEqual(login.splitCode('abc'), { code: 'abc', state: null });
+  assert.deepEqual(login.splitCode('http://localhost:54545/callback?code=abc12345&state=st-1'), { code: 'abc12345', state: 'st-1' });
+  // An OAuth error cut at 200 keeps a whole emoji.
+  assert.equal(login.splitCode(`http://localhost:54545/callback?error=access_denied&error_description=${'e'.repeat(199)}📅tail&state=s`).error, 'e'.repeat(199));
+  assert.equal(login.validRedirectUri('http://localhost:54545/callback'), 'http://localhost:54545/callback');
+  assert.equal(login.validRedirectUri('https://evil.example.com/callback'), null, 'non-localhost redirect is refused');
+  assert.equal(login.validRedirectUri('http://localhost:80/callback'), null, 'privileged port refused');
+  assert.equal(login.validRedirectUri('http://localhost:54545/other'), null, 'other path refused');
+  assert.equal(login.validRedirectUri('http://localhost:54545/callback?x=1'), null, 'query refused');
+});
+
+test('one-click loopback redirect: accepted only for localhost:<port>/callback, sent to token exchange, and paste-URL fallback works', async () => {
+  const redir = 'http://localhost:54545/callback';
+  const v = await accounts.startAddAccount(kim, { email: 'loop@example.com', connectors: true, redirect: redir });
+  assert.equal(v.loopback, true);
+  assert.equal(urlOf(v).searchParams.get('redirect_uri'), redir);
+  const state = urlOf(v).searchParams.get('state')!;
+  answer = grant('loop@example.com');
+  // Pasting the full callback URL (or Electron forwarding it) completes the flow with the matching redirect_uri.
+  const done = await accounts.addAccountCodeAny(kim, v.id, `${redir}?code=loop-code-99&state=${state}`);
+  assert.equal(done.state, 'done', done.message);
+  const ex = calls.at(-1)!;
+  assert.equal(ex.redirect_uri, redir);
+  assert.equal(ex.code, 'loop-code-99');
+
+  // An untrusted redirect URI silently falls back to the manual callback page.
+  const v2 = await accounts.startAddAccount(kim, { email: 'fallback@example.com', connectors: true, redirect: 'https://evil.example.com/callback' });
+  assert.equal(v2.loopback, undefined);
+  assert.equal(urlOf(v2).searchParams.get('redirect_uri'), 'https://platform.claude.com/oauth/code/callback');
+  accounts.addAccountCancel(kim, v2.id);
+
+  // An OAuth error callback URL marks the flow failed with the provider's reason (instead of staying stuck at url).
+  const v3 = await accounts.startAddAccount(kim, { email: 'denied@example.com', connectors: true, redirect: redir });
+  const st3 = urlOf(v3).searchParams.get('state')!;
+  const denied = await accounts.addAccountCodeAny(kim, v3.id, `${redir}?error=access_denied&error_description=User+cancelled&state=${st3}`);
+  assert.equal(denied.state, 'failed');
+  assert.equal(denied.message, 'User cancelled');
+});
+
+test('local loopback server listener: catches GET /callback on localhost, checks host/state, completes flow, and closes', async () => {
+  const v = await accounts.startAddAccount(kim, { email: 'localcb@example.com', connectors: true, redirect: 'local' }, { localLoopback: true });
+  assert.equal(v.loopback, true);
+  const redir = urlOf(v).searchParams.get('redirect_uri')!;
+  const u = new URL(redir);
+  assert.equal(u.hostname, 'localhost');
+  assert.equal(u.pathname, '/callback');
+  const state = urlOf(v).searchParams.get('state')!;
+  // Wrong state is refused without consuming the listener.
+  const bad = await fetch(`${redir}?code=local-code-1&state=wrong`);
+  assert.equal(bad.status, 400);
+  answer = grant('localcb@example.com');
+  const ok = await fetch(`${redir}?code=local-code-1&state=${state}`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /Signed in to Claude/);
+  assert.equal(accounts.addAccountStatus(kim, v.id).state, 'done');
+  assert.equal(calls.at(-1)!.redirect_uri, redir);
+  const rows = signIns(accounts.addAccountStatus(kim, v.id).accountId!);
+  assert.deepEqual(rows.map((r) => [r.provider, r.person, r.detail?.how, r.detail?.connectors]), [['claude', 'kim', 'loopback', true]], 'the sign-in is in the sign-in log');
 });
 
 test('Kim adds her own account with connectors: hers alone, first in her order, her turns get the scopes', async () => {
@@ -67,6 +126,7 @@ test('Kim adds her own account with connectors: hers alone, first in her order, 
   assert.equal(ex.code, 'the-code-123');
   assert.ok(ex.code_verifier && ex.code_verifier.length >= 43);
   const id = done.accountId!;
+  assert.deepEqual(signIns(id).map((r) => [r.person, r.detail?.how]), [['kim', 'paste']]);
   const a = accounts.accountByKeyMp(id)!;
   assert.equal(a.owner, 'kim');
   assert.deepEqual(a.sharedWith, []);
@@ -246,4 +306,83 @@ test('a refused token of a full login whose renewal fails with invalid_grant: ma
   accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
   await until('the account is marked rejected', () => (accounts.accountByKeyMp(id)?.rejected ?? 0) > 0);
   assert.equal(hits, 1, 'only one renewal attempt');
+});
+
+test('a full login Claude refuses again right after its renewal is rejected, not renewed in a loop (#4850)', async () => {
+  const v = await accounts.startAddAccount(sam, { email: 'loop@example.com', connectors: true });
+  login._setLoginFetch((async () => new Response(JSON.stringify(grant('loop@example.com')().body), { status: 200 })) as unknown as typeof fetch);
+  const done = await accounts.addAccountCodeAny(sam, v.id, 'code-12345678');
+  const id = done.accountId!;
+  let renewals = 0;
+  login._setLoginFetch((async () => (renewals++, new Response(JSON.stringify(grant('loop@example.com')().body), { status: 200 }))) as unknown as typeof fetch);
+  const refused = { reason: 'OAuth authentication is currently not allowed for this organization', auth: true };
+  const first = login.tokenId(store.readToken(id));
+  // The first refusal: renewed once, waited for, the account stays.
+  await accounts.accountProblemHit(id, refused, 'sam', first);
+  assert.equal(renewals, 1);
+  assert.ok(!accounts.accountByKeyMp(id)!.rejected);
+  // Another task still ran on the old token: its refusal renews nothing and rejects nothing.
+  await accounts.accountProblemHit(id, refused, 'sam', first);
+  assert.equal(renewals, 1);
+  assert.ok(!accounts.accountByKeyMp(id)!.rejected);
+  // Refused again with the renewed token, no working turn between: rejected, no second renewal.
+  await accounts.accountProblemHit(id, refused, 'sam', login.tokenId(store.readToken(id)));
+  assert.equal(renewals, 1);
+  assert.ok(accounts.accountByKeyMp(id)!.rejected);
+});
+
+test('a token asked for while a renewal runs is the renewed one, never the one it replaces (#4850)', async () => {
+  const v = await accounts.startAddAccount(sam, { email: 'race2@example.com', connectors: true });
+  login._setLoginFetch((async () => new Response(JSON.stringify(grant('race2@example.com')().body), { status: 200 })) as unknown as typeof fetch);
+  const id = (await accounts.addAccountCodeAny(sam, v.id, 'code-12345678')).accountId!;
+  const old = store.readToken(id);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  login._setLoginFetch((async () => (await gate, new Response(JSON.stringify(grant('race2@example.com')().body), { status: 200 }))) as unknown as typeof fetch);
+  const forced = login.freshToken(id, true);
+  const asked = login.freshToken(id); // not due by itself: without the wait it would get the old token at once
+  release();
+  const [a, b] = await Promise.all([forced, asked]);
+  assert.equal(a, b);
+  assert.notEqual(b, old);
+});
+
+test('a refresh token Claude refused for good is not sent again until the person signs in again', async () => {
+  const id = accounts.accountOrderOf('kim')[0];
+  const l = store.readFullLogin(id)!;
+  store.writeFullLogin(id, store.readToken(id)!, { ...l, refreshToken: 'rt-refused', expiresAt: 0 });
+  let hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  }) as unknown as typeof fetch);
+  await assert.rejects(login.freshToken(id), (e: Error & { grant?: boolean }) => e.grant === true);
+  await assert.rejects(login.freshToken(id, true), (e: Error & { grant?: boolean }) => e.grant === true);
+  assert.equal(hits, 1, 'the refused refresh token went to Claude once');
+  // A new sign-in: a new refresh token goes out again.
+  store.writeFullLogin(id, store.readToken(id)!, { ...l, refreshToken: 'rt-new', expiresAt: 0 });
+  await assert.rejects(login.freshToken(id));
+  assert.equal(hits, 2);
+});
+
+test('a renewal never writes over a sign-in made while it ran', async () => {
+  const id = accounts.accountOrderOf('kim')[0];
+  const l = store.readFullLogin(id)!;
+  store.writeFullLogin(id, `sk-ant-oat01-${'z'.repeat(30)}`, { ...l, refreshToken: 'rt-old', expiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 30 * 86_400_000 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let asked = false;
+  login._setLoginFetch((async (_u: string, init: { body: string }) => {
+    assert.equal((JSON.parse(init.body) as { refresh_token: string }).refresh_token, 'rt-old');
+    asked = true;
+    await gate;
+    return new Response(JSON.stringify({ access_token: `sk-ant-oat01-${'r'.repeat(30)}`, refresh_token: 'rt-renewed', expires_in: 3600, scope: FULL }), { status: 200 });
+  }) as unknown as typeof fetch);
+  const renewing = login.freshToken(id, true);
+  await until('the renewal is under way', () => asked);
+  // The person signs in again meanwhile: its own, newer refresh token stays.
+  store.writeFullLogin(id, `sk-ant-oat01-${'y'.repeat(30)}`, { ...l, refreshToken: 'rt-signed-in', expiresAt: Date.now() + 8 * 3600_000 });
+  release();
+  await renewing.catch(() => {});
+  assert.equal(store.readFullLogin(id)!.refreshToken, 'rt-signed-in');
 });

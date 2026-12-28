@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -44,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Bots
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.VoiceOutbox
+import dev.taskdesk.mobile.Attachments
+import dev.taskdesk.mobile.OutboxRules
+import dev.taskdesk.mobile.Quotes
+import dev.taskdesk.mobile.TextOutbox
 import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.Place
 import dev.taskdesk.mobile.api.TaskItem
@@ -118,10 +123,10 @@ private fun shownTile(t: ChatMenu.Tile, b: BotStats): String = when (t.label) {
         else -> tr("On")
     }
     "Outcome" -> b.bot.metric?.text?.takeIf { it.isNotBlank() } ?: botState(b) // i18n-ignore
-    "Shipped" -> if (b.shipped == 1) tr("{n} PR", "n" to 1) else tr("{n} PRs", "n" to b.shipped) // i18n-ignore
+    "Shipped" -> plural("{n} PR", "{n} PRs", b.shipped) // i18n-ignore
     "Next" -> when { // i18n-ignore
         b.working -> tr("now")
-        b.nextWake != null && b.nextWake > 0 -> shownWhen(b.nextWake.toLong())
+        b.nextWake != null && b.nextWake > 0 -> RemindTimes.text(b.nextWake.toLong())
         else -> tr("none")
     }
     else -> t.value
@@ -132,24 +137,8 @@ private fun botState(b: BotStats, now: Double = System.currentTimeMillis().toDou
     b.needsYou -> tr("Needs you")
     b.stuck != null -> tr("Stuck: {why}", "why" to tr(b.stuck.why))
     b.working -> tr("Working")
-    b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to shownWhen(b.nextWake.toLong()))
+    b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to RemindTimes.text(b.nextWake.toLong()))
     else -> tr("Idle")
-}
-
-/** RemindTimes.text in the app's language: the same English, else "morgen 9:00", "Mo. 9:00", "12. Dez. 9:00". */
-private fun shownWhen(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-    if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.EN) return RemindTimes.text(at, now, zone)
-    val loc = dev.taskdesk.mobile.I18n.locale
-    val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
-    val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
-    val days = java.time.temporal.ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
-    val time = t.format(java.time.format.DateTimeFormatter.ofPattern("H:mm", loc))
-    return when {
-        days == 0L -> time
-        days == 1L -> tr("tomorrow {time}", "time" to time)
-        days in 2..6 -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
-        else -> t.format(java.time.format.DateTimeFormatter.ofPattern(if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE) "d. MMM" else "d MMM", loc)) + " $time"
-    }
 }
 
 /** A Bot's tiles at the top of its chat; a tap opens its work list. */
@@ -238,6 +227,29 @@ fun OutboxBubble(item: VoiceOutbox.Item, onRetry: () -> Unit, onDelete: () -> Un
     }
 }
 
+/** A text reply this phone has not handed over yet (TextOutbox): sending, or "Not sent" with Retry and Edit (its text
+ *  back into the reply box). One that got no answer goes out again by itself once the connection is back, and says so. */
+@Composable
+fun TextOutboxBubble(item: TextOutbox.Item, now: Long, onRetry: () -> Unit, onEdit: () -> Unit) {
+    val p = LocalPalette.current
+    val body = Attachments.split(Quotes.split(item.text).second.trim()).first.trim()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(body, color = p.ink, maxLines = 8, overflow = TextOverflow.Ellipsis)
+            if (!item.failed) ShimmerText(tr("Sending…"), style = MaterialTheme.typography.labelSmall)
+            else Row {
+                Text(tr("Not sent"), style = MaterialTheme.typography.labelSmall, color = p.danger)
+                // An older one goes only by Retry (OutboxRules.AUTO_RESEND_MS).
+                if (now - item.at <= OutboxRules.AUTO_RESEND_MS) Text(" · " + tr("Sends when you are back online"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            }
+        }
+        if (item.failed) Row {
+            TextButton(onClick = onRetry, modifier = Modifier.semantics { contentDescription = tr("Send it again") }) { Text(tr("Retry")) }
+            TextButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = tr("Edit: back into the reply box") }) { Text(tr("Edit")) }
+        }
+    }
+}
+
 /** Later › At…: a day, then a time; `onPick` gets the moment (ms). Days before today cannot be picked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -270,7 +282,7 @@ fun RemindAtDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TimePicker(time)
                     Text(
-                        if (past) tr("That time has passed.") else tr("Back {when}", "when" to shownWhen(at)),
+                        if (past) tr("That time has passed.") else tr("Back {when}", "when" to RemindTimes.text(at)),
                         style = MaterialTheme.typography.bodySmall, color = if (past) p.danger else p.inkMuted,
                         modifier = Modifier.padding(top = 4.dp).height(20.dp),
                     )

@@ -74,7 +74,8 @@ test('every box with a mic shows the mic problem as a visible line, not only in 
   const dir = new URL('./', import.meta.url);
   const read = (f: string) => fs.readFileSync(new URL(f, dir), 'utf8');
   const err = read('Voice.tsx').match(/export function VoiceError[\s\S]*?\n}\n/)?.[0] ?? '';
-  assert.match(err, /className="voice-error"[^>]*>\{voice\.error\}</, 'VoiceError shows voice.error in the .voice-error line');
+  assert.match(err, /className="voice-error"[\s\S]*?\{voice\.error\}/, 'VoiceError shows voice.error in the .voice-error line');
+  assert.match(err, /askPermission\?\.\("microphone"\)/, 'VoiceError offers Open Settings for a blocked microphone');
   assert.match(err, /!voice\.error \|\| voice\.recording\) return null/, 'hidden while recording or without a problem');
   const boxes = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.tsx') && f !== 'Voice.tsx' && read(f).includes('<VoiceMic'));
   for (const box of ['Chat.tsx', 'NewSession.tsx']) assert.ok(boxes.includes(box), `${box} has a mic`);

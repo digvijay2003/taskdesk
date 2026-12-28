@@ -1,6 +1,6 @@
 // A scheduled run in the task's own session (a job without `fresh`, like the nightly care job, retro.ts) that Dreamshift
 // goes on with by itself is still the job's run (#2852): after a retry (later, Task.runOn) and after the next account
-// (at once). A quiet end then stays in Workflows and counts for the job. Fake sudo and run-as wrapper as in runner.test.ts.
+// (at once), and after a restart that cut the run off (#3778). A quiet end then stays in Workflows and counts for the job. Fake sudo and run-as wrapper as in runner.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,6 +51,8 @@ if [ -e "$L/lost" ]; then
   echo "No conversation found with session ID: s-old" >&2
   exit 1
 fi
+# The test holds the run while it looks at the task mid-run.
+while [ -e "$L/hold" ]; do sleep 0.1; done
 # Else the run works and ends quietly: read the prompt, replay it (ack), answer "Quiet: nothing new.".
 uuid=
 while IFS= read -r -t 5 line; do
@@ -99,3 +101,20 @@ for (const c of cases) {
     assert.equal(t.runOn ?? null, null);
   });
 }
+
+test("a scheduled run without fresh carries its job while it works, and only then (#3778)", async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam' });
+  store.updateTask(task.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'j1', cron: '30 3 * * *', prompt: 'NIGHTLY: look at the day', nextRunAt: Date.now() + 3_600_000 }] } });
+  const hold = path.join(log, 'hold');
+  fs.writeFileSync(hold, '');
+  try {
+    assert.equal(runJobNow(task.id, 'j1'), null);
+    await until('the run works', () => store.getTask(task.id)!.busy === true, 30_000);
+    await until('the task names the job', () => store.getTask(task.id)!.runOn?.jobId === 'j1', 10_000);
+  } finally {
+    fs.rmSync(hold, { force: true });
+  }
+  const evs = () => store.getEvents(task.id);
+  await until('the run ended', () => evs().some((e) => e.kind === 'assistant' && /Quiet: nothing new/.test(e.text)) && !store.getTask(task.id)!.busy, 30_000);
+  assert.equal(store.getTask(task.id)!.runOn ?? null, null, 'an ended run leaves no job on the task');
+});

@@ -138,11 +138,11 @@ test('a card the orchestrator was deciding on when the service ended goes to the
     import fs from 'node:fs';
     import { until } from './server/testuntil.ts';
     import * as store from './server/store.ts';
-    import { taskdeskTools } from './server/tools.ts';
+    import { dreamshiftTools } from './server/tools.ts';
     const L = ${JSON.stringify(log)};
     const task = store.createTask({ prompt: 'Deploy the app', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
     store.updateTask(task.id, { status: 'working', busy: true, pending: null, sessionId: 's-before' });
-    const ask = taskdeskTools(task.id, () => ({ ask: null, done: null })).find((t) => t.name === 'ask_user');
+    const ask = dreamshiftTools(task.id, () => ({ ask: null, done: null })).find((t) => t.name === 'ask_user');
     void ask.handler({ question: 'Which region should I deploy to?', options: [{ label: 'eu-west' }, { label: 'us-east' }] });
     await until('the orchestrator looks at the card', () => fs.readdirSync(L).some((f) => f.startsWith('td-judge-') && f.endsWith('.events')), 8000);
     const card = store.getEvents(task.id).find((e) => e.kind === 'ask');

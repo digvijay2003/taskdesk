@@ -19,7 +19,7 @@ const src = path.join(root, 'chrome-extension', 'extension');
 const outIdx = process.argv.indexOf('--out');
 const outDir = outIdx > 0 ? path.resolve(process.argv[outIdx + 1]) : path.join(root, 'dist');
 const tdIdx = process.argv.indexOf('--taskdesk-version');
-const taskdeskVersion = tdIdx > 0 ? (process.argv[tdIdx + 1] ?? '') : JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const dreamshiftVersion = tdIdx > 0 ? (process.argv[tdIdx + 1] ?? '') : JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 const chIdx = process.argv.indexOf('--channel');
 const channel = chIdx > 0 ? process.argv[chIdx + 1] : 'stable';
@@ -37,8 +37,8 @@ walk(src, '');
 files['config.js'] = Buffer.from('// The store version keeps no server or token here: connect it from Dreamshift (Settings › Agent browser › Your Chrome › Connect).\nexport const CONFIG = {}\n');
 
 const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
-manifest.version = storeVersionOf(taskdeskVersion);
-manifest.version_name = taskdeskVersion;
+manifest.version = storeVersionOf(dreamshiftVersion);
+manifest.version_name = dreamshiftVersion;
 if (channel === 'beta') {
   manifest.name = `${manifest.name} Beta`;
   manifest.description = 'Beta of Dreamshift for Chrome: the next version first. Lets your Dreamshift agents use Chrome tabs in the background.';
@@ -80,6 +80,6 @@ end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 const zip = Buffer.concat([...parts, cd, end]);
 
 fs.mkdirSync(outDir, { recursive: true });
-const out = path.join(outDir, `chrome-extension-${channel === 'beta' ? 'beta-' : ''}${taskdeskVersion}.zip`);
+const out = path.join(outDir, `chrome-extension-${channel === 'beta' ? 'beta-' : ''}${dreamshiftVersion}.zip`);
 fs.writeFileSync(out, zip);
 console.log(`${path.relative(root, out)}  ${Object.keys(files).length} files, ${zip.length} bytes, sha256 ${crypto.createHash('sha256').update(zip).digest('hex').slice(0, 16)}`);

@@ -1,6 +1,6 @@
 {
   "Paused until {time}": "En pause jusqu’à {time}",
-  "Taskdesk takes care of it": "Taskdesk s’en charge",
+  "Dreamshift takes care of it": "Dreamshift s’en charge",
   "Base layer only": "Socle de base uniquement",
   "nothing needs action": "aucune action requise",
   "1 needs action": "1 requiert une action",
@@ -38,6 +38,6 @@
   "Safety delay for updates": "Délai de sécurité des mises à jour",
   "Open the Server Security bot": "Ouvrir le bot Sécurité du serveur",
   "No guarantee: Server Security lowers the risk, it does not make a server secure. You stay responsible for your server.": "Aucune garantie : la sécurité du serveur réduit le risque, elle ne rend pas un serveur sûr. Vous restez responsable de votre serveur.",
-  "Taskdesk takes care of it (recommended)": "Taskdesk s’en charge (recommandé)",
+  "Dreamshift takes care of it (recommended)": "Dreamshift s’en charge (recommandé)",
   "I'll take care of it myself": "Je m’en charge moi-même"
 }

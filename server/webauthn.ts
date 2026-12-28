@@ -1,6 +1,6 @@
 // WebAuthn as a passkey provider does it (docs/passwords.md "Passkeys"): the authenticator data, the "none"
 // attestation of a new passkey and the ES256 signature of a sign-in. The phones do this themselves (ios
-// Taskdesk/Passkeys.swift, android vault/Passkeys.kt); this is the reference they are tested against
+// Dreamshift/Passkeys.swift, android vault/Passkeys.kt); this is the reference they are tested against
 // (server/passkey.cases.json, made by server/webauthn.test.ts) and the site's side (`verifyAssertion`,
 // `readRegistration`) the tests check them with. The server itself never holds an opened passkey.
 import { createECDH, createHash, createPrivateKey, createPublicKey, createSign, createVerify, type KeyObject } from 'node:crypto';

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq } from './devservers.ts';
+import { removeServiceDirs, req, startService } from './testservice.ts';
+import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -21,6 +22,12 @@ test('parseLaunch reads the configurations', () => {
   assert.deepEqual(r.configs[0], { name: 'web', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port: 5774, env: { NODE_ENV: 'development' }, autoPort: false });
   assert.equal(r.configs[1].cwd, 'api');
   assert.equal(r.configs[1].autoPort, true);
+});
+
+test('parseLaunch reads a launch.json saved with a byte order mark', () => {
+  const r = parseLaunch('\uFEFF' + JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port: 5774 }] }));
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.configs[0]?.name, 'web');
 });
 
 test('parseLaunch skips bad entries with a reason', () => {
@@ -161,6 +168,107 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   }
 });
 
+test('stopDevServer ends the server too when its wrapper is gone first', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devstop-'));
+  // The wrapper ends at SIGTERM; the server it started ignores it (and ends by itself after 30 s, should Stop miss it).
+  const server = `process.on('SIGTERM', () => {}); require('node:net').createServer().listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(), 30000)`;
+  const wrapper = `trap 'exit 0' TERM; ${shq(process.execPath)} -e ${shq(server)} & wait`;
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: '/bin/bash', runtimeArgs: ['-c', wrapper], port }] }));
+  const task = { id: 'stop-group-test', cwd: root } as Parameters<typeof readLaunch>[0];
+  try {
+    const started = await startDevServer(task, 'web');
+    assert.equal(started.ok, true, started.error);
+    await stopDevServer(task, 'web');
+    assert.equal(await portAnswers(port), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('autoPort: chats that start a server while another still boots each get their own port', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devport-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  // Runs without listening, like a server that still compiles.
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'sleep', runtimeArgs: ['30'], port, autoPort: true }] }));
+  const tasks = ['a', 'b', 'c'].map((x) => ({ id: `port-test-${x}`, cwd: root }) as Parameters<typeof readLaunch>[0]);
+  try {
+    const ports: (number | null)[] = [];
+    for (const t of tasks) ports.push((await startDevServer(t, 'web', 0)).port);
+    assert.equal(ports[0], port);
+    assert.equal(new Set(ports).size, 3, ports.join(', '));
+  } finally {
+    for (const t of tasks) await stopDevServer(t, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('listDevServers does not report another chat’s running server as this chat’s own', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devlist-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, 'srv.mjs'), "import http from 'node:http'; http.createServer((_, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');");
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port, autoPort: true }] }));
+  const a = { id: 'list-owner-a', cwd: root } as Parameters<typeof listDevServers>[0];
+  const b = { id: 'list-owner-b', cwd: root } as Parameters<typeof listDevServers>[0];
+  try {
+    assert.equal((await startDevServer(a, 'web')).ok, true);
+    assert.equal((await listDevServers(a)).servers[0]?.running, true);
+    assert.equal((await listDevServers(b)).servers[0]?.running, false);
+    assert.equal((await startDevServer(b, 'web')).ok, true);
+    await stopDevServer(b, 'web');
+    assert.equal((await listDevServers(b)).servers[0]?.running, false);
+  } finally {
+    await stopDevServer(a, 'web');
+    await stopDevServer(b, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('autoPort reserves the port before the shared server wrapper returns', { skip: process.platform === 'win32' }, async (t) => {
+  const svc = await startService('devport', true);
+  t.after(async () => {
+    await svc.stop();
+    removeServiceDirs();
+  });
+  const wrapper = path.join(path.dirname(svc.runasLog), 'taskdesk-as');
+  // Both launches must reach the wrapper before either returns. Fail them so no real server is needed.
+  fs.writeFileSync(wrapper, `#!${process.execPath}
+    // valid_dev_unit
+    const fs = require('node:fs');
+    const { until } = require(${JSON.stringify(path.join(import.meta.dirname, 'testuntil.ts'))});
+    const [, , , user, mode] = process.argv;
+    if (mode === 'pty') console.log('@@taskdesk-launch-root ' + __dirname + '\\n' + JSON.stringify({
+      configurations: [{ name: 'web', runtimeExecutable: 'node', port: 5784, autoPort: true }]
+    }));
+    if (mode === 'dev') {
+      fs.writeFileSync(__dirname + '/' + user, '');
+      until('both launches', () => ['td-ann', 'td-bob'].every(u => fs.existsSync(__dirname + '/' + u))).then(() => process.exit(1));
+    }
+  `);
+  const start = async (id: string) => (await req({ socketPath: svc.sock }, 'POST', `/api/tasks/${id}t/devservers/web/start`, {
+    'x-forwarded-host': 'localhost', 'x-taskdesk': '1', 'Tailscale-User-Login': `${id}@taskdesk.invalid`,
+  })).json();
+  const [a, b] = await Promise.all([start('ann'), start('bob')]);
+  assert.ok(a.port && b.port);
+  assert.notEqual(a.port, b.port);
+  assert.equal((await start('ann')).port, Math.min(a.port, b.port), 'failed launches release their ports');
+});
+
 test('devShare: on the Dreamshift network a dev server gets one share link (the same across restarts)', async () => {
   const { devShare } = await import('./devservers.ts');
   const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
@@ -172,9 +280,11 @@ test('devShare: on the Dreamshift network a dev server gets one share link (the 
   assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
   const b = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.equal(b, a, 'a restart keeps the link');
-  assert.equal(devShare(task, 'web', 5199, { env: mesh }), a, 'the list finds it without making one');
+  const c = devShare(task, 'web', 5201, { create: true, env: mesh });
+  assert.equal(c, a, 'an autoPort port change keeps the same deterministic link');
+  assert.equal(devShare(task, 'web', 5201, { env: mesh }), a, 'the list finds it without making one');
   const id = a!.split('/').pop()!;
-  assert.equal(getShare(id)?.port, 5199);
+  assert.equal(getShare(id)?.port, 5201);
   for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
 });
 

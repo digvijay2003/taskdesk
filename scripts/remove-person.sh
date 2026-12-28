@@ -33,8 +33,6 @@ usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 case "$1" in -h | --help) usage ;; esac
 ID="$1"
 [[ $ID =~ ^[a-z][a-z0-9-]{0,29}$ ]] || die "id '$ID': lower-case letters, digits and -, starting with a letter"
-RESERVED=" company agent all me owner nobody system taskdesk admin "
-case "$RESERVED" in *" $ID "*) die "the id $ID is reserved" ;; esac
 U="td-$ID"
 need_root
 
@@ -68,6 +66,13 @@ if systemd_up; then
     ok "$GW stopped and disabled"
   else
     ok "$GW does not run"
+  fi
+  # Its port (deploy/taskdesk-gateway@.socket): let go, and free for the next person.
+  if [ -d "/etc/systemd/system/taskdesk-gateway@$U.socket.d" ]; then
+    run systemctl disable --now "taskdesk-gateway@$U.socket" >/dev/null 2>&1 || true
+    run rm -rf "/etc/systemd/system/taskdesk-gateway@$U.socket.d"
+    run systemctl daemon-reload
+    ok "taskdesk-gateway@$U.socket stopped and removed"
   fi
 else
   info "no systemd here: $GW skipped"

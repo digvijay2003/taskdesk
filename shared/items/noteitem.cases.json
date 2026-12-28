@@ -158,6 +158,28 @@
    "de": "You have hit your limit · resets 5pm. Wechsle Konto oder Anbieter (⇧A), um weiterzumachen."
   },
   {
+   "name": "a Claude login that expired: Dreamshift's own text before the hint is a part of its own",
+   "ev": {
+    "kind": "status",
+    "text": "The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account. Switch the account or provider (⇧A) to go on."
+   },
+   "item": {
+    "labelKey": "{text} Switch the account or provider (⇧A) to go on.",
+    "labelVars": {
+     "text": "The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account."
+    },
+    "labelSubs": {
+     "text": {
+      "key": "The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account."
+     }
+    },
+    "icon": "warn",
+    "tone": "warn"
+   },
+   "en": "The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account. Switch the account or provider (⇧A) to go on.",
+   "de": "Die Claude-Anmeldung ist abgelaufen und konnte sich nicht selbst erneuern. Melde dich erneut an: ⇧A, dann S auf dem Konto. Wechsle Konto oder Anbieter (⇧A), um weiterzumachen."
+  },
+  {
    "name": "an unknown status line: info, shown as it came",
    "ev": {
     "kind": "status",
@@ -186,6 +208,79 @@
    },
    "en": "The provider \"openrouter-1\" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).",
    "de": "Der Anbieter „openrouter-1“ dieser Aufgabe wurde entfernt. Wähle ein anderes Modell: ⌘⇧M (⌘K → Modell…)."
+  },
+  {
+   "name": "the chat's agent is not signed in on its computer: an error, with the agent, the computer and the place to move to",
+   "ev": {
+    "kind": "error",
+    "text": "Kiro is not signed in on Box. Install it and sign in on that computer, then press Resume, or move this chat to This computer (⌘K → Run this chat on…)."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).",
+    "labelVars": {
+     "name": "Kiro",
+     "computer": "Box",
+     "place": "This computer"
+    },
+    "icon": "computer",
+    "tone": "danger"
+   },
+   "en": "Kiro is not signed in on Box. Install it and sign in on that computer, then press Resume, or move this chat to This computer (⌘K → Run this chat on…).",
+   "de": "Kiro ist auf Box nicht angemeldet. Installiere es auf diesem Computer und melde dich dort an, drück dann auf Fortsetzen oder verschieb diesen Chat nach This computer (⌘K → Chat ausführen auf…)."
+  },
+  {
+   "name": "Codex has no sign-in for the chat's owner: an error, with the provider and the person",
+   "ev": {
+    "kind": "error",
+    "text": "OpenAI Codex is not signed in for Alice. Sign in with ChatGPT once (⇧A → OpenAI Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.",
+    "labelVars": {
+     "name": "OpenAI Codex",
+     "person": "Alice"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "OpenAI Codex is not signed in for Alice. Sign in with ChatGPT once (⇧A → OpenAI Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.",
+   "de": "OpenAI Codex ist für Alice nicht angemeldet. Melde dich einmal mit ChatGPT an (⇧A → OpenAI Codex → S oder Einstellungen › KI-Anbieter) oder füge einen OpenAI-API-Schlüssel hinzu; schick die Nachricht dann noch einmal."
+  },
+  {
+   "name": "Antigravity has no sign-in for the chat's owner: an error, with the provider and the person who signs in",
+   "ev": {
+    "kind": "error",
+    "text": "Google Antigravity is not signed in for Tim: Tim signs in once (⇧A → Google Antigravity → Sign in), then send the message again."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.",
+    "labelVars": {
+     "name": "Google Antigravity",
+     "person": "Tim",
+     "owner": "Tim"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "Google Antigravity is not signed in for Tim: Tim signs in once (⇧A → Google Antigravity → Sign in), then send the message again.",
+   "de": "Google Antigravity ist für Tim nicht angemeldet: Tim meldet sich einmal an (⇧A → Google Antigravity → Anmelden), schick die Nachricht dann noch einmal."
+  },
+  {
+   "name": "an incognito chat whose agent runs there only with an API key: an error, with the provider",
+   "ev": {
+    "kind": "error",
+    "text": "Google Antigravity is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → Google Antigravity → API key)."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).",
+    "labelVars": {
+     "name": "Google Antigravity"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "Google Antigravity is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → Google Antigravity → API key).",
+   "de": "Google Antigravity ist für diesen Inkognito-Chat nicht angemeldet: Die Anmeldung bleibt außerhalb der Box, deshalb läuft es dort nur mit einem API-Schlüssel (⇧A → Google Antigravity → API-Schlüssel)."
   },
   {
    "name": "an engine error: danger, shown as it came",
@@ -251,6 +346,41 @@
    "de": "Dreamshift hat den Ordner ~/Source/app gewählt: it holds the code the task names."
   },
   {
+   "name": "a folder chosen, in a chat from before the rename",
+   "ev": {
+    "kind": "status",
+    "text": "Taskdesk chose the folder ~/Source/app: it holds the code the task names."
+   },
+   "item": {
+    "labelKey": "Dreamshift chose the folder {dir}: {reason}.",
+    "labelVars": {
+     "dir": "~/Source/app",
+     "reason": "it holds the code the task names"
+    },
+    "icon": "folder",
+    "tone": "info"
+   },
+   "en": "Dreamshift chose the folder ~/Source/app: it holds the code the task names.",
+   "de": "Dreamshift hat den Ordner ~/Source/app gewählt: it holds the code the task names."
+  },
+  {
+   "name": "a chat taken over while it waited for the old owner's computer",
+   "ev": {
+    "kind": "status",
+    "text": "This task waited for Ann’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here."
+   },
+   "item": {
+    "labelKey": "This task waited for {name}’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here.",
+    "labelVars": {
+     "name": "Ann"
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "This task waited for Ann’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here.",
+   "de": "Dieser Chat hat darauf gewartet, dass sich der Computer von Ann wieder verbindet, deshalb wurde sein letzter Schritt dort gestoppt. Prüfe, wo er aufgehört hat, und mach weiter. Dateien, die dort nicht committet und gepusht waren, sind nicht hier."
+  },
+  {
    "name": "Dreamshift's message with lines for the agent below: the first line is the line",
    "ev": {
     "kind": "user",
@@ -264,6 +394,24 @@
    },
    "en": "Service restarted.",
    "de": "Dienst neu gestartet."
+  },
+  {
+   "name": "a chat moved up to a provider that has room again: Dreamshift's message shows its short form",
+   "ev": {
+    "kind": "user",
+    "text": "Ollama has room again, so this chat is on it now. Continue where you stopped.",
+    "by": "system"
+   },
+   "item": {
+    "labelKey": "Moved to {to}.",
+    "labelVars": {
+     "to": "Ollama"
+    },
+    "icon": "retry",
+    "tone": "info"
+   },
+   "en": "Moved to Ollama.",
+   "de": "Zu Ollama verschoben."
   },
   {
    "name": "a refused tool",
@@ -282,6 +430,31 @@
    },
    "en": "Refused Bash: the folder rule allows no shell here",
    "de": "Bash abgelehnt: the folder rule allows no shell here"
+  },
+  {
+   "name": "a chat that waited for room starts on the server: the reason is a part of its own",
+   "ev": {
+    "kind": "status",
+    "text": "Starting on this server: waited 31 min for room."
+   },
+   "item": {
+    "labelKey": "Starting on this server: {reason}.",
+    "labelVars": {
+     "reason": "waited 31 min for room"
+    },
+    "labelSubs": {
+     "reason": {
+      "key": "waited {n} min for room",
+      "vars": {
+       "n": "31"
+      }
+     }
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Starting on this server: waited 31 min for room.",
+   "de": "Startet auf diesem Server: 31 Min. auf Platz gewartet."
   }
  ]
 }

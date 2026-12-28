@@ -149,4 +149,4 @@ function main() {
   console.log(`updates: ${p.now.length} may go in, ${p.waiting.length} wait (${days} days)`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

@@ -324,7 +324,7 @@ test('every label key and group word has German on the web, iOS and Android', ()
   const keys = [...TOOL_LABEL_KEYS, ...Object.values(KIND_WORDS).flat(), MORE_KEY, SOURCE_KEY, 'Copy the input as JSON', 'Running…'];
   const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
+  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
   for (const [where, dict] of dicts)
     for (const k of keys) {
       assert.ok(k in dict, `${where}: ${k}`);

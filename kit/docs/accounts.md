@@ -88,7 +88,7 @@ taskdesk setup --usage
 
 The dialog then comes a little before the limit: at 98% of the 5-hour or the weekly limit, so a running task (or the coordinator's handoff file) can still be wrapped up. Another threshold: `--usage-threshold 95`. Off again: `--no-usage`.
 
-- Setup sets Claude Code's status line (`statusLine` in `~/.claude/settings.json`) to `taskdesk statusline`, re-run every 60 seconds. Claude Code passes it the account's usage (`rate_limits` in the status line input, there for claude.ai subscribers after the first answer of a session). The line shows `5h 87% · week 41%` and the values go to `~/.config/taskdesk/usage.json`, per session.
+- Setup sets Claude Code's status line (`statusLine` in `~/.claude/settings.json`) to `taskdesk statusline`, re-run every 60 seconds. Claude Code passes it the account's usage (`rate_limits` in the status line input, there for claude.ai subscribers after the first answer of a session). The line shows `5h 87% · week 41%` and the values go to `~/.config/taskdesk/usage.json`, per session, with the time they last changed: a re-run in an idle terminal brings its old values again, and they never replace what another session reported since.
 - Already have a status line? Setup keeps it: it moves your command to `~/.config/taskdesk/config.json` (`usageChained`), runs it with the same input and prints its output before the usage part. `--no-usage` puts your own status line back.
 - The watcher reads `usage.json` and shows the terminal dialog once per window (keyed by the reset time), with the same 15-minute cooldown and never while another dialog is open. `taskdesk status`, the status page and `doctor` show the usage too.
 - After a switch with `taskdesk use`, `usage.json` is cleared, because its values belonged to the account you left.
@@ -108,7 +108,8 @@ Every account and org folder of the desktop app is merged:
 
 - **Sessions:** the newest copy of each session wins.
 - **Deleted sessions** stay deleted everywhere. **Archive state** follows the account the app is on: what you archive or un-archive there is copied to every other account and org, and on a switch the account you leave wins, so you always take one set of open sessions with you.
-- **Scheduled tasks, scratch workspaces with their transcripts, folder trust and session presets** are copied to every account.
+- **Scheduled tasks:** the copy in the most recently changed account wins, so a renamed, rescheduled or turned-off task is the same everywhere. The whole file wins, not each task: if two accounts change different tasks before the next sync, the change in the account edited first is lost, so edit scheduled tasks in one account at a time.
+- **Scratch workspaces with their transcripts, folder trust and session presets** are copied to every account.
 - **Nothing is ever deleted.** Before the first change of a run, a backup goes to `~/.claude/backups/claude-sync-<time>/`, and the last 3 backups are kept.
 
 To see what would change, or to run the merge yourself:

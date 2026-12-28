@@ -4,6 +4,7 @@
 // what that person may read anyway, a plain file (no link), small, inside the repo's folders.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HOOK_MAX, heavyGitHook, isHeavy } from './heavymatch.mjs';
 
 const inside = (f, roots) => !roots || roots.some((r) => f === r || f.startsWith(r + path.sep));
@@ -24,7 +25,7 @@ export function plainReader() {
 
 export const heavyCommand = (command, cwd) => isHeavy(command) || heavyGitHook(command, cwd, () => plainReader());
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('heavycheck.mjs')) {
+if (process.argv[1] && (fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) || process.argv[1].endsWith('heavycheck.mjs'))) {
   const [command = '', cwd = process.cwd()] = process.argv.slice(2);
   process.exit(heavyCommand(command, cwd) ? 0 : 1);
 }

@@ -1,5 +1,5 @@
 // Sealed tokens (website logins, sitelogins.ts): a 1Password service-account token of an on-request vault is
-// encrypted to a P-256 key in the person's iPhone Secure Enclave (ios/Taskdesk/SiteLogins.swift) and only the
+// encrypted to a P-256 key in the person's iPhone Secure Enclave (ios/Dreamshift/SiteLogins.swift) and only the
 // ciphertext is stored on the server. Only the phone can open it, after Face ID.
 //
 // ECIES, the same on both ends (CryptoKit on the phone, node:crypto here and in the Mac's setup script):

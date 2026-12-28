@@ -1,23 +1,26 @@
 import type { IBuffer, IBufferRange } from '@xterm/xterm';
+import { urlChar, urlEnd } from './urlfind.ts';
+import { stripAnsi } from './ansi.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 // What a sign-in in the embedded terminal asks the person to do in a browser: the link to open and, for a device
 // code sign-in (Codex's `login --device-auth` on a server, which has no browser of its own), the one-time code to type
 // there. The terminal pane shows both above the output as a button and a copy line, so nobody has to select text in
 // a terminal or knows that the link is meant for another device.
 
-// eslint-disable-next-line no-control-regex
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
-
 /** Terminal output without colors, cursor moves and window titles. */
 export function plainText(out: string): string {
-  return out.replace(ANSI, '').replace(/\r\n?/g, '\n');
+  return stripAnsi(out).replace(/\r\n?/g, '\n');
 }
 
 // Brackets count inside a link only in pairs ("…/wiki/Mercury_(planet)"), so the ")" of "(see https://…)" stays text.
-const URL_RE = /https?:\/\/(?:\[[0-9a-f:.]+\]|[^\s"'<>`\]()])(?:[^\s"'<>`\]()]|\([^\s"'<>`()]*\))*/gi;
+// The punctuation of every other script ends it too (urlChar in web/urlfind.ts), the ASCII signs after it are cut (urlEnd).
+const NOT_URL = String.raw`"'<>\x60`;
+const URL_IN = urlChar(String.raw`${NOT_URL}\]()`);
+const URL_RE = new RegExp(String.raw`https?:\/\/(?:\[[0-9a-f:.]+\]|${URL_IN})(?:${URL_IN}|\(${urlChar(`${NOT_URL}()`)}*\))*`, 'giu');
 
 function linkMatches(text: string) {
-  return Array.from(text.matchAll(URL_RE), (m) => ({ index: m.index, text: m[0].replace(/[.,;:!?]+$/, '') }));
+  return Array.from(text.matchAll(URL_RE), (m) => ({ index: m.index, text: urlEnd(m[0]) }));
 }
 
 /** Every web link in the text, in order, without a trailing period or comma. */
@@ -40,9 +43,15 @@ export function terminalLinks(buffer: IBuffer, cols: number, y: number) {
     if (!part || (row > first && !part.isWrapped)) break;
     for (let x = 0; x < cols; x++) {
       if (!part.getCell(x, cell) || !cell.getWidth()) continue;
-      const chars = cell.getChars() || ' ';
-      line += chars;
-      for (let i = 0; i < chars.length; i++) cells.push(row * cols + x);
+      const chars = cell.getChars();
+      if (!chars && x === cols - 1) {
+        const next = buffer.getLine(row + 1);
+        // A wide glyph can wrap one column early, leaving an empty padding cell.
+        if (next?.isWrapped && next.getCell(0, cell)?.getWidth() === 2) continue;
+      }
+      const content = chars || ' ';
+      line += content;
+      for (let i = 0; i < content.length; i++) cells.push(row * cols + x);
     }
   }
 
@@ -66,11 +75,10 @@ const withoutCommands = (text: string) => text.split('\n').filter((l) => !/^\$ /
 /** A script to download (install.sh and the like) is never a sign-in page. */
 const isScript = (u: string) => /\.(sh|ps1|py|rb)(?:[?#]|$)/i.test(u);
 
-/** A loopback callback is not a sign-in page. URL normalizes host case and IPv6 address spelling. */
+/** A callback to this machine is not a sign-in page (kit/lib/localaddr.mjs isThisMachine). */
 function isSignInLink(link: string): boolean {
   try {
-    const { hostname } = new URL(link);
-    return hostname !== 'localhost' && hostname !== 'localhost.' && hostname !== '[::1]' && !/^127(?:\.\d{1,3}){3}$/.test(hostname);
+    return !isThisMachine(new URL(link).hostname);
   } catch {
     return false;
   }

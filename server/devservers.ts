@@ -20,7 +20,7 @@ import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } f
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
-import { createShare, deleteShare, listShares, shareDeepLink } from './meshshare.ts';
+import { createShare, deleteShare, devShareId, listShares, pauseShare, shareDeepLink } from './meshshare.ts';
 
 export type DevConfig = {
   name: string;
@@ -53,7 +53,8 @@ const validHttpUrl = (u: string): boolean => {
 export function parseLaunch(text: string): { configs: DevConfig[]; errors: string[] } {
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    // A byte order mark (Windows editors save one) is not part of the JSON: JSON.parse refuses it.
+    raw = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (e) {
     return { configs: [], errors: [`launch.json is not valid JSON: ${(e as Error).message}`] };
   }
@@ -134,18 +135,20 @@ export function devUrl(c: DevConfig, port: number | undefined): string | null {
   return `http://localhost:${port}`;
 }
 
-/** Dreamshift network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
- *  preview keeps its page); null without the network. */
+/** Dreamshift network: the share link of a task's dev server on `port` (deterministic ID per owner + task + name,
+ *  kept across restarts, port changes, and archive/reopen so the preview keeps its page); null without the network. */
 export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: number | undefined, opts: { create?: boolean; env?: NodeJS.ProcessEnv } = {}): string | null {
   if (!port || !meshConfig(opts.env ?? process.env)) return null;
   const owner = task.owner ?? '';
   const multi = isMultiplayer();
+  const id = devShareId(owner, task.id, name);
   if (!opts.create) {
-    const s = listShares(owner, multi).find((x) => x.owner === owner && x.port === port && x.task === task.id);
+    const shares = listShares(owner, multi);
+    const s = shares.find((x) => x.id === id && x.owner === owner) ?? shares.find((x) => x.owner === owner && x.port === port && x.task === task.id);
     return s ? shareDeepLink(s.id) : null;
   }
   const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
-  const share = createShare({ port, label: name, owner, task: task.id, blockedPorts: blocked, multi });
+  const share = createShare({ id, port, label: name, owner, task: task.id, devServer: name, blockedPorts: blocked, multi });
   return shareDeepLink(share.id);
 }
 
@@ -251,8 +254,30 @@ export async function portAnswers(port: number, timeout = 1000): Promise<boolean
   return (await at('127.0.0.1')) || (await at('::1'));
 }
 
-async function freePort(from: number): Promise<number | null> {
-  for (let p = from; p < Math.min(65535, from + 100); p++) if (!(await portAnswers(p, 300))) return p;
+// Which ports belong to a dev server already: one still being started (claimed here until put(entry) or its failure;
+// a shared server waits for taskdesk-as in between) and running ones saved with their port (while one boots, nothing
+// answers there yet).
+const claimedPorts = new Set<number>();
+
+/** Claims `port` for `unit` unless it belongs to another dev server already (saved ones count only with `saved`, i.e.
+ *  autoPort: a fixed port is checked by what answers there). The in-memory check and the claim run without yielding in
+ *  between, so two starts never both get the port. */
+async function claimPort(port: number, unit: string, saved: boolean): Promise<boolean> {
+  if (saved) for (const e of load()) if (e.port === port && e.unit !== unit && (await running(e))) return false;
+  if (claimedPorts.has(port)) return false;
+  claimedPorts.add(port);
+  return true;
+}
+
+const releasePort = (port: number) => claimedPorts.delete(port);
+
+/** Claims a port nothing answers on and no other dev server holds. */
+async function reservePort(port: number, unit: string, autoPort: boolean, timeout?: number): Promise<boolean> {
+  return !(await portAnswers(port, timeout)) && claimPort(port, unit, autoPort);
+}
+
+async function reserveNextPort(from: number, unit: string): Promise<number | null> {
+  for (let p = from; p < Math.min(65535, from + 100); p++) if (await reservePort(p, unit, true, 300)) return p;
   return null;
 }
 
@@ -270,18 +295,23 @@ async function running(e: DevEntry): Promise<boolean> {
   return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
 }
 
+/** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
+const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
+  try {
+    process.kill(-pid, sig);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 async function stopEntry(e: DevEntry) {
   if (e.pid) {
-    try {
-      process.kill(-e.pid, 'SIGTERM');
-    } catch {
-      // gone already
-    }
-    for (let i = 0; i < 50 && pidAlive(e.pid); i++) await new Promise((r) => setTimeout(r, 100));
-    try {
-      if (pidAlive(e.pid)) process.kill(-e.pid, 'SIGKILL');
-    } catch {
-      // gone
+    // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
+    // holds the port. After SIGKILL a moment too, so a restart finds the port free.
+    for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
+      if (!signalGroup(e.pid, sig)) break;
+      for (let i = 0; i < tries && signalGroup(e.pid, 0); i++) await new Promise((r) => setTimeout(r, 100));
     }
   } else {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));
@@ -327,14 +357,19 @@ export type DevServerView = { name: string; port: number | null; url: string | n
 /** A task's dev servers: every configured one with its state, plus ones still running whose config is gone. */
 export async function listDevServers(task: Task): Promise<{ root: string | null; servers: DevServerView[]; errors: string[] }> {
   const launch = await readLaunch(task);
-  const mine = load().filter((e) => e.taskId === task.id);
+  const all = load();
+  const mine = all.filter((e) => e.taskId === task.id);
   const servers: DevServerView[] = [];
   for (const c of launch?.configs ?? []) {
     const e = mine.find((x) => x.name === c.name);
-    const on = (e ? await running(e) : false) || (c.port ? await portAnswers(c.port, 200) : false);
-    const port = (on && e?.port) || c.port || null;
-    const url = on && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
-    servers.push({ name: c.name, port, url, running: on, startedAt: on && e ? e.startedAt : null, configured: true });
+    const ownOn = e ? await running(e) : false;
+    // Do not attribute another chat's running dev server (or a different port after an autoPort exit) to this chat.
+    const probePort = !ownOn && !!c.port && !(e?.port && e.port !== c.port);
+    const otherOnPort = probePort && (await Promise.all(all.filter((x) => x.taskId !== task.id && x.port === c.port).map(running))).some(Boolean);
+    const on = ownOn || (probePort && !otherOnPort && (await portAnswers(c.port!, 200)));
+    const port = (ownOn && e?.port) || c.port || null;
+    const url = ownOn && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
+    servers.push({ name: c.name, port, url, running: on, startedAt: ownOn && e ? e.startedAt : null, configured: true });
   }
   for (const e of mine) if (!servers.some((s) => s.name === e.name)) servers.push({ name: e.name, port: e.port ?? null, url: e.url, running: await running(e), startedAt: e.startedAt, configured: false });
   return { root: launch?.root ?? null, servers, errors: launch?.errors ?? [] };
@@ -368,57 +403,63 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     for (const o of others) if (await running(o)) activeCount++;
     if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
     let port = c.port;
-    if (port && (await portAnswers(port))) {
+    if (port && !(await reservePort(port, unit, c.autoPort))) {
       if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process. Stop it, or set "autoPort": true.` };
-      const p = await freePort(port + 1);
+      const p = await reserveNextPort(port + 1, unit);
       if (!p) return { ok: false, name, url: null, port, error: `No free port after ${port}.` };
       port = p;
     }
-    let shared: string | null = null;
+    let entry: DevEntry;
     try {
-      shared = c.url ? null : devShare(task, name, port, { create: true });
-    } catch (e) {
-      return { ok: false, name, url: null, port: port ?? null, error: (e as Error).message };
-    }
-    const url = shared ?? devUrl(c, port);
-    // A server's own expose command (TASKDESK_PREVIEW_COMMAND), when it names one; none by default.
-    const expose = (isServer() && port && previewCommand()) || undefined;
-    const script = devScript(c, port, { expose, root: launch.root });
-    const entry: DevEntry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
-    if (owner) {
-      const code = await new Promise<number | null>((resolve) => {
-        let err = '';
-        const child = runAs(owner, 'dev', ['-c', script], { cwd: launch.root, unit, tmp: tmpKeyForTask(task.id) });
-        child.stdout?.resume();
-        child.stderr?.on('data', (d: Buffer) => (err += d.toString()));
-        child.once('error', () => resolve(-1));
-        child.once('exit', (code) => {
-          if (code) console.log(`[devservers] start ${unit}: ${err.trim()}`);
-          resolve(code);
-        });
-      });
-      if (code !== 0) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: await devLogs(unit, 40) };
-    } else {
-      fs.mkdirSync(LOGS(), { recursive: true });
-      const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
-      const env = cleanEnv();
-      delete env.TASKDESK_TASK_KEY;
-      delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Dreamshift stops it with the task
-      let child: ReturnType<typeof spawn>;
+      let shared: string | null = null;
       try {
-        child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
-      } finally {
-        fs.closeSync(fd);
+        shared = c.url ? null : devShare(task, name, port, { create: true });
+      } catch (e) {
+        return { ok: false, name, url: null, port: port ?? null, error: (e as Error).message };
       }
-      const spawnError = await new Promise<Error | null>((resolve) => {
-        child.once('spawn', () => resolve(null));
-        child.once('error', resolve);
-      });
-      if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
-      child.unref();
-      entry.pid = child.pid;
+      const url = shared ?? devUrl(c, port);
+      // A server's own expose command (TASKDESK_PREVIEW_COMMAND), when it names one; none by default.
+      const expose = (isServer() && port && previewCommand()) || undefined;
+      const script = devScript(c, port, { expose, root: launch.root });
+      entry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
+      if (owner) {
+        const code = await new Promise<number | null>((resolve) => {
+          let err = '';
+          const child = runAs(owner, 'dev', ['-c', script], { cwd: launch.root, unit, tmp: tmpKeyForTask(task.id) });
+          child.stdout?.resume();
+          child.stderr?.on('data', (d: Buffer) => (err += d.toString()));
+          child.once('error', () => resolve(-1));
+          child.once('exit', (code) => {
+            if (code) console.log(`[devservers] start ${unit}: ${err.trim()}`);
+            resolve(code);
+          });
+        });
+        if (code !== 0) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: await devLogs(unit, 40) };
+      } else {
+        fs.mkdirSync(LOGS(), { recursive: true });
+        const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
+        const env = cleanEnv();
+        delete env.TASKDESK_TASK_KEY;
+        delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Dreamshift stops it with the task
+        let child: ReturnType<typeof spawn>;
+        try {
+          child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
+        } finally {
+          fs.closeSync(fd);
+        }
+        const spawnError = await new Promise<Error | null>((resolve) => {
+          child.once('spawn', () => resolve(null));
+          child.once('error', resolve);
+        });
+        if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
+        child.unref();
+        entry.pid = child.pid;
+      }
+      put(entry);
+    } finally {
+      if (port) releasePort(port);
     }
-    put(entry);
+    const { url } = entry;
     if (!port) return { ok: true, name, url, port: null };
     const until = Date.now() + waitMs;
     while (Date.now() < until) {
@@ -436,6 +477,7 @@ export async function stopDevServer(task: Task, name: string): Promise<{ ok: boo
   return withUnitLock(unit, async () => {
     const e = load().find((x) => x.taskId === task.id && x.name === name);
     if (e) await stopEntry(e);
+    pauseShare(devShareId(task.owner ?? '', task.id, name));
     return { ok: true };
   });
 }
@@ -445,12 +487,17 @@ export async function devServerLogs(task: Task, name: string, lines = 200): Prom
   return e ? logsOf(e, lines) : '';
 }
 
-/** Stops every dev server of a task (archived or deleted); how many. */
-export async function stopTaskDevServers(taskId: string): Promise<number> {
+/** Stops every dev server of a task (archived or deleted); how many.
+ *  When `keepShares` is true (archive), shares are paused rather than deleted so reopening the chat keeps the same URL
+ *  and shows Start server instead of "Share link not found." without ever proxying to another process on the port. */
+export async function stopTaskDevServers(taskId: string, opts: { keepShares?: boolean } = {}): Promise<number> {
   const list = load().filter((e) => e.taskId === taskId);
   for (const e of list) await stopEntry(e);
-  // Their share links end with them (a restart keeps the link: only archive and delete come here).
-  for (const sh of listShares(null, false).filter((x) => x.task === taskId && list.some((e) => e.port === x.port))) deleteShare(sh.id, null, false, true);
+  const matched = listShares(null, false).filter((x) => x.task === taskId && (x.devServer !== undefined || list.some((e) => e.port === x.port)));
+  for (const sh of matched) {
+    if (opts.keepShares) pauseShare(sh.id);
+    else deleteShare(sh.id, null, false, true);
+  }
   return list.length;
 }
 
@@ -469,7 +516,7 @@ export function watchDevServers() {
     if (m.type === 'task' && m.task) {
       const was = status.get(m.task.id);
       status.set(m.task.id, m.task.status);
-      if (m.task.status === 'archived' && was !== undefined && was !== 'archived') stopTaskDevServers(m.task.id).catch(() => {});
+      if (m.task.status === 'archived' && was !== undefined && was !== 'archived') stopTaskDevServers(m.task.id, { keepShares: true }).catch(() => {});
     } else if (m.type === 'task-deleted' && m.id) {
       status.delete(m.id);
       stopTaskDevServers(m.id).catch(() => {});

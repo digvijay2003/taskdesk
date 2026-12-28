@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { PICKED_HEAD, pickBlock, pickLines, pickName, pickScript, sourceOf, splitPicks, type Picked } from './picker.ts';
 import { excerptOf } from './quote.ts';
 
+/** Whether the text holds half an emoji: an unpaired surrogate (not text, and strict APIs refuse it). */
+const halfEmoji = (s: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+
 const pick = (over: Partial<Picked> = {}): Picked => ({
   url: 'https://box.example.com:8443/versions.html',
   title: 'Hire a Bot: 4 versions',
@@ -56,6 +59,9 @@ test('a long text and HTML are cut on one line', () => {
   assert.ok(lines[0].length < 200);
   assert.ok(lines[lines.length - 1].length < 1600);
   assert.ok(lines.every((l) => !l.slice(1).includes('\n')));
+  // Never half an emoji at the cut (a lone surrogate is not text): the text cut lands right after a first half.
+  const cut = pickLines(pick({ text: `${'a'.repeat(79)}😀b`, html: `<div>${'x'.repeat(1494)}😀</div>` }), 1);
+  assert.ok(cut.every((l) => !halfEmoji(l)), cut.join('\n'));
 });
 
 test('the block reads back: the text stays the person\'s, each element a row', () => {
@@ -94,11 +100,56 @@ test('the page script is one expression that calls the function with its options
   const s = pickScript({ stop: true });
   assert.ok(s.startsWith('(function pickInPage(') || s.startsWith('(function'));
   assert.ok(s.endsWith('({"stop":true})'));
-  // Self-contained: it parses on its own.
+  // Self-contained: it parses on its own, and its cuts are local helpers rather than module imports.
   assert.doesNotThrow(() => new Function(`return ${s.replace(/\(\{"stop":true\}\)$/, '')}`));
+  assert.doesNotMatch(s, /\bclipDots\b/);
 });
 
-// The same cases the phone apps read back (ios/TaskdeskTests/PicksTests.swift): change them together.
+/** Runs the page script on a page with one button (React 19, made by `stack`), clicks it and gives what it says. */
+async function pickButton(stack: string, files: Record<string, string>): Promise<Picked> {
+  const on: Record<string, (e: unknown) => void> = {};
+  const el = (tagName: string) => ({
+    tagName, nodeType: 1, id: '', classList: [], children: [], style: {}, outerHTML: `<${tagName}>`, textContent: 'Buy', parentElement: null,
+    attachShadow: () => ({ append() {} }), append() {}, remove() {}, getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 50, height: 20 }),
+    getRootNode: () => ({ querySelectorAll: () => [1] }),
+  });
+  const button = Object.assign(el('BUTTON'), { __reactFiber$x: { return: { type: function BuyButton() {} }, _debugStack: { stack } } });
+  const page: Record<string, unknown> = {
+    document: { title: 'Shop', createElement: el, documentElement: el('HTML'), elementFromPoint: () => button },
+    window: { frames: [], addEventListener: (type: string, fn: (e: unknown) => void) => (on[type] = fn), removeEventListener() {} },
+    location: { href: 'http://localhost:3000/' }, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }), HTMLIFrameElement: class {}, HTMLFrameElement: class {},
+    fetch: async (url: string) => new Response(files[url]),
+  };
+  const picked = new Function(...Object.keys(page), `return ${pickScript()}`)(...Object.values(page)) as Promise<Picked>;
+  on.click({ button: 0, clientX: 5, clientY: 5, preventDefault() {}, stopImmediatePropagation() {} });
+  return picked;
+}
+
+test('Next.js: the place is where the component writes the element, not a line of React or of the chunk', async () => {
+  // Turbopack puts React and the component in one chunk; its source map has one map per module (`sections`).
+  const chunk = 'http://localhost:3000/_next/static/chunks/_1mj1._.js';
+  const react = { version: 3, sources: ['file:///shop/node_modules/next/dist/compiled/react/cjs/react-jsx-dev-runtime.development.js'], mappings: 'AAAA' };
+  const own = { version: 3, sources: ['file:///shop/components/BuyButton.tsx'], mappings: ';;IASM' };
+  const turbopack = await pickButton(
+    `Error: react-stack-top-frame\n    at exports.jsxDEV (${chunk}:51:33)\n    at BuyButton (${chunk}:6:20)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/react-dom.js:9:1)`,
+    {
+      [chunk]: 'code\n//# sourceMappingURL=_1mj1._.js.map',
+      [`${chunk}.map`]: JSON.stringify({ version: 3, sources: [], sections: [{ offset: { line: 3, column: 0 }, map: own }, { offset: { line: 46, column: 0 }, map: react }] }),
+    },
+  );
+  assert.deepEqual(turbopack.component, { framework: 'react', chain: ['BuyButton'], file: '/shop/components/BuyButton.tsx', line: 10, column: 7 });
+
+  // webpack names a module with its layer in brackets.
+  const webpack = await pickButton(
+    'Error: react-stack-top-frame\n    at exports.jsxDEV (webpack-internal:///(app-pages-browser)/./node_modules/next/dist/compiled/react/jsx-dev-runtime.js:333:29)\n    at BuyButton (webpack-internal:///(app-pages-browser)/./components/BuyButton.tsx:15:94)',
+    {},
+  );
+  assert.equal(webpack.component?.file, 'components/BuyButton.tsx');
+});
+
+// The same cases the phone apps read back (ios/DreamshiftTests/PicksTests.swift): change them together.
 test('the shared cases of web/picker.cases.json', () => {
   const { cases } = JSON.parse(fs.readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as {
     cases: Array<{ name: string; text: string; body: string; picks: ReturnType<typeof splitPicks>['picks'] }>;
@@ -113,6 +164,8 @@ test('pickName: the last step of the selector, short', () => {
   assert.equal(pickName('ul > li:nth-of-type(3)'), 'li');
   assert.equal(pickName('div.a-very-long-class-name-that-goes-on-and-on'), 'div.a-very-long-class-name-…');
   assert.equal(pickName(''), '');
+  // Not half an emoji either.
+  assert.ok(!halfEmoji(pickName(`div.${'😀'.repeat(20)}`)));
 });
 
 test('a marked area says so in the block, after the selector', () => {

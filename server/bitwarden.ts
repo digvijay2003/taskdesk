@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf } from './onepass.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli, scratchDir } from './pwmanagers.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const DEFAULT_SERVER = 'https://vault.bitwarden.com';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,7 +61,7 @@ export function inScope(it: BwItem, scope: string, n: BwNames): boolean {
 }
 
 const hostsOf = (it: BwItem) => [...new Set(((it.login?.uris ?? []) as { uri?: unknown }[]).map((u) => hostOf(u?.uri)).filter((h): h is string => !!h))];
-const title = (it: BwItem) => String(it.name ?? '').slice(0, 120) || String(it.id);
+const title = (it: BwItem) => clip(String(it.name ?? ''), 120) || String(it.id);
 const isLive = (it: BwItem) => it && typeof it.id === 'string' && UUID.test(it.id) && !it.deletedDate;
 
 /** `bw list items` → login items in the scope, without secrets (no website, no item). */
@@ -132,7 +133,7 @@ export function parseCardItem(it: BwItem, scope: string, n: BwNames): { meta: Ca
   const m = month(c.expMonth);
   const y = year(c.expYear);
   const code = typeof c.code === 'string' ? c.code.replace(/\s/g, '') : '';
-  const name = typeof c.cardholderName === 'string' && c.cardholderName.trim() ? c.cardholderName.trim().slice(0, 120) : undefined;
+  const name = typeof c.cardholderName === 'string' && c.cardholderName.trim() ? clip(c.cardholderName.trim(), 120) : undefined;
   const meta: CardMeta = { id: it.id, title: title(it), last4: number.slice(-4), ...(m && y ? { exp: `${m}/${y}` } : {}) };
   const changed = typeof it.revisionDate === 'string' && !isNaN(Date.parse(it.revisionDate)) ? new Date(it.revisionDate).toISOString() : undefined;
   return { meta, secrets: { number, ...(name ? { name } : {}), ...(m && y ? { expMonth: m, expYear: y } : {}), ...(/^\d{3,4}$/.test(code) ? { cvc: code } : {}), ...(changed ? { changedAt: changed } : {}) } };

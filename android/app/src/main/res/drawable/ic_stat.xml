@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The notification icon (white on transparent, as Android draws it): the working ring with its light, as in the app icon. -->
+<!-- The notification icon (white on transparent, as Android draws it): the Dreamshift app icon as a silhouette (#5172).
+     The rounded square (rx 4.5, as the app icon) is white; the Obsidian Corona v6 planet (r 35 at 48,52, placed with
+     translate(-33,5) scale(1.38) in the 100-unit icon) is cut out at the lower left. The clip keeps the part of the
+     planet circle outside the square from being filled by the even-odd rule. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round"
-        android:pathData="M9.38,5.51A7,7 0,1 1,6.85,16.74" />
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M3.31,9.26a2.25,2.25 0,1 0,4.5 0a2.25,2.25 0,1 0,-4.5 0z" />
+    <group>
+        <clip-path
+            android:pathData="M6.50,2.00 H17.50 A4.50,4.50 0 0,1 22.00,6.50 V17.50 A4.50,4.50 0 0,1 17.50,22.00 H6.50 A4.50,4.50 0 0,1 2.00,17.50 V6.50 A4.50,4.50 0 0,1 6.50,2.00 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M6.50,2.00 H17.50 A4.50,4.50 0 0,1 22.00,6.50 V17.50 A4.50,4.50 0 0,1 17.50,22.00 H6.50 A4.50,4.50 0 0,1 2.00,17.50 V6.50 A4.50,4.50 0 0,1 6.50,2.00 Z M-1.01,17.35 A9.66,9.66 0 1,0 18.31,17.35 A9.66,9.66 0 1,0 -1.01,17.35 Z" />
+    </group>
 </vector>

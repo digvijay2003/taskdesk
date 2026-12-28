@@ -17,7 +17,7 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { useT, useTN } from "./i18n.ts";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 
 export type ReportOpen = {
   task: string | null;
@@ -28,7 +28,7 @@ export type ReportOpen = {
 };
 
 const desktop = () =>
-  !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp;
+  !!(window as Window & { dreamshiftApp?: unknown }).dreamshiftApp;
 
 export function BugReport({
   open,
@@ -73,8 +73,8 @@ export function BugReport({
     if (!onGithub) return;
     void api
       .bugReports()
-      .then((r) => setGh({ repo: r.repo ?? "taskdeskdev/taskdesk", login: r.github ?? null }))
-      .catch(() => setGh({ repo: "taskdeskdev/taskdesk", login: null }));
+      .then((r) => setGh({ repo: r.repo ?? "dreamshiftdev/dreamshift", login: r.github ?? null }))
+      .catch(() => setGh({ repo: "dreamshiftdev/dreamshift", login: null }));
   }, [onGithub]);
 
   useEffect(() => {
@@ -142,8 +142,7 @@ export function BugReport({
     const onKey = (e: KeyboardEvent) => {
       if (inOverlay(e)) return;
       if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
+        escUsed(e);
         onClose();
       } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         // ⌘↵ the main action (GitHub when it is there), ⌘⇧↵ the other one.
@@ -301,7 +300,7 @@ export function BugReport({
                 gh && !gh.login
                   ? "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it signs you in to GitHub and changes no code. Via Email, it goes to {mail}, not public, with the screenshot."
                   : "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it changes no code. Via Email, it goes to {mail}, not public, with the screenshot.",
-                { repo: <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code>, mail: <code>support@dreamshift.dev</code> }, // i18n-ignore
+                { repo: <code>{gh?.repo ?? "dreamshiftdev/dreamshift"}</code>, mail: <code>support@dreamshift.dev</code> }, // i18n-ignore
               )
             : tn("Via Email, it goes to {mail}, not public.", { mail: <code>support@dreamshift.dev</code> }) /* i18n-ignore */}
         </p>

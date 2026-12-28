@@ -1,5 +1,5 @@
 {
-  "about": "The saved servers of one device (the desktop app, the browser, the phone apps): one list, one current entry. Run by web/servers.test.ts, ios/TaskdeskTests/ServersTests.swift and android .../ServersTest.kt. An entry is {id, name, host}; id is the device's own key of the server (servers.ts key() for an address, \"net:<control host>\" for one on the Dreamshift network).",
+  "about": "The saved servers of one device (the desktop app, the browser, the phone apps): one list, one current entry. Run by web/servers.test.ts, ios/DreamshiftTests/ServersTests.swift and android .../ServersTest.kt. An entry is {id, name, host}; id is the device's own key of the server (servers.ts key() for an address, \"net:<control host>\" for one on the Dreamshift network).",
   "key": [
     {
       "name": "plain https",

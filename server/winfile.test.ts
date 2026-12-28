@@ -16,6 +16,6 @@ test('the path goes in as base64 only; bad paths and tokens are refused', () => 
   assert.match(readFilePs(tok, 'C:\\a.csv', 10), /ReparsePoint/, 'symlinks and junctions are refused on read');
   assert.match(recyclePs('C:\\a.csv'), /ReparsePoint/, 'symlinks and junctions are refused on recycle');
   assert.match(recyclePs('C:\\a.csv'), /\$f\.FullName -match '\(\^\|/, 'resolved path is checked on recycle');
-  for (const bad of ['relative.csv', '/Users/ann/a.csv', 'C:\\Users\\ann\\.taskdesk\\key', '~\\.taskdesk\\x', 'C:\\a\nb', 'C:\\Users\\ann\\TASKDE~1\\key', 'C:\\Users\\ann\\.taskdesk.\\key', 'C:\\Users\\ann\\AppData\\Roaming\\Taskdesk\\device-key.json', 'C:\\Users\\ann\\AppData\\Local\\taskdesk\\Update.exe']) assert.throws(() => readFilePs(tok, bad, 10), /bad path/, bad);
+  for (const bad of ['relative.csv', '/Users/ann/a.csv', 'C:\\Users\\ann\\.taskdesk\\key', '~\\.taskdesk\\x', 'C:\\Users\\ann\\.dreamshift\\key', '~/.dreamshift/x', 'C:\\a\nb', 'C:\\Users\\ann\\TASKDE~1\\key', 'C:\\Users\\ann\\.taskdesk.\\key', 'C:\\Users\\ann\\AppData\\Roaming\\Taskdesk\\device-key.json', 'C:\\Users\\ann\\AppData\\Local\\taskdesk\\Update.exe']) assert.throws(() => readFilePs(tok, bad, 10), /bad path/, bad);
   for (const ok of ['C:\\Users\\ann\\Downloads\\passwords.csv', 'D:/x/bitwarden.json', '\\\\server\\share\\a.csv', '~\\Downloads\\a.csv']) assert.ok(WIN_FILE.test(ok) && !OWN_FILES.test(ok), ok);
 });

@@ -49,7 +49,7 @@ concurrency:
 jobs:
   release:
     # Needs the maintainers' upload key and Play sign-in: only in their repository, never in forks.
-    if: github.repository == 'taskdeskdev/taskdesk'
+    if: contains(fromJSON('["taskdeskdev/taskdesk","dreamshiftdev/dreamshift"]'), github.repository)
     name: Signed AAB to Google Play
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -106,7 +106,7 @@ jobs:
           # Play's "What's new" (at most 500 characters): the android/ commits since the last release.
           mkdir -p "$RUNNER_TEMP/whatsnew"
           { if [ -n "$last" ]; then git log --format='- %s' "$last"..HEAD -- android/; else echo "- First release"; fi; } \
-            | sed -E 's/ \(#[0-9]+\)$//; s/^- Android: /- /' | head -c 490 > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+            | sed -E 's/ \(#[0-9]+\)$//; s/^- Android: /- /' | node -e 'process.stdout.write(require("node:fs").readFileSync(0, "utf8").slice(0, 490).replace(/\p{Surrogate}$/u, ""))' > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
           [ -s "$RUNNER_TEMP/whatsnew/whatsnew-en-US" ] || echo "- Small fixes" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
           cat "$RUNNER_TEMP/whatsnew/whatsnew-en-US" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -116,7 +116,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: steps.new.outputs.go == 'true'
-      - name: Taskdesk network (gomobile .aar)
+      - name: Dreamshift network (gomobile .aar)
         if: steps.new.outputs.go == 'true'
         # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
@@ -140,7 +140,7 @@ jobs:
           FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
           FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
           # Protected connectors: a Google iOS client id of your own (public; it gives the app its sign-in redirect
-          # scheme). The Taskdesk Cloud's for the Play build; never in the repository (Google's API terms). Empty:
+          # scheme). The Dreamshift Cloud's for the Play build; never in the repository (Google's API terms). Empty:
           # Google is left out of the build.
           VAULT_GOOGLE_CLIENT_ID: ${{ vars.VAULT_GOOGLE_CLIENT_ID }}
         run: |
@@ -176,7 +176,7 @@ jobs:
       - name: Sign in to Google (no key)
         id: gauth
         if: steps.play.outputs.upload == 'true'
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
@@ -207,7 +207,7 @@ jobs:
         id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != '' && steps.upload.outputs.uploaded == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}

@@ -20,6 +20,20 @@ test('soundName: file name without extension, dashes as spaces, no markup', () =
   assert.equal(soundName('.mp3'), 'My sound');
 });
 
+test('soundName: vowel signs and accents stay with their letters', () => {
+  assert.equal(soundName('डार्क मोड.mp3'), 'डार्क मोड');
+  assert.equal(soundName('สวัสดี.ogg'), 'สวัสดี');
+  assert.equal(soundName('மணி.wav'), 'மணி');
+  // A Mac file name with a separate accent (e + U+0301) keeps it, as one letter.
+  assert.equal(soundName('cafe\u0301-bell.mp3'), 'caf\u00e9 bell');
+});
+
+test('soundName: a cut at 40 never leaves half a character', () => {
+  const name = soundName('a'.repeat(39) + '\u{1D49C}\u{1D49C}.mp3');
+  assert.equal(name, 'a'.repeat(39));
+  assert.ok(!/[\ud800-\udbff]$/.test(name));
+});
+
 test('add, list, read and remove a shared sound; only its owner or an admin removes it', () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sounds-'));
   const s = addSound(mp3, 'fahhhh.mp3', 'alice', data);

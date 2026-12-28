@@ -1,7 +1,7 @@
 // The silence watchdog's rule (turnwatch.ts): when a running turn counts as stalled, for every engine alike.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STALLED, stalledFor, stalledText, turnActivity } from './turnwatch.ts';
+import { PREP_MS, STALLED, stalledFor, stalledText, turnActivity, turnClock } from './turnwatch.ts';
 import type { ChatEvent } from './store.ts';
 
 const MIN = 60_000;
@@ -61,4 +61,21 @@ test('the error text names the engine and is retried as a crash', () => {
   assert.equal(t, 'Google Antigravity stopped answering: nothing came from it for 31 minutes, so Dreamshift ended the turn');
   assert.match(t, STALLED);
   assert.match(stalledText('Codex', 30_000), /for 1 minute,/);
+});
+
+test('the clock: before the engine starts the preparation gets at least PREP_MS; then the engine\'s silence counts from its start', () => {
+  const silenceMs = 0.6 * 1000;
+  // Still preparing (routing, snapshot, memory brief, Codex's model list): not the engine's silence.
+  assert.deepEqual(turnClock({ start: 1000, silenceMs }), { since: 1000, silenceMs: PREP_MS });
+  assert.equal(stalledFor([], { since: 1000, now: 1000 + 5000, silenceMs: turnClock({ start: 1000, silenceMs }).silenceMs }), null);
+  // A preparation that hangs still ends.
+  assert.equal(stalledFor([], { since: 1000, now: 1000 + PREP_MS, silenceMs: PREP_MS }), PREP_MS);
+  // The engine started at 4000: its limit, from there.
+  assert.deepEqual(turnClock({ start: 1000, engineAt: 4000, silenceMs }), { since: 4000, silenceMs });
+  // In production the limit is longer than the preparation floor: it stays as it is.
+  assert.deepEqual(turnClock({ start: 0, silenceMs: 30 * MIN }), { since: 0, silenceMs: 30 * MIN });
+  // Off stays off.
+  assert.deepEqual(turnClock({ start: 0, silenceMs: 0 }), { since: 0, silenceMs: 0 });
+  // A turn attached again after a restart: its engine runs already, and the clock keeps the turn's first start.
+  assert.deepEqual(turnClock({ start: 9000, reattachedFrom: 2000, silenceMs }), { since: 2000, silenceMs });
 });

@@ -8,7 +8,7 @@
 /** Every scheme the app is registered for and opens. */
 const SCHEMES = ['taskdesk', 'dreamshift'];
 /**
- * The scheme of the links Taskdesk makes (server/mesh.ts, meshshare.ts, logins.ts, setupclaim.cjs …): still taskdesk,
+ * The scheme of the links Dreamshift makes (server/mesh.ts, meshshare.ts, logins.ts, setupclaim.cjs …): still taskdesk,
  * since apps from before this one know only that. Switch to dreamshift once every app in use opens it.
  */
 const LINK_SCHEME = 'taskdesk';

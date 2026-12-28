@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, macHasCap, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macHasCap, macReachable, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -104,7 +104,8 @@ export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 
 const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole chat session', tools: 'tools like Cua Driver' };
 export const macScopeText = (scopes: GuardScope[]) => scopes.map((s) => SCOPE_TEXT[s]).join(', ');
-export const macGrantCanAsk = (person: string | null, g: MacGrant) => macHasCap(person, 'guard-ask', g.mac);
+// `g.mac` is the guard's id, not the channel's node id: same lookup as the push that opens the dialog (guardNotify).
+export const macGrantCanAsk = (person: string | null, g: MacGrant) => macReachable(person, 'guard-ask', g.mac);
 
 const revOf = (g: MacGrant) => g.rev ?? 1;
 /** What the Mac's dialog shows for a request (its revision: a newer one replaces the dialog there). */

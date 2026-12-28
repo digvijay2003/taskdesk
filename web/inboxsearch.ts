@@ -24,7 +24,9 @@ export type InboxSearch = {
   starred?: boolean;
   attachment?: boolean;
   in?: "inbox" | "done" | "snoozed";
-  /** -in:later can accompany a view such as in:done in either order. */
+  /** -in:… can accompany a view such as in:done in either order, and leaves out only the view it names. */
+  excludeInbox?: boolean;
+  excludeDone?: boolean;
   excludeLater?: boolean;
   /** The tokens as typed (the channels' own search gets them). */
   tokens: Token[];
@@ -36,7 +38,8 @@ type Token = { raw: string; neg: boolean; key: string | null; value: string };
 export const norm = fold;
 const searchText = (text: string) => fold(text).replace(/ +/g, " ");
 
-const TOKEN = /(-?)(?:([a-z_]+):)?(?:"([^"]*)"?|(\S+))/gi;
+// A space may follow the colon of the Inbox's own operators ("from: anna"); after another word ("Note: …") it ends the word.
+const TOKEN = /(-?)(?:([a-z_]+):(?:(?<=\b(?:from|to|cc|subject|is|has|in):)\s+)?)?(?:"([^"]*)"?|(\S+))/gi;
 /** Operators: the Inbox's own and Gmail's. "re:" or "Note:" is a plain word. */
 const OPERATORS = new Set(["from", "to", "cc", "bcc", "subject", "is", "has", "in", "label", "after", "before", "older", "newer", "older_than", "newer_than", "category", "filename", "larger", "smaller", "size", "list", "deliveredto", "rfc822msgid", "around"]);
 
@@ -70,6 +73,8 @@ export function searchParticipants(messages: InboxMessage[]) {
       if (m.addr) from.add(m.addr);
     }
     if (m.to) to.add(m.to);
+    // to: and cc: are one question here (parseSearch), so the people in Cc count as recipients too.
+    if (m.cc) to.add(m.cc);
     if (m.files?.length) hasAttachment = true;
   }
   return { from: [...from].join("\n"), to: [...to].join("\n"), sent, received, hasAttachment };
@@ -92,9 +97,13 @@ export function parseSearch(q: string): InboxSearch {
     else if (t.key === "is" && (v === "unread" || v === "read")) s.unread = (v === "unread") !== t.neg;
     else if (t.key === "is" && v === "starred") s.starred = !t.neg;
     else if (t.key === "has" && (v === "attachment" || v === "attachments")) s.attachment = !t.neg;
-    else if (t.key === "in" && v === "inbox") s.in = t.neg ? "done" : "inbox";
-    else if (t.key === "in" && (v === "done" || v === "archive" || v === "archived")) s.in = t.neg ? "inbox" : "done";
-    else if (t.key === "in" && (v === "later" || v === "snoozed")) {
+    else if (t.key === "in" && v === "inbox") {
+      if (t.neg) s.excludeInbox = true;
+      else s.in = "inbox";
+    } else if (t.key === "in" && (v === "done" || v === "archive" || v === "archived")) {
+      if (t.neg) s.excludeDone = true;
+      else s.in = "done";
+    } else if (t.key === "in" && (v === "later" || v === "snoozed")) {
       if (t.neg) s.excludeLater = true;
       else s.in = "snoozed";
     }
@@ -105,7 +114,7 @@ export function parseSearch(q: string): InboxSearch {
 
 /** Whether the query asks for anything the Inbox can check itself. */
 export const searchesLocally = (s: InboxSearch) =>
-  !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in || s.excludeLater);
+  !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in || s.excludeInbox || s.excludeDone || s.excludeLater);
 
 const has = (hay: string, v: string) => searchText(hay).includes(v);
 const ADDRESS = /(?<![\w.+'-])([\w.+'-]+)@[a-z0-9.-]+/g;
@@ -126,7 +135,7 @@ const personHas = (hay: string, v: string) =>
     ? (norm(hay).match(/@[a-z0-9.-]+/g) ?? []).some((a) => { const d = a.slice(1).replace(/\.+$/, ""); return d === v || d.endsWith(`.${v}`); }) ||
       namedLocalPart(hay, v)
     : has(hay, v);
-const textOf = (m: InboxMessage) => [m.from, m.addr ?? "", m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
+const textOf = (m: InboxMessage) => [m.from, m.addr ?? "", m.text, m.to ?? "", m.cc ?? "", ...(m.files ?? [])].join("\n");
 
 /** Whether one conversation matches. `t.starred` counts where the caller knows it (the Inbox does not keep it). Pure. */
 export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSearch, now: number): boolean {
@@ -134,6 +143,8 @@ export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSear
   const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
   if (s.in === "snoozed" && !snoozed) return false;
   if (s.excludeLater && snoozed) return false;
+  if (s.excludeInbox && t.state !== "done" && !snoozed) return false;
+  if (s.excludeDone && t.state === "done" && !snoozed) return false;
   if (s.in === "done" && (t.state !== "done" || snoozed)) return false;
   if (s.in === "inbox" && (t.state === "done" || snoozed)) return false;
   if (s.unread !== undefined && !!t.unread !== s.unread) return false;
@@ -166,7 +177,8 @@ export function searchThreads<T extends InboxThread>(threads: T[], q: string | I
 }
 
 /** The words a row marks: every plain word and phrase, and the values of from:, to: and subject:. */
-export const marksOf = (s: InboxSearch) => [...new Set([...s.terms, ...s.from, ...s.to, ...s.subject].filter((v) => v && v !== "me"))];
+export const marksOf = (s: InboxSearch) =>
+  [...new Set([...s.terms, ...[...s.from, ...s.to].filter((v) => v !== "me"), ...s.subject].filter(Boolean))];
 
 /** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
 export const highlight = (text: string, words: string[]) => hitParts(text, words);
@@ -181,7 +193,13 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
     const found = Math.min(...words.map((w) => map.text.indexOf(w)).filter((i) => i >= 0));
     const at = map.from[found];
     if (at === undefined) continue;
-    const start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
+    let start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
+    // A long unbroken string before the word, such as a tracking URL, puts the nearest space too far back
+    // for the window to reach the word: start at the word instead.
+    if (at >= start + width) {
+      const space = text.lastIndexOf(" ", at) + 1;
+      start = at >= space + width ? at : space;
+    }
     return (start > 0 ? "…" : "") + text.slice(start, start + width);
   }
   return null;
@@ -204,12 +222,13 @@ export function gmailQuery(q: string): string {
     .trim();
 }
 
-/** The query Slack's search gets: the plain words, phrases and -words only (Slack's from: wants a member id, and the
- *  Inbox's other operators mean nothing there). Empty: Slack is not asked. Pure. */
-export function slackQuery(q: string): string {
-  return tokens(q)
+/** The query Slack's search gets: words, phrases and the attachment filter (`has:file` in Slack).
+ *  Empty: Slack is not asked. Pure. */
+export function slackQuery(q: string | InboxSearch): string {
+  const s = typeof q === "string" ? parseSearch(q) : q;
+  const parts = s.tokens
     .filter((t) => !t.key && t.value.trim())
-    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw))
-    .join(" ")
-    .trim();
+    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw));
+  if (s.attachment !== undefined) parts.push(s.attachment ? "has:file" : "-has:file");
+  return parts.join(" ").trim();
 }

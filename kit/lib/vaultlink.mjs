@@ -3,6 +3,8 @@
 // call goes to 127.0.0.1 only. Synchronous on purpose: getSecret is synchronous everywhere it is used (headers, run, the
 // gateway, export), so the request runs in a short child `node` and this process waits for it.
 import { spawnSync } from 'node:child_process'
+import { ownListener } from './loopowner.mjs'
+import { isLoopbackName } from './localaddr.mjs'
 
 export const LINK_NAME = 'TASKDESK_KIT_VAULT'
 
@@ -14,7 +16,7 @@ export function parseLink(raw) {
     if (j?.v !== 1 || typeof j.key !== 'string' || typeof j.url !== 'string') return null
     const u = new URL(j.url)
     // Loopback only: the key never goes anywhere else.
-    if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return null
+    if (u.protocol !== 'http:' || !isLoopbackName(u.hostname)) return null
     return { url: u.origin, key: j.key }
   } catch {
     return null
@@ -24,6 +26,7 @@ export function parseLink(raw) {
 // Runs in the child: reads {url, key, path, method, body} on stdin, prints {status, body}. status 0: no answer.
 const CHILD = `
 let raw = ''
+process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => (raw += d))
 process.stdin.on('end', async () => {
   const q = JSON.parse(raw)
@@ -38,7 +41,10 @@ process.stdin.on('end', async () => {
 `
 
 /** One call; { status, body }, status 0 when Dreamshift did not answer. `run` is replaceable for tests. */
-export function callLink(link, path, { method = 'POST', body, timeoutMs = 10_000, run = spawnSync } = {}) {
+export function callLink(link, path, { method = 'POST', body, timeoutMs = 10_000, run = spawnSync, owned = ownListener } = {}) {
+  // The key goes only to Dreamshift: root's socket (deploy/taskdesk.socket) or this user's own service. Another user
+  // on the port (it took it while the service restarted): no answer, nothing sent.
+  if (!owned(Number(new URL(link.url).port) || 80)) return { status: 0, body: { error: 'not Dreamshift on this port' } }
   const r = run(process.execPath, ['--input-type=module', '-e', CHILD], {
     input: JSON.stringify({ url: link.url, key: link.key, path, method, body, timeout: timeoutMs }),
     encoding: 'utf8',

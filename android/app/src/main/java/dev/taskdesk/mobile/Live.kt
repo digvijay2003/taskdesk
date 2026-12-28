@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 /**
  * The server browser's live view, the pure parts (tested in LiveTest): what the WebSocket /browser/<profile> sends
- * (server/browser.ts, the same messages as ios/Taskdesk/LiveBrowserView.swift), what the app sends back, and where the
+ * (server/browser.ts, the same messages as ios/Dreamshift/LiveBrowserView.swift), what the app sends back, and where the
  * picture sits on the phone. The connection itself is `LiveBrowser`, the screen `ui/LiveBrowserScreen.kt`.
  */
 @Serializable data class LiveTab(val id: String = "", val url: String = "", val title: String = "") {

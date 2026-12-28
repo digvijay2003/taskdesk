@@ -9,7 +9,7 @@
 # TASKDESK_PAIR: what happens after the install (the phone app needs a Dreamshift server, TAS-298):
 #   skip (default)           keep the pairing the app already has
 #   taskdesk://join?…        a phone code of a server's Dreamshift network (docs/mesh.md; ⇧I, or Settings › Environments ›
-#                            Dreamshift network › Add a phone): joins and pairs; it holds a key, keep it private
+#                            Add › Add phone): joins and pairs; it holds a key, keep it private
 #   (`local` from older setups means skip now; old taskdesk://pair links are refused)
 # Installs over the air (TASKDESK_OTA) are gone with Tailscale: a phone away from this Mac gets the app from TestFlight.
 # TASKDESK_PUSH: auto (default) tries a build with push notifications first and builds without when the team cannot
@@ -36,7 +36,7 @@ if [ -n "${TASKDESK_OTA:-}" ]; then
 fi
 case "$PAIR" in
   skip | taskdesk://join\?*) ;;
-  taskdesk://pair\?*) echo "TASKDESK_PAIR is an old Tailscale link: make a phone code in Settings › Environments › Dreamshift network on a device that is in already." >&2; exit 1 ;;
+  taskdesk://pair\?*) echo "TASKDESK_PAIR is an old Tailscale link: make a phone code in Settings › Environments › Add › Add phone on a device that is in already." >&2; exit 1 ;;
   *) echo "TASKDESK_PAIR must be skip or a phone code (taskdesk://join?…)." >&2; exit 1 ;;
 esac
 TEAM="${TASKDESK_TEAM:-$(security find-certificate -c 'Apple Development' -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU=\([A-Z0-9]*\).*/\1/p')}"
@@ -72,7 +72,7 @@ done
 [ -n "$DEVICES" ] || DEVICES="${TASKDESK_DEVICE:+$TASKDESK_DEVICE	$TASKDESK_DEVICE}"
 [ -n "$DEVICES" ] || { echo "No paired iPhone or iPad found. Unlock it and join the same Wi-Fi (or connect it by cable). First time: pair it once by cable in Xcode › Devices." >&2; exit 1; }
 cd "$ROOT/ios"
-APP="$ROOT/ios/build/Build/Products/Release-iphoneos/Taskdesk.app"
+APP="$ROOT/ios/build/Build/Products/Release-iphoneos/Dreamshift.app"
 LOG="$(mktemp -t taskdesk-build)"
 WORK="$(mktemp -d -t taskdesk-sign)"
 trap 'rm -rf "$LOG" "$WORK"' EXIT
@@ -85,16 +85,16 @@ build_errors() { grep -E 'error:|BUILD FAILED' "$LOG" | sed 's/^.*error: /  /' |
 build() {
   "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
   "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Dreamshift network (gomobile, pinned Go)
-  # With push also the notification extension's Keychain group (the sealing key, ios/Taskdesk/PushSeal.swift).
-  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" TASKDESK_AUTOFILL_ENTITLEMENTS="${1:+TaskdeskAutoFill/TaskdeskAutoFill.entitlements}" TASKDESK_SHARE_ENTITLEMENTS="${1:+TaskdeskShare/TaskdeskShare.entitlements}" xcodegen generate --quiet
+  # With push also the notification extension's Keychain group (the sealing key, ios/Dreamshift/PushSeal.swift).
+  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+DreamshiftNotify/DreamshiftNotify.entitlements}" TASKDESK_AUTOFILL_ENTITLEMENTS="${1:+DreamshiftAutoFill/DreamshiftAutoFill.entitlements}" TASKDESK_SHARE_ENTITLEMENTS="${1:+DreamshiftShare/DreamshiftShare.entitlements}" xcodegen generate --quiet
   rm -rf "$APP"
   local built=0 udid
   for udid in $(printf '%s\n' "$DEVICES" | cut -f3); do
     [ -n "$udid" ] || continue
-    xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination "id=$udid" \
+    xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Release -destination "id=$udid" \
       -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath "$ROOT/ios/build" build -quiet >>"$LOG" 2>&1 && built=1
   done
-  [ "$built" = 1 ] || xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
+  [ "$built" = 1 ] || xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Release -destination 'generic/platform=iOS' \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath "$ROOT/ios/build" build -quiet >>"$LOG" 2>&1 || return 1
   [ -d "$APP" ]
 }
@@ -124,11 +124,11 @@ sign_with_local_profile() {
   [ -n "$identity" ] || { echo "None of the certificates of that profile is in this Mac's keychain." >&2; return 1; }
   TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="" xcodegen generate --quiet
   rm -rf "$APP"
-  xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
+  xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath "$ROOT/ios/build" build -quiet CODE_SIGNING_ALLOWED=NO >>"$LOG" 2>&1 && [ -d "$APP" ] || return 1
   cp "${files[$P_FILE]}" "$APP/embedded.mobileprovision"
   # No push in this build, and that profile does not cover the notification extension: leave it out.
-  rm -rf "$APP/PlugIns/TaskdeskNotify.appex"
+  rm -rf "$APP/PlugIns/DreamshiftNotify.appex"
   for f in "$APP"/Frameworks/* "$APP"/PlugIns/*; do
     [ -e "$f" ] && codesign -f -s "$identity" "$f" >>"$LOG" 2>&1
   done
@@ -146,7 +146,7 @@ sign_with_local_profile() {
   [ -n "$DEVICES" ] || { echo "That profile covers none of the paired iPhones and iPads." >&2; return 1; }
 }
 WITH_PUSH=0
-if [ "$PUSH" = auto ] && build Taskdesk/Taskdesk.entitlements; then WITH_PUSH=1
+if [ "$PUSH" = auto ] && build Dreamshift/Dreamshift.entitlements; then WITH_PUSH=1
 else
   if [ "$PUSH" = off ]; then echo "Building without push notifications (TASKDESK_PUSH=off)…" >&2
   else echo "Signing with push notifications failed (a free Apple team cannot use push). Building without notifications…" >&2; fi
@@ -173,7 +173,7 @@ OK=0
 while IFS=$'\t' read -r DEVICE NAME _; do
   [ -n "$DEVICE" ] || continue
   echo "Installing $TASKDESK_BUNDLE_ID on ${NAME}…"
-  if xcrun devicectl device install app --device "$DEVICE" "$ROOT/ios/build/Build/Products/Release-iphoneos/Taskdesk.app" </dev/null \
+  if xcrun devicectl device install app --device "$DEVICE" "$ROOT/ios/build/Build/Products/Release-iphoneos/Dreamshift.app" </dev/null \
      && pair "$DEVICE"; then OK=$((OK + 1))
   else echo "Could not install on ${NAME}: unlock it and keep it on the same Wi-Fi as this Mac (first time: by cable), then run this again." >&2; fi
 done <<< "$DEVICES"

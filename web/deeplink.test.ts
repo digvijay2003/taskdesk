@@ -13,7 +13,7 @@ test("canonicalLink: the shared cases", () => {
   for (const c of cases) assert.equal(canonicalLink(c.url), c.want, c.name);
 });
 
-test("both names open, links Taskdesk makes stay taskdesk:// for now", () => {
+test("both names open, links Dreamshift makes stay taskdesk:// for now", () => {
   assert.deepEqual([...SCHEMES], ["taskdesk", "dreamshift"]);
   assert.equal(LINK_SCHEME, "taskdesk");
 });

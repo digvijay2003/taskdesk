@@ -8,8 +8,8 @@ import { claudeConfigured } from './accounts.ts';
 import { cleanEnv } from './env.ts';
 import { agyBin } from './antigravity.ts';
 import { agentSpec } from './acpagents.ts';
-import { acpBin } from './acpprobe.ts';
-import { accountsOf, baseIdOf, headIdOf, orderedAccountsOf, shownProviders, needsKey, codexBin, engineOf, listProviders, providerStatus, readSharedKeyFor, type Provider } from './providers.ts';
+import { acpBin, lastProbeOk, learnedAll } from './acpprobe.ts';
+import { accountsOf, baseIdOf, headIdOf, loginCredentials, orderedAccountsOf, shownProviders, needsKey, codexBin, engineOf, listProviders, providerStatus, readSharedKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
@@ -75,7 +75,11 @@ export function looksReady(p: Provider, person: string | null): boolean {
   if (p.kind === 'antigravity') return !!agyBin();
   if (p.kind === 'acp') {
     const spec = agentSpec(p.agent);
-    return !!spec && !!acpBin(spec);
+    if (!spec || !acpBin(spec)) return false;
+    // Signed in, as far as known without starting it (#5787): its newest status probe, else a probe or turn of the
+    // person's worked before (what it learned). Never checked and never worked: not ready.
+    const sources = loginCredentials(p, person).map((c) => c.source);
+    return (sources.length ? sources : [person]).some((who) => lastProbeOk(spec.id, who) ?? !!learnedAll(who)[spec.id]);
   }
   return !needsKey(p) || !!readSharedKeyFor(p, person).key;
 }

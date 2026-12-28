@@ -358,6 +358,37 @@ test('a local server without a model is not ready; it is once a model is there',
   assert.deepEqual(r.lmstudio.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
 });
 
+test('a custom endpoint lists its chat models and keeps its saved model when the server is down', () => {
+  const r = run({ TASKDESK_SECRET_CUSTOM_TEST_API_KEY: 'custom-test-key' }, [], `
+    const http = await import('node:http');
+    const p = await import('./providers.ts');
+    const requests = [];
+    const srv = http.createServer((q, res) => {
+      const { authorization, 'x-api-key': key, 'anthropic-version': version } = q.headers;
+      requests.push({ url: q.url, authorization, key, version });
+      if (q.url !== '/v1/models') { res.writeHead(404).end(); return; }
+      res.end(JSON.stringify({ data: [{ id: 'mlx-community/Qwen3.5-4B-MLX-4bit' }, { id: 'nomic-embed-text' }, { id: 'Qwen3-Reranker-0.6B' }, { id: 42 }] }));
+    });
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    const baseUrl = 'http://127.0.0.1:' + srv.address().port + '/v1';
+    const list = async (provider) => (await p.providerModels(provider)).map((m) => m.id);
+    const keyless = p.addProvider({ kind: 'anthropic', baseUrl, keyless: true, models: ['fav'] });
+    const served = await list(keyless);
+    const keyed = await list(p.addProvider({ kind: 'anthropic', baseUrl, key: 'CUSTOM_TEST_API_KEY' }));
+    await new Promise((ok) => srv.close(ok));
+    await p.removeProvider(keyless.id);
+    const offline = await list(p.addProvider({ kind: 'anthropic', baseUrl, keyless: true, models: ['typed'] }));
+    console.log(JSON.stringify({ served, keyed, requests, offline }));
+  `);
+  assert.deepEqual(r.served, ['fav', 'mlx-community/Qwen3.5-4B-MLX-4bit']);
+  assert.deepEqual(r.keyed, ['mlx-community/Qwen3.5-4B-MLX-4bit']);
+  assert.deepEqual(r.requests, [
+    { url: '/v1/models' },
+    { url: '/v1/models', authorization: 'Bearer custom-test-key', key: 'custom-test-key', version: '2023-06-01' },
+  ]);
+  assert.deepEqual(r.offline, ['typed']);
+});
+
 test('one provider per agent: further accounts fold under it in the lists and follow it in the fallback, in the account order', () => {
   const acct = (n: number) => ({ ...CODEX, id: `codex-${n}`, name: `Codex ${n}` });
   const AGY = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };

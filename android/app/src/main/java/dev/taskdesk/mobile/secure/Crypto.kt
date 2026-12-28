@@ -214,7 +214,7 @@ object Crypto {
 }
 
 /**
- * The texts the phone signs, exactly as the iPhone writes them (JSON with sorted keys; ios/Taskdesk/MacGuard.swift,
+ * The texts the phone signs, exactly as the iPhone writes them (JSON with sorted keys; ios/Dreamshift/MacGuard.swift,
  * WebLogins.swift). The Mac and the server parse them, so only their content counts, never their spacing.
  */
 object Signed {

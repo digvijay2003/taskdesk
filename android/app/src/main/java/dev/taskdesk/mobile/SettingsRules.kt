@@ -6,7 +6,7 @@ import java.util.Locale
 
 /**
  * The words and rules of Settings, the same as the iPhone's SettingsView, NotificationsView and BehaviorView
- * (ios/Taskdesk/NewTaskView.swift), and UsageView.swift. Pure, tested in SettingsRulesTest.
+ * (ios/Dreamshift/NewTaskView.swift), and UsageView.swift. Pure, tested in SettingsRulesTest.
  */
 object SettingsRules {
 
@@ -29,10 +29,12 @@ object SettingsRules {
     }
 
     /** Live text's language for Android's recognizer (one language at a time): "auto" is the phone's language when it is
-     *  German or English, else English. */
+     *  one the app speaks (I18n.kt), else English. */
     fun liveLocale(setting: String, phoneLanguage: String): String = when {
         setting != "auto" -> setting
         phoneLanguage.lowercase(Locale.ROOT).startsWith("de") -> "de-DE"
+        phoneLanguage.lowercase(Locale.ROOT).startsWith("es") -> "es-ES"
+        phoneLanguage.lowercase(Locale.ROOT).startsWith("fr") -> "fr-FR"
         else -> "en-US"
     }
 
@@ -127,8 +129,7 @@ object SettingsRules {
 
     fun tasksRunning(n: Int): String = when {
         n <= 0 -> tr("No chat running")
-        n == 1 -> tr("1 chat running")
-        else -> tr("{n} chats running", "n" to n)
+        else -> plural("1 chat running", "{n} chats running", n)
     }
 
     /** "checked 5 min ago"; null when the numbers were never read. */

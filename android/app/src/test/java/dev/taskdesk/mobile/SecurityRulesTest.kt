@@ -55,7 +55,7 @@ class SecurityRulesTest {
     @Test
     fun words() {
         val g = json.decodeFromString(ServerSecurity.serializer(), answer).guard!!
-        assertEquals("Taskdesk takes care of it", SecurityRules.status(g, now))
+        assertEquals("Dreamshift takes care of it", SecurityRules.status(g, now))
         assertEquals("Off", SecurityRules.status(g.copy(settings = g.settings.copy(mode = "off", pausedUntil = now + 1)), now))
         assertEquals("Paused until T", SecurityRules.status(g.copy(settings = g.settings.copy(pausedUntil = now + 1)), now) { "T" })
         assertEquals("Checked 12 min ago · 2 need action · 14 to watch", SecurityRules.scanLine(g.scan, now))
@@ -66,6 +66,7 @@ class SecurityRulesTest {
         assertEquals("openssl · Critical · known exploited", SecurityRules.findingTitle(act[0]))
         assertEquals("libxml2 · High", SecurityRules.findingTitle(act[1]))
         assertEquals("web · nginx:1.25", SecurityRules.findingWhere(act[1]))
+        assertEquals("web · nginx:1, web:prod", SecurityRules.findingWhere(ServerSecurity.Finding(target = "web", image = "nginx:1", images = listOf("nginx:1", "web:prod"))))
         assertEquals("1 update waits for the safety delay", SecurityRules.waitingLine(g.updates))
         assertEquals(listOf("nodejs until D"), SecurityRules.waitingRows(g.updates) { "D" })
         assertNull(SecurityRules.waitingLine(ServerSecurity.Updates()))

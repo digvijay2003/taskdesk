@@ -6,12 +6,19 @@
 //                                       person only, never an agent); a phone's also as `short` {address, code} to type
 //                                       by hand while the server's own sign-in address listens and was reached from
 //                                       outside (paircodes.ts), else `shortPort` (the port to open for it)
+//   POST   /api/mesh/join {kind: "desktop", claim, key}
+//                                     → { sent, control, expires }: "Connect from my phone": the desktop invite link goes
+//                                       sealed to the key of the computer whose QR code had `claim` and `key`
+//                                       (phonejoin.ts), never back here
 //   DELETE /api/mesh/join            → the person's typed phone code goes (the box showing it closed)
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
 //   GET    /api/mesh/hostkeys        → { keys }: the server's public SSH host keys, for the desktop app (meshlive.mjs pins them)
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
 //   POST   /api/mesh/shares          → { share, path, link }: publish a local port on the server's network
 //   DELETE /api/mesh/shares/:id      → stop sharing a port (owner or admin)
+//   POST   /api/mesh/switch-seen     → the person closed the "now uses the Dreamshift network" notice (meshswitch.ts;
+//                                       the person only, never an agent; kept per person, so it closes on every app)
+import { byAgent } from '../ctx.ts';
 import type { IncomingMessage } from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -24,10 +31,12 @@ import { isMultiplayer } from '../people.ts';
 import { mobileToken, mobileTokenFor } from '../mobile.ts';
 import { placeOfDevice } from '../macplace.ts';
 import { deviceLabels, personName } from '../devicename.ts';
-import { getSettings } from '../settings.ts';
+import { getSettings, saveSettings } from '../settings.ts';
+import { readMeshSwitch } from '../meshswitch.ts';
 import { dropPairCodes, makePairCode } from '../paircodes.ts';
 import { signinReturnBase, signinReturnStatus } from '../signinreturn.ts';
 import { displayAddress } from '../../web/paircode.ts';
+import { BAD_CODE, parseClaim, parsePub, sendToClaim } from '../phonejoin.ts';
 
 const blockedPorts = () => [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((n) => Number.isInteger(n) && n > 0);
 
@@ -46,6 +55,12 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'mesh') return false;
     const cfg = meshConfig();
+    if (method === 'POST' && parts[2] === 'switch-seen' && parts.length === 3) {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can close this notice.' });
+      const raw = readMeshSwitch();
+      if (raw?.ok) saveSettings({ meshSwitchSeen: raw.at });
+      return json(res, 200, { ok: true });
+    }
     try {
       if (method === 'GET' && parts.length === 2) {
         const devices = cfg ? await meshDevices(ctx) : [];
@@ -55,14 +70,23 @@ export function register(router: Router) {
         const rows = devices.map((d) => ({ ...d, place: placeOfDevice(ctx.person, d.name, d.id) }));
         const names = deviceLabels(rows.map((d) => ({ name: d.name, kind: d.kind, first: !!d.place })), personName(ctx.person), getSettings().language);
         const shownName = (d: (typeof rows)[number], i: number) => customDeviceName(ctx, d.id) ?? (d.place ? macCustomName(ctx.person, d.id) : null) ?? names[i];
-        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map((d, i) => ({ ...d, name: shownName(d, i), ...(d.id === self ? { self: true } : {}) })) });
+        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map(({ ips: _ips, ...d }, i) => ({ ...d, name: shownName(rows[i], i), ...(d.id === self ? { self: true } : {}) })) });
       }
       if (method === 'POST' && parts[2] === 'join' && parts.length === 3) {
-        const body = (await readBody(req)) as { kind?: unknown };
+        const body = (await readBody(req)) as { kind?: unknown; claim?: unknown; key?: unknown };
         const phone = body?.kind === 'phone';
+        // "Connect from my phone": the desktop's QR code names a claim; the invite goes to it sealed, never back here.
+        const claim = typeof body?.claim === 'string' ? body.claim : null;
+        const pub = typeof body?.key === 'string' ? body.key : '';
+        if (claim && (phone || !parseClaim(claim) || !parsePub(pub))) return json(res, 400, { error: BAD_CODE });
         const r = await joinCode(ctx, phone ? 'phone' : 'desktop');
         res.setHeader('cache-control', 'no-store');
         if (!r.ok) return json(res, r.status, { error: r.error });
+        if (claim) {
+          const sent = await sendToClaim(claim, pub, r.code, Date.parse(r.expires), r.control);
+          if (!sent.ok) return json(res, sent.status, { error: sent.error });
+          return json(res, 200, { sent: true, control: r.control, expires: r.expires });
+        }
         // The phone app also needs the person's phone-listener token (as in /api/mobile/pair): one scan does both.
         const code = phone ? `${r.code}&token=${encodeURIComponent(isMultiplayer() && ctx.person ? mobileTokenFor(ctx.person) : mobileToken())}` : r.code;
         // The same link as a code to type by hand, where the phone can ask for it: the public sign-in address, once
@@ -77,7 +101,7 @@ export function register(router: Router) {
       }
       if (method === 'DELETE' && parts[2] === 'join' && parts.length === 3) {
         // The box or dialog that showed the code closed: its typed code goes (the QR code's key stays until it expires).
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can do this.' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can do this.' });
         dropPairCodes(ctx.person ?? SOLO_USER);
         return json(res, 200, { ok: true });
       }

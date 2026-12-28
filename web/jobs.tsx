@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { isMine } from './team.ts';
+import { allRunsPaused } from './rowstatus.ts';
 import { IconButton } from './ui.tsx';
 import { metrics } from '../server/goaltypes.ts';
 import { I } from './icons.tsx';
@@ -31,7 +32,7 @@ export function toggleJob(task: Task, job: WorkflowJob) {
 export function toggleAllJobs(task: Task) {
   const jobs = task.workflow?.jobs ?? [];
   if (!jobs.length) return flash(tr('This chat has no scheduled runs.'));
-  const resume = jobs.every((j) => j.paused);
+  const resume = allRunsPaused(task);
   const todo = jobs.filter((j) => !!j.paused === resume);
   Promise.all(todo.map((j) => (resume ? api.resumeJob(task.id, j.id) : api.pauseJob(task.id, j.id)))).then(
     () => flash(resume ? tr('Scheduled runs resumed.') : tr('Scheduled runs paused.')),

@@ -29,7 +29,8 @@ const SUDOERS = '/etc/sudoers.d/pmset-awake';
 const TICK_MS = 60_000; // the kit drops busy markers without activity after 45 min: touch it each minute
 
 const supported = () => process.platform === 'darwin' || holderPlatform(process.platform);
-const holder = holderPlatform(process.platform) ? new Holder(process.platform) : null;
+// Linux: the holder goes through the user manager when only that may take the locks (awakehold.ts, #5764).
+const holder = holderPlatform(process.platform) ? new Holder(process.platform, undefined, undefined, undefined, () => probeLinux() === 'scope') : null;
 
 /** Count running tasks, including ones with open cards unless put in Later. */
 const working = (t: Task, now: number) => t.status !== 'archived' && viewOf(t, now) !== 'reminders' && (t.busy || t.status === 'working');
@@ -91,25 +92,31 @@ const sleepDisabled = () => {
   }
 };
 
+/** The last answer of `sudo -n -l` and when: the service stands still while it runs, and each open page asks several times. */
+let sudoers: { at: number; ready: boolean } | null = null;
+const SUDOERS_MS = 5 * 60_000;
+const cachedSudoers = () => (sudoers && Date.now() - sudoers.at < SUDOERS_MS ? sudoers.ready : sudoersReady());
 export function sudoersReady(): boolean {
+  let ready = true;
   try {
     execFileSync('sudo', ['-n', '-l', '/usr/bin/pmset', '-a', 'disablesleep', '1'], { stdio: 'ignore' });
-    return true;
   } catch {
-    return false;
+    ready = false;
   }
+  sudoers = { at: Date.now(), ready };
+  return ready;
 }
 
 /** The one-time command that allows the switch on macOS (null when it is allowed already). */
 export function sudoersCommand(): string | null {
-  if (sudoersReady()) return null;
+  if (cachedSudoers()) return null;
   const rule = `${os.userInfo().username} ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0`;
   return `echo '${rule}' | sudo tee ${SUDOERS} >/dev/null && sudo chmod 440 ${SUDOERS} && sudo visudo -cf ${SUDOERS}`;
 }
 
 function platformState() {
   return awakeStateFor(process.platform, {
-    darwinReady: sudoersReady,
+    darwinReady: cachedSudoers,
     darwinCommand: sudoersCommand,
     linuxProbe: probeLinux,
     username: () => os.userInfo().username,

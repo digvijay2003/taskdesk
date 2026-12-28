@@ -91,6 +91,11 @@ test('a typed number answers the open card or picks next steps; other text is a 
   const done = ev({ kind: 'done', summary: 's', links: [], nextSteps: [{ label: 'X', kind: 'here' }, { label: 'Soon', kind: 'remind', at: '+1h' }, { label: 'Y', kind: 'here' }] });
   assert.deepEqual(wa.routeReply([done], '1 und 2'), { action: 'next', body: { indices: [0, 2] } });
   assert.deepEqual(wa.routeReply([done], '7'), { action: 'reply', body: { text: '7' } });
+  // Alternatives (one_of): one number starts that step, several are a plain message.
+  const either = ev({ kind: 'done', summary: 's', links: [], oneOf: true, nextSteps: [{ label: 'Fix A', kind: 'here' }, { label: 'Fix B', kind: 'here' }] });
+  assert.deepEqual(wa.routeReply([either], '2'), { action: 'next', body: { indices: [1] } });
+  assert.deepEqual(wa.routeReply([either], '1 und 2'), { action: 'reply', body: { text: '1 und 2' } });
+  assert.match(wa.outgoing(either)!.text, /Reply with one number to go on\./);
   // after the person wrote, the done card is no longer open
   assert.deepEqual(wa.routeReply([done, ev({ kind: 'user', text: 'hi', by: 'person', mode: 'continue' })], '1'), { action: 'reply', body: { text: '1' } });
   assert.deepEqual(wa.routeReply([], 'hi', 'v1'), { action: 'reply', body: { text: 'hi', voice: 'v1' } });
@@ -112,11 +117,14 @@ test('shared line: a guest joins with a one-time code and then writes to their o
   assert.throws(() => wa.invite({ ...bob, via: 'abcd1234' }, 'carol'), /Only the person/);
   const { code } = wa.invite(bob, 'alice');
   const cfg = wa.readConfig('bob');
-  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550123', 'hi'), { person: 'bob' });
-  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', 'hi'), null);
-  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550199', `activate ${code.toLowerCase()}`), { person: 'alice', joined: true });
-  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', `${code}`, Date.now() + 25 * 3600_000), null);
-  assert.deepEqual(wa.whoWrites({ ...cfg, guests: { '15550199': 'alice' } }, 'bob', '15550199', 'hi'), { person: 'alice' });
+  // Alice put her own number on her own allowlist (Settings › WhatsApp); the code joins only that number.
+  const allowOf = (p: string) => (p === 'alice' ? ['15550199'] : []);
+  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550123', 'hi', Date.now(), allowOf), { person: 'bob' });
+  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', 'hi', Date.now(), allowOf), null);
+  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550199', `activate ${code.toLowerCase()}`, Date.now(), allowOf), { person: 'alice', joined: true });
+  assert.equal(wa.whoWrites(cfg, 'bob', '15550198', `${code}`, Date.now(), allowOf), null);
+  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', `${code}`, Date.now() + 25 * 3600_000, allowOf), null);
+  assert.deepEqual(wa.whoWrites({ ...cfg, guests: { '15550199': 'alice' } }, 'bob', '15550199', 'hi', Date.now(), allowOf), { person: 'alice' });
 });
 
 test('replyRef: a leading [re #n] marks the message an answer quotes', () => {

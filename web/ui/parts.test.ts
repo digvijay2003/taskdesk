@@ -1,6 +1,6 @@
 // The shared parts' spec (web/ui/parts.cases.json) against the web: the variant names of web/ui/classes.ts, the sizes
 // and colours the CSS gives them, and the two rules every platform runs (a Progress value, a Notice's role). The
-// iPhone (ios/TaskdeskTests/PartsTests.swift) and Android (PartsTest.kt) check their Theme against the same file.
+// iPhone (ios/DreamshiftTests/PartsTests.swift) and Android (PartsTest.kt) check their Theme against the same file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -111,6 +111,8 @@ test("parts spec: Count, StatusMark, icon sizes and icon buttons are the web's",
   assert.deepEqual(spec.iconSizes.web, ICON_SIZES);
   const styles = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.equal(px(styles, "--phone-chat-icon"), spec.iconSizes.phoneChat);
+  // Every icon in the phone bottom tab bar shares one bar size (never stretched to --phone-chat-icon).
+  assert.doesNotMatch(styles, /\.phone\s+\.pt-chat\b/);
   assert.deepEqual(keys(spec.iconButton.sizes), [...ICON_BUTTON_SIZES].sort());
   assert.equal(px(rule(".icon-btn"), "width"), spec.iconButton.sizes.md);
   assert.equal(px(rule(".icon-btn.sm"), "width"), spec.iconButton.sizes.sm);

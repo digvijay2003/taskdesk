@@ -51,7 +51,7 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.SkeletonRows
-import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.ui.DreamshiftTheme
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwMatch
 import dev.taskdesk.mobile.vault.PwRef
@@ -120,7 +120,7 @@ class FillActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by DreamshiftApp, this only covers a miss.
         if (I18n.german.isEmpty()) I18n.init(this)
         // Logins on screen: no screenshots, no recents preview (like the Protected pages).
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -128,7 +128,7 @@ class FillActivity : ComponentActivity() {
         Passwords.load(this)
         val vault = intent.getStringExtra(VAULT)
         val item = intent.getStringExtra(ITEM)
-        setContent { TaskdeskTheme { FillScreen(vault, item) } }
+        setContent { DreamshiftTheme { FillScreen(vault, item) } }
     }
 
     override fun onResume() { super.onResume(); Auth.attach(this) }

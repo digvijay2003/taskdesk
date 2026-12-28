@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-/** Help under a setting (docs/ui.md rule 3, like HelpText in ios/Taskdesk/Theme.swift): a short text shows whole; a
+/** Help under a setting (docs/ui.md rule 3, like HelpText in ios/Dreamshift/Theme.swift): a short text shows whole; a
  *  long one shows its first sentence and an ⓘ that opens the rest in a small card. */
 @Composable
 fun HelpText(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.inkFaint, style: TextStyle = MaterialTheme.typography.bodySmall) {
@@ -63,10 +63,20 @@ object HelpRules {
     /** One line on a phone: about 90 characters. */
     const val SHORT = 90
 
-    /** The first sentence (up to ". "), or the whole text when it has only one. */
+    /** Words that end in a dot without ending the sentence ("z. B.", "e.g.", "d. h.", "p. ej."). */
+    private val ABBREVIATIONS = setOf("e.g.", "i.e.", "etc.", "vs.", "bzw.", "ca.", "ggf.", "usw.", "vgl.", "inkl.", "z.b.", "ej.", "ex.", "env.", "p.ej.")
+
+    /** The first sentence (up to ". " that is not after an abbreviation or a single letter, as in "z. B."), or the
+     *  whole text when it has only one. */
     fun lead(text: String): String {
-        val i = text.indexOf(". ")
-        return if (i < 0) text else text.substring(0, i + 1)
+        var from = 0
+        while (true) {
+            val i = text.indexOf(". ", from)
+            if (i < 0) return text
+            val word = text.substring(text.lastIndexOf(' ', i) + 1, i + 1).trimStart('(', '«', '„', '"').lowercase()
+            if (word.length > 2 && word !in ABBREVIATIONS) return text.substring(0, i + 1)
+            from = i + 2
+        }
     }
 }
 

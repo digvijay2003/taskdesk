@@ -1,5 +1,5 @@
 #!/bin/sh
-# Xcode Cloud (the TestFlight build): Taskdesk.xcodeproj is not in the repo (XcodeGen makes it from project.yml), so
+# Xcode Cloud (the TestFlight build): Dreamshift.xcodeproj is not in the repo (XcodeGen makes it from project.yml), so
 # make it here, right after the clone, with the App Store team and bundle id. Xcode Cloud resolves no packages by
 # itself: the pinned versions come from ios/Package.resolved (update it when project.yml's packages change).
 set -eu
@@ -14,8 +14,8 @@ brew install xcodegen >/dev/null
 TEAM="${TASKDESK_TEAM:-${CI_TEAM_ID:-}}"
 BUNDLE="${TASKDESK_BUNDLE_ID:-${CI_BUNDLE_ID:-}}"
 if [ -z "$TEAM" ] || [ -z "$BUNDLE" ]; then echo "Set TASKDESK_TEAM and TASKDESK_BUNDLE_ID in the Xcode Cloud workflow's environment." >&2; exit 1; fi
-TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=TaskdeskAutoFill/TaskdeskAutoFill.entitlements TASKDESK_SHARE_ENTITLEMENTS=TaskdeskShare/TaskdeskShare.entitlements xcodegen generate --quiet
-mkdir -p Taskdesk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE" TASKDESK_ENTITLEMENTS=Dreamshift/Dreamshift.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=DreamshiftNotify/DreamshiftNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=DreamshiftAutoFill/DreamshiftAutoFill.entitlements TASKDESK_SHARE_ENTITLEMENTS=DreamshiftShare/DreamshiftShare.entitlements xcodegen generate --quiet
+mkdir -p Dreamshift.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 # No packages right now; when project.yml gets one again, commit its Package.resolved next to it.
-if [ -f Package.resolved ]; then cp Package.resolved Taskdesk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; fi
-echo "Taskdesk.xcodeproj made."
+if [ -f Package.resolved ]; then cp Package.resolved Dreamshift.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; fi
+echo "Dreamshift.xcodeproj made."

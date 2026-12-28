@@ -1,0 +1,54 @@
+/* decision-look: loaded after styles.css (main.tsx imports every file in web/css). */
+/* The one look of every card that asks (web/DecisionLook.tsx, docs/cards.md "One look for every card"): a tag, the
+   question, one list of rows, and the centred foot, like the decision stack (decision-stack.css). */
+.card-tag { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-faint); }
+.card-tag-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-xs); background: var(--surface-hover); color: var(--ink-muted); }
+.card-tag-icon svg { width: 12px; height: 12px; }
+.card-tag.info .card-tag-icon { background: var(--info-soft); color: var(--info); }
+.card-tag.warn { color: var(--warn); }
+.card-tag.warn .card-tag-icon { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.card-tag.lock .card-tag-icon { background: var(--surface-strong); color: var(--ink); }
+
+/* The foot of a single card: centred, like the stack's. */
+.dock-card.decision > .card-foot, .ask-pages > .card-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 16px; padding: 12px 0 2px; border-top: 0.5px solid var(--line-soft); }
+.dock-card.decision { padding-bottom: 10px; }
+/* The done card's Start names its step ("Start: Fix the login"): a long label ends in "…" (the tooltip has it whole). */
+.dock-start-btn { min-width: 0; max-width: 100%; }
+.dock-start-label { min-width: 0; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ask-pages > .card-foot.pages { flex-direction: column; align-items: center; gap: 10px; margin: 0; }
+.ask-pages .ask-page-opts { border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); overflow: hidden; }
+.ask-pages .ask-page-opt { border-top-color: var(--line-soft); }
+
+/* A command as a row: its label, the command small under it, and its state. */
+.dock-opt .opt-cmd { display: block; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-opt.first .opt-cmd { color: var(--on-action); opacity: 0.72; }
+.dock-opt .opt-label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dock-opt .opt-label > svg { width: 12px; height: 12px; }
+.dock-opt .opt-run { flex: none; align-self: center; display: inline-grid; place-items: center; color: inherit; opacity: 0.7; }
+.dock-opt .opt-run svg { width: 16px; height: 16px; }
+.dock-opt-wrap.cmd.ok .cmd-state { color: var(--add); }
+.dock-opt-wrap.cmd.failed .cmd-state { color: var(--danger); }
+.dock-opt-wrap.mac { display: block; padding: 8px 12px; }
+.dock-opt-wrap.mac .cmd { margin: 0; }
+.dock-opt-wrap.approval-row .approval-hint { font-size: var(--fs-xs); }
+.dock-opt-wrap.approval-row.expired .approval-hint { color: var(--warn); opacity: 1; }
+
+/* Small links under a text (Show the whole brief, Copy the brief). */
+.card-links { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
+.card-links .btn { color: var(--ink-muted); }
+
+/* A form (CardFields): one row per field, its value typed in the reply box; the row it writes to is framed. */
+.dock-card .dock-opts.card-fields .card-field-row.on { background: var(--surface-hover); }
+.dock-card .dock-opts.card-fields .card-field-row.on > .dock-opt { box-shadow: inset 2px 0 0 var(--action); }
+.card-field-row .card-field-label { font-size: var(--fs-xs); }
+.card-field-row { flex-wrap: wrap; }
+.card-field-row > .voice-error { flex: 1 1 100%; }
+.card-field-row .card-field-box { display: flex; align-items: center; gap: 6px; cursor: text; }
+.card-field-row .card-field-box > .opt-text { flex: 1; min-width: 0; cursor: text; }
+.card-field-row .card-field-input { display: block; width: 100%; min-width: 0; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; font-weight: 500; outline: none; resize: none; }
+.card-field-row .card-field-input::placeholder { color: var(--ink-faint); font-weight: 400; }
+.card-field-row.code .card-field-input { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.card-field-row .card-field-box > .voice-mic { flex: none; align-self: center; }
+.card-field-row .dock-opt > svg { flex: none; align-self: center; width: 16px; height: 16px; color: var(--add); }
+.card-field-here { flex: none; align-self: center; font-size: var(--fs-xs); color: var(--ink-muted); }

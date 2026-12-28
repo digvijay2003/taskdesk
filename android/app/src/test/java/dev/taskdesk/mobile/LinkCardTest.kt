@@ -14,7 +14,7 @@ import org.junit.Test
 import java.io.File
 
 /** The card of a page or a visual: every case of web/linkcard.cases.json, the cases web/linkcard.test.ts and
- *  ios/TaskdeskTests/LinkCardTests.swift run too. */
+ *  ios/DreamshiftTests/LinkCardTests.swift run too. */
 class LinkCardTest {
     private val english: ToolTr = { k, v -> translate(Lang.EN, k, emptyMap(), *v.toList().toTypedArray()) }
     private val german: Map<String, String> by lazy {

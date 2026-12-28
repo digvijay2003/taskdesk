@@ -18,9 +18,10 @@ const updateProgress = {
 // to have it elsewhere; ONLY_ON names each one with the reason, and preload.test.cjs fails on any other difference.
 const ONLY_ON = {
   // The first-start screen "Allow Dreamshift on this Mac": macOS' own privacy permissions (Accessibility, Microphone).
-  // Windows and Linux have no such per-app permissions.
-  permissions: ['darwin'],
-  askPermission: ['darwin'],
+  // Windows answers its Microphone privacy switch only, so a "blocked" line clears once it is on again (#1348).
+  // askPermission also opens Windows' Microphone privacy pane (ms-settings:privacy-microphone); Linux has neither.
+  permissions: ['darwin', 'win32'],
+  askPermission: ['darwin', 'win32'],
   // Copy the claude.ai sign-in of a Chrome profile into the preview (chrome-session.cjs): it reads only macOS Chrome's
   // profile folder and its Keychain key. Chrome on Windows binds its cookies to Chrome itself (app-bound encryption),
   // so the copy cannot work there; Linux Chrome keeps its key elsewhere (the desktop's keyring), not read yet.
@@ -70,6 +71,11 @@ const calls = {
   // The first-start permissions screen: Dreamshift's own macOS permissions, and ask for one (prompt or System Settings pane).
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
+  // Cua Driver on this computer for that screen when the service is a server: its state, its install now, its own guide.
+  // On every platform; only a Mac answers (its two switches are macOS privacy permissions); non-Macs answer null/false.
+  cuaStatus: () => ipcRenderer.invoke('cua:status'),
+  cuaInstall: () => ipcRenderer.invoke('cua:install'),
+  cuaGrant: () => ipcRenderer.invoke('cua:grant'),
   // Update Now (⇧U, ⌘K): the newest Dreamshift for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
   // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
@@ -77,6 +83,10 @@ const calls = {
   // The welcome tour: start at login from now on (the Mac adds its login item here, right after the tour said macOS
   // will show a notice; Windows and Linux have it already and answer false).
   startAtLogin: () => ipcRenderer.invoke('app:start-at-login'),
+  // Settings › App › Start at sign-in (#5582, startatlogin.cjs): { on }, or null where this copy cannot start at
+  // sign-in; the switch answers what is true afterwards.
+  loginItem: () => ipcRenderer.invoke('app:login-item'),
+  setLoginItem: (on) => ipcRenderer.invoke('app:set-login-item', on === true),
   ...updateProgress,
   // The app's own update, downloaded in the background and applied at the next start: { version } or null, and every
   // change (main.cjs 'update:app-state'). The page shows it is ready; Update Now (⇧U) restarts into it.
@@ -97,6 +107,10 @@ const calls = {
   servers: () => ipcRenderer.invoke('servers:list'),
   switchServer: (id) => ipcRenderer.invoke('servers:switch', String(id)),
   removeServer: (id) => ipcRenderer.invoke('servers:remove', String(id)),
+  // The account menu's Sign out: this computer leaves the current server for real (the app asks first), unlike addServer.
+  signOut: () => ipcRenderer.invoke('servers:signout'),
+  // The network's proxy answered "removed" to the page: the app checks it itself and signs out of that server.
+  deviceRemoved: () => ipcRenderer.invoke('mesh:removed'),
   addServer: () => ipcRenderer.invoke('server:change'),
   nameServer: (name) => ipcRenderer.invoke('servers:name', String(name)),
   onServersChanged: (cb) => {
@@ -118,6 +132,15 @@ const calls = {
     return () => ipcRenderer.removeListener('setup:state', on);
   },
   serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
+  // The invite screen's "Connect from my phone": a QR code for the phone app to scan ({link, until, state, error}), stop
+  // it, and follow it ('phonejoin:state': waiting, asking, joining, expired; null once stopped).
+  phoneJoinStart: () => ipcRenderer.invoke('phonejoin:start'),
+  phoneJoinStop: () => ipcRenderer.invoke('phonejoin:stop'),
+  onPhoneJoin: (cb) => {
+    const on = (_e, m) => cb(m);
+    ipcRenderer.on('phonejoin:state', on);
+    return () => ipcRenderer.removeListener('phonejoin:state', on);
+  },
   serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
   // The wizard opened with cancel=1 (where.html?at=…&cancel=1): Cancel/Back on its first screen goes back to the server.
   leaveSetup: () => ipcRenderer.invoke('setup:leave'),
@@ -167,6 +190,17 @@ const calls = {
     ipcRenderer.on('oauth-callback:done', on);
     return () => ipcRenderer.removeListener('oauth-callback:done', on);
   },
+  // One-click AI provider sign-in (Claude, Codex, Antigravity): loopback listener on this computer hands the callback
+  // URL back to the renderer, which completes the sign-in through the server's authenticated API.
+  loopbackOAuthStart: (provider, port, cbPath) => ipcRenderer.invoke('loopback-oauth:start', String(provider), port, cbPath),
+  loopbackOAuthExpect: (url) => ipcRenderer.invoke('loopback-oauth:expect', String(url)),
+  loopbackOAuthReply: (reqId, result) => ipcRenderer.invoke('loopback-oauth:reply', String(reqId), result),
+  loopbackOAuthCancel: () => ipcRenderer.invoke('loopback-oauth:cancel'),
+  onLoopbackOAuthCallback: (cb) => {
+    const on = (_e, r) => cb(r);
+    ipcRenderer.on('loopback-oauth:callback', on);
+    return () => ipcRenderer.removeListener('loopback-oauth:callback', on);
+  },
   // A download of this window was saved into the Downloads folder (main.cjs hookDownloads, downloads.cjs; never the
   // system's Save dialog): { state: 'completed' | 'cancelled' | 'interrupted', name, folder }.
   onDownloadDone: (cb) => {
@@ -185,7 +219,8 @@ const calls = {
   setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };
 
-contextBridge.exposeInMainWorld(
-  'taskdeskApp',
-  Object.fromEntries(Object.entries(calls).filter(([name]) => !ONLY_ON[name] || ONLY_ON[name].includes(process.platform))),
-);
+const exposed = Object.fromEntries(Object.entries(calls).filter(([name]) => !ONLY_ON[name] || ONLY_ON[name].includes(process.platform)));
+contextBridge.exposeInMainWorld('dreamshiftApp', exposed);
+// Old name kept until 2027-06-30: a server from before the rename serves a page that reads only window.taskdeskApp
+// (the app connects to servers of other versions). Same calls under both names; preload.test.cjs checks it.
+contextBridge.exposeInMainWorld('taskdeskApp', exposed);

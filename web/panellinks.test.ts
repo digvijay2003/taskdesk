@@ -18,3 +18,14 @@ test("a link in bold, italics or strikethrough, or before a sentence's mark, end
     'Search https://example.com/find?q=a_b or read [the guide](https://example.com/guide_v2).',
   ]) assert.deepEqual(listed(text), chatLinks(text), text);
 });
+
+test("a bracket in a link's address stays in it when it is paired, and the ')' around a link stays text", () => {
+  for (const text of [
+    'See https://en.wikipedia.org/wiki/Mercury_(planet) for the planet.',
+    'Read [Mercury](https://en.wikipedia.org/wiki/Mercury_(planet)) first.',
+    'The docs (see https://example.com/docs) say so.',
+    'Open https://en.wikipedia.org/wiki/Mercury_(planet).',
+    // The phone apps' ChatLinks tests use this one too.
+    'See https://en.wikipedia.org/wiki/Mercury_(planet), [Venus](https://en.wikipedia.org/wiki/Venus_(planet)) and (https://example.com/docs).',
+  ]) assert.deepEqual(listed(text), chatLinks(text), text);
+});

@@ -10,16 +10,19 @@
 //   POST /api/people-admin/:id {admin} → { id, admin }  a person's role (never your own, never the last admin)
 //   DELETE /api/people-admin/:id → { id, name, rid?, stopped, paused, devices, note? }  remove from the server
 //                                   (never yourself, never the last admin; removeperson.ts says what goes and stays)
+import { byAgent, byHand } from '../ctx.ts';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import os from 'node:os';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople, setAdmin } from '../people.ts';
-import { inviteCode, meshConfig, peopleWithDevices } from '../mesh.ts';
-import { addStatus, checkNewPerson, checkRemove, checkRoleChange, writeRequest, type AddStep } from '../addperson.ts';
+import { SOLO_USER, inviteCode, meshConfig, peopleWithDevices } from '../mesh.ts';
+import { addStatus, checkNewPerson, checkRemove, checkRoleChange, idFromName, removedIds, soloToTeamCommands, writeRequest, type AddStep } from '../addperson.ts';
+import { isServer } from '../mode.ts';
+import { userName } from '../settings.ts';
 import { removePerson } from '../removeperson.ts';
-import { broadcast } from '../store.ts';
+import { broadcast, listTasks } from '../store.ts';
 import { dropInvited, invitedList, isInvited, noteInvited, setInviteCode, syncAddStatus } from '../invites.ts';
 
 /** One row of the Team page. */
@@ -34,32 +37,29 @@ async function noteDevices(mesh: boolean): Promise<void> {
   for (const id of inv) if (joined.has(id)) dropInvited(id);
 }
 
-/** The ids of people removed earlier whose home stays as an archive (/home/td-<id>, scripts/remove-person.sh): a new
- *  person never gets one of them (and so never the files in it); "Ana" then becomes ana-2. Taken ids only, no name. */
-function archivedIds(): { id: string; name: string }[] {
-  const now = new Set(listPeople().map((p) => p.id));
-  let homes: string[] = [];
-  try {
-    homes = fs.readdirSync(process.env.TASKDESK_PEOPLE_HOME ?? '/home');
-  } catch {
-    /* no homes to read */
-  }
-  return homes.flatMap((h) => {
-    const id = /^td-([a-z][a-z0-9-]{0,29})$/.exec(h)?.[1];
-    return id && !now.has(id) ? [{ id, name: '' }] : [];
-  });
-}
-
 export function register(router: Router) {
   let removing = false;
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'people-admin' || parts.length < 2 || parts.length > 4 || (parts.length === 4 && parts[3] !== 'invite')) return false;
-    if (!isMultiplayer()) return json(res, 404, { error: 'People are for a shared server.' });
-    if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
+    if (!isMultiplayer()) {
+      // A server for one person: Team shows that person alone and the commands that make it a team server (the same
+      // shape as below, plus `solo`). A computer's own install has nothing to share.
+      if (!isServer() || parts.length !== 2 || method !== 'GET') return json(res, 404, { error: 'People are for a shared server.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
+      const name = userName(null);
+      return json(res, 200, {
+        people: [{ id: SOLO_USER, name: name || 'Admin', admin: true }],
+        mesh: !!meshConfig(),
+        status: { installed: false },
+        me: SOLO_USER,
+        solo: { commands: soloToTeamCommands({ name, home: os.homedir() }) },
+      });
+    }
+    if (!isAdmin(ctx) || byAgent(ctx)) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
     if (parts.length >= 3) {
       // A person's own click only: the rules below are about who clicks (never yourself), so a person must click.
-      if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person) return json(res, 403, { error: 'Only an admin changes people, with their own click.' });
+      if (!ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person) return json(res, 403, { error: 'Only an admin changes people, with their own click.' });
       const id = parts[2];
       if (parts.length === 4) {
         if (method !== 'POST') return false;
@@ -140,7 +140,7 @@ export function register(router: Router) {
       const checked = checkNewPerson(
         { name: String(body.name ?? ''), admin: body.admin === true },
         // Also the people still being set up (not in people.json yet): never the same id or name twice.
-        [...listPeople().map((p) => ({ id: p.id, name: p.name })), ...Object.entries(invitedList()).filter(([id]) => !getPerson(id)).map(([id, e]) => ({ id, name: e.name })), ...archivedIds()],
+        [...listPeople().map((p) => ({ id: p.id, name: p.name })), ...Object.entries(invitedList()).filter(([id]) => !getPerson(id)).map(([id, e]) => ({ id, name: e.name })), ...removedIds(new Set(listPeople().map((p) => p.id)), listTasks().map((t) => t.owner), idFromName(String(body.name ?? '')))],
         mesh,
         rid,
       );

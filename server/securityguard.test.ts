@@ -23,10 +23,11 @@ process.env.TASKDESK_SECURITY_STATE = state;
 const UNIT = path.join(dir, 'broker.path');
 process.env.TASKDESK_SECURITY_BROKER_UNIT = UNIT;
 const person = (id: string, admin: boolean) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false)] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false), person('cid', true)] }));
 
 const g = await import('./securityguard.ts');
 const store = await import('./store.ts');
+const { setAdmin } = await import('./people.ts');
 const { callApi } = await import('./tools.ts');
 // The root side's own rules, to check both sides agree (plain JS modules, no types).
 const rootSettings = (await import(new URL('../scripts/server/securitysettings.mjs', import.meta.url).href)) as { normalize: (raw: unknown, now: number) => unknown };
@@ -97,14 +98,21 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
   assert.equal(g.newsOf(s2, stale.seen, late + 600_000).news, null, 'once per stale stretch');
 });
 
+test('an image finding keeps every name the image runs under, for the apps and the bot', () => {
+  const s = scanOf(NOW, [finding('i', { kind: 'image', target: 'nginx:1 (debian 12)', image: 'nginx:1', images: ['nginx:1', 'web:prod'] })]);
+  assert.deepEqual(s?.findings[0].images, ['nginx:1', 'web:prod']);
+  assert.match(g.wakeText(g.newsOf(s, null, NOW).news!), /in image nginx:1, web:prod/);
+});
+
 test('newsOf wakes the bot once if no scan has run since enabling it', () => {
   const late = NOW + 4 * 3_600_000;
   assert.equal(g.newsOf(null, null, NOW, NOW).news, null, 'give the first scan time to run');
   const missing = g.newsOf(null, null, late, NOW);
   assert.equal(missing.news?.stale, true);
   assert.equal(g.newsOf(null, missing.seen, late + 1, NOW).news, null);
-  const recovered = g.newsOf(scanOf(late + 2, []), missing.seen, late + 2, NOW);
+  const recovered = g.newsOf(scanOf(late + 2, [], [{ proto: 'tcp', port: 22, exposure: 'open' }]), missing.seen, late + 2, NOW);
   assert.equal(recovered.seen.staleSent, undefined);
+  assert.equal(recovered.news, null, 'first real scan establishes port baseline after a missing-scan alert');
   assert.equal(g.newsOf(null, recovered.seen, late + 3, NOW).news, null, 'briefly missing report after a fresh scan');
 });
 
@@ -170,4 +178,74 @@ test('guardTick wakes the bot once per news, never while off or paused', async (
   await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'basic' });
   fs.rmSync(path.join(data, 'security', 'bot-seen.json'), { force: true });
   assert.equal(await g.guardTick(wake), false, 'base layer only: no bot');
+});
+
+test('wantsUpdateOffer: a server from before Server Security is asked once, only while nobody chose (#5178)', () => {
+  const off = g.normalizeSettings({});
+  const base = { installed: true, settings: off, offered: false, setupDone: true, declined: false };
+  assert.equal(g.wantsUpdateOffer(base), true, 'updated from 0.5: the old hardening is done, nobody chose a mode');
+  assert.equal(g.wantsUpdateOffer({ ...base, offered: true }), false, 'once');
+  assert.equal(g.wantsUpdateOffer({ ...base, installed: false }), false, 'the root side is not there yet');
+  assert.equal(g.wantsUpdateOffer({ ...base, setupDone: false }), false, 'a server still in its setup: the setup asks');
+  assert.equal(g.wantsUpdateOffer({ ...base, declined: true }), false, 'an admin said they take care of it');
+  assert.equal(g.wantsUpdateOffer({ ...base, settings: g.normalizeSettings({ mode: 'off', chosenAt: NOW }) }), false, 'chose off');
+  assert.equal(g.wantsUpdateOffer({ ...base, settings: g.normalizeSettings({ mode: 'basic', chosenAt: NOW }) }), false, 'already on');
+});
+
+test('offerToUpdatedServer: the card goes into the admin\'s setup chat once, else into a chat of its own (#5178)', async () => {
+  fs.writeFileSync(UNIT, '');
+  const setupItems = path.join(data, 'people', 'ann', 'setup-items.json');
+  fs.mkdirSync(path.dirname(setupItems), { recursive: true });
+  const setup = store.createTask({ prompt: 'setup', cwd: dir, model: 'm', owner: 'ann' });
+  store.updateTask(setup.id, { status: 'input' });
+  fs.writeFileSync(setupItems, JSON.stringify({ skipped: {}, done: { security: { by: 'agent', at: 1 } }, task: setup.id }));
+  const sec = path.join(dir, 'offer-1');
+  store.updateTask(setup.id, { busy: true });
+  assert.equal(await g.offerToUpdatedServer(sec), null, 'its agent is at work: next tick');
+  assert.equal(fs.existsSync(path.join(sec, 'offered.json')), false);
+  store.updateTask(setup.id, { busy: false });
+  assert.equal(await g.offerToUpdatedServer(sec), setup.id);
+  const cards = store.getEvents(setup.id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'security-mode');
+  assert.equal(cards.length, 1);
+  assert.equal(store.getTask(setup.id)?.status, 'input', 'in Needs you');
+  assert.equal(await g.offerToUpdatedServer(sec), null, 'never twice');
+  const card = cards[0]!;
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${setup.id}/reply`, { text: 'guard-no', askId: card.id })).status, 200, 'Not now ends it');
+  assert.equal(await g.offerToUpdatedServer(sec), null);
+
+  // The setup chat is gone: a chat of its own, owned by the admin.
+  store.updateTask(setup.id, { status: 'archived' });
+  const sec2 = path.join(dir, 'offer-2');
+  const id = await g.offerToUpdatedServer(sec2);
+  assert.ok(id && id !== setup.id);
+  assert.equal(store.getTask(id!)?.title, g.OFFER_TITLE);
+  assert.equal(store.getTask(id!)?.owner, 'ann');
+  const evs = store.getEvents(id!);
+  assert.ok(evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'security-mode'));
+  const intro = evs.findIndex((e) => e.kind === 'assistant' && e.text === g.OFFER_INTRO);
+  assert.ok(intro >= 0 && intro < evs.findIndex((e) => e.kind === 'ask'), 'a line above the card says why it is there');
+
+  // Declined in the setup, or a mode already chosen: nothing.
+  fs.writeFileSync(setupItems, JSON.stringify({ skipped: {}, done: { security: { by: 'agent', at: 1 } }, declined: { security: 1 } }));
+  assert.equal(await g.offerToUpdatedServer(path.join(dir, 'offer-3')), null);
+  fs.writeFileSync(setupItems, JSON.stringify({ skipped: {}, done: { security: { by: 'agent', at: 1 } } }));
+  const sec4 = path.join(dir, 'offer-4');
+  fs.mkdirSync(sec4, { recursive: true });
+  fs.writeFileSync(path.join(sec4, 'settings.json'), JSON.stringify({ mode: 'basic', chosenAt: Date.now() }));
+  assert.equal(await g.offerToUpdatedServer(sec4), null);
+});
+
+test('the bot of someone who is no admin any more counts as missing: its news waits for the next admin\'s bot', async () => {
+  const woken: string[] = [];
+  const wake = async (id: string) => void woken.push(id);
+  await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  setAdmin('ann', false);
+  fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: Date.now(), ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('y')] }));
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [], 'it could not act');
+  await callApi(ctx('cid'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  const bot = g.botTaskId()!;
+  assert.equal(store.getTask(bot)!.owner, 'cid');
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [bot]);
 });

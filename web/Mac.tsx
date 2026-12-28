@@ -13,7 +13,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { approvalWays, approvalKey } from "./approvalways.ts";
-import { inOverlay, isTyping } from './typing.ts';
+import { inOverlay, isTyping, escUsed } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Select, SetRowsSkeleton, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
@@ -21,8 +21,9 @@ import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
-import { SetGroup, SetRow } from "./Settings.tsx";
+import { SetGroup, SetRow, SetSwitch } from "./Settings.tsx";
 import { LiveAccesses } from "./LiveAccess.tsx";
+import { plainInput } from "./textin.ts";
 
 /** A paired computer's platform as an icon before its name, its word in the tooltip (translated at render). */
 const PLATFORM_ICON: Record<"mac" | "windows" | "linux", ReactNode> = { mac: <I.apple />, windows: <I.windows />, linux: <I.monitor /> };
@@ -764,6 +765,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   // A failure drops the overlay (the old state shows again) and shows the error.
   type Over = { auto?: boolean; pendingGone?: string; unpaired?: string; refusedGone?: string };
   const [over, setOver] = useState<Over>({});
+  const [awakeOver, setAwakeOver] = useState<Record<string, boolean>>({});
   // Until the first read is back the dialog shimmers (no cached page yet), instead of opening on a bare title.
   const [read, setRead] = useState(false);
   useEffect(() => void refreshMac().finally(() => setRead(true)), []);
@@ -810,6 +812,22 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   const cwT = tr(cw);
   const auto = { ...(s?.auto ?? { on: false }), ...(over.auto !== undefined ? { on: over.auto } : {}) };
   const setAuto = useCallback((on: boolean) => void act(() => api.macAuto(on), { auto: on }), [act]);
+  const setAwake = useCallback(async (macId: string, on: boolean) => {
+    setAwakeOver((x) => ({ ...x, [macId]: on }));
+    setError("");
+    try {
+      await api.macAwake(on, macId);
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAwakeOver((x) => {
+        const next = { ...x };
+        delete next[macId];
+        return next;
+      });
+    }
+  }, []);
   // A: run without asking (while no field has the focus).
   useEffect(() => {
     if (!s) return;
@@ -949,6 +967,30 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
               {top}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
             </SetGroup>
+            {rows.length > 0 && (
+              <SetGroup title={tr("Keep awake")}>
+                {rows.map((m) => {
+                  const label = rows.length === 1 ? tr("Keep the computer awake while chats work") : computerLabel(m);
+                  if (!m.online) return <SetRow key={m.id} label={label} status={tr("Your computer is offline")} />;
+                  if (!m.info?.caps?.includes("awake")) return <SetRow key={m.id} label={label} status={tr("Update Dreamshift on your computer")} />;
+                  const pending = awakeOver[m.id];
+                  const on = pending !== undefined ? pending : (m.info.awake?.on ?? true);
+                  const needsRule = on && m.info.awake?.ready === false;
+                  const tip = tr(m.platform === "windows" ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works");
+                  return (
+                    <SetSwitch
+                      key={m.id}
+                      label={label}
+                      tip={tip}
+                      status={needsRule ? tr("Needs a one-time step on your computer") : undefined}
+                      on={on}
+                      disabled={pending !== undefined}
+                      onChange={(next) => void setAwake(m.id, next)}
+                    />
+                  );
+                })}
+              </SetGroup>
+            )}
             {thisComputer}
             {/* What agents may do there without you. */}
             <SetGroup title={tr("Security")}>
@@ -1208,11 +1250,12 @@ function UseMacRow({ cw }: { cw: string }) {
                   inputMode="numeric"
                   aria-label={tr("Chats on my {cw} at once", { cw: tr(cw) })}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value.replace(/\D+/g, "").slice(0, 3))}
+                  onChange={(e) => setDraft(plainInput(e.target.value).replace(/\D+/g, "").slice(0, 3))}
                   onBlur={commitDraft}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") e.currentTarget.blur();
                     else if (e.key === "Escape") {
+                      escUsed(e);
                       setDraft(String(max));
                       e.currentTarget.blur();
                     } else if (e.key === "ArrowUp") {

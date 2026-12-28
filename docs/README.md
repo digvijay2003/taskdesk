@@ -4,8 +4,8 @@
 
 Pick one:
 
-- **The desktop app (recommended start).** Download it for macOS or Linux ([README](../README.md#get-started)); it runs Dreamshift on your computer, a welcome tour connects your model account, and Dreamshift's setup chat does the rest. Windows connects to a server for now.
-- **Your own server (recommended for the full experience).** Dreamshift runs on a Linux server (Ubuntu 24.04) with its own private network (no Tailscale account needed), agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. The setup chat of a desktop-app install walks you through it; or one line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server".
+- **The desktop app (recommended start).** Download it for macOS, Windows or Linux ([README](../README.md#get-started)); it sets up a server for you or connects to one you already have, a welcome tour connects your model account, and Dreamshift's setup chat does the rest.
+- **Your own server (recommended for the full experience).** Dreamshift runs on a Linux server (Ubuntu 24.04) with its own private network (no Tailscale account needed), agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. The desktop app walks you through it on its first start; or one line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server".
 
 Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).
 
@@ -15,7 +15,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - **Card:** how an agent stops. A **question card** asks you something (options, a text field, commands, an approval); a **done card** gives a summary, links, screenshots or a video, and next steps. Spec: [cards.md](cards.md).
 - **Needs you:** the list of chats waiting for you. Everything else works without you; the orchestrator answers the simple stops itself.
 - **Scheduled** (formerly Workflows): chats that run on a schedule, for example a daily check. They show a card only when something needs you. Set one up without an agent: turn on **Repeat** on the New chat screen (⇧⌘E: every day, weekday, week, month, or your own cron, at most once an hour); the first run is now. The Scheduled page (G F) lists every schedule with its next and last run, and Run now (R), Pause/Resume (P), Edit schedule (S) and Delete (⌫ twice).
-- **First start:** a short tour (where your agents run: your own server, recommended, or this computer; your name, everyday work or software development, your model account, on a Mac computer use and its permissions), then a setup chat that walks you through the rest with a checklist next to it (⇧S): on a server GitHub if you write software, security, passwords and the phone app; on a computer a server after all, GitHub if you write software, mail and calendar, Chrome for agents, the phone app or WhatsApp, dictation. When everything is set up or skipped, it asks what to start with.
+- **First start:** a short tour (where your agents run: a server the app sets up for you, recommended, or one you already have; your name, everyday work or software development, your model account, on a Mac computer use and its permissions), then a setup chat that walks you through the rest with a checklist next to it (⇧S): on a server GitHub if you write software, security, passwords and the phone app; on a computer that still runs Dreamshift without a server: your own server, GitHub if you write software, mail and calendar, Chrome for agents, the phone app or a messenger (WhatsApp, Telegram, Slack, Discord or email), dictation. When everything is set up or skipped, it asks what to start with.
 - **Places:** where an agent runs: this machine, another machine over SSH, or (from a server) your own computer (Mac, Windows or Linux). "Auto" picks one per chat.
 - **Connectors:** MCP servers that give agents access to other services (GitHub, Linear, Google, ...). Dreamshift's kit adds and signs them in; each has a level (Fills at once, Asks you, Never for agents), and one at "Asks you" needs your Face ID per chat.
 - **Server browser:** on a server, a Chrome that agents use for web work, with a live view you can watch and click in. Website logins come from Dreamshift's own vaults ([passwords.md](passwords.md)) or your password manager: 1Password, Bitwarden or KeePassXC ([logins.md](logins.md)); Chrome on a Mac: [chrome.md](chrome.md).
@@ -23,12 +23,13 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 
 ## More
 
-- [recipes.md](recipes.md): worked examples to copy: a daily GitHub check that costs nothing on quiet days, and a labelled GitHub issue that starts a chat
+- [recipes.md](recipes.md): worked examples to copy: a daily GitHub check that costs nothing on quiet days, a labelled GitHub issue that starts a chat, and a weekly check for docs that a change made out of date
 - [mesh.md](mesh.md): the Dreamshift network: your devices reach the server with an invite link, no VPN app
 - [passwords.md](passwords.md): Dreamshift's own password manager for logins, cards and one-time codes
 - [deploy.md](deploy.md): your own server in one step (cloud-init or one command), with the providers and sizes
 - [hosted.md](hosted.md): hosted Dreamshift (pilot): the operator's script that creates a customer's private server and its invite link
 - [security-model.md](security-model.md): who can reach Dreamshift, what agents can see, what leaves the machine
+- [server-security.md](server-security.md): Server Security: updates and a watch on what the internet can reach, in Settings › Maintenance
 - [server-parity.md](server-parity.md): what works on a server compared with a local install
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
 - [android.md](android.md): the Android app (Google Play coming soon, internal test until then): build it, pair it, push
@@ -45,6 +46,8 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [bug-reports.md](bug-reports.md): report a bug or an idea from any app, as a GitHub issue or privately to the team: what a report holds, what is masked, where it goes
 - [devservers.md](devservers.md): dev servers in `.taskdesk/launch.json`: Dreamshift starts, restarts and stops them, and the local browser's Start server button
 - [care.md](care.md): how Dreamshift keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Dreamshift project
+- [overlap.md](overlap.md): how agents coordinate when two chats work on the same thing
+- [dreamshift-paths.md](dreamshift-paths.md): folders under the name Dreamshift: what moves in the rename, and the old paths that keep working
 
 ## For contributors
 
@@ -53,10 +56,13 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [ui.md](ui.md): the UI rules for the web, desktop and phone apps: buttons, form controls, colors, type sizes, screenshots in PRs
 - [session-reattach.md](session-reattach.md): the design that keeps agent sessions on a shared server running through a deploy, and its trade-offs
 - [local-callers.md](local-callers.md): how the API tells the person from an agent on a single-user install
+- [search.md](search.md): the one search rule every list uses, on the web, desktop and phone apps alike
+- [connectors-catalog.md](connectors-catalog.md): one connector catalog: the format, the sign-in kinds and the connect flow
+- [chat-canary.md](chat-canary.md): the chat canary: the same chat scenarios run against every engine, so a provider change doesn't break chats quietly
 - [setup-flow.md](setup-flow.md): the setup flow, generated from `web/setupflow.ts` (do not edit by hand)
 - [release-round.md](release-round.md): how a release round goes, step by step
 - [onboarding-research.md](onboarding-research.md): what the setup checklist takes from other tools' onboarding
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [maintainers/](maintainers/): for the people who build and release Dreamshift: the Android app's plan and Play release ([android.md](maintainers/android.md)), TestFlight and the App Store ([iphone.md](maintainers/iphone.md)), the voice model tests ([voice-transcription.md](maintainers/voice-transcription.md)), why agents use Chrome DevTools ([chrome.md](maintainers/chrome.md))
-- [CLAUDE.md](../CLAUDE.md) and [.claude/rules/](../.claude/rules/): the map of the code and one note per feature (written for coding agents, useful for people too)
+- [CLAUDE.md](../CLAUDE.md) and [.claude/rules/](../.claude/rules/): the map of the code and one note per feature (written for AI agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)

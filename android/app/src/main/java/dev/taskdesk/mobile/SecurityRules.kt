@@ -15,7 +15,7 @@ object SecurityRules {
 
     /** The three choices of the setup, recommended first: the mode (`settings.mode`) and its label. */
     val modes = listOf(
-        "full" to "Taskdesk takes care of it (recommended)",
+        "full" to "Dreamshift takes care of it (recommended)",
         "basic" to "Base layer only",
         "off" to "I'll take care of it myself",
     )
@@ -23,12 +23,12 @@ object SecurityRules {
 
     fun paused(s: ServerSecurity.Settings, now: Double = System.currentTimeMillis().toDouble()): Boolean = s.pausedUntil > now
 
-    /** "Off", "Base layer only", "Taskdesk takes care of it", or "Paused until <time>" while paused (not when off). */
+    /** "Off", "Base layer only", "Dreamshift takes care of it", or "Paused until <time>" while paused (not when off). */
     fun status(g: ServerSecurity.Guard, now: Double = System.currentTimeMillis().toDouble(), time: (Double) -> String = ::dateTime): String {
         val s = g.settings
         if (s.mode != "off" && paused(s, now)) return tr("Paused until {time}", "time" to time(s.pausedUntil))
         return when (s.mode) {
-            "full" -> tr("Taskdesk takes care of it")
+            "full" -> tr("Dreamshift takes care of it")
             "basic" -> tr("Base layer only")
             else -> tr("Off")
         }
@@ -42,7 +42,7 @@ object SecurityRules {
         val act = scan.counts.act
         val watch = scan.counts.watch
         if (act == 0 && watch == 0) parts += tr("nothing needs action")
-        if (act > 0) parts += if (act == 1) tr("1 needs action") else tr("{n} need action", "n" to act)
+        if (act > 0) parts += plural("1 needs action", "{n} need action", act)
         if (watch > 0) parts += tr("{n} to watch", "n" to watch)
         if (scan.stale) parts += tr("Scan is late")
         return parts.joinToString(" · ")
@@ -68,9 +68,12 @@ object SecurityRules {
         if (f.kev.isNotEmpty()) tr("known exploited") else null,
     ).joinToString(" · ")
 
-    /** Where it is: the target, and the image when it says more. */
+    /** Where it is: the target, and every name of the image that says more. */
     fun findingWhere(f: ServerSecurity.Finding): String =
-        listOfNotNull(f.target.ifEmpty { null }, f.image?.takeIf { it.isNotEmpty() && it != f.target }).joinToString(" · ")
+        listOfNotNull(
+            f.target.ifEmpty { null },
+            (f.images ?: listOfNotNull(f.image)).filter { it.isNotEmpty() && it != f.target }.joinToString(", ").ifEmpty { null },
+        ).joinToString(" · ")
 
     fun severity(s: String): String? = when (s.uppercase()) {
         "CRITICAL" -> tr("Critical")
@@ -85,7 +88,7 @@ object SecurityRules {
     fun waitingLine(u: ServerSecurity.Updates?): String? {
         val n = u?.waiting?.size ?: 0
         if (n == 0) return null
-        return if (n == 1) tr("1 update waits for the safety delay") else tr("{n} updates wait for the safety delay", "n" to n)
+        return plural("1 update waits for the safety delay", "{n} updates wait for the safety delay", n)
     }
 
     /** The first few waiting updates: "openssl until 18.12.26". */
@@ -97,7 +100,7 @@ object SecurityRules {
 
     fun actionState(a: ServerSecurity.Action): String = if (a.ok) tr("Done") else tr("Refused")
 
-    fun delayLabel(days: Int): String = if (days == 1) tr("1 day") else tr("{n} days", "n" to days)
+    fun delayLabel(days: Int): String = plural("1 day", "{n} days", days)
 
     fun dateTime(at: Double): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, I18n.locale).format(Date(at.toLong()))
     fun date(at: Double): String = DateFormat.getDateInstance(DateFormat.SHORT, I18n.locale).format(Date(at.toLong()))

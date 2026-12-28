@@ -1,0 +1,2 @@
+/* The permission prompts in Spanish: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSFaceIDUsageDescription" = "Face ID abre el inicio de sesión que elegiste antes de que Dreamshift lo rellene.";

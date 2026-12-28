@@ -1,5 +1,5 @@
 // The kinds of notifications, as server/push.ts `NOTIFY_KINDS` names them: the same list as the phone apps (iPhone
-// `Push.kinds` in ios/Taskdesk/Push.swift, Android `NotifyKinds`). Each browser turns single kinds off for itself
+// `Push.kinds` in ios/Dreamshift/Push.swift, Android `NotifyKinds`). Each browser turns single kinds off for itself
 // (Settings › Notifications › What reaches this device); the server keeps them with its Web Push subscription.
 
 export type NotifyKind = { id: string; title: string; detail: string };

@@ -15,11 +15,13 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel, type InMsg } from './channels.ts';
+import { clip } from '../web/imagerefs.ts';
+import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
-type Config = { allow: string[]; names?: Record<string, string>; dms?: Record<string, DmCursor>; chatId: string | null; bot: string | null; botUserId: string | null; team: string | null; teamName: string | null; appId: string | null };
+type Config = { allow: string[]; names?: Record<string, string>; dms?: Record<string, DmCursor>; chatId: string | null; chatUser?: string | null; bot: string | null; botUserId: string | null; team: string | null; teamName: string | null; appId: string | null };
 type Secret = { bot: string; app: string };
 const files = store<Config, Secret>('slack', () => ({ allow: [], dms: {}, chatId: null, bot: null, botUserId: null, team: null, teamName: null, appId: null }));
 
@@ -72,60 +74,44 @@ async function call<T = Record<string, unknown>>(token: string, method: string, 
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Markdown as Slack mrkdwn: *bold*, _italic_, ~strike~, code, code blocks, <url|label> links; the rest escaped. */
+/** Markdown as Slack mrkdwn: *bold*, _italic_, ~strike~, code, code blocks, <url|label> links; the rest escaped. A
+ *  link's address and a bare one are set aside as code is, so no mark rule runs inside them (`asideUrls`). `\u0000`
+ *  (a part set aside) and `\u0001` (bold, until it becomes `*`) go first, as `\u0000` does in `toChatText`: a message
+ *  that holds one of its own would be read as such a mark and come back as another part's text or as a stray star. */
 export function toSlack(md: string): string {
-  const blocks: string[] = [];
-  let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push('```' + esc(code.replace(/\n$/, '')) + '```') - 1}\u0000`);
-  s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push('`' + esc(code) + '`') - 1}\u0000`);
-  s = esc(s)
-    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `\u0001${unbold(h)}\u0001`)
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<${url.replace(/\|/g, '%7C')}|${label}>`)
-    .replace(/\*\*(.+?)\*\*/g, '\u0001$1\u0001')
-    .replace(/__(.+?)__/g, '\u0001$1\u0001')
-    .replace(/~~(.+?)~~/g, '~$1~')
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
-    .replace(/\u0001/g, '*')
-    .replace(/\n{3,}/g, '\n\n');
-  return s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)]).trim();
+  const { text, aside, back } = setAsideCode(
+    md.replace(/\u0001/g, ''),
+    (_m, code) => '```' + esc(code.replace(/\n$/, '')) + '```',
+    (_m, code) => '`' + esc(code) + '`',
+  );
+  const s = esc(text)
+    .replace(MD_IMAGE, (_m, url: string) => aside(url))
+    .replace(MD_WEB_LINK, (_m, label: string, url: string) => `<${aside(url.replace(/\|/g, '%7C'))}|${label}>`);
+  return back(
+    asideUrls(s, aside)
+      .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `\u0001${unbold(h)}\u0001`)
+      .replace(BOLD_ITALIC, '\u0001_$1$2$3$4_\u0001')
+      .replace(BOLD, '\u0001$1\u0001')
+      .replace(BOLD_UNDER, '\u0001$1\u0001')
+      .replace(/~~(.+?)~~/g, '~$1~')
+      .replace(ITALIC_STAR, '$1_$2_')
+      .replace(/\u0001/g, '*')
+      .replace(/\n{3,}/g, '\n\n'),
+  ).trim();
 }
 
-/** Slack's Block Kit section text limit. */
-const SECTION_MAX = 3000;
-
-/** Split formatted mrkdwn into section-sized pieces without clipping or cutting an escape/link/emoji. */
-export function splitSection(text: string): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (rest.length > SECTION_MAX) {
-    let cut = rest.lastIndexOf('\n', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = rest.lastIndexOf(' ', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = pairSafe(rest, SECTION_MAX);
-    // Never split a Slack entity (&amp; etc.) or an angle-bracket link/mention.
-    const amp = rest.lastIndexOf('&', cut - 1);
-    if (amp >= 0 && rest.lastIndexOf(';', cut - 1) < amp) {
-      const end = rest.indexOf(';', amp);
-      if (end >= cut && end - amp <= 8) cut = amp;
-    }
-    const lt = rest.lastIndexOf('<', cut - 1);
-    if (lt > 0 && rest.lastIndexOf('>', cut - 1) < lt && rest.indexOf('>', lt) >= cut) cut = lt;
-    if (cut < 1) cut = pairSafe(rest, SECTION_MAX);
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  if (rest) out.push(rest);
-  return out;
-}
 
 /** A message as Slack sends it, back to plain text: links and mentions readable, &amp; &lt; &gt; decoded. */
 export function fromSlack(t: string): string {
   return t
     .replace(/<(https?:[^|>]+)\|([^>]+)>/g, (_m, url: string, label: string) => (label === url.replace(/^https?:\/\//, '') ? url : `${label} (${url})`))
     .replace(/<(https?:[^>]+)>/g, '$1')
-    .replace(/<mailto:[^|>]+\|([^>]+)>/g, '$1')
+    .replace(/<(?:mailto|tel):([^|>]+)(?:\|([^>]+))?>/g, (_m, addr: string, label?: string) => label ?? addr)
     .replace(/<@([UW][A-Z0-9]+)(?:\|([^>]+))?>/g, (_m, id: string, name?: string) => `@${name ?? id}`)
     .replace(/<#C[A-Z0-9]+\|([^>]*)>/g, '#$1')
-    .replace(/<!(here|channel|everyone)>/g, '@$1')
+    .replace(/<!subteam\^[^|>]+\|([^>]+)>/g, (_m, label: string) => (label.startsWith('@') ? label : `@${label}`))
+    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, '@$1')
+    .replace(/<!date\^[^|>]+\|([^>]+)>/g, '$1')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
@@ -205,7 +191,12 @@ export function slackLink(person: string | null): SlackStatus {
 export function setSlackAllow(person: string | null, ids: unknown): SlackStatus {
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').trim().toUpperCase());
   if (list.some((x) => !/^[UW][A-Z0-9]{6,14}$/.test(x))) throw new Error('Slack user ids look like U012AB3CD (profile › ⋯ › Copy member ID).');
-  files.write(person, { allow: [...new Set(list)] });
+  // The chat's reply address follows the list: a user taken off it gets nothing more (scheduled runs included) until
+  // an allowed user writes. Whose DM it is: `chatUser`, else (written before it) the DM cursor of that channel.
+  const { chatId, chatUser, dms = {} } = files.read(person);
+  const owner = chatUser ?? Object.entries(dms).find(([, d]) => d.channel === chatId)?.[0];
+  const keep = !!chatId && !!owner && list.includes(owner);
+  files.write(person, { allow: [...new Set(list)], dms: Object.fromEntries(Object.entries(dms).filter(([user]) => list.includes(user))), ...(chatId && !keep ? { chatId: null, chatUser: null } : {}) });
   return slackStatus(person);
 }
 
@@ -214,8 +205,7 @@ export function slackUnlink(person: string | null): SlackStatus {
   stop(person);
   dropCodes(person, 'slack');
   files.setSecret(person, null);
-  files.write(person, { bot: null, botUserId: null, team: null, teamName: null, appId: null, allow: [], names: {}, dms: {}, chatId: null });
-  seenByPerson.delete(keyOf(person));
+  files.write(person, { bot: null, botUserId: null, team: null, teamName: null, appId: null, allow: [], names: {}, dms: {}, chatId: null, chatUser: null });
   conns.delete(keyOf(person));
   return slackStatus(person);
 }
@@ -245,25 +235,8 @@ type SlackFile = { id: string; name?: string; mimetype?: string; size?: number; 
 type MsgEvent = { type: 'message'; channel: string; channel_type?: string; user?: string; bot_id?: string; subtype?: string; text?: string; ts: string; files?: SlackFile[] };
 type Envelope = { type: string; envelope_id?: string; payload?: Record<string, unknown>; reason?: string };
 
-const SEEN_MAX = 500;
-const seenByPerson = new Map<string, Set<string>>();
-
-function isNewMessage(person: string | null, channel: string, ts: string): boolean {
-  const key = keyOf(person);
-  let seen = seenByPerson.get(key);
-  if (!seen) {
-    seen = new Set();
-    seenByPerson.set(key, seen);
-  }
-  const id = `${channel}:${ts}`;
-  if (seen.has(id)) return false;
-  seen.add(id);
-  if (seen.size > SEEN_MAX) {
-    const oldest = seen.values().next().value;
-    if (oldest !== undefined) seen.delete(oldest);
-  }
-  return true;
-}
+/** Socket Mode redelivers an event it thinks was missed, and a catch-up may fetch one that also came live. */
+const fresh = firstSeen();
 
 function compareTs(a: string, b: string): number {
   const [aSec = '0', aFrac = '0'] = a.split('.');
@@ -300,9 +273,14 @@ async function connect(person: string | null) {
         conn.ws = ws;
         // Slack sends WebSocket Ping frames (kept alive by the runtime) and JSON events; close only if 5 minutes pass without an event.
         let quiet: NodeJS.Timeout | undefined;
+        // A dead line may never finish the close handshake (as in discord.ts): go on without it.
+        const drop = () => {
+          ws.close();
+          setTimeout(resolve, 5000).unref();
+        };
         const alive = () => {
           clearTimeout(quiet);
-          quiet = setTimeout(() => ws.close(), 5 * 60_000);
+          quiet = setTimeout(drop, 5 * 60_000);
         };
         ws.onopen = alive;
         ws.onmessage = (m) => {
@@ -325,7 +303,7 @@ async function connect(person: string | null) {
             void inOrder(`slack:${key}`, () => catchUp(person, sec.bot)).catch((e) => console.error(`[slack] ${key}: catch-up ${(e as Error).message}`));
           } else if (env.type === 'disconnect') {
             // Slack sends reason="warning" ~10s before a scheduled refresh; keep the live socket until refresh/close.
-            if (env.reason !== 'warning') ws.close();
+            if (env.reason !== 'warning') drop();
           } else void inOrder(`slack:${key}`, () => handle(person, sec.bot, env)).catch((e) => console.error(`[slack] ${key}: ${(e as Error).message}`));
         };
         ws.onclose = () => {
@@ -375,7 +353,11 @@ async function rememberName(person: string | null, token: string, user: string) 
 }
 
 /** "new", "stop", "help" as a plain message or from /taskdesk: the core's commands. */
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
+const asCommand = (t: string) => {
+  // "／stop", "ｓｔｏｐ" from a Chinese or Japanese keyboard too (web/textin.ts).
+  const p = plainInput(t).trim();
+  return /^\/?(new|neu|stop|help|start)$/i.test(p) ? `/${p.replace(/^\//, '').toLowerCase()}` : t;
+};
 
 type HistoryRes = {
   messages?: Omit<MsgEvent, 'channel' | 'channel_type'>[];
@@ -386,6 +368,7 @@ type HistoryRes = {
 async function catchUp(person: string | null, token: string) {
   const cfg = files.read(person);
   if (!cfg.allow.length) return;
+  const told = new Set<string>();
   for (const user of cfg.allow) {
     let dm = files.read(person).dms?.[user];
     if (!dm?.channel || !dm.lastTs) {
@@ -428,7 +411,9 @@ async function catchUp(person: string | null, token: string) {
       .filter((m) => m.type === 'message' && !m.bot_id && (!m.subtype || m.subtype === 'file_share') && m.user === user && compareTs(m.ts, dm!.lastTs!) > 0)
       .sort((a, b) => compareTs(a.ts, b.ts));
     for (const m of missed) {
-      await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
+      const tell = (text: string) => call(token, 'chat.postMessage', { channel: dm!.channel, text }).catch(() => {});
+      if (await runsLate(person, Number(m.ts.split('.')[0]) * 1000, told, user, tell)) await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
+      else recordDmCursor(person, user, dm.channel, m.ts);
     }
   }
 }
@@ -442,7 +427,7 @@ async function handle(person: string | null, token: string, env: Envelope) {
     // answers go to the user's direct message with the app.
     const dm = await call<{ channel?: { id?: string } }>(token, 'conversations.open', { users: user }).catch(() => null);
     if (!dm?.channel?.id) return;
-    files.write(person, { chatId: dm.channel.id });
+    files.write(person, { chatId: dm.channel.id, chatUser: user });
     recordDmCursor(person, user, dm.channel.id);
     return inbound(person, 'slack', { text: asCommand(String(p.text ?? '').trim() || 'help') });
   }
@@ -471,8 +456,8 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
     console.log(`[slack] ${keyOf(person)}: ignored a message from a user not on the allowlist`);
     return;
   }
-  if (ev.ts && !isNewMessage(person, ev.channel, ev.ts)) return;
-  files.write(person, { chatId: ev.channel });
+  if (ev.ts && !fresh(`${keyOf(person)}:${ev.channel}:${ev.ts}`)) return;
+  files.write(person, { chatId: ev.channel, chatUser: ev.user ?? null });
   if (ev.user) recordDmCursor(person, ev.user, ev.channel, ev.ts);
   if (who === 'joined') {
     void rememberName(person, token, ev.user!);
@@ -480,19 +465,29 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   }
   let audio: Buffer | undefined;
   const got: string[] = [];
+  // A file that cannot be loaded never takes the message and its text with it.
+  let lost: InMsg['lostFile'] = false;
   for (const f of ev.files ?? []) {
-    if (!f.url_private_download || (f.size ?? 0) > 100_000_000) continue;
-    // The bot token goes only to Slack's own file host (an external file may point anywhere).
-    if (!/^https:\/\/files\.slack\.com\//.test(f.url_private_download) && !process.env.TASKDESK_SLACK_API) continue;
-    const r = await fetch(f.url_private_download, { headers: { authorization: `Bearer ${token}` } });
-    // Without access Slack answers with its sign-in page: not a file.
-    if (!r.ok || /text\/html/.test(r.headers.get('content-type') ?? '')) continue;
-    const buf = Buffer.from(await r.arrayBuffer());
-    // An audio clip recorded in Slack is a voice note; other audio files stay files.
-    if (!audio && (f.subtype === 'slack_audio' || /^audio\//.test(f.mimetype ?? '')) && !text) audio = buf;
-    else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl', person));
+    if (overMaxFile(slackChannel, f.size)) {
+      lost = 'big';
+      continue;
+    }
+    try {
+      // The bot token goes only to Slack's own file host (an external file may point anywhere).
+      if (!f.url_private_download || (!/^https:\/\/files\.slack\.com\//.test(f.url_private_download) && !process.env.TASKDESK_SLACK_API)) throw new Error("not on Slack's file host");
+      const r = await fetch(f.url_private_download, { headers: { authorization: `Bearer ${token}` } });
+      // Without access Slack answers with its sign-in page: not a file.
+      if (!r.ok || /text\/html/.test(r.headers.get('content-type') ?? '')) throw new Error(r.ok ? 'no access' : `HTTP ${r.status}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      // An audio clip recorded in Slack is a voice note; other audio files stay files.
+      if (!audio && (f.subtype === 'slack_audio' || /^audio\//.test(f.mimetype ?? '')) && !text) audio = buf;
+      else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl', person));
+    } catch (e) {
+      console.error(`[slack] ${keyOf(person)}: a file did not load: ${(e as Error).message}`);
+      lost ||= 'failed';
+    }
   }
-  await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts } });
+  await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts }, lostFile: lost });
 }
 
 // ---------- the adapter ----------
@@ -507,10 +502,13 @@ export const slackChannel: Channel = {
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
   format: toSlack,
-  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer.
+  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer; a part that grows past it is cut again.
   maxLen: 2800,
+  hardMax: 3000,
   commands: 'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing',
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
@@ -520,7 +518,7 @@ export const slackChannel: Channel = {
       const body: Record<string, unknown> = { channel: chat, text: part, unfurl_links: false, unfurl_media: false };
       if (last && msg.choices?.length) {
         body.blocks = [
-          ...splitSection(part).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } })),
+          { type: 'section', text: { type: 'mrkdwn', text: part } },
           { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }
@@ -530,8 +528,10 @@ export const slackChannel: Channel = {
       const data = readMediaFor(person, f, MEDIA_MAX);
       if (!data) continue;
       const up = await call<{ upload_url: string; file_id: string }>(sec.bot, 'files.getUploadURLExternal', { filename: path.basename(f), length: data.length });
-      // The upload itself takes the raw bytes.
-      await fetch(up.upload_url, { method: 'POST', body: data });
+      // The upload itself takes the raw bytes. Slack answers 200 when it took them; anything else is a failure, and the
+      // file is not completed as if it had been sent (the agent, with strict, hears that it did not go out).
+      const r = await fetch(up.upload_url, { method: 'POST', body: data });
+      if (!r.ok) throw new Error(`Slack did not take ${path.basename(f)}: HTTP ${r.status}`);
       await call(sec.bot, 'files.completeUploadExternal', { files: [{ id: up.file_id, title: IMAGE.has(path.extname(f).toLowerCase()) ? '' : path.basename(f) }], channel_id: chat });
     }
   },

@@ -3,6 +3,7 @@
 import type { ChatEvent, Command } from './store.ts';
 import { asksSomething as asksSomethingShared } from '../web/dock.ts';
 import { isPagedAnswer } from '../web/multiask.ts';
+import { urlChar, urlEnd } from '../web/urlfind.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -39,24 +40,35 @@ export function commandReport(events: ChatEvent[], ask: AskEv, who: string): str
 }
 
 export type CommandDone =
-  /** Nothing for the agent yet: other commands of the card are left, or this run failed. The card stays. */
+  /** Nothing for the agent yet: other commands of the card have not run yet. The card stays. */
   | { action: 'none' }
-  /** All commands ran and the card has no options: the card is answered, the agent continues. */
+  /** Every command ran (each its last run, with or without an error) and the card has no options: the card is answered,
+   *  the agent continues with the results, a failed run's output and exit code included. */
   | { action: 'answer'; text: string }
-  /** All commands ran, but the card still waits for an option: the agent gets the results, the card stays. */
+  /** Every command ran, but the card still waits for an option: the agent gets the results, the card stays. */
   | { action: 'inform'; text: string };
 
-/** What happens after a command of a card exited. `events` already holds the command event. */
-export function afterCardCommand(events: ChatEvent[], askId: string, exitCode: number, who: string): CommandDone {
+/**
+ * What happens after a command of a card exited. `events` already holds the command event. Once every command of the
+ * card has run (its last run counts, success or not), the agent goes on with the results: it fixes a failure itself or
+ * asks again, instead of the card waiting for a rerun nobody makes (Janik asked for it on 2026-12-20).
+ */
+export function afterCardCommand(events: ChatEvent[], askId: string, _exitCode: number, who: string): CommandDone {
   const ask = events.find((e): e is AskEv => e.kind === 'ask' && e.id === askId);
-  if (!ask || ask.answered || exitCode !== 0 || commandsLeft(events, ask).length) return { action: 'none' };
+  if (!ask || ask.answered) return { action: 'none' };
+  const runs = cardRuns(events, ask.id);
+  if (runs.some((r) => !r)) return { action: 'none' };
   const n = ask.commands.length;
+  const failed = runs.filter((r) => r!.exitCode !== 0).length;
   const report = commandReport(events, ask, who);
   const head = n === 1 ? `${who} ran the command of your question "${ask.question}":` : `${who} ran all ${n} commands of your question "${ask.question}":`;
-  if (!ask.options.length) return { action: 'answer', text: `${head}\n${report}\nContinue.` };
+  const fail = !failed
+    ? ''
+    : `\n${n === 1 ? 'It failed' : failed === n ? 'All of them failed' : `${failed} of them failed`} (exit code other than 0). Find the cause from the output, fix what you can yourself, and only if ${who} must run something again, put up a new card.`;
+  if (!ask.options.length) return { action: 'answer', text: `${head}\n${report}${fail}\nContinue.` };
   return {
     action: 'inform',
-    text: `${head}\n${report}\nThe card stays open for its options (${ask.options.map((o) => o.label).join(' | ')}); ${who}'s choice comes as the next message. Check the results now if that helps, but do not ask the question again.`,
+    text: `${head}\n${report}${fail}\nThe card stays open for its options (${ask.options.map((o) => o.label).join(' | ')}); ${who}'s choice comes as the next message. Check the results now if that helps, but do not ask the question again.`,
   };
 }
 
@@ -269,7 +281,9 @@ export function commandNotShown(events: ChatEvent[], card: { question: string; c
   return `No card was shown. It asks ${who} to run a command, but shows none: ${who} sees no tool calls or their output, so a command "above" is invisible to them. Put each command ${who} must run into \`commands\` (it gets Copy and Run buttons), or write it in a \`\`\`bash block in your chat text first. Then call ask_user again. When the card runs no command, word it so it does not sound like one.`;
 }
 
-const URLS = /https?:\/\/[^\s<>`()[\]"']+[^\s<>`()[\]"'.,;:!?]/g;
+// A link in the agent's Markdown ends where every link finder ends it (urlChar, urlEnd in web/urlfind.ts).
+const URL_IN = urlChar(String.raw`<>\x60()[\]"'`);
+const URLS = new RegExp(String.raw`https?:\/\/(?:\(${URL_IN}*\)|${URL_IN})+`, 'giu');
 // An inline code span that looks like a value to copy or check (a pairing code, an ID, a key): no spaces, slashes or
 // dots (not a file path or a command), and a digit or a dash between capitals.
 const CODES = /`([A-Za-z0-9][A-Za-z0-9_-]{3,79})`/g;
@@ -288,7 +302,10 @@ export function leftOutOfCard(events: ChatEvent[], card: { question: string; con
     if (e.hidden) continue;
     if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') break;
     if (e.kind !== 'assistant') continue;
-    for (const m of e.text.matchAll(URLS)) said.push(m[0]);
+    for (const m of e.text.matchAll(URLS)) {
+      const url = urlEnd(m[0], true);
+      if (/^https?:\/\/./i.test(url)) said.push(url);
+    }
     for (const m of e.text.matchAll(CODES)) if (looksLikeCode(m[1])) said.push(m[1]);
   }
   return [...new Set(said)].filter((x) => !inCard.includes(x)).slice(0, 6);

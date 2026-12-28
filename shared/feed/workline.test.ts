@@ -42,7 +42,7 @@ test('every present-tense key maps a label key, keeps its vars and has German on
     assert.ok((TOOL_LABEL_KEYS as readonly string[]).includes(past), past);
     assert.equal(vars(now), vars(past), `${past} → ${now}`);
   }
-  for (const [where, dict] of [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
+  for (const [where, dict] of [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]] as const)
     for (const k of Object.values(NOW_KEYS)) {
       assert.ok(k in dict, `${where}: ${k}`);
       assert.equal(dict[k], DE[k], `${where}: the web's German for ${k}`);

@@ -4,11 +4,8 @@
 .bot-form .bot-field input { height: auto; }
 /* A Bot takeover card says in full what taking it over means (no line clamp). */
 .dock-suggest-why.full { display: block; -webkit-line-clamp: unset; }
-
-/* Bot stat tiles fold by the chat's own width, not the window's (the sidebar and side panel take their share). */
-.bot-tiles-wrap { container-type: inline-size; container-name: bottiles; }
-@container bottiles (max-width: 900px) { .bot-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container bottiles (max-width: 480px) { .bot-tiles { grid-template-columns: minmax(0, 1fr); } }
+/* A suggestion card whose choices need their explanation (Server Security's three modes): the context in full. */
+.dock-suggest-md { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
 
 .panel.bot-details-panel { padding: 14px; gap: 12px; overflow-wrap: anywhere; }
 .bot-details-panel .bot-detail-card, .goal-card .goal-section {
@@ -92,8 +89,10 @@
 .bot-profile-avatar .bot-section-toggle { justify-content: flex-start; width: 100%; }
 .bot-profile-avatar .bot-section-toggle > svg:last-child { margin-left: auto; }
 .bot-profile-avatar .face-glyphs { max-height: 180px; overflow-y: auto; }
+/* The actions' column never gets narrower than its buttons: in a narrow chat the centered title moves left a little
+   and gives way (minmax(0, auto)) instead of sliding under them. */
 .chat-head.bot-chat-head {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   gap: 6px; padding-inline: 10px;
 }
 .bot-chat-head > .chat-title, .bot-chat-head > .phone-back { grid-area: 1 / 1; }
@@ -256,6 +255,7 @@
 }
 .face-glyphs button > svg.rim { width: 56px; height: 56px; }
 .seg button > svg.rim { width: 28px; height: 28px; flex: none; }
+.phone .pt-icon > svg.rim { width: 26px; height: 26px; } /* design-lint: allow match optical size of 20px tab bar icons */
 .phone .srow-face, .phone .bot-line-open .bot-face, .phone .title-face,
 .phone .srow-face > svg.rim, .phone .bot-line-open .bot-face > svg.rim, .phone .title-face > svg.rim {
   width: var(--phone-chat-icon); height: var(--phone-chat-icon); flex: none;
@@ -305,7 +305,8 @@
 .hire-err { color: var(--del); font-size: var(--fs-sm); }
 
 /* ================= Bento Tiles Bot Details Sidebar ================= */
-.app.with-panel:has(> .bento-panel) { --panel-w: 376px; }
+/* Its own width until the panel is dragged (styles.css .app.with-panel): the divider still resizes it. */
+.app.with-panel:has(> .bento-panel) { --panel-default: 376px; }
 .panel.bento-panel, .bot-chat-graph {
   --bento-r: 12px;
   --bento-gap: 10px;
@@ -316,6 +317,7 @@
   --bento-spring: cubic-bezier(0.2, 0.9, 0.25, 1.05);
 }
 .panel.bento-panel {
+  container: bento / inline-size; /* its one-column layout when dragged narrow: chat-details.css */
   padding: 0;
   gap: 0;
   overflow: hidden;
@@ -480,7 +482,6 @@
   .bento-tile.btn.bento-nav:hover {
     background: var(--surface);
     border-color: var(--line-soft);
-    transform: translateY(-2px);
     box-shadow: var(--bento-lift);
   }
   .bento-tile.bento-nav:hover .bento-go {
@@ -977,7 +978,7 @@
 .bento-tile.bento-toggle[aria-checked="true"] .bento-t-label { color: color-mix(in srgb, var(--on-action) 70%, transparent); }
 .bento-tile.bento-toggle[aria-checked="true"] .bento-ico { background: color-mix(in srgb, var(--on-action) 14%, transparent); color: var(--on-action); }
 @media (hover: hover) {
-  .bento-tile.btn.bento-toggle:hover { transform: translateY(-2px); border-color: var(--line-soft); box-shadow: var(--bento-lift); background: var(--surface); }
+  .bento-tile.btn.bento-toggle:hover { border-color: var(--line-soft); box-shadow: var(--bento-lift); background: var(--surface); }
   .bento-tile.btn.bento-toggle[aria-checked="true"]:hover {
     background: var(--action);
     border-color: var(--action);
@@ -1130,11 +1131,10 @@
   padding: 0;
   border-radius: 50%;
   border: 0;
-  background: var(--rim-c-face);
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
   transition: transform 200ms var(--bento-spring), box-shadow 150ms;
 }
-.bento-sw.btn:hover { background: var(--rim-c-face); transform: scale(1.12); }
+.bento-sw.btn:hover { transform: scale(1.12); }
 .bento-sw.btn.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
 .bento-themes { display: flex; gap: 6px; justify-content: center; }
 .bento-th.btn {
@@ -1148,7 +1148,7 @@
   place-items: center;
   transition: background 150ms, box-shadow 150ms, transform 200ms var(--bento-spring);
 }
-.bento-th.btn:hover { transform: translateY(-2px); background: var(--surface-hover); }
+.bento-th.btn:hover { background: var(--surface-hover); }
 .bento-th.btn.on { background: var(--surface); box-shadow: 0 0 0 2px var(--ink); }
 
 .bento-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -1369,7 +1369,6 @@
   .bento-top-tile.btn:hover {
     background: var(--surface);
     border-color: var(--line-soft);
-    transform: translateY(-1px);
     box-shadow: 0 6px 14px -8px rgb(var(--ink-rgb) / 0.2);
   }
 }
@@ -1566,7 +1565,6 @@
     background: var(--surface-hover);
     border-color: var(--line-soft);
     box-shadow: none;
-    transform: translateY(-1px);
   }
 }
 .bento-hire-inline .bento-hire-foot {

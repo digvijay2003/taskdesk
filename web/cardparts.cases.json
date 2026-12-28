@@ -10,12 +10,15 @@
     { "name": "text after", "src": "https://example.com/x and click Allow", "url": null },
     { "name": "a note after", "src": "[PR](https://example.com/pr/1) (open it)", "url": null },
     { "name": "not http", "src": "ftp://example.com/x", "url": null },
-    { "name": "two links", "src": "https://a.example https://b.example", "url": null }
+    { "name": "two links", "src": "https://a.example https://b.example", "url": null },
+    { "name": "bare link with balanced parentheses", "src": "https://en.wikipedia.org/wiki/Mercury_(planet)", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "" },
+    { "name": "markdown link with balanced parentheses", "src": "[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "Mercury" },
+    { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null }
   ],
   "places": [
     { "url": "https://www.example.com/", "place": "example.com" },
     { "url": "https://dashboard.stripe.com/stripecli/confirm_auth?t=abc123", "place": "dashboard.stripe.com/stripecli/confirm_auth" },
-    { "url": "https://github.com/taskdeskdev/taskdesk/pull/1154/", "place": "github.com/taskdeskdev/taskdesk/pull/1154" }
+    { "url": "https://github.com/dreamshiftdev/dreamshift/pull/1154/", "place": "github.com/dreamshiftdev/dreamshift/pull/1154" }
   ],
   "callouts": [
     { "name": "warning", "text": "[!WARNING]\nThis deletes 3 servers.", "kind": "warning", "rest": "This deletes 3 servers." },

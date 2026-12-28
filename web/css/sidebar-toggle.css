@@ -35,6 +35,10 @@
   .side-brand .brand-wordmark { font-size: var(--fs-sm); }
 }
 .side-brand .side-logo { flex: none; width: 16px; height: 16px; color: var(--ink); }
+/* A narrow sidebar: Chats and Bots keep their names and counts; their icons go, so nothing is cut or runs into the next. */
+@container side (max-width: 250px) {
+  .seg-row > .seg button > svg { display: none; }
+}
 .side-brand > span { overflow: hidden; text-overflow: ellipsis; }
 /* The Mac app's window made narrower than 700 px gets the phone layout: no sidebar and no frame-nav, and its top
    bars start at the left edge. Like the iPhone's safe area, the whole layout moves below a strip for the window

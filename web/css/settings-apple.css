@@ -57,6 +57,8 @@
 /* No key hints in Settings: the keys still work and stay in the tooltips; only the search's / shows */
 /* (Settings › Keybindings shows its keys: they are the page.) */
 .settings kbd:not(.settings-search kbd, .kb-cell kbd, .kb-fixed kbd, .kb-ask kbd), .settings .settings-item-keys { display: none; }
+/* A page's row of key hints (Keys, Passwords) would show only its words ("new filter move") without the keys: its items go too (the row stays, so a Close button beside it keeps its place). */
+.settings .composer-hint > .hint-item { display: none; }
 
 /* Same parts in the same columns: in a list of connectors every badge and every action starts at the same place */
 .cc-on, .cc-connect { min-width: 96px; justify-content: center; }
@@ -229,3 +231,11 @@
 /* A service's logo before its page title (SetTitle icon): the title's height, in the text colour */
 .settings .set-title-ico { display: inline-grid; place-items: center; }
 .settings .set-title-ico svg { width: 0.85em; height: 0.85em; }
+/* The icon a switch's thing has in a list (Settings.tsx SetSwitch `icon`): a chat row's mark before a notification kind. */
+.settings .set-ico { display: inline-flex; flex: none; vertical-align: middle; margin-right: 8px; color: var(--ink-muted); }
+.settings .set-ico > svg { width: 16px; height: 16px; }
+
+/* Local only: the banner on top of the list that leads to adding a server (Settings.tsx serverHint). */
+.settings-server-hint { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 14px; border: 1px solid var(--ink); border-radius: var(--radius-lg); background: var(--surface-hover); }
+.settings-server-hint-title { font-weight: 600; color: var(--ink); }
+.settings-server-hint p { margin: 0; color: var(--ink-muted); font-size: var(--fs-sm); }

@@ -4,7 +4,7 @@
 # by scripts/install-server.sh with the deploy checkout and the data folder filled in.
 [Unit]
 Description=Taskdesk Server Security broker
-Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/docs/server-security.md
+Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/docs/server-security.md
 After=network-online.target
 
 [Service]

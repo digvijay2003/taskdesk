@@ -2,6 +2,7 @@
 // /usage (and /cost, /stats), /todos and /agents print their result into the chat, like Claude Code prints it under
 // the prompt. The text is plain monospace lines (a `slash` chat event, drawn as a block). Pure, tested in
 // slashout.test.ts; routes/tasks.ts gathers the data.
+import { shortCount } from '../kit/lib/count.mjs';
 
 export type SlashOutName = 'context' | 'status' | 'usage' | 'todos' | 'agents';
 
@@ -49,14 +50,6 @@ export function bar(pct: number, width = BAR): string {
   return '█'.repeat(full) + '░'.repeat(width - full);
 }
 
-/** 168000 → "168k", 1000000 → "1M", 950 → "950". */
-export function tok(n: number): string {
-  // From 999,500 on the k figure would round to 1000: that is "1M".
-  if (Math.round(n / 1000) >= 1000) return `${Number((n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0))}M`;
-  if (n >= 1000) return `${Math.round(n / 1000)}k`;
-  return String(Math.round(n));
-}
-
 const money = (n: number) => (n >= 100 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`);
 
 /** "in 2 h 5 min", "in 3 days" (rounded); null: no time. */
@@ -70,6 +63,7 @@ export function resetIn(at: number | null, now: number): string | null {
 }
 
 const ago = (t: number, now: number) => {
+  if (now - t < 60_000) return `${Math.max(1, Math.round((now - t) / 1000))} s`;
   const min = Math.max(0, Math.round((now - t) / 60_000));
   if (min < 60) return `${min} min`;
   const h = Math.floor(min / 60);
@@ -88,12 +82,12 @@ function contextText(d: SlashData, now: number): string {
   const pct = d.window ? Math.round((used / d.window) * 100) : 0;
   const out = [`${bar(pct)}  ${pct}% · ${d.model}`, ''];
   out.push(...rows([
-    ['Used', used ? `${tok(used)} tokens` : 'nothing yet (no turn has run)'],
-    [d.reportedWindow ? 'Context window' : 'Compacts at', tok(d.window)],
-    ['Free', `${tok(Math.max(0, d.window - used))} tokens`],
+    ['Used', used ? `${shortCount(used)} tokens` : 'nothing yet (no turn has run)'],
+    [d.reportedWindow ? 'Context window' : 'Compacts at', shortCount(d.window)],
+    ['Free', `${shortCount(Math.max(0, d.window - used))} tokens`],
   ]));
   const last = d.compactions?.at(-1);
-  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tok(last.before)}${last.after ? ` → ${tok(last.after)}` : ''})`);
+  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${shortCount(last.before)}${last.after ? ` → ${shortCount(last.after)}` : ''})`);
   if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › AI providers › Advanced · ⇧K changes this chat');
   return out.join('\n');
 }
@@ -109,7 +103,7 @@ function statusText(d: SlashData): string {
   if (d.branch) pairs.push(['Branch', [d.branch.name, d.branch.changed ? `${d.branch.changed} changed` : '', d.branch.ahead ? `${d.branch.ahead} ahead` : ''].filter(Boolean).join(' · ')]);
   pairs.push(['Session', d.sessionId ?? 'none yet']);
   const used = d.contextUsed ?? 0;
-  if (d.window || !d.reportedWindow) pairs.push(['Context', `${tok(used)} of ${tok(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
+  if (d.window || !d.reportedWindow) pairs.push(['Context', `${shortCount(used)} of ${shortCount(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
   return rows(pairs).join('\n');
 }
 
@@ -126,7 +120,7 @@ function usageText(d: SlashData, now: number): string {
     };
     if (!l.noFiveHour) line('Current session (5 h)', l.fiveHour);
     line('Current week', l.sevenDay);
-    if (!l.fiveHour && !l.sevenDay) out.push('No usage known yet for this account.');
+    if ((l.noFiveHour || !l.fiveHour) && !l.sevenDay) out.push('No usage known yet for this account.');
   } else {
     out.push('No plan limits reported for this provider yet.');
   }
@@ -136,8 +130,8 @@ function usageText(d: SlashData, now: number): string {
     out.push(...rows([
       ['Cost', `${money(s.cost)} at list price`],
       ['Calls', String(s.calls)],
-      ['Input', `${tok(s.input)} new · ${tok(s.cacheRead)} from cache · ${tok(s.cacheWrite)} to cache`],
-      ['Output', tok(s.output)],
+      ['Input', `${shortCount(s.input)} new · ${shortCount(s.cacheRead)} from cache · ${shortCount(s.cacheWrite)} to cache`],
+      ['Output', shortCount(s.output)],
     ]));
   } else out.push('No model calls yet.');
   out.push('', 'All of it: Settings › AI cost (⇧Y)');
@@ -156,7 +150,7 @@ function agentsText(d: SlashData, now: number): string {
   const out: string[] = [];
   for (const a of list) {
     const how = a.status === 'running' ? `running ${ago(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${ago(a.startedAt, a.endedAt)}` : ''}`;
-    const extra = [a.toolUses ? `${a.toolUses} tools` : '', a.tokens ? `${tok(a.tokens)} tokens` : ''].filter(Boolean).join(' · ');
+    const extra = [a.toolUses ? `${a.toolUses} tool${a.toolUses === 1 ? '' : 's'}` : '', a.tokens ? `${shortCount(a.tokens)} tokens` : ''].filter(Boolean).join(' · ');
     out.push(`${a.status === 'running' ? '●' : '○'} ${a.description}${a.type ? ` (${a.type})` : ''}`, `  ${how}${extra ? ` · ${extra}` : ''}`);
   }
   return out.join('\n');

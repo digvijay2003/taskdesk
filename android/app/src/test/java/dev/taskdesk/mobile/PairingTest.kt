@@ -77,7 +77,7 @@ class PairingTest {
     }
 
     @Test
-    fun aLinkFromOutsideNamesItsTaskdeskBeforeConnecting() {
+    fun aLinkFromOutsideNamesItsDreamshiftBeforeConnecting() {
         // A taskdesk://join link another app or a web page opens never pairs by itself: the phone asks first,
         // naming the Dreamshift the link would connect to (like the iPhone's "Connect to this Dreamshift?").
         val join = "taskdesk://join?control=https%3A%2F%2Fother.example.com&target=taskdesk%3A5272&key=abc123def456&token=$token"

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/qonto",
+  "title": "Qonto",
+  "description": "Accounts, transactions and invoices (one connector per Qonto organisation)",
+  "version": "1.0.0",
+  "websiteUrl": "https://qonto.com",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.qonto.com/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "more-power",
+      "reason": "Qonto's own server, which neither registry lists",
+      "beats": null,
+      "category": "money",
+      "serviceDomain": "qonto.com"
+    }
+  }
+}

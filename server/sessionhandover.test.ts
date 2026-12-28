@@ -15,7 +15,7 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const { transcript, buildHandover, HANDOVER_CHARS } = await import('./runner.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
 const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
 
@@ -55,16 +55,18 @@ test('1. routine prompts are mentioned once briefly instead of repeated verbatim
 test('1b. Inbox rounds and care repair prompts stay verbatim instead of collapsing as scheduled runs', () => {
   const t = store.createTask({ prompt: 'Inbox manager', cwd: dir, model: 'opus', title: 'Inbox Manager' });
   store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', title: 'Check mail', about: 'Check new mail.', cron: '0 9 * * *', prompt: 'Read the mail and report.', nextRunAt: Date.now() + 60_000 }] } });
-  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Dreamshift Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
   store.addEvent(t.id, { kind: 'assistant', text: "Sorted Ann's invoice question." });
   store.addEvent(t.id, { kind: 'user', text: 'Draft it for me: Bob asks whether we can deliver the migration by Friday.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
   store.addEvent(t.id, { kind: 'assistant', text: 'Draft ready for Bob.' });
-  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Dreamshift care: a scheduled job of this chat just failed. Repair it now.]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk care: a scheduled job of this chat just failed. Repair it now (from before the rename).]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
   store.addEvent(t.id, { kind: 'user', text: 'Unknown automation notice that is not a workflow job.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'gone' } });
   const out = transcript(t.id, 10_000);
-  assert.ok(out.includes('[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.'), 'first Inbox round stays verbatim');
+  assert.ok(out.includes('[Dreamshift Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.'), 'first Inbox round stays verbatim');
   assert.ok(out.includes('Draft it for me: Bob asks whether we can deliver the migration by Friday.'), 'second distinct Inbox message is not replaced by a repeat marker');
-  assert.ok(out.includes('[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]'), 'care repair prompt stays verbatim');
+  assert.ok(out.includes('[Dreamshift care: a scheduled job of this chat just failed. Repair it now.]'), 'care repair prompt stays verbatim');
+  assert.ok(out.includes('[Taskdesk care: a scheduled job of this chat just failed. Repair it now (from before the rename).]'), 'a care prompt from before the rename stays verbatim too');
   assert.ok(out.includes('Unknown automation notice that is not a workflow job.'), 'unknown job id is not called a scheduled run');
   assert.ok(!out.includes('[scheduled run "inbox"'), 'Inbox manager messages are not scheduled runs');
 });
@@ -235,7 +237,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   // Simulate restart for tool calls
   clearToolCallsCache();
 
-  const readHistoryTool = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const readHistoryTool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   assert.ok(readHistoryTool, 'read_history tool is registered');
 
   // 1. Search by query
@@ -271,7 +273,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   for (let i = 0; i < 40; i++) {
     store.addEvent(big.id, { kind: 'assistant', text: `Entry ${i}: ${'w'.repeat(1500)}` });
   }
-  const bigTool = taskdeskTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const bigTool = dreamshiftTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   const bounded = toolText(await bigTool.handler({ limit: 100 }));
   assert.ok(bounded.length <= READ_HISTORY_MAX_CHARS + 500, `bounded output: ${bounded.length}`);
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');

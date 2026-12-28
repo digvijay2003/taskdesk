@@ -71,7 +71,8 @@ export function ensureCommandNames({ bin = path.join(os.homedir(), '.local', 'bi
       fs.symlinkSync(twin, newLink)
       done.push(`${newLink} → ${twin} (the command is called ${NEW_COMMAND} now; ${OLD_COMMAND} works until ${CLI_COMPAT_UNTIL})`)
     }
-    if (day > CLI_COMPAT_UNTIL && lstat(newLink)) {
+    // A dangling link occupies the name but cannot replace the old command.
+    if (day > CLI_COMPAT_UNTIL && fs.existsSync(newLink)) {
       fs.unlinkSync(oldLink)
       done.push(`${oldLink} removed (old name, kept until ${CLI_COMPAT_UNTIL}; the command is ${NEW_COMMAND})`)
     }

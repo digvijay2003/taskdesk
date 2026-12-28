@@ -53,11 +53,28 @@ export function inventory(file = read) {
   return entries;
 }
 
+// A settings label is part of its id. Renaming the label of a gap (same page and block, same
+// apps, same reason) keeps the gap it had: one new id paired with exactly one vanished id.
+export function renames(entries, base) {
+  const parent = id => id.slice(0, id.lastIndexOf('/'));
+  const same = (a, b) => isDeepStrictEqual(a.on, b.on) && a.why === b.why && !!a.unchecked === !!b.unchecked && a.find === b.find;
+  const gone = [...base.keys()].filter(id => id.includes('/') && !entries.has(id));
+  const map = new Map();
+  for (const [id, e] of entries) {
+    if (!id.includes('/') || base.has(id)) continue;
+    const match = gone.filter(old => parent(old) === parent(id) && same(base.get(old), e));
+    const rivals = [...entries].filter(([other, o]) => other !== id && !base.has(other) && other.includes('/') && parent(other) === parent(id) && same(o, e));
+    if (match.length === 1 && !rivals.length) map.set(id, match[0]);
+  }
+  return map;
+}
+
 export function check(entries, exceptions, base = new Map(), previous = {}) {
   const errors = [], open = [];
+  const renamed = renames(entries, base);
   for (const [id, e] of entries) {
     const approval = exceptions[id];
-    const before = base.get(id);
+    const before = base.get(id) ?? base.get(renamed.get(id));
     if (base.size && e.unchecked && (!before?.unchecked || before.find && !e.find))
       errors.push(id + ' needs a code check for each client.');
     if (!e.missing.length) {
@@ -76,7 +93,7 @@ export function check(entries, exceptions, base = new Map(), previous = {}) {
     }
     if (e.approved) errors.push(id + ' has no matching approval in ' + register);
     open.push(id + ' (' + e.missing.join(', ') + ')');
-    if (base.size && (previous[id] || e.missing.some(p => !before?.missing.includes(p))))
+    if (base.size && (previous[id] || (renamed.has(id) && previous[renamed.get(id)]) || e.missing.some(p => !before?.missing.includes(p))))
       errors.push(id + ' introduces or widens a gap. Ship the missing clients together or obtain individual approval.');
   }
   for (const id of Object.keys(exceptions)) if (!entries.has(id)) errors.push('Retire obsolete exception ' + id);
@@ -89,6 +106,9 @@ export function reviews(exceptions, diff) {
   return Object.entries(exceptions).filter(([, e]) => e.watch?.some(word => lines.includes(word.toLowerCase()))).map(([id]) => id);
 }
 
+// A review holds the latest finding only (replaced, never appended to): the earlier ones are in git log.
+export const REVIEW_MAX = 400;
+
 // Look at the previous watch list too. A PR cannot silence its own review by deleting a keyword.
 // A change of approval scope needs a new, item-specific decision. Technical rechecks keep the
 // existing decision and explain why it still applies. Removing an obsolete exception needs neither.
@@ -97,6 +117,8 @@ export function reviewChanges(previous, exceptions, diff, entries, base, trusted
   const errors = [];
   for (const [id, e] of Object.entries(exceptions)) {
     const old = previous[id];
+    if ((e.review?.length ?? 0) > REVIEW_MAX)
+      errors.push(id + ' review is longer than ' + REVIEW_MAX + ' characters. Replace it with the latest finding; git log keeps the earlier ones.');
     if (!e.decision?.trim() || !e.why?.trim()) errors.push(id + ' lacks an individual decision reference');
     if (!old || old.decision !== e.decision || old.why !== e.why || !isDeepStrictEqual(sorted(old.on), sorted(e.on))) {
       if (!trusted) errors.push(id + ' needs the maintainer to record this decision');
@@ -106,7 +128,7 @@ export function reviewChanges(previous, exceptions, diff, entries, base, trusted
     if (!isDeepStrictEqual(old.watch, e.watch) || old.reviewWhen !== e.reviewWhen ||
         !isDeepStrictEqual(entries.get(id), base.get(id))) due.add(id);
     if (due.has(id) && (!e.review?.trim() || e.review.trim() === old.review?.trim()))
-      errors.push(id + ' needs review. Remove the exception if obsolete, otherwise update its review with the finding.');
+      errors.push(id + ' needs review. Remove the exception if obsolete, otherwise replace its review with the new finding.');
   }
   return { errors, due: [...due].filter(id => exceptions[id]) };
 }
@@ -119,7 +141,7 @@ export function controlChanges(diff) {
   for (const line of diff.split('\n')) {
     if (line.startsWith('--- a/') || line.startsWith('+++ b/')) path = line.slice(6);
     if (!path || !/^[+-]/.test(line) || /^(\+\+\+|---) /.test(line) || /^[+-]\s*(\/\/|\*)/.test(line)) continue;
-    if (/^(web\/.*\.tsx|ios\/Taskdesk\/.*\.swift|android\/app\/src\/main\/.*\.kt|electron\/.*\.(html|cjs))$/.test(path) &&
+    if (/^(web\/.*\.tsx|ios\/Dreamshift\/.*\.swift|android\/app\/src\/main\/.*\.kt|electron\/.*\.(html|cjs))$/.test(path) &&
         /<(?:button|Button|MenuItem|DropdownMenuItem|IconButton)\b|\b(?:Button|Menu|Toggle|IconButton|DropdownMenuItem|TextButton|FilledTonalButton)\s*[(\{]|\b(?:onClick|onSubmit|onPress)\s*[:=]|\.onTapGesture\b|\.clickable\b/.test(line)) files.add(path);
   }
   return [...files];
@@ -137,7 +159,7 @@ function main() {
     if (git('ls-tree', '--name-only', base, register).trim()) previous = JSON.parse(before(register));
     diff = git('diff', '--no-ext-diff', '--unified=0', base, '--', 'web', 'ios', 'android/app/src/main',
       'electron', 'native', 'server', 'kit/lib', ':(exclude)**/*.test.*', ':(exclude)**/i18n/**',
-      ':(exclude)ios/TaskdeskTests/**', ':(exclude)**/*.json');
+      ':(exclude)ios/DreamshiftTests/**', ':(exclude)**/*.json');
   }
   const { errors, open } = check(entries, exceptions, old, previous);
   const review = reviewChanges(previous, exceptions, diff, entries, old, process.env.PARITY_MAINTAINER !== 'false');

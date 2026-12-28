@@ -19,7 +19,7 @@ export function parseCuaStatus(out: string): { accessibility: boolean; screenRec
 }
 
 const bin = () => {
-  for (const d of [path.join(os.homedir(), '.local/bin'), '/usr/local/bin', '/opt/homebrew/bin']) if (existsSync(path.join(d, 'cua-driver'))) return path.join(d, 'cua-driver');
+  for (const p of [path.join(os.homedir(), '.local/bin/cua-driver'), '/usr/local/bin/cua-driver', '/opt/homebrew/bin/cua-driver', '/Applications/CuaDriver.app/Contents/MacOS/cua-driver']) if (existsSync(p)) return p;
   return null;
 };
 
@@ -45,7 +45,9 @@ export async function cuaPermissions(): Promise<CuaPermissions> {
 export function startCuaGrant(): boolean {
   const exe = bin();
   if (!exe || process.platform !== 'darwin') return false;
-  spawn(exe, ['permissions', 'grant'], { detached: true, stdio: 'ignore' }).unref();
+  const child = spawn(exe, ['permissions', 'grant'], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
   cache = null;
   return true;
 }

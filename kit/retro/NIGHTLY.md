@@ -77,4 +77,4 @@ One `ask_user` card (never two), short:
 - the PRs you opened (links),
 - memory: one line (notes before → after, saved, merged, forgotten; the names of what was forgotten), and the proposed moves of notes into rules,
 - the proposed memory / rule / access changes, each with the exact text.
-Options: "Apply all (Recommended)" (you then write the memory/rule changes and merge the PRs after green CI, deploy as the repo says), "Review one by one", "Skip tonight's changes".
+Options: "Apply all (Recommended)" (you then write the memory/rule changes and merge the PRs after green CI, deploy as the repo says), "Review one by one" (the card's own Skip leaves tonight's changes out).

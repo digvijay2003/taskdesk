@@ -1,0 +1,7 @@
+/* The permission prompts in French: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSLocalNetworkUsageDescription" = "L’application se connecte à votre serveur Dreamshift via le réseau Dreamshift.";
+"NSFaceIDUsageDescription" = "Face ID déverrouille un compte protégé ou un identifiant de site web lorsque vous approuvez la demande d’un agent.";
+"NSCameraUsageDescription" = "Scannez le code QR d’appairage de Dreamshift et prenez des photos à joindre à un chat.";
+"NSMicrophoneUsageDescription" = "La dictée enregistre votre voix et la transforme en texte, sur cet appareil ou dans Dreamshift.";
+"NSSpeechRecognitionUsageDescription" = "La dictée affiche vos mots en direct pendant que vous parlez et peut produire le texte final sur cet appareil.";
+"NSPhotoLibraryAddUsageDescription" = "Enregistrez des images et des vidéos d’un chat dans vos photos.";

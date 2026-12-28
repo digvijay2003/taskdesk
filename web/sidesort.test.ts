@@ -85,6 +85,12 @@ test('a saved Groups sort reads as Projects', () => {
   assert.equal(sidebarOf({ sort: 'groups' }).sort, 'folders');
 });
 
+test('project instructions cut at 8,000 keep a whole emoji', () => {
+  const sb = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work', instructions: `${'i'.repeat(7999)}📅tail` }] });
+  assert.equal(sb.projects[0].instructions?.length, 7999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(sb.projects[0].instructions ?? ''));
+});
+
 test('projects deduplicate case-insensitively across sidebarOf, addFolder and withGroupProjects', async () => {
   const { withGroupProjects } = await import('./sidesort.ts');
   const loaded = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work' }, { id: 'p2', name: 'work' }] });
@@ -94,4 +100,19 @@ test('projects deduplicate case-insensitively across sidebarOf, addFolder and wi
   const merged = withGroupProjects(loaded, ['work', 'Personal'], [{ id: 't1' }], () => 'WORK');
   assert.deepEqual(merged.projects.map((p) => p.name), ['Work', 'Personal']);
   assert.equal(merged.taskProjects.t1, 'p1');
+});
+
+test('withGroupProjects keeps a group name whole at its 40-character limit', async () => {
+  const { DEFAULT_SIDEBAR, withGroupProjects } = await import('./sidesort.ts');
+  const name = `${'g'.repeat(39)}📅`;
+  const merged = withGroupProjects(DEFAULT_SIDEBAR, [name], [], () => '');
+  assert.equal(merged.projects[0]?.name, 'g'.repeat(39));
+});
+
+test('a task stays in its group project when the group name is clipped before an emoji', async () => {
+  const { withGroupProjects } = await import('./sidesort.ts');
+  const group = 'a'.repeat(39) + '🚀';
+  const sidebar = withGroupProjects(DEFAULT_SIDEBAR, [group], [{ id: 'chat' }], () => group);
+  assert.equal(sidebar.projects[0]?.name, 'a'.repeat(39));
+  assert.equal(sidebar.taskProjects.chat, sidebar.projects[0]?.id);
 });

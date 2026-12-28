@@ -21,6 +21,7 @@ import { TourMore } from './TourChoice.tsx';
 import { Button, Shimmer, StatusMark } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
+import { isTyping } from './typing.ts';
 
 /** GitHub's page to install Dreamshift's GitHub App and pick the repositories (or change them later). A person's own app
  *  (Settings › Connectors › GitHub) has its own page: `GET /api/github/app` `installUrl`. */
@@ -102,13 +103,12 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
     return () => clearInterval(t);
   }, [look, login]);
 
-  // R picks the repositories, before the sign-in too (GitHub's own page: all or only some repositories).
-  // Not while the sign-in terminal is open: its keys are the terminal's.
+  // R picks the repositories once signed in (GitHub's own page: all or only some repositories); before the sign-in the
+  // step only says that agents reach the repositories picked then.
   useEffect(() => {
-    if (term && !login) return;
+    if (!login) return;
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (e.key.toLowerCase() !== 'r' || e.metaKey || e.ctrlKey || e.altKey || el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable) return;
+      if (e.key.toLowerCase() !== 'r' || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       e.preventDefault();
       openRepos();
     };
@@ -120,7 +120,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
   useEffect(() => {
     if (term || login || !checked || !ghReady) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'g' || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      if (e.key.toLowerCase() !== 'g' || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       e.preventDefault();
       signIn();
     };
@@ -195,12 +195,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
         <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={() => look(true)} onRetry={reset} />
       )}
       {!term && (
-        <p className="tour-note gh-repos-note">
-          {tr('Agents reach only the repositories you pick, not your whole account.')}{' '}
-          <Button variant="ghost" size="sm" className="wz-inline" kbd="R" onClick={openRepos} tip={tr('Pick the repositories agents may code in (R)')}>
-            {tr('Pick repositories')}
-          </Button>
-        </p>
+        <p className="tour-note gh-repos-note">{tr('Agents reach only the repositories you pick after signing in.')}</p>
       )}
       {!term && <StarTick card on={star} onChange={setStar} />}
       <TourMore summary={tr('Other ways to sign in')}>

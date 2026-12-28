@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./store.ts";
 import { MCP_TOKEN_HEADER, tokenEq } from "./authz.ts";
 import { mcpDispatch } from "./mcpdispatch.ts";
+import { readCapped } from "./routes/router.ts";
 
 const MAX_BODY = 8 << 20;
 
@@ -53,17 +54,12 @@ export async function openMcpForward(
     }
     const dispatch = mcpDispatch();
     if (!dispatch) return send(503, { error: "Dreamshift is starting." });
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => {
-      size += c.length;
-      if (size > MAX_BODY) req.destroy();
-      else chunks.push(c);
-    });
-    req.on("end", () => {
+    // Over the limit: a 413 the agent's client sees (router.ts readCapped); a connection that drops mid-body: nothing.
+    void readCapped(req, res, MAX_BODY, "The request is too large.").then((raw) => {
+      if (!raw) return;
       let body: unknown;
       try {
-        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        body = JSON.parse(raw.toString("utf8"));
       } catch (e) {
         return send(400, {
           jsonrpc: "2.0",
@@ -80,7 +76,7 @@ export async function openMcpForward(
             error: { code: -32000, message: (e as Error).message },
           }),
       );
-    });
+    }, () => {});
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

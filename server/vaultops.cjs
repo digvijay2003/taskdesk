@@ -1,6 +1,6 @@
 // The one piece of code that reads and writes the person's 1Password vaults through the official 1Password SDK
 // (@1password/sdk), on the Mac (Node, server/vaultsdk.ts) and on the iPhone (the same file runs in a WKWebView,
-// ios/Taskdesk/OnePassword.swift, bundled by ios/ci_scripts/onepassword-sdk.sh). Plain JavaScript without imports:
+// ios/Dreamshift/OnePassword.swift, bundled by ios/ci_scripts/onepassword-sdk.sh). Plain JavaScript without imports:
 // the caller hands in the SDK module and a client made with a service-account token.
 //
 //   vaults(client)                       the vaults a token reads (id, title), for a setup on the device
@@ -249,10 +249,11 @@
         const to = vaults[c.to];
         if (!to) return { ok: false, error: `No 1Password vault for ${c.to} here.` };
         const item = await client.items.get(vaultId, c.item);
-        // A move is a copy in the other vault (with that vault's own client), then the old one goes. Passkeys are not
-        // part of what the SDK reads, so an item with a passkey is moved in the 1Password app, not here.
+        // A move is a copy in the other vault (with that vault's own client), then the old one is archived, not deleted:
+        // the copy has no attached files and no password history, so the original stays in 1Password's Archive.
+        // Passkeys are not part of what the SDK reads, so an item with a passkey is moved in the 1Password app, not here.
         const made = await to.client.items.create({ category: item.category, vaultId: to.vaultId, title: item.title, fields: item.fields, sections: item.sections, notes: item.notes, tags: item.tags, websites: item.websites });
-        await client.items.delete(vaultId, c.item);
+        await client.items.archive(vaultId, c.item);
         return { ok: true, item: made.id };
       }
       const f = c.fields || {};

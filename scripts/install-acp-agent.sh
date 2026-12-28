@@ -7,11 +7,12 @@
 # when that version is there).
 # Run it from the root-owned deploy checkout, so the pin file it reads is the one root deploys (never a person's clone):
 #   sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh <agent>      e.g. kiro, opencode, cursor, gemini,
-#                                                                        github-copilot-cli, grok-build, pi-acp, goose, qwen-code
+#                                                                        github-copilot-cli, grok-build, goose, qwen-code, devin
 # Layout: /usr/local/lib/taskdesk-agents/<agent> is a link to .store/<agent>-<version>-<stamp>; a new version is built
 # next to it and the link is swapped in one rename (atomic), one install at a time (flock).
-# A newer version: change its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or
-# the npm versions and integrity) once it is out for 3 days, and `checked` to the day you looked; acpagents.test.ts
+# A newer version: its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or the npm
+# versions and integrity) once it is out for 3 days, and `checked` to the day you looked; scripts/acp-pins.mjs does it
+# from the ACP registry (every Monday, .github/workflows/acp-pins.yml opens the pull request); acpagents.test.ts
 # checks the file.
 # ACP_AGENTS_DEST (a folder) installs somewhere else without root (tests); ACP_AGENTS_NOW (YYYY-MM-DD) is "today".
 set -euo pipefail
@@ -37,11 +38,12 @@ const b = a.binary?.[target];
 if (b) { out("archive", b.archive); out("sha256", b.sha256); }
 for (const p of a.npm ?? []) out("npm", `${p.package}@${p.version} ${p.integrity}`);
 for (const b of a.pathBins ?? []) out("pathbin", b);
+for (const [n, v] of Object.entries(a.settings ?? {})) out("setting", `${n} ${JSON.stringify(v)}`);
 if (a.brotli) out("brotli", a.brotli);'
-declare -A PIN=()
+declare -A PIN=() SETTINGS=()
 NPM=() PATHBINS=()
 while IFS=$'\t' read -r k v; do
-  case "$k" in npm) NPM+=("$v") ;; pathbin) PATHBINS+=("$v") ;; *) PIN[$k]=$v ;; esac
+  case "$k" in npm) NPM+=("$v") ;; pathbin) PATHBINS+=("$v") ;; setting) SETTINGS[${v%% *}]=${v#* } ;; *) PIN[$k]=$v ;; esac
 done < <(node -e "$read_pin" "$PINS" "$id" "$TARGET")
 
 version=${PIN[version]:-} cmd=${PIN[cmd]:-} published=${PIN[published]:-} checked=${PIN[checked]:-}
@@ -57,6 +59,7 @@ age=$(( ($(date -u -d "$today" +%s) - $(date -u -d "$published" +%s)) / 86400 ))
 # npm: every package and every dependency as it was 3 days before the pin was checked.
 cutoff=$(date -u -d "$checked - 3 days" +%FT00:00:00Z)
 for b in "${PATHBINS[@]}"; do [[ $b =~ ^[A-Za-z0-9._-]{1,40}$ && $b != .* ]] || { echo "$id: bad pathBins entry" >&2; exit 1; }; done
+for s in "${!SETTINGS[@]}"; do [[ $s =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,59}\.json$ ]] || { echo "$id: bad settings file name" >&2; exit 1; }; done
 
 # One install at a time (two would swap the same link).
 mkdir -p "$ROOTLIB"
@@ -65,7 +68,9 @@ exec 9>>"$ROOTLIB/.install.lock"
 flock -w 900 9 || { echo "another install-acp-agent.sh runs: try again later" >&2; exit 1; }
 
 LIB=$ROOTLIB/$id
-if [ -x "$LIB/$cmd" ] && [ "$(cat "$LIB/.version" 2>/dev/null)" = "$version" ] && { [ "$asroot" = 0 ] || [ "$(stat -c %U "$LIB/$cmd")" = root ]; }; then
+# The same version with the same settings files: nothing to do (an install from before a settings file is made again).
+same_settings() { local s; for s in "${!SETTINGS[@]}"; do [ "$(cat "$LIB/$s" 2>/dev/null)" = "${SETTINGS[$s]}" ] || return 1; done; }
+if [ -x "$LIB/$cmd" ] && [ "$(cat "$LIB/.version" 2>/dev/null)" = "$version" ] && same_settings && { [ "$asroot" = 0 ] || [ "$(stat -c %U "$LIB/$cmd")" = root ]; }; then
   echo "$id $version"
   exit 0
 fi
@@ -132,7 +137,7 @@ while IFS= read -r -d '' l; do
   t=$(readlink -m -- "$l")
   [[ $t == "$newr"/* ]] || { echo "$id: ${l#"$new"/} points out of the install ($(readlink -- "$l"))" >&2; exit 1; }
 done < <(find "$new" -type l -print0)
-# A folder with only the commands that go on the agent's PATH (pi-acp starts `pi`), never all of node_modules/.bin.
+# A folder with only the commands that go on the agent's PATH (an adapter that starts another CLI), never all of node_modules/.bin.
 if [ "${#PATHBINS[@]}" -gt 0 ]; then
   mkdir "$new/path"
   for b in "${PATHBINS[@]}"; do
@@ -141,6 +146,12 @@ if [ "${#PATHBINS[@]}" -gt 0 ]; then
   done
 fi
 echo "$version" >"$new/.version"
+# Settings files for the agent (the table's env names them; Gemini CLI's updater and Kiro's telemetry turn off only in
+# a settings file).
+for s in "${!SETTINGS[@]}"; do
+  [ ! -e "$new/$s" ] && [ ! -L "$new/$s" ] || { echo "$id: $s is in what was installed already" >&2; exit 1; }
+  printf '%s\n' "${SETTINGS[$s]}" >"$new/$s"
+done
 if [ "$asroot" = 1 ]; then
   chown -R root:root "$new"
 fi

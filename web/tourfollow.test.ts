@@ -4,7 +4,7 @@ import { END, back, type ScreenId } from './setupflow.ts';
 import { follow, stepMark, type TourStep } from './tourfollow.ts';
 
 test('the server\'s steps: Back onto a done screen stays; a resume and an agent move on, only to a screen that applies', () => {
-  const c = { app: false, onServer: true, canLocal: false, computer: false, mac: false, bring: false, keys: true };
+  const c = { app: false, onServer: true, computer: false, mac: false, bring: false, keys: true };
   const tour = (done: Record<string, unknown>): TourStep[] =>
     ['hello', 'use', 'model', 'github', 'intro'].map((id) => (id in done ? { id, state: 'done', at: 1, value: done[id] } : { id, state: 'open' }));
   const at = (dev: boolean | undefined, screen: ScreenId = 'model') => ({ at: screen, history: ['hello' as const], answers: { dev } });

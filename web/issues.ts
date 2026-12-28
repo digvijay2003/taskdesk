@@ -1,14 +1,19 @@
 // Issues (docs/todos.md): the pure rules shared by the server (server/issues.ts) and the web (Issues.tsx): statuses,
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
+import { asciiFold } from '../kit/lib/letters.mjs';
 import type { Issue, IssueFields } from './api.ts';
-import { clip } from './imagerefs.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
+/** The next status in the To-dos page's order, wrapping through all six (including Won't do). */
+export function nextStatus(status: IssueStatus): IssueStatus {
+  return ISSUE_STATUSES[(ISSUE_STATUSES.indexOf(status) + 1) % ISSUE_STATUSES.length];
+}
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
 /** The To-dos page's filter, ordering, grouping and display events (App.tsx ⌘K -> Issues.tsx). */
@@ -30,10 +35,13 @@ export function duplicateLabel(labels: { name: string }[], name: string, before?
   return labels.some((l) => l !== before && l.name.toLowerCase() === key);
 }
 
+/** A group's key as a person may type it: 1 to 6 capital letters or digits, a letter first (TD, WEB2). */
+export const isGroupKey = (k: string) => /^[A-Z][A-Z0-9]{0,5}$/.test(k);
+
 /** A short key for a group's issues: initials of several words ("Side project" → SP), else the first letters
- *  ("Dreamshift" → TAS), made unique against `taken` with a digit. */
+ *  ("Dreamshift" → DRE), made unique against `taken` with a digit. ø, ł, ß and the like are spelled out ("Łódź" → LOD). */
 export function groupKeyFor(name: string, taken: string[]): string {
-  const words = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const words = asciiFold(name).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
   let base = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 4) : (words[0] ?? 'G').slice(0, 3);
   base = base.toUpperCase();
   if (!/^[A-Z]/.test(base)) base = `G${base}`.slice(0, 4);
@@ -131,6 +139,12 @@ export function dueSections<T extends { status: string; due?: string | null; at:
   const open = items.filter((i) => i.status !== 'done' && i.status !== 'canceled');
   return BUCKETS.map((b) => ({ bucket: b, items: open.filter((i) => bucketOf(i.due, now) === b).sort(byDue) })).filter((s) => s.items.length);
 }
+/** The page's keys that act on the selected to-do: open, tick, agent, status, priority, mine, delete. */
+export const TODO_KEYS = ['Enter', 'x', 'a', 's', 'p', 'm', 'Backspace', 'Delete'];
+/** Whether those keys may act on the selected to-do: it is in the list on screen or open in the details pane, not one
+ *  that a search or a filter hides. */
+export const keysReach = (sel: string, order: string[], open: string | null) => sel === open || order.includes(sel);
+
 /** Simple mode shows who does a to-do only when one on screen is someone else's. */
 export const othersShown = (items: { assignee: string | null }[], me: string) => items.some((i) => !!i.assignee && i.assignee !== me);
 
@@ -447,6 +461,8 @@ export function issueBack(i: Issue, f: IssueFields): IssueFields {
   if (f.remind !== undefined) b.remind = i.remind ?? [];
   if (f.order !== undefined) b.order = i.order;
   if (f.taskId !== undefined) b.taskId = i.taskId ?? null;
+  if (f.blockedBy !== undefined) b.blockedBy = i.blockedBy ?? [];
+  if (f.agentWhenReady !== undefined) b.agentWhenReady = !!i.agentWhenReady;
   return b;
 }
 
@@ -456,7 +472,7 @@ const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in
 
 /** What a change did, for the toast: "Moved “Buy milk” to Done". */
 export function issueChangeText(i: Issue, f: IssueFields, tr: Tr = plain): string {
-  const q = `“${i.text.length > 40 ? `${i.text.slice(0, 39)}…` : i.text}”`;
+  const q = `“${clipDots(i.text, 40)}”`;
   if (f.status !== undefined && f.status !== i.status) return tr('Moved {q} to {status}', { q, status: tr(STATUS_NAMES[f.status]) });
   if (f.assignee !== undefined && f.assignee !== i.assignee) return tr('Changed who does {q}', { q });
   if (f.title !== undefined) return tr('Renamed {q}', { q });
@@ -466,6 +482,52 @@ export function issueChangeText(i: Issue, f: IssueFields, tr: Tr = plain): strin
   if (f.group !== undefined) return tr('Moved {q} to another group', { q });
   if (f.due !== undefined) return tr('Changed the due date of {q}', { q });
   if (f.remind !== undefined) return tr('Changed the reminders of {q}', { q });
+  if (f.blockedBy !== undefined) return tr('Changed what {q} waits for', { q });
+  if (f.agentWhenReady !== undefined) return f.agentWhenReady ? tr('{q} starts with an agent when ready', { q }) : tr('{q} no longer starts by itself', { q });
   if (f.order !== undefined) return tr('Moved {q}', { q });
   return tr('Changed {q}', { q });
 }
+
+// ---------- waits for (docs/todos.md "Waits for") ----------
+// A to-do can wait for other to-dos (`blockedBy`: their ids). The rules are shared with the phone apps
+// (web/issues.cases.json `blockers`; iPhone `IssueRules.swift`, Android `IssueRules.kt`).
+
+export type Blocking = { id: string; key: string; status: string; blockedBy?: string[] };
+/** free: no blocker (left); waiting: one is still open; ready: all are done; canceled: none open, one is Won't do (it does not start). */
+export type BlockState = 'free' | 'waiting' | 'ready' | 'canceled';
+const isClosed = (s: string) => s === 'done' || s === 'canceled';
+/** Its blockers that are still there (a deleted one no longer blocks). */
+const blockersOf = <T extends Blocking>(i: Blocking, byId: Map<string, T>): T[] => (i.blockedBy ?? []).flatMap((id) => byId.get(id) ?? []);
+
+export function blockState(i: Blocking, byId: Map<string, Blocking>): BlockState {
+  const bs = blockersOf(i, byId);
+  if (!bs.length) return 'free';
+  if (bs.some((b) => !isClosed(b.status))) return 'waiting';
+  return bs.some((b) => b.status === 'canceled') ? 'canceled' : 'ready';
+}
+
+/** The keys it still waits for ("Waits for TAS-9"), in the order they were added. */
+export const waitsFor = (i: Blocking, byId: Map<string, Blocking>): string[] => blockersOf(i, byId).filter((b) => !isClosed(b.status)).map((b) => b.key);
+
+/** The keys of its blockers that are Won't do ("TAS-9 won't be done"). */
+export const canceledBlockers = (i: Blocking, byId: Map<string, Blocking>): string[] => blockersOf(i, byId).filter((b) => b.status === 'canceled').map((b) => b.key);
+
+/** Would `id` blocked by `blockers` make a loop (itself, or a blocker that waits for it, however far)? */
+export function makesLoop(id: string, blockers: string[], byId: Map<string, Blocking>): boolean {
+  const seen = new Set<string>();
+  const stack = [...blockers];
+  while (stack.length) {
+    const b = stack.pop()!;
+    if (b === id) return true;
+    if (seen.has(b)) continue;
+    seen.add(b);
+    stack.push(...(byId.get(b)?.blockedBy ?? []));
+  }
+  return false;
+}
+
+/** What a to-do can be blocked by in the picker: another one that is still open and would make no loop. */
+export const blockerChoices = <T extends Blocking>(i: Blocking, all: T[], byId: Map<string, Blocking>): T[] =>
+  all.filter((b) => b.id !== i.id && !isClosed(b.status) && !(i.blockedBy ?? []).includes(b.id) && !makesLoop(i.id, [b.id], byId));
+
+export const byIdOf = <T extends Blocking>(all: T[]): Map<string, T> => new Map(all.map((x) => [x.id, x]));

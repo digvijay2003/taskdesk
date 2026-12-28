@@ -1,8 +1,10 @@
 // "[image #2]" in a message's text names the second image attached to it, like Conductor's image chips. The composer
 // puts the label in at the cursor when an image is added; the file list after the text says which file it is
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
-import { splitPicks } from './picker.ts';
+import { pickedHeadAt, splitPicks } from './picker.ts';
 import { splitQuote } from './quote.ts';
+// clip and clipEnd live in shared/text/clip.ts; this re-export goes once every importer has moved there.
+export { clip, clipEnd } from '../shared/text/clip.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
 // not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
@@ -21,21 +23,6 @@ export function promptFirstLine(text: string): string {
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? ''
   );
-}
-
-/** The first `max` characters of `text`, never through an emoji: half a surrogate pair is invalid JSON for the phone
- *  apps' decoders. One character fewer when `max` would split a pair. Names with a length limit use it. */
-export function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const c = text.charCodeAt(max - 1);
-  return text.slice(0, max > 0 && c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
-}
-
-/** A line cut to `max` characters with "…", never through an emoji (clip). The server's first title (`promptTitle`
- *  in server/firsttitle.ts) uses it too, so both agree. */
-export function cutLine(line: string, max: number): string {
-  if (line.length <= max) return line;
-  return `${clip(line, max - 3)}…`;
 }
 
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
@@ -78,6 +65,17 @@ export function parseFileLine(line: string): { path: string; n?: number } {
 /** The head of the file list the composer appends to a message (server/voice.ts puts a transcript before it). */
 export const ATTACHED = 'Attached files (open them with the Read tool):';
 
+/** Typed text and dictated text as one message (what the chat shows and the agent reads). The dictated text goes before
+ *  the blocks the composer appends (picked elements, then the file list), so every client's parser (splitPicks,
+ *  splitAttachments and their iPhone and Android ports) still reads them, and the spoken words show as text, not as file
+ *  names (#2503). One rule for the service (server/voice.ts joinVoice) and the app (voicetext.ts joinSaid). */
+export function joinTranscript(typed: string, said: string): string {
+  const at = [pickedHeadAt(typed)?.at ?? -1, typed.indexOf(ATTACHED)].filter((i) => i >= 0);
+  if (!at.length) return [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
+  const i = Math.min(...at);
+  return [typed.slice(0, i).trim(), said.trim(), typed.slice(i).trim()].filter(Boolean).join('\n\n');
+}
+
 /** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
 export function splitAttachments(text: string): { body: string; files: string[]; refs: Map<number, string> } {
   const i = text.indexOf(ATTACHED);
@@ -115,6 +113,9 @@ export function keepMessage(taskId: string, raw: string) {
     // storage blocked
   }
 }
+
+/** The typed text of a message, without the composer's picked-elements and attached-files blocks after it. */
+export const messageBody = (text: string) => splitPicks(splitAttachments(text).body).body;
 
 /** Takes a sent message back into the reply box (Undo / Z): puts its text in front of any stored draft, keeps its quote,
  *  and appends its files to `files:<task>` with image labels numbered after the images already kept. */
@@ -172,7 +173,9 @@ export function dropSpot(text: string, at: number): number {
   while (a > 0 && !/\s/.test(text[a - 1])) a--;
   while (b < text.length && !/\s/.test(text[b])) b++;
   i = i - a <= b - i ? a : b;
-  return i;
+  // That edge can itself lie inside a label (the label's own space ended the scan): step out of it.
+  const r = labelAround(text, i);
+  return r ? (i - r[0] <= r[1] - i ? r[0] : r[1]) : i;
 }
 
 /**
@@ -231,4 +234,18 @@ export function snapSelection(text: string, start: number, end: number, backward
     e = snap(end, !backward, 'end');
   }
   return s === start && e === end ? null : { start: s, end: e };
+}
+
+/** The text without its "[image #n]" labels (the images show as tiles, not in the text), spaces and empty lines tidied. */
+export function stripRefs(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      if (!/\[image[ \u00A0]#\d+\]/.test(line)) return line;
+      const out = line.replace(/[ \t]*\[image[ \u00A0]#\d+\][ \t]*/g, ' ').replace(/ +([.,;:!?])/g, '$1').trim();
+      return out || null;
+    })
+    .filter((line): line is string => line !== null)
+    .join('\n')
+    .trim();
 }

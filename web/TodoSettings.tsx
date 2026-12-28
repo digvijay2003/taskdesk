@@ -3,7 +3,7 @@
 // back link): Linear, GitHub Issues and a CSV file (Jira, Asana, Trello, ClickUp, Notion …) as rows, each opening its
 // own view with what to pick, a preview and its last runs. A run brings the open issues into shared groups; run again,
 // it adds the new ones and follows what was closed or moved there (server/issueimport.ts). The iPhone and Android have
-// the same pages (ios/Taskdesk/TodoSettings.swift, android/…/ui/TodoSettings.kt; web/settings.cases.json).
+// the same pages (ios/Dreamshift/TodoSettings.swift, android/…/ui/TodoSettings.kt; web/settings.cases.json).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type CsvPreview, type IssueGroup, type IssueImportResult, type IssueList } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -16,11 +16,13 @@ import { Switch } from "./components/ui/switch.tsx";
 import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from "./issues.ts";
 import { GROUP_COLORS } from "./todos.ts";
 import { TODOS_EVENT } from "./Todos.tsx";
+import { StatusIcon } from "./Issues.tsx";
 import { undoable } from "./undo.ts";
 import { agoText } from "./ago.ts";
 import { isMultiplayer } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { useT } from "./i18n.ts";
+import { csvText } from "./csvtext.ts";
 import "./css/todo-settings.css";
 
 type Source = "linear" | "github" | "csv";
@@ -112,7 +114,7 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
           {style ? <Segmented as="span" label={tr("To-do style")} value={style} options={[{ value: "simple", label: tr("Simple") }, { value: "advanced", label: tr("Advanced") }]} onChange={saveStyle} /> : settingsError ? <span className="hint">{settingsError}</span> : <Skeleton className="set-skel-val" />}
         </SetRow>
         <SetRow label={tr("Show done ones")} tip={tr("How long done to-dos stay on the board and in the list")}>
-          {doneWindow ? <Select ariaLabel={tr("Show done ones")} value={doneWindow} onChange={(v) => saveDone(v as DoneWindow)} options={DONE_WINDOWS.map((w) => ({ value: w.id, label: tr(w.name) }))} /> : settingsError ? <span className="hint">{settingsError}</span> : <Skeleton className="set-skel-val" />}
+          {doneWindow ? <Select withIcon ariaLabel={tr("Show done ones")} value={doneWindow} onChange={(v) => saveDone(v as DoneWindow)} options={DONE_WINDOWS.map((w) => ({ value: w.id, label: tr(w.name), icon: <StatusIcon s="done" /> }))} /> : settingsError ? <span className="hint">{settingsError}</span> : <Skeleton className="set-skel-val" />}
         </SetRow>
       </SetGroup>
       <SetGroup title={tr("AI agents")}>
@@ -515,7 +517,9 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   const pick = (f: File | undefined) => {
     if (!f) return;
     if (f.size > 8 * 1024 * 1024) return flash(tr("The file is larger than 8 MB."));
-    f.text().then((text) => {
+    // Not f.text(): that is always UTF-8, and Excel on Windows saves a CSV in Windows-1252 (csvtext.ts).
+    f.arrayBuffer().then((buf) => {
+      const text = csvText(new Uint8Array(buf));
       setFile({ name: f.name, text });
       setPreview(null);
       api.previewCsv(text, f.name).then(setPreview, (e: Error) => (setFile(null), flash(e.message)));
@@ -532,7 +536,7 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   return (
     <>
       <SetGroup foot={tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first.")}>
-        <SetRow label={file ? file.name : tr("CSV file")} status={preview ? tr("{open} open of {rows} rows, into {groups}.", { open: preview.open, rows: preview.rows, groups: preview.groups.join(", ") || "—" }) : file ? tr("Reading the file…") : undefined}>
+        <SetRow label={file ? file.name : tr("CSV file")} status={preview ? tr(preview.rows === 1 ? "{open} open of 1 row, into {groups}." : "{open} open of {rows} rows, into {groups}.", { open: preview.open, rows: preview.rows, groups: preview.groups.join(", ") || "—" }) : file ? tr("Reading the file…") : undefined}>
           <label className="tds-file">
             <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ""))} />
             <span>{file ? tr("Other file") : tr("Choose a CSV file")}</span>
@@ -559,8 +563,8 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
               </SetGroup>
             )}
             <Go>
-              <Button variant="primary" busy={busy} disabled={!preview.open} onClick={run}>
-                {busy ? tr("Importing…") : tr(preview.open === 1 ? "Import {n} to-do" : "Import {n} to-dos", { n: preview.open })}
+              <Button variant="primary" busy={busy} disabled={!preview.open && !preview.updates} onClick={run}>
+                {busy ? tr("Importing…") : !preview.open && preview.updates ? tr("Import") : tr(preview.open === 1 ? "Import {n} to-do" : "Import {n} to-dos", { n: preview.open })}
               </Button>
             </Go>
           </>

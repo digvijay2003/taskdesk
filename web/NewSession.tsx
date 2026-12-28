@@ -3,7 +3,8 @@ import { Camera } from "./Camera.tsx";
 import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
-import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { clipDots } from '../shared/text/clip.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
@@ -16,7 +17,7 @@ import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceL
 import { around, dictate, joinSaid, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
-import { PlacePicker, placeName, usePlaces } from './Places.tsx';
+import { PlacePicker, placeIcon, placeName, usePlaces } from './Places.tsx';
 import { myId } from './team.ts';
 import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
@@ -33,6 +34,7 @@ import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import type { BotTemplate } from "./Bots.tsx";
 import type { BuildExtra } from "./HireBot.tsx";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
+import { escUsed } from "./typing.ts";
 
 const InlineHireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 
@@ -109,8 +111,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             const r = rows[active];
             if (r) onPick(r.path);
           } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -310,7 +311,6 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     textRef.current?.focus();
   };
 
-  // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out, as in the reply box.
   const prevPrompt = useRef(prompt);
   const files = useAttachments({
     // A drop puts the cursor in the box, so the person can type at once.
@@ -318,20 +318,8 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       window.focus();
       textRef.current?.focus();
     },
-    onImage: (n) => {
-      const ta = textRef.current;
-      const at = ta && document.activeElement === ta ? ta.selectionStart : null;
-      let caret = -1;
-      setPrompt((cur) => {
-        const r = insertRef(cur, at ?? cur.length, n);
-        caret = r.caret;
-        return r.text;
-      });
-      requestAnimationFrame(() => {
-        const el = textRef.current;
-        if (el && caret >= 0 && document.activeElement === el) el.setSelectionRange(caret, caret);
-      });
-    },
+    // The image shows as a tile; the text gets no label.
+    onImage: () => {},
     onImageRemoved: (n) => {
       // The labels after it move down by one: no deletion by hand, so the baseline moves with them.
       prevPrompt.current = dropRef(prevPrompt.current, n);
@@ -398,7 +386,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
-      title: cutLine(firstLine, 80) || tr('New chat'),
+      title: clipDots(firstLine, 80) || tr('New chat'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
@@ -420,7 +408,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     if (isAutoPick(useModel) && autoMode) Object.assign(modelFields, { routeMode: autoMode });
-    const about = cutLine(firstLine, 120);
+    const about = clipDots(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     files.clear();
@@ -507,7 +495,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onKeyDown={(e) => {
         if (mode === 'bot') return;
         if (e.key === 'Escape') {
-          e.stopPropagation();
+          escUsed(e);
           if (picker) closePicker();
           else onCancel();
         } else if (modKey(e) && e.key.toLowerCase() === 'o') {
@@ -660,7 +648,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                   onBlur={() => setNewProject(null)}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Escape') setNewProject(null);
+                    if (e.key === 'Escape') (escUsed(e), setNewProject(null));
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       const n = newProject.trim();
@@ -696,11 +684,16 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                 setPrompt(e.target.value);
                 // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
                 const ne = e.nativeEvent as InputEvent;
-                const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                const at = ne.inputType === 'insertText' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+              }}
+              onCompositionEnd={(e) => {
+                // An "＠" a Chinese or Japanese keyboard just committed (textin.ts).
+                const at = atTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
                 if (at >= 0) setFolderPick({ from: at, to: at + 1 });
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void submit();
                 }
@@ -799,7 +792,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                       returnFocus={false}
                       trigger={
                         <Button variant="ghost" size="sm" className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`} tip={tr('Where the agent runs · ⇧⌘P')}>
-                          <I.server />
+                          {placeIcon(places.find((p) => p.id === (placeId || 'mac')))}
                           <span className="pill-text">{placeName(places, placeId)}</span>
                           <span className="caret" />
                         </Button>

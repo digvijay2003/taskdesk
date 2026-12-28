@@ -108,6 +108,21 @@ test('person scripts: list, read and the path checks', { skip: !gnu && 'needs th
   assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), '# Saved\n');
 });
 
+test('person scripts: a linked folder is a folder, as on the service\'s own side', { skip: !gnu && 'needs the GNU tools of the Linux server' }, async () => {
+  const dir = path.join(base, 'linked');
+  fs.mkdirSync(path.join(dir, 'content'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a.md'), 'A\n');
+  fs.symlinkSync('content', path.join(dir, 'docs'));
+  fs.symlinkSync('a.md', path.join(dir, 'a-link.md'));
+  fs.symlinkSync('missing', path.join(dir, 'gone'));
+  const rows = (entries: { name: string; dir: boolean }[]) => entries.map((e) => `${e.dir ? 'folder' : 'file'} ${e.name}`);
+  const r = spawnSync('/bin/bash', ['-c', SCRIPTS.list, 'td', dir, '']);
+  const listed = rows(parseListing(afterMark(r.stdout, true).toString()));
+  assert.deepEqual(listed, ['folder content', 'folder docs', 'file a-link.md', 'file a.md', 'file gone']);
+  const own = await readPath(undefined, dir, '');
+  assert.deepEqual(listed, own.kind === 'dir' ? rows(own.entries) : []);
+});
+
 test('parseStatus reads renames and untracked files', () => {
   assert.deepEqual(parseStatus(' M a.ts\0R  new.ts\0old.ts\0?? x.md\0'), [
     { path: 'a.ts', status: 'M' },
@@ -212,6 +227,30 @@ test('parseHits: git grep -z and grep -Z lines', async () => {
   });
 });
 
+test('search keeps long paths and says more only past MAX_HITS', async () => {
+  const { grepFiles, MAX_HITS } = await import('./taskfiles.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-grep-'));
+  const rel = Array.from({ length: 4 }, (_, i) => `${i}`.repeat(200)).join('/');
+  fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), 'hit\n'.repeat(MAX_HITS));
+  const r = await grepFiles(undefined, dir, 'hit');
+  assert.deepEqual([r.hits.length, r.hits[0], r.more], [MAX_HITS, { path: rel, line: 1, text: 'hit' }, false]);
+  fs.appendFileSync(path.join(dir, rel), 'hit\n');
+  assert.equal((await grepFiles(undefined, dir, 'hit')).more, true);
+});
+
+test('search in a repository goes on past a line that is not UTF-8 (a Mac\'s cut stops there)', async (t) => {
+  const { grepFiles } = await import('./taskfiles.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-latin-'));
+  execFileSync('git', ['init', '-q', dir]);
+  fs.writeFileSync(path.join(dir, 'a.ini'), Buffer.from('caf\xe9 invoice\n', 'latin1'));
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'invoice\n');
+  const was = process.env.LC_ALL;
+  process.env.LC_ALL = 'en_US.UTF-8'; // the Mac app's language setting
+  t.after(() => (was === undefined ? delete process.env.LC_ALL : (process.env.LC_ALL = was)));
+  assert.deepEqual((await grepFiles(undefined, dir, 'invoice')).hits.map((h) => h.path), ['a.ini', 'b.txt']);
+});
+
 test('the file list script keeps its exit codes and NUL-ended paths without GNU-only options', () => {
   assert.equal(runScript(SCRIPTS.all, 'missing').code, 4);
   const all = runScript(SCRIPTS.all, 'docs');
@@ -236,4 +275,17 @@ test('the file list holds only files that are there: one renamed with mv or dele
   const all = await allFiles(undefined, r);
   assert.deepEqual(all, { paths: ['my notes.md', 'report.md', 'src/app.ts'], more: false });
   for (const p of all.paths) assert.equal((await readPath(undefined, r, p)).kind, 'file', `${p} opens`);
+});
+
+test('a save is refused when the file itself is read-only, both sides', { skip: process.getuid?.() === 0 && 'root may write any file' }, async () => {
+  const f = path.join(root, 'docs', 'locked.md');
+  fs.writeFileSync(f, 'one\n');
+  fs.chmodSync(f, 0o444);
+  try {
+    await rejects(writePath(undefined, root, 'docs/locked.md', 'two\n'), 400);
+    if (gnu) assert.equal(runScript(SCRIPTS.write, 'docs/locked.md', 'two\n').code, 5);
+    assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+  } finally {
+    fs.rmSync(f, { force: true });
+  }
 });

@@ -1,0 +1,30 @@
+{
+  "about": "A count, short (kit/lib/count.mjs shortCount): the one rule for token counts, GitHub stars and chart axes. Run by kit/test/count.test.mjs, ios/DreamshiftTests/ShortCountTests.swift and Android's ShortCountTest. `sep` is the decimal separator ('.' when absent). Change the three together.",
+  "cases": [
+    { "name": "nothing", "n": 0, "text": "0" },
+    { "name": "under 1000 is the number itself", "n": 300, "text": "300" },
+    { "name": "the last whole number", "n": 999, "text": "999" },
+    { "name": "a fraction rounds", "n": 42.4, "text": "42" },
+    { "name": "rounds up to a thousand", "n": 999.6, "text": "1k" },
+    { "name": "a thousand", "n": 1000, "text": "1k" },
+    { "name": "one decimal below ten", "n": 1234, "text": "1.2k" },
+    { "name": "a half rounds up", "n": 1250, "text": "1.3k" },
+    { "name": "a half that is not exact in binary rounds up too", "n": 1150, "text": "1.2k" },
+    { "name": "rounds up to ten", "n": 9960, "text": "10k" },
+    { "name": "whole from ten on", "n": 12345, "text": "12k" },
+    { "name": "a context window", "n": 154321, "text": "154k" },
+    { "name": "just under a million", "n": 999499, "text": "999k" },
+    { "name": "rounds into the next unit", "n": 999500, "text": "1M" },
+    { "name": "rounds into the next unit from close by", "n": 999960, "text": "1M" },
+    { "name": "a million, no .0", "n": 1000000, "text": "1M" },
+    { "name": "millions, one decimal", "n": 1250000, "text": "1.3M" },
+    { "name": "millions", "n": 3400000, "text": "3.4M" },
+    { "name": "whole from ten million on", "n": 12500000, "text": "13M" },
+    { "name": "rounds into billions", "n": 999999999, "text": "1B" },
+    { "name": "billions", "n": 1250000000, "text": "1.3B" },
+    { "name": "billions stay the last unit", "n": 2500000000000, "text": "2500B" },
+    { "name": "a negative value keeps its sign", "n": -12345, "text": "-12k" },
+    { "name": "a negative half rounds away from zero", "n": -1250, "text": "-1.3k" },
+    { "name": "a language's decimal separator", "n": 1234, "sep": ",", "text": "1,2k" }
+  ]
+}

@@ -3,7 +3,7 @@
 //   TASKDESK_SECRET_FCM_KEY  the service account JSON, base64 in one line (server: /etc/taskdesk/env), or
 //   TASKDESK_FCM_KEY_FILE    the JSON file
 // The project id comes from the JSON. Every message is a data message: the app builds the notification itself
-// (android/: TaskdeskMessaging.kt), so a question, a done card and a retraction carry the same fields as on the iPhone.
+// (android/: DreamshiftMessaging.kt), so a question, a done card and a retraction carry the same fields as on the iPhone.
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import fs from 'node:fs';
 

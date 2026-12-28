@@ -1,11 +1,28 @@
 // pinned-installs hook: installs outside a lockfile need an exact version that is out for 3 days.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { check, tooYoung } from '../hooks/pinned-installs.mjs'
 
-const loose = command => check({ tool_name: 'Bash', tool_input: { command } }).loose
-const pinned = command => check({ tool_name: 'Bash', tool_input: { command } }).pinned
+// A project with tsc and vitest installed: a bare `npx tsc` there runs the installed one. project-only-tool is a made-up
+// name for the "not installed" check: a real one such as tsc may be installed globally on the computer running this.
+const project = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-project-'))
+fs.writeFileSync(path.join(project, 'package.json'), '{}')
+fs.mkdirSync(path.join(project, 'node_modules', '.bin'), { recursive: true })
+for (const bin of ['tsc', 'vitest', 'project-only-tool']) fs.writeFileSync(path.join(project, 'node_modules', '.bin', bin), '')
+fs.mkdirSync(path.join(project, 'node_modules', '@scope', 'tool'), { recursive: true })
+fs.writeFileSync(path.join(project, 'node_modules', '@scope', 'tool', 'package.json'), '{}')
+const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-empty-'))
+process.on('exit', () => {
+  fs.rmSync(project, { recursive: true, force: true })
+  fs.rmSync(empty, { recursive: true, force: true })
+})
+
+const loose = (command, cwd = project) => check({ tool_name: 'Bash', tool_input: { command }, cwd }).loose
+const pinned = (command, cwd = project) => check({ tool_name: 'Bash', tool_input: { command }, cwd }).pinned
 
 test('unpinned installs are refused', () => {
   for (const c of [
@@ -55,6 +72,46 @@ test('pinned installs, lockfile installs and plain text pass', () => {
   ]) assert.deepEqual(loose(c), [], c)
   assert.deepEqual(pinned('npx -y some-mcp@1.2.3'), [{ eco: 'npm', name: 'some-mcp', version: '1.2.3' }])
   assert.deepEqual(pinned('uvx workspace-mcp@2.7.1'), [{ eco: 'pypi', name: 'workspace-mcp', version: '2.7.1' }])
+})
+
+test('a bare npx of a package that is not installed is refused: without a terminal npx fetches it', () => {
+  for (const c of ['npx some-mcp', 'npx create-vite my-app', 'npx cowsay hi', 'npx project-only-tool --noEmit', 'npx @scope/tool run', 'npx some-mcp --no'])
+    assert.ok(loose(c, empty).length, c)
+  for (const c of ['npx tsc --noEmit', 'npx vitest run', 'npx project-only-tool --noEmit', 'npx @scope/tool run', 'cd sub && npx tsc'])
+    assert.deepEqual(loose(c), [], c)
+  // A sub folder of the project finds the project's node_modules, as npx does.
+  const sub = path.join(project, 'src')
+  fs.mkdirSync(sub, { recursive: true })
+  assert.deepEqual(loose('npx tsc', sub), [])
+  // npx --no never fetches.
+  assert.deepEqual(loose('npx --no some-mcp', empty), [])
+  assert.deepEqual(pinned('npx some-mcp@1.2.3', empty), [{ eco: 'npm', name: 'some-mcp', version: '1.2.3' }])
+})
+
+test('packages named by npx -p/--package and uvx --with/--from need a pin too', () => {
+  for (const c of [
+    'npx -y -p evil-pkg@latest ./run.sh',
+    'npx -y --package=evil-pkg tsc',
+    'npx --package evil-pkg tsc',
+    'npx -y -p ok@1.2.3 -p evil-pkg cmd',
+    'uvx --with evil-pkg ruff@0.14.2 check .',
+    'uvx --with=evil-pkg ruff@0.14.2 check .',
+    'uvx --with ok==1.0.0,evil-pkg ruff@0.14.2',
+    'uvx --from=evil-pkg cmd',
+    "uvx --from='evil-pkg' cmd",
+    'uv tool install --with evil-pkg black==25.1.0',
+  ]) assert.ok(loose(c).length, c)
+  for (const c of ['npx -y -p some-mcp@1.2.3 some-mcp', 'npx -p ./local-pkg run', 'uvx --with ok==1.0.0 ruff@0.14.2 check .', 'uvx --from=workspace-mcp==2.7.1 workspace-mcp'])
+    assert.deepEqual(loose(c), [], c)
+  assert.deepEqual(pinned('npx -y --package=a@1.0.0 -p b@2.0.0 run'), [{ eco: 'npm', name: 'a', version: '1.0.0' }, { eco: 'npm', name: 'b', version: '2.0.0' }])
+  assert.deepEqual(pinned('uvx --with=ok==1.0.0 ruff@0.14.2'), [{ eco: 'pypi', name: 'ruff', version: '0.14.2' }, { eco: 'pypi', name: 'ok', version: '1.0.0' }])
+})
+
+test("a tool's own -p after the command name is no npx package", () => {
+  assert.deepEqual(loose('npx tsc --noEmit -p tsconfig.json'), [])
+  assert.deepEqual(loose('npx -y vitest@1.2.3 -p forks'), [])
+  assert.deepEqual(loose('npx -y -p some-mcp some-bin'), ['npx --package some-mcp'])
+  assert.deepEqual(loose("npx '-p' some-mcp tsc"), ['npx --package some-mcp'], 'a quoted -p is still npx\'s own')
 })
 
 test('a redirection after an install is not a package', () => {

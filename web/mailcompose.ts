@@ -1,6 +1,7 @@
 // New mail (C) in the Inbox, like Superhuman's compose (docs/inbox.md "New mail"): the rules behind MailCompose.tsx,
 // shared with the server's contacts route. Pure, tested (mailcompose.test.ts).
 import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
+import type { Remind } from "./sendlater.ts";
 import { norm } from "./inboxsearch.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
@@ -8,9 +9,16 @@ import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 export type Contact = { name: string; email: string; n: number; at: number };
 
 /** The draft of a new mail, kept on this device while the panel is closed (`inbox:compose`). */
-export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean };
+export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean; remind?: Remind | null };
 export const emptyDraft = (source: string | null = null): MailDraft => ({ source, to: "", cc: "", bcc: "", subject: "", text: "" });
 export const isBlank = (d: MailDraft) => !d.to.trim() && !d.cc.trim() && !d.bcc.trim() && !d.subject.trim() && !d.text.trim();
+
+/** The reminder is part of the retry key. Restore it with the draft if the send response is lost. */
+export function composePayload(draft: MailDraft) {
+  const clean = (v: string) => v.trim().replace(/[,;]\s*$/, "");
+  const { to, cc, bcc, subject, text, remind } = draft;
+  return { body: { to: clean(to), cc: clean(cc), bcc: clean(bcc), subject, text }, remind, snapshot: { ...draft } };
+}
 
 const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
 export const isEmail = (e: string) => EMAIL.test(e);
@@ -21,22 +29,25 @@ export const isEmail = (e: string) => EMAIL.test(e);
 export function contactsOf(threads: Pick<InboxThread, "messages">[], mine: string[], max = 500, skip: (email: string) => boolean = () => false): Contact[] {
   const me = new Set(mine.map((x) => x.toLowerCase()));
   const by = new Map<string, Contact>();
+  // The most recent mail may only have the address. Track the name separately.
+  const namedAt = new Map<string, number>();
   const add = (name: string, email: string, w: number, at: number) => {
     const e = email.trim().toLowerCase();
     if (!isEmail(e) || me.has(e) || skip(e)) return;
     const n = name.trim().replace(/^"|"$/g, "");
-    const c = by.get(e);
-    if (!c) return void by.set(e, { name: n && n.toLowerCase() !== e ? n : "", email: e, n: w, at });
+    const c = by.get(e) ?? { name: "", email: e, n: 0, at };
     c.n += w;
-    if (at >= c.at) {
-      c.at = at;
-      if (n && n.toLowerCase() !== e) c.name = n;
-    } else if (!c.name && n && n.toLowerCase() !== e) c.name = n;
+    c.at = Math.max(c.at, at);
+    if (n && n.toLowerCase() !== e && at >= (namedAt.get(e) ?? -Infinity)) {
+      c.name = n;
+      namedAt.set(e, at);
+    }
+    by.set(e, c);
   };
   for (const t of threads)
     for (const m of t.messages) {
       if (m.addr && !m.fromMe) add(m.from, m.addr, 1, m.at);
-      for (const a of parseAddrs(m.to)) add(a.name, a.email, m.fromMe ? 3 : 1, m.at);
+      for (const a of [...parseAddrs(m.to), ...parseAddrs(m.cc)]) add(a.name, a.email, m.fromMe ? 3 : 1, m.at);
     }
   return [...by.values()].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, max);
 }
@@ -52,17 +63,20 @@ export function lastPart(field: string): { before: string; part: string } {
 export const emailsIn = (field: string) => new Set(parseAddrs(field).map((a) => a.email.toLowerCase()).filter(isEmail));
 
 /** The contacts that fit what is typed: an address or a name word that starts with it first, then any that contain
- *  it; the most mailed first within each. Never one already in the mail (`taken`). */
+ *  it; the most mailed first within each. Several words fit in any order ("max doe" finds "Doe, Max"). Never one
+ *  already in the mail (`taken`). */
 export function matchContacts(all: Contact[], q: string, taken: Set<string> = new Set(), n = 6): Contact[] {
   const typed = norm(q.trim());
   const s = typed.startsWith('"') ? typed.slice(1).replace(/\\(["\\])/g, "$1") : typed;
   if (!s) return [];
+  const words = s.split(/\s+/);
   const rank = (c: Contact) => {
     const name = norm(c.name);
     const email = norm(c.email);
     if (email.startsWith(s) || name.startsWith(s)) return 3;
-    if (name.split(/[\s,.-]+/).some((w) => w.startsWith(s)) || email.split(/[@._+-]/).some((w) => w.startsWith(s))) return 2;
-    return name.includes(s) || email.includes(s) ? 1 : 0;
+    const parts = [...name.split(/[\s,.-]+/), ...email.split(/[@._+-]/)];
+    if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 2;
+    return words.every((w) => name.includes(w) || email.includes(w)) ? 1 : 0;
   };
   return all
     .filter((c) => !taken.has(c.email))
@@ -100,4 +114,12 @@ export function sendingSource(sources: InboxSource[], kept: string | null, filte
   const ok = mailSources(sources);
   for (const id of [kept, filtered]) if (id && ok.some((s) => s.id === id)) return id;
   return ok[0]?.id ?? null;
+}
+
+/** The draft New mail opens with: the kept draft (and its channel, when written to) or a blank one whose channel is
+ *  read from the Inbox list's current filter when the panel opens. */
+export function newMailDraft(kept: MailDraft | null, sources: InboxSource[], listSource: () => string | null): MailDraft {
+  const reuse = !!kept && !isBlank(kept);
+  const d = reuse ? kept! : emptyDraft();
+  return { ...d, source: sendingSource(sources, reuse ? d.source : null, listSource()) };
 }

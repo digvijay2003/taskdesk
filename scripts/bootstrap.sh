@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Dreamshift on your own server in one step. On a fresh Ubuntu 24.04 machine (amd64 or arm64), as root:
 #
-#   curl -fsSL https://taskdesk.dev/install.sh | sudo bash
+#   curl -fsSL https://dreamshift.dev/install.sh | sudo bash
 #
 # or as the machine's cloud-init user data (deploy/cloud-init.yaml), so nobody has to be at the terminal. No account
 # anywhere is needed: the server runs its own private network, the Dreamshift network (docs/mesh.md), and you open it
 # with the desktop app and a one-time invite link (a computer's; a phone gets its own code there: Settings ›
-# Environments › Dreamshift network › Add a phone).
+# Environments › Add › Add phone).
 #
 # What it does (safe to run again; a second run updates):
-#  1. git, curl and jq; clones taskdeskdev/taskdesk (a partial clone) to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
+#  1. git, curl and jq; clones dreamshiftdev/dreamshift (a partial clone) to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
 #     release vX.Y.Z (channel stable), the newest beta (TASKDESK_UPDATE_CHANNEL=beta) or the newest trunk commit (=edge).
 #  2. The network: the Dreamshift network, the only one (Tailscale is no longer supported; a tailscaled this machine runs
 #     for anything else is left as it is).
@@ -26,7 +26,7 @@
 # (a branch, tag or commit to install instead), WITH_HARDEN=0, TASKDESK_IMAGE_BUILD=1 (build a machine image: install
 # everything, set up no network; the first SSH login finishes it), TASKDESK_CLAIM=tdc1_… (a setup without SSH, docs/
 # deploy.md: the install reports its steps, sealed with this token, to the setup relay, and the invite link appears on the
-# page the token was made with, the desktop app or https://taskdesk.dev/setup; kept root-only in /etc/taskdesk/claim,
+# page the token was made with, the desktop app or https://dreamshift.dev/setup; kept root-only in /etc/taskdesk/claim,
 # never logged; TASKDESK_SETUP_RELAY=off turns the reports off). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
 
@@ -74,7 +74,7 @@ dreamshift_env_mirror() {
 }
 dreamshift_env_mirror
 
-REPO="${TASKDESK_REPO:-https://github.com/taskdeskdev/taskdesk.git}"
+REPO="${TASKDESK_REPO:-https://github.com/dreamshiftdev/dreamshift.git}"
 DIR="${TASKDESK_DEPLOY_DIR:-/opt/taskdesk-deploy}"
 LOG=/var/log/taskdesk-bootstrap.log
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
@@ -82,7 +82,7 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { DIE_MSG="$*"; printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "Run it as root: curl -fsSL https://taskdesk.dev/install.sh | sudo bash"
+[ "$(id -u)" = 0 ] || die "Run it as root: curl -fsSL https://dreamshift.dev/install.sh | sudo bash"
 [ "$(uname)" = Linux ] || die "This is for a Linux server. On a Mac: git clone the repository and run ./scripts/install.sh"
 command -v apt-get >/dev/null || die "This needs Ubuntu (24.04 recommended): apt-get is missing"
 
@@ -288,7 +288,7 @@ HARDEN="${WITH_HARDEN:-1}"
 # harden.sh keeps root's key login (and leaves SSH alone without a key), so it is safe before the network is up.
 [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] && HARDEN=0
 SR_STEP=install
-report step install running "Node, Claude Code, Chrome, Docker and the Dreamshift service (10 to 15 minutes)"
+report step install running "Node, Claude Code, Chrome, Docker and the Dreamshift service"
 rc=0
 WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" 8>&- \
   | sed -u '/^Left for you/,$d' || rc=${PIPESTATUS[0]}
@@ -320,4 +320,4 @@ say "4/4 The Dreamshift network"
 TASKDESK_SETUP_HARDENED="$HARDEN" WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh" 8>&-
 
 echo
-echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"
+echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/dreamshiftdev/dreamshift"

@@ -2,7 +2,7 @@
 // A card like T3 Code's: "Enjoying Dreamshift?", Star on GitHub, Dismiss. Star stars in place through the service; when
 // it cannot (no gh login, no permission) it opens the repository on GitHub instead. App renders it at the foot of the
 // sidebar, above the account row, so it covers no page (#1196); with the sidebar hidden it waits there unseen.
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { I } from './icons.tsx';
 import { IDLE_MS, STAR_CHECK, markDismissed } from './star.ts';
@@ -83,7 +83,7 @@ export function celebrate(from: DOMRect | undefined) {
 
 type State = { phase: 'ask' | 'starring' | 'open' | 'thanks'; repo: string };
 
-export function StarPrompt() {
+export const StarPrompt = memo(function StarPrompt() {
   const tr = useT();
   const [state, setState] = useState<State | null>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -192,7 +192,7 @@ export function StarPrompt() {
       {state.phase !== 'starring' && <CloseX label={tr('Close')} onClick={close} />}
     </div>
   );
-}
+});
 
 /** "Star Dreamshift on GitHub" next to a Sign in to GitHub button: ticked by default, the person can untick it before
  *  the click. Ticked, the sign-in stars the repository once it worked (`api.githubLogin(star)`). `card`: the welcome
@@ -215,7 +215,7 @@ export function StarTick({ on, onChange, card = false }: { on: boolean; onChange
       </label>
     );
   return (
-    <span className="star-tick" data-tip={tr('Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip')}>
+    <span className="star-tick" data-tip={tr('Once you are signed in, your GitHub login stars dreamshiftdev/dreamshift. Untick to skip')}>
       <Checkbox id={id} checked={on} onCheckedChange={(v) => onChange(v === true)} />
       <Label htmlFor={id}>{tr('Star Dreamshift on GitHub')}</Label>
     </span>

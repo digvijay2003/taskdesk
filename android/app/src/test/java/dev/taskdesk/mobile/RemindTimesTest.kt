@@ -59,5 +59,21 @@ class RemindTimesTest {
         assertEquals("tomorrow 9:00", RemindTimes.text(ms(2026, 12, 5, 9), now, zone))
         assertEquals("Mon 9:00", RemindTimes.text(ms(2026, 12, 7, 9), now, zone))
         assertEquals("24 Dec 9:00", RemindTimes.text(ms(2026, 12, 24, 9), now, zone))
+        // Another year's day names its year (a yearly job's next run).
+        assertEquals("3 Dec 2027 9:00", RemindTimes.text(ms(2027, 12, 3, 9), now, zone))
+        assertEquals("3. Dez. 2027 9:00", RemindTimes.text(ms(2027, 12, 3, 9), now, zone, Lang.DE))
+    }
+
+    @Test fun germanDate() {
+        // German writes the day with a dot ("24. Dez."), as the chat's own reminder line does.
+        val now = ms(2026, 12, 4, 15, 30)
+        assertEquals("24. Dez. 9:00", RemindTimes.text(ms(2026, 12, 24, 9), now, zone, Lang.DE))
+    }
+
+    @Test fun isToday() {
+        val now = ms(2026, 12, 4, 15, 30)
+        assertEquals(true, RemindTimes.isToday(ms(2026, 12, 4, 23, 59), now, zone))
+        assertEquals(false, RemindTimes.isToday(ms(2026, 12, 5, 0, 0), now, zone))
+        assertEquals(false, RemindTimes.isToday(ms(2026, 12, 3, 23, 59), now, zone))
     }
 }

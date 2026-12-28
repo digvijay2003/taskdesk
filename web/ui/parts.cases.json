@@ -1,5 +1,5 @@
 {
-  "about": "The shared parts the web and the phone apps draw alike (docs/design-system.md, \"Phones\"): names, variants, sizes in points and the web token each colour comes from. web/ui/parts.test.ts checks it against web/ui/classes.ts and the CSS; ios/TaskdeskTests/PartsTests.swift and android PartsTest check Theme.swift and Theme.kt against it. scripts/tokens.mjs checks that the phones' palette colours are the tokens' values. Change them together.",
+  "about": "The shared parts the web and the phone apps draw alike (docs/design-system.md, \"Phones\"): names, variants, sizes in points and the web token each colour comes from. web/ui/parts.test.ts checks it against web/ui/classes.ts and the CSS; ios/DreamshiftTests/PartsTests.swift and android PartsTest check Theme.swift and Theme.kt against it. scripts/tokens.mjs checks that the phones' palette colours are the tokens' values. Change them together.",
   "dot": {
     "sizes": { "md": 8, "sm": 6 },
     "tones": {

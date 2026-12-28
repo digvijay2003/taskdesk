@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +49,7 @@ import dev.taskdesk.mobile.api.MeshPage
 import dev.taskdesk.mobile.api.Place
 import dev.taskdesk.mobile.EnvMap
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
@@ -61,6 +63,7 @@ fun DevicesScreen(
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
+    var meshLoaded by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
     var placesLoaded by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
@@ -69,6 +72,8 @@ fun DevicesScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var addingPlace by remember { mutableStateOf(false) }
+    // A failed add shows in the dialog: the page's error line is behind it.
+    var placeError by remember { mutableStateOf<String?>(null) }
     var placeName by remember { mutableStateOf("") }
     var placeSsh by remember { mutableStateOf("") }
     var removingPlace by remember { mutableStateOf<Place?>(null) }
@@ -77,7 +82,10 @@ fun DevicesScreen(
     var addMenu by remember { mutableStateOf(false) }
     val admin = me?.multiplayer != true || me.admin == true
 
-    suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
+    suspend fun loadMesh() {
+        runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message }
+        meshLoaded = true
+    }
     // The network blocks at the end; a device that joined with their code shows up in My devices too.
     val net = rememberNetworkBlocks(api, pairing)
     LaunchedEffect(net.mesh) { net.mesh?.let { mesh = it } }
@@ -109,7 +117,7 @@ fun DevicesScreen(
     val devices = EnvMap.envDevices(EnvMap.EnvInput(places.orEmpty(), mesh?.devices.orEmpty(), mapServers,
         if (isServer) "server" else "computer", servers?.currentLabel ?: tr("This server"), EnvMap.Client("phone", tr("This phone"))))
     val picked = devices.firstOrNull { it.id == selected }
-    val canForget: (String) -> Boolean = { it != servers?.current }
+    val canForget: (String) -> Boolean = { true }
     fun select(id: String) { selected = if (selected == id) null else id }
     fun actionsForUi(device: EnvMap.EnvDevice): List<String> {
         val list = EnvMap.actionsFor(device, admin, canForget).toMutableList()
@@ -141,28 +149,26 @@ fun DevicesScreen(
         }
     }
 
-    Page(tr(dev.taskdesk.mobile.SettingsTree.section("places").key), onBack, list) {
-        error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
-        item {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Button(onClick = { addMenu = true }, colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.onInk)) {
-                    Text(tr("Add"))
+    // Add sits in the top bar like every other page's add (Team, Memory): never a filled button inside the list.
+    Page(tr(dev.taskdesk.mobile.SettingsTree.section("places").key), onBack, list, actions = {
+        Box {
+            IconButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, tr("Add")) }
+            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                if (mesh?.on == true) {
+                    DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.add("phone") })
+                    DropdownMenuItem(text = { Text(tr("Add computer")) }, onClick = { addMenu = false; net.scanComputer() })
                 }
-                DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                    if (mesh?.on == true) {
-                        DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.add("phone") })
-                        DropdownMenuItem(text = { Text(tr("Add computer")) }, onClick = { addMenu = false; net.add("desktop") })
-                    }
-                    if (servers != null) DropdownMenuItem(text = { Text(tr("Add server")) },
-                        onClick = { addMenu = false; servers.onAdd() })
-                    if (admin) DropdownMenuItem(text = { Text(tr("Add SSH environment")) }, onClick = {
-                        addMenu = false; placeName = ""; placeSsh = ""; addingPlace = true
-                    })
-                }
+                if (servers != null) DropdownMenuItem(text = { Text(tr("Add server")) },
+                    onClick = { addMenu = false; servers.onAdd() })
+                if (admin) DropdownMenuItem(text = { Text(tr("Add SSH environment")) }, onClick = {
+                    addMenu = false; placeName = ""; placeSsh = ""; placeError = null; addingPlace = true
+                })
             }
         }
+    }) {
+        error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         networkInvite(net)
-        if ((places == null && !placesLoaded) || mesh == null) {
+        if ((places == null && !placesLoaded) || (mesh == null && !meshLoaded)) {
             if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.DOT, trailing = SkeletonTrailing.BADGE) }
         } else {
             item { EnvMapView(devices, selected, ::select, Modifier.padding(horizontal = 16.dp), onExpand = { fullMap = true }) }
@@ -225,15 +231,17 @@ fun DevicesScreen(
                 OutlinedTextField(placeName, { placeName = it }, label = { Text(tr("Name")) }, placeholder = { Text(tr("Build server")) }, singleLine = true)
                 OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text(tr("SSH host")) }, placeholder = { Text(tr("my-server or user@host")) }, singleLine = true)
                 Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Dreamshift checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                placeError?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
             }
         },
         confirmButton = {
             TextButton(enabled = !busy && placeName.isNotBlank() && placeSsh.isNotBlank(), onClick = {
                 scope.launch {
                     busy = true
+                    placeError = null
                     runCatching { api.addPlace(placeName.trim(), placeSsh.trim()) }
                         .onSuccess { pl -> addingPlace = false; error = if (pl.status?.ok == false) "${pl.name}: ${pl.status.error ?: tr("not reachable")}" else null }
-                        .onFailure { error = it.message }
+                        .onFailure { placeError = it.message }
                     busy = false
                     loadPlaces()
                 }
@@ -308,7 +316,7 @@ private fun EnvDeviceRows(
         else -> device.ssh ?: device.host
     }
     val stateTip = when (device.state) {
-        "working" -> if (device.tasks == 1) tr("Working · 1 chat") else tr("Working · {n} chats", "n" to device.tasks)
+        "working" -> plural("Working · 1 chat", "Working · {n} chats", device.tasks)
         "online" -> tr("Online")
         "offline" -> tr("Offline")
         else -> null
@@ -333,7 +341,7 @@ private fun EnvDeviceRows(
                 mem?.let { tr("{n} GB free", "n" to String.format(java.util.Locale.US, "%.1f", it / 1024)) }, LineIcons.Memory)
             val chats = device.place != null && device.error == null
             NumCell(if (chats) device.tasks.toString() else null,
-                if (device.tasks == 1) tr("1 chat") else tr("{n} chats", "n" to device.tasks), LineIcons.Message)
+                plural("1 chat", "{n} chats", device.tasks), LineIcons.Message)
             if (!detail && actions.isNotEmpty()) Box {
                 IconButton(onClick = { menu = true }, Modifier.size(Cell.SIZE)) { Icon(Icons.Filled.MoreVert, tr("Actions"), Modifier.size(18.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

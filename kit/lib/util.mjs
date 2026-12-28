@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spellLetters } from './letters.mjs'
+import { asciiFold } from './letters.mjs'
+import dreamshiftPaths from './dreamshift-paths.cjs'
 
 export const HOME = os.homedir()
 /**
@@ -13,7 +14,7 @@ export const HOME = os.homedir()
  * every start, so the app points this link at its mount each time (electron/localservice.cjs `linkService`). What the
  * kit writes into other programs' settings goes through it. No other install has the link.
  */
-const SERVICE_LINK = path.join(HOME, '.local', 'share', 'taskdesk', 'service')
+const SERVICE_LINK = path.join(dreamshiftPaths.shareDir(HOME), 'service')
 export const KIT = (() => {
   const real = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const linked = path.join(SERVICE_LINK, 'kit')
@@ -23,8 +24,9 @@ export const KIT = (() => {
   } catch {}
   return real
 })()
-export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? path.join(HOME, '.config', 'taskdesk')
-export const CACHE_DIR = path.join(HOME, '.cache', 'taskdesk')
+// ~/.config/dreamshift once the folder moved (kit/lib/dreamshift-paths.cjs), until then ~/.config/taskdesk. Same for the cache.
+export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? dreamshiftPaths.configDir(HOME)
+export const CACHE_DIR = dreamshiftPaths.cacheDir(HOME)
 /** The command (old name kit/bin/taskdesk, still run by settings written before: cliname.mjs). */
 export const BIN = path.join(KIT, 'bin', 'dreamshift')
 /** The old command name, a shim to BIN until CLI_COMPAT_UNTIL. */
@@ -53,11 +55,20 @@ export function readJson(file, fallback) {
 }
 
 /** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
-export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+/**
+ * Writes a file whole or not at all: its own temp file next to it (parallel writers never share one), then a rename.
+ * A link (a settings file or MEMORY.md kept in a dotfiles repo) stays a link: the new text goes to the file it points
+ * at. `mtimeMs` gives the file a time of its own (an imported note keeps the time it had where it came from).
+ */
+export function writeFileAtomic(file, data, { mode = 0o600, mtimeMs = null } = {}) {
   try {
-    fs.writeFileSync(tmp, `${JSON.stringify(data, null, indent)}\n`, { mode })
+    file = fs.realpathSync(file)
+  } catch {}
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`)
+  try {
+    fs.writeFileSync(tmp, data, { mode })
+    if (mtimeMs) fs.utimesSync(tmp, new Date(mtimeMs), new Date(mtimeMs))
     fs.renameSync(tmp, file)
   } catch (err) {
     try {
@@ -65,6 +76,10 @@ export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
     } catch {}
     throw err
   }
+}
+
+export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
+  writeFileAtomic(file, `${JSON.stringify(data, null, indent)}\n`, { mode })
 }
 
 export function run(cmd, args, opts = {}) {
@@ -87,11 +102,8 @@ export function has(cmd) {
 }
 
 export const slug = s =>
-  spellLetters(s)
+  asciiFold(s)
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
@@ -104,5 +116,8 @@ export function fail(msg, code = 1) {
 export function fill(value, lookup) {
   return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'TASKDESK_KIT_HOME' ? CONFIG_DIR : lookup(n)))
 }
+
+/** A path from a connector's environment with ${HOME} and ${TASKDESK_KIT_HOME} (the config folder `dir`) filled in. */
+export const expandKitPath = (v, dir = CONFIG_DIR) => String(v ?? '').replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', dir)
 
 export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'TASKDESK_KIT_HOME')

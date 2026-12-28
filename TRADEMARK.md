@@ -25,5 +25,5 @@ We want people to use Dreamshift, build on it and talk about it. The one thing w
 
 ## Questions
 
-Not sure whether your use is fine? [Open an issue](https://github.com/taskdeskdev/taskdesk/issues/new) and ask, we're happy to help.
+Not sure whether your use is fine? [Open an issue](https://github.com/dreamshiftdev/dreamshift/issues/new) and ask, we're happy to help.
 If you see someone passing something off as Dreamshift, please tell us instead of confronting them.

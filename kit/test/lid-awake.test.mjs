@@ -33,7 +33,8 @@ function sandbox() {
 
 /** A process's start time as `ps -o lstart=` prints it in one language, whitespace normalized like the script does. */
 const startedIn = (pid, lang) =>
-  spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { PATH: '/usr/bin:/bin', LANG: lang, LC_ALL: lang }, encoding: 'utf8' }).stdout.trim().split(/\s+/).join(' ')
+  // No ps (Windows): '' and the test skips, as it does without the German locale.
+  String(spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { PATH: '/usr/bin:/bin', LANG: lang, LC_ALL: lang }, encoding: 'utf8' }).stdout ?? '').trim().split(/\s+/).join(' ')
 
 test('a session in a Terminal in another language keeps its marker through the English recompute', (t) => {
   // Without the German locale (some Linux CI images) ps prints English in both: nothing to compare.

@@ -11,7 +11,7 @@ const PAGE = "a page, dialog or Settings section takes its own plain keys before
  *  grouped by the key, with the reason the app still knows which one is meant. */
 const ALLOWED_SHARED: { keys: string; ids: string[]; why: string }[] = [
   { keys: 'C', ids: ['tasks.new', 'project.new-task', 'todos.new', 'inbox.compose', 'inbox.snippet-new', 'taskdesk.computer-closing', 'settings.vault-computer', 'settings.key-check', 'settings.network-desktop'], why: `${PAGE}; on the Project page App's own C starts the task in the project` },
-  { keys: '/', ids: ['tasks.search', 'todos.search', 'inbox.search', 'connectors.search', 'taskdesk.settings-search', 'settings.wizard-search', 'settings.key-filter'], why: `${PAGE}; Settings' / only goes to its search when the page has none of its own` },
+  { keys: '/', ids: ['tasks.search', 'todos.search', 'inbox.search', 'connectors.search', 'connectors.search-own', 'taskdesk.settings-search', 'settings.wizard-search', 'settings.key-filter'], why: `${PAGE}; Settings' / only goes to its search when the page has none of its own` },
   { keys: 'J', ids: ['tasks.next', 'todos.next', 'inbox.next', 'scheduled.next', 'project.next', 'settings.provider-next'], why: PAGE },
   { keys: '↓', ids: ['tasks.next', 'todos.next', 'inbox.next', 'scheduled.next', 'project.next', 'settings.provider-next'], why: PAGE },
   { keys: 'K', ids: ['tasks.previous', 'todos.previous', 'inbox.previous', 'scheduled.previous', 'project.previous', 'settings.provider-previous'], why: PAGE },
@@ -25,7 +25,7 @@ const ALLOWED_SHARED: { keys: string; ids: string[]; why: string }[] = [
   { keys: 'A', ids: ['reply.quote', 'inbox.ask', 'todos.agent', 'taskdesk.computer-auto', 'settings.provider-add'], why: PAGE },
   { keys: 'E', ids: ['task.archive', 'inbox.archive'], why: PAGE },
   { keys: 'H', ids: ['task.remind', 'inbox.later'], why: PAGE },
-  { keys: 'N', ids: ['task.side-chat', 'inbox.snippet-new', 'settings.vault-new', 'settings.key-new', 'settings.provider-add-account'], why: PAGE },
+  { keys: 'N', ids: ['task.side-chat', 'inbox.snippet-new', 'settings.vault-new', 'settings.key-new', 'settings.provider-add-account', 'connectors.rename'], why: PAGE },
   { keys: 'Z', ids: ['task.undo', 'inbox.undo-send', 'cards.stack-undo'], why: "one handler: App's Z undoes the newest undoable step, whatever it was" },
   { keys: 'T', ids: ['task.terminal', 'inbox.today', 'settings.usage-this-month', 'settings.wizard-terminal'], why: PAGE },
   { keys: 'P', ids: ['task.pick-element', 'scheduled.pause', 'todos.priority', 'settings.network-phone'], why: PAGE },
@@ -91,7 +91,7 @@ test('keymap data: labels are set; templates name only their params', () => {
   }
 });
 
-test('keymap data: Custom Instructions has a shortcut of its own across the app', () => {
+test('keymap data: Question or instructions has a shortcut of its own across the app', () => {
   const owners = KEYMAP.filter((a) => parseable(a).some((k) => normKeys(k)?.split(' ')[0] === STACK_INSTRUCTIONS_KEY));
   assert.deepEqual(owners.map((a) => a.id), ['cards.stack-ask']);
 });

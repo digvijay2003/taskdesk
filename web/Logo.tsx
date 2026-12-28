@@ -23,8 +23,6 @@ const PATHS: Record<string, ReactNode> = {
   gemini: <><path d="M3 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><path d="M11 19h5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><path d="M18 2c0 2.2-1.8 4-4 4 2.2 0 4 1.8 4 4 0-2.2 1.8-4 4-4-2.2 0-4-1.8-4-4z"></path></>,
   // GitHub Copilot: the goggles face.
   'github-copilot-cli': <path d="M12 3c-2.4 0-4.4.7-5.6 2C4.7 5.2 3 6.6 3 9.2V12l-1 1.3v3.2c0 .5.3.9.7 1.1C5.3 19.1 8.5 21 12 21s6.7-1.9 9.3-3.4c.4-.2.7-.6.7-1.1v-3.2L21 12V9.2c0-2.6-1.7-4-3.4-4.2C16.4 3.7 14.4 3 12 3zM7.5 7c1.7 0 2.8.5 3 2.2.2 1.6-.6 3.3-2.6 3.3S5.2 11.6 5.4 9.6C5.5 7.9 6.3 7 7.5 7zm9 0c1.2 0 2 .9 2.1 2.6.2 2-.5 2.9-2.5 2.9s-2.8-1.7-2.6-3.3c.2-1.7 1.3-2.2 3-2.2zM9.5 15a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1zm5 0a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1z"></path>,
-  // Pi: the letter π.
-  'pi-acp': <path d="M3 6.5c0-1.4 1.1-2.5 2.5-2.5H21v3h-3.5v9.5c0 .8.5 1.3 1.2 1.3.4 0 .8-.1 1.3-.3v2.8c-.7.4-1.6.6-2.6.6-2 0-3.1-1.3-3.1-3.6V7h-4v6.3c0 3.3-1.1 5.7-3.3 6.9l-1.6-2.5c1.2-.8 1.7-2.2 1.7-4.4V7H6c-.6 0-1 .4-1 1v.5H3v-2z"></path>,
   // Muse Code: an open loop (infinity).
   'muse-code': <path d="M6.5 7.5C3.9 7.5 2 9.5 2 12s1.9 4.5 4.5 4.5c3.4 0 7.6-9 11-9 2.6 0 4.5 2 4.5 4.5s-1.9 4.5-4.5 4.5c-3.4 0-7.6-9-11-9z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
   // goose: a goose's head and long neck.
@@ -33,6 +31,8 @@ const PATHS: Record<string, ReactNode> = {
   'qwen-code': <path d="M12 2l1.8 5.9 6-1.4-4.2 4.5 4.2 4.5-6-1.4L12 20l-1.8-5.9-6 1.4 4.2-4.5-4.2-4.5 6 1.4L12 2zm0 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"></path>,
   // Grok Build: a ring cut by a diagonal slash.
   'grok-build': <><path d="M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M3.5 20.5L20.5 3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>,
+  // Devin: a bold letter D.
+  devin: <path d="M5 3h6.5a9 9 0 010 18H5V3zm3.5 3.5v11h3a5.5 5.5 0 000-11h-3z"></path>,
   // Custom endpoint: a plug.
   anthropic: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0V7zM12 17v5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
@@ -68,7 +68,8 @@ export function TaskdeskMark({ className = 'side-logo', tile = false }: { classN
 }
 
 /** The official Dreamshift mark (00j Obsidian Corona v6, Rising 3/4 squircle). Uses per-instance IDs so multiple marks never collide. */
-export function DreamshiftMark({ className = 'side-logo', square = false }: { className?: string; square?: boolean }) {
+/** `animate` puts the classes Eclipse Rising (web/css/eclipse.css) moves: the planet rises, the light and the rim open. */
+export function DreamshiftMark({ className = 'side-logo', square = false, animate = false }: { className?: string; square?: boolean; animate?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const sq = `${uid}_sq`;
   const bg = `${uid}_bg`;
@@ -119,13 +120,15 @@ export function DreamshiftMark({ className = 'side-logo', square = false }: { cl
       <g clipPath={square ? undefined : `url(#${sq})`}>
         <rect width="100" height="100" fill={`url(#${bg})`} />
         <g transform="translate(-33 5) scale(1.38)">
-          <circle cx="68" cy="29" r="32" fill={`url(#${sun})`} filter={`url(#${blur})`} />
-          <circle cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" strokeWidth="3.6" opacity="0.68" filter={`url(#${blur})`} />
-          <g clipPath={`url(#${pclip})`}>
-            <circle cx="48" cy="52" r="35" fill={`url(#${planet})`} />
-            <circle cx="48" cy="52" r="35" fill={`url(#${bleed})`} />
+          <circle className={animate ? 'ds-lt' : undefined} cx="68" cy="29" r="32" fill={`url(#${sun})`} filter={`url(#${blur})`} />
+          <circle className={animate ? 'ds-lt' : undefined} cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" strokeWidth="3.6" opacity="0.68" filter={`url(#${blur})`} />
+          <g className={animate ? 'ds-pl' : undefined}>
+            <g clipPath={`url(#${pclip})`}>
+              <circle cx="48" cy="52" r="35" fill={`url(#${planet})`} />
+              <circle cx="48" cy="52" r="35" fill={`url(#${bleed})`} />
+            </g>
+            <circle className={animate ? 'ds-rm' : undefined} cx="48" cy="52" r="34.6" fill="none" stroke={`url(#${rim})`} strokeWidth="1.8" />
           </g>
-          <circle cx="48" cy="52" r="34.6" fill="none" stroke={`url(#${rim})`} strokeWidth="1.8" />
         </g>
       </g>
       {!square && <rect x="0.5" y="0.5" width="99" height="99" rx="22" ry="22" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="0.9" />}
@@ -192,29 +195,32 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
       window.removeEventListener('blur', reset);
     };
   }, [trackWindow]);
+  const lightId = `mascot-light-${useId().replace(/:/g, '')}`;
   return (
     <svg ref={ref} className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
       <defs>
-        <linearGradient id="mascot-light" x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+        <linearGradient id={lightId} x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+          {/* design-lint: allow the mascot's Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
           <stop offset="0.25" stopColor="#f56e1e" stopOpacity="0" />
           <stop offset="0.6" stopColor="#f56e1e" />
-          <stop offset="1" stopColor="#fdd2b6" />
+          <stop offset="1" stopColor="#ffe2c6" />
         </linearGradient>
       </defs>
-      {/* design-lint: allow the mascot is the default Bot: pastel Corona face, Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
-      <circle cx="90" cy="94" r="58" fill="#fdc9a4" />
-      <circle cx="90" cy="94" r="58" fill="none" stroke="#f9a06c" strokeWidth="7.7" />
+      <circle cx="90" cy="94" r="58" fill="var(--mascot-face)" />
+      <circle cx="90" cy="94" r="58" fill="none" stroke="var(--mascot-rim)" strokeWidth="7.7" />
       <g className="mascot-light">
-        <circle cx="90" cy="94" r="59" fill="none" stroke="url(#mascot-light)" strokeWidth="13" className="mascot-glow" />
-        <circle cx="90" cy="94" r="58" fill="none" stroke="url(#mascot-light)" strokeWidth="11.8" />
+        <circle cx="90" cy="94" r="59" fill="none" stroke={`url(#${lightId})`} strokeWidth="13" className="mascot-glow" />
+        <circle cx="90" cy="94" r="58" fill="none" stroke={`url(#${lightId})`} strokeWidth="11.8" />
       </g>
       <g className="mascot-gaze">
         <g className="mascot-eyes">
+          {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
           <rect x="68.1" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
           <rect x="97.7" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
         </g>
       </g>
       <g className="mascot-mouth">
+        {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
         <path d="M77.1 112.6q12.9 13.4 25.8 0" stroke="#18181b" fill="none" strokeWidth="9.3" strokeLinecap="round" />
       </g>
     </svg>

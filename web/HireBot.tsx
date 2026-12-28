@@ -21,7 +21,7 @@ import { Button, IconButton, IconRow } from "./ui.tsx";
 import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 
 /** Where the Bot works; a field left out: the Bot picks it. */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -368,8 +368,7 @@ export function HireBot({
       if (e.key === "Escape" && inOverlay(e)) return;
       if (e.key === "Escape") {
         if (busy) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         if (voice.recording) voice.cancel();
         else if (detail) closeDetail();
         else onClose();
@@ -477,6 +476,8 @@ export function HireBot({
                               aria-label={c.id || tr("Default")}
                               aria-pressed={active}
                               className={`bento-sw rim-v-c${active ? " on" : ""}`}
+                              // The Bot's own color (data, not a tone): set on the swatch itself, as the design audit expects of a data color.
+                              style={{ background: "var(--rim-c-face)" }}
                               data-c-color={c.id || undefined}
                               onClick={() => {
                                 setFace(makeFace("smile", c.id));

@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
+	"github.com/dreamshiftdev/dreamshift/mesh/meshclient"
 	"tailscale.com/derp/derpserver"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/key"

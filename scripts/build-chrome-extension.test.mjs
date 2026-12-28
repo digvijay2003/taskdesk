@@ -14,7 +14,7 @@ const buildAt = (...args) => {
 }
 const manifestOf = (file) => JSON.parse(execFileSync('unzip', ['-p', file, 'manifest.json'], { encoding: 'utf8' }))
 
-test('one version: the package carries Taskdesk\'s version (package.json by default), the store number comes from it', () => {
+test('one version: the package carries Dreamshift\'s version (package.json by default), the store number comes from it', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   const file = buildAt()
   assert.ok(file.endsWith(`chrome-extension-${pkg}.zip`))

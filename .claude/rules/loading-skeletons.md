@@ -13,13 +13,13 @@ paths:
   - "web/Load.tsx"
   - "web/SidePane.tsx"
   - "web/ModelPicker.tsx"
-  - "ios/Taskdesk/Loading.swift"
-  - "ios/Taskdesk/Issues.swift"
-  - "ios/Taskdesk/TaskListView.swift"
-  - "ios/Taskdesk/ChatCache.swift"
-  - "ios/Taskdesk/UsageReport.swift"
-  - "ios/Taskdesk/LoadView.swift"
-  - "ios/Taskdesk/UsageView.swift"
+  - "ios/Dreamshift/Loading.swift"
+  - "ios/Dreamshift/Issues.swift"
+  - "ios/Dreamshift/TaskListView.swift"
+  - "ios/Dreamshift/ChatCache.swift"
+  - "ios/Dreamshift/UsageReport.swift"
+  - "ios/Dreamshift/LoadView.swift"
+  - "ios/Dreamshift/UsageView.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/Loading.kt"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/TodosScreen.kt"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/TaskListScreen.kt"
@@ -38,3 +38,5 @@ Loading skeletons must always mirror the exact interface that loads next across 
    - **Settings & generic lists:** use `SetRowsSkeleton` / `<SkeletonRows variant="settings" leading="…" trailing="…" />` (Web), `SkeletonRows(count:leading:trailing:)` or `.skeletonPlaceholder()` (iOS `Loading.swift`), and `SkeletonRows(..., leading = …, trailing = …, divided = true)` (Android `Loading.kt`). Title bars are always wider than subtitle/meta bars.
    - **No fake counts or empty states before the first response:** counters (like To-dos `N open`) shimmer with `<Skeleton>` until data arrives.
 2. **Keep future layout edits in sync:** whenever you change the columns, rows, cards, sections or responsive layout of a screen or row, update its co-located skeleton on Web, iOS and Android in the same PR, update `design/skeletons.json` when adding a new structured surface, and keep `web/skeletons.test.ts` green.
+
+Connecting to a server has a picture of its own, Eclipse Rising (the real Dreamshift icon wakes up, then four squircle waves leave it: `web/EclipseMark.tsx` + `web/css/eclipse.css` (the icon is `DreamshiftMark animate` in `web/Logo.tsx`), iPhone `ios/Dreamshift/EclipseMark.swift`, Android `…/ui/EclipseMark.kt`, the desktop app's connect page `.eclipse` in `electron/connect.cjs`). It sits above the shimmering line, never replaces it, never turns, and shows the finished icon under reduced motion (docs/ui.md "Loading and motion"). Change the four copies together.

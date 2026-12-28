@@ -34,13 +34,14 @@ export const caps = {
 export const desktopService = () => !server && !!process.env.TASKDESK_DESKTOP;
 
 /** A test instance (CONTRIBUTING.md: `TASKDESK_DATA=/tmp/td-dev …`): its data folder is not where an installed Dreamshift
- *  keeps it (~/.taskdesk on a computer and in the desktop app, /srv/taskdesk/data from install-server.sh). It still sees
- *  the developer's own ~/.claude, so it must never rewrite it (memory adopt, #2964). */
+ *  keeps it (~/.taskdesk on a computer and in the desktop app, /srv/taskdesk/data from install-server.sh, or their
+ *  Dreamshift names ~/.dreamshift and /srv/dreamshift/data once moved, docs/dreamshift-paths.md). It still sees the
+ *  developer's own ~/.claude, so it must never rewrite it (memory adopt, #2964). */
 export function testInstance(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): boolean {
   if (!env.TASKDESK_DATA) return false;
   const data = path.resolve(env.TASKDESK_DATA);
-  if (data === path.resolve(home, '.taskdesk')) return false;
-  return !(env.TASKDESK_MODE === 'server' && data === '/srv/taskdesk/data');
+  if (data === path.resolve(home, '.taskdesk') || data === path.resolve(home, '.dreamshift')) return false;
+  return !(env.TASKDESK_MODE === 'server' && (data === '/srv/taskdesk/data' || data === '/srv/dreamshift/data'));
 }
 
 /** The name of the machine the service runs on, as the UI and the agents see it: outside server mode "This computer",

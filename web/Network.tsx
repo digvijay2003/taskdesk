@@ -16,7 +16,7 @@ import { Button, CloseX } from "./ui.tsx";
 export type Join = { kind: "desktop" | "phone"; code: string; expires: string; short?: { address: string; code: string }; shortPort?: number };
 export type MeshSsh = { addr: string; host: string; command: string };
 
-const desktopMeshSsh = () => (window as Window & { taskdeskApp?: { meshSsh?: () => Promise<MeshSsh | null> } }).taskdeskApp?.meshSsh;
+const desktopMeshSsh = () => (window as Window & { dreamshiftApp?: { meshSsh?: () => Promise<MeshSsh | null> } }).dreamshiftApp?.meshSsh;
 
 /** A one-time code for a new device: the phone's as a QR code, the computer's as text (copied at once). */
 export function useMeshJoin(flash: (text: string) => void) {

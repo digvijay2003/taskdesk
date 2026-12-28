@@ -31,7 +31,7 @@ fs.chmodSync(PEOPLE, 0o640);
 
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
-const { getSettings } = await import('./settings.ts');
+const { getSettings, saveSettings } = await import('./settings.ts');
 const { loadTour } = await import('./onboarding.ts');
 const { loadStored } = await import('./setupitems.ts');
 const j = await import('./joinhandover.ts');
@@ -212,6 +212,17 @@ test('a completed computer tour carries preferences into Cloud and the hosted to
   assert.equal(view.current, 'hello');
 });
 
+test('pure: a cut message never ends on half an emoji', () => {
+  // A long message cut right after the first half of an emoji: the moved chat goes to the new server's agent, and a
+  // lone half is not text (strict model APIs refuse it).
+  const long = `${'a'.repeat(19_999)}😀 and more`;
+  const ev = j.movedEvents([{ kind: 'user', text: long }, { kind: 'ask', question: `${'q'.repeat(1_999)}😀?`, options: [] }] as never);
+  const user = (ev[0] as { text: string }).text;
+  assert.ok(user.isWellFormed(), 'no lone surrogate at the cut');
+  assert.equal(user, `${'a'.repeat(19_999)}…`);
+  assert.ok((ev[1] as { question: string }).question.isWellFormed());
+});
+
 test('pure: events, settings, items, the note', () => {
   const many = [{ kind: 'user', text: 'goal' }, ...Array.from({ length: 500 }, (_, i) => ({ kind: 'assistant', text: `a${i}` }))] as never;
   const ev = j.movedEvents(many);
@@ -261,7 +272,7 @@ test('connectors, memory and CLAUDE.md go through the kit as the person; its rep
   }
 });
 
-test('pure: Taskdesk\'s own cards (a bug report offer) stay on the computer', () => {
+test('pure: Dreamshift\'s own cards (a bug report offer) stay on the computer', () => {
   const ev = j.movedEvents([{ kind: 'user', text: 'hi' }, { kind: 'ask', question: 'Report this error to the Dreamshift team?', options: [], proposal: { kind: 'bug', report: 'br_1' } }, { kind: 'ask', question: 'Create your server?', options: [] }] as never);
   assert.deepEqual(ev.map((e) => e.kind), ['user', 'ask']);
 });
@@ -416,4 +427,25 @@ test('a broken bundle is a 400, the same move twice at once is applied once, err
     assert.ok(!/abcdef123456|sk-secret-value|abcdefghijklmnop1234|9f8e7d6c5b4a39281/.test(out), `${leak} → ${out}`);
   }
   assert.ok(safeDetail('x'.repeat(500)).length <= 160);
+});
+
+test('fresh server person completing join handover with a finished tour sets brandRevealed to true (#5180)', async () => {
+  saveSettings({ onboardedAt: null, brandRevealed: false }, 'kim');
+  const r = await callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: bundle({ id: 'move-brand-reveal-01', onboardedAt: Date.now() }) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(getSettings('kim').onboardedAt !== null);
+  assert.equal(getSettings('kim').brandRevealed, true);
+});
+
+test('a server not hardened yet: only an admin is asked to harden it', async (t) => {
+  const status = process.env.TASKDESK_SECURITY_STATUS!;
+  fs.writeFileSync(status, JSON.stringify({ state: 'done', action: 'check', hardened: false }));
+  t.after(() => fs.rmSync(status));
+  for (const [who, state, asked] of [['kim', 'na', false], ['admin', 'todo', true]] as const) {
+    const { items } = (await callApi(ctx(who), 'GET', '/api/setup-items')).body as { items: { id: string; state: string }[] };
+    assert.equal(items.find((i) => i.id === 'security')?.state, state, who);
+    const r = await callApi(ctx(who), 'POST', '/api/join-handover', { bundle: bundle({ id: `move-security-${who}` }) });
+    const events = store.getEvents((r.body as { task: string }).task);
+    assert.equal(/api\/server-security/.test(JSON.stringify(events)), asked, who);
+  }
 });

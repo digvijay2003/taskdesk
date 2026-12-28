@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.dreamshift/mailchimp",
+  "title": "Mailchimp",
+  "description": "Audiences and campaigns",
+  "version": "1.0.0",
+  "websiteUrl": "https://mailchimp.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/connectors/mailchimp.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.mailchimp.com/mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dreamshift/connector": {
+      "why": "more-power",
+      "reason": "Mailchimp's own server; the registry only has third-party relays",
+      "beats": "io.usefulapi/mailchimp",
+      "category": "sales",
+      "serviceDomain": "mailchimp.com"
+    }
+  }
+}

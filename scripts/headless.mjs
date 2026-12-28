@@ -111,6 +111,14 @@ export async function newPage(browser, { width = 1280, height = 900, scale = 1, 
       await s('DOM.setFileInputFiles', { nodeId, files })
     },
     async addScript(source) { await s('Runtime.evaluate', { expression: source }) },
+    /** Chrome's counters for this page (Performance.getMetrics): ScriptDuration, TaskDuration … in seconds. */
+    async metrics() {
+      await s('Performance.enable')
+      const { metrics } = await s('Performance.getMetrics')
+      return Object.fromEntries(metrics.map(m => [m.name, m.value]))
+    },
+    /** Runs `source` in every new document of this page before its own scripts (e.g. a React DevTools hook). */
+    async onNewDocument(source) { await s('Page.addScriptToEvaluateOnNewDocument', { source }) },
     async screenshot(file, { full = false } = {}) {
       let clip
       if (full) {

@@ -4,16 +4,20 @@
 // never bind them (it once took the live sockets over, and the network node's serve answered 502 until a restart).
 // Each of these goes under both names, TASKDESK_* and DREAMSHIFT_* (the product is being renamed): what is left gets
 // both too, with `extra` winning (kit/lib/envalias.cjs), so a session's own scripts may read either.
+// Nor the service's NODE_ENV (a server's systemd unit sets production) and the npm_* variables of a start through
+// pnpm or npm (#6209): in an agent's project `npm ci` then skipped devDependencies and a leaked npm_config_prefix broke
+// nvm. A session that needs one gets it through `extra` (a dev server's own NODE_ENV, devservers.ts).
 import os from 'node:os';
 import path from 'node:path';
 import { mirrorEnv } from '../kit/lib/envalias.cjs';
 import { isServer } from './mode.ts';
+import { homeData } from './datahome.ts';
 
-const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|(?:TASKDESK|DREAMSHIFT)_SECRET_|(?:TASKDESK|DREAMSHIFT)_ACCOUNT_|(?:TASKDESK|DREAMSHIFT)_(?:ADMIN_)?SOCKET$)/i;
+const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|(?:TASKDESK|DREAMSHIFT)_SECRET_|(?:TASKDESK|DREAMSHIFT)_ACCOUNT_|(?:TASKDESK|DREAMSHIFT)_(?:ADMIN_)?SOCKET$|(?:TASKDESK|DREAMSHIFT)_(?:APNS|FCM)_KEY$|NODE_ENV$|npm_)/i;
 
 /** Dreamshift's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
  *  helpers): on the PATH of every session, terminal and command through cleanEnv. `TASKDESK_TOOLS` for a test instance. */
-export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${os.homedir()}/.taskdesk/bin`;
+export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${homeData()}/bin`;
 
 /** The system folders a server's PATH puts first. */
 const SERVER_SYSTEM_BINS = ['/usr/local/bin', '/usr/bin', '/bin'];
@@ -26,7 +30,32 @@ export function serviceNodeDir(execPath = process.execPath): string[] {
   return SERVER_SYSTEM_BINS.includes(dir) ? [] : [dir];
 }
 
+/**
+ * Telemetry off for every tool a session, terminal or command starts. Claude Code: DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING
+ * and DISABLE_FEEDBACK_COMMAND (https://code.claude.com/docs/en/env-vars), one by one and not the umbrella
+ * CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: that one also stops auto-updates, and a person's own install (a computer,
+ * ~/.local/bin) must keep updating itself. The server's shared one is pinned and moves with a deploy (the run-as wrapper
+ * sets its updater off and these switches itself). DO_NOT_TRACK is the cross-tool convention many CLIs honor; the CUA
+ * driver also reads its own switch. `extra` of cleanEnv wins, so one flow can still opt a tool back in.
+ */
+export const TELEMETRY_OFF: Readonly<Record<string, string>> = Object.freeze({
+  DISABLE_TELEMETRY: '1',
+  DISABLE_ERROR_REPORTING: '1',
+  DISABLE_FEEDBACK_COMMAND: '1',
+  DO_NOT_TRACK: '1',
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: '0',
+});
+
+/**
+ * Codex config that turns its telemetry off (https://developers.openai.com/codex/config-reference): `analytics.enabled`
+ * (the built-in Statsig metrics exporter), `feedback.enabled` (/feedback) and `otel.metrics_exporter = none`. Nested, as
+ * the SDK and the app-server take a config; `codexTelemetryArgs` is the same for a command line.
+ */
+export const CODEX_TELEMETRY_OFF = Object.freeze({ analytics: { enabled: false }, feedback: { enabled: false }, otel: { metrics_exporter: 'none' } });
+export const codexTelemetryArgs = (): string[] => ['-c', 'analytics.enabled=false', '-c', 'feedback.enabled=false', '-c', 'otel.metrics_exporter="none"'];
+
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
+  extra = { ...TELEMETRY_OFF, ...extra };
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
   if (process.platform === 'win32') {

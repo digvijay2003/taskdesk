@@ -68,3 +68,13 @@ test("a long trace keeps how the chat opened and the newest entries", () => {
   assert.equal(t.entries[20].i, 140);
   assert.equal(t.entries.at(-1)?.i, 199);
 });
+
+test("an oversized report keeps recent events as well as the opening", () => {
+  const t = newTrace(0);
+  for (let i = 0; i < 100; i++) note(t, i, "size", { top: i, max: 123456, ch: 1200, stick: true, prev: 123400, up: false });
+  note(t, 100, "leave", { top: 240, max: 123456, person: false });
+  const report = traceText(t, { gap: 123216 });
+  assert.ok(report.length <= 3900);
+  assert.match(report, /^gap=123216\nt=0 ev=size /);
+  assert.match(report, /\nt=100 ev=leave top=240 max=123456 person=false$/);
+});

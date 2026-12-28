@@ -54,6 +54,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * Attached files across the activity's restart (turning the phone, dark mode). No `listSaver`: it saves nothing for an
+ * empty list, and a shared file the person removed would be back.
+ */
+internal val FilesSaver = Saver<List<Uri>, ArrayList<String>>(save = { ArrayList(it.map(Uri::toString)) }, restore = { it.map(Uri::parse) })
+
+/**
  * The attachment button: photos and videos (the system photo picker, no storage permission), the camera, or any file.
  * Picked files show as chips above the box until they are sent.
  */
@@ -82,7 +90,8 @@ import java.io.File
 fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolean = true, onFolderRef: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<Uri?>(null) }
+    // Kept while the camera is open: turning the phone there restarts the activity before the photo comes back.
+    var shot by rememberSaveable { mutableStateOf<Uri?>(null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { if (it.isNotEmpty()) onFiles(files + it) }
     val docs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) onFiles(files + it) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let { if (ok) onFiles(files + it) } }
@@ -164,18 +173,6 @@ fun FileChips(
                 if (thumb != null) {
                     Image(thumb!!, null, Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
                 }
-                if (imgNum != null) {
-                    Text(
-                        "#$imgNum",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = p.ink,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(p.surface)
-                            .clickable(enabled = onInsertRef != null) { onInsertRef?.invoke(imgNum) }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
                 Text(label, style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
                 IconButton(onClick = {
                     onFiles(files - u)
@@ -219,6 +216,18 @@ fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText:
         }
         TextButton(onClick = { recorder.stop()?.let(onText) ?: onCancel() }) { Text(tr("Text")) }
         IconButton(onClick = { recorder.stop()?.let(onSend) ?: onCancel() }) { Icon(Icons.AutoMirrored.Filled.Send, tr("Send voice message")) }
+    }
+}
+
+/** Above a box whose dictation could not be written down (FailedDictations): why, Try again (the same recording once
+ *  more) and × (drops the recording), like the iPhone's DictationJobStatus and the web's DictationState. */
+@Composable
+fun DictationFailedRow(error: String, onRetry: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Not transcribed: {error}", "error" to error), color = p.danger, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        TextButton(onClick = onRetry) { Text(tr("Try again")) }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, tr("Close"), Modifier.size(IconSize.inline), tint = p.inkFaint) }
     }
 }
 

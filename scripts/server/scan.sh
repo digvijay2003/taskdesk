@@ -15,7 +15,8 @@
 # delay for updates (cooldown.mjs: an apt pin per update that must still wait) and the reboot window (auto-reboot.sh)
 # in step with the settings.
 #
-# Network: Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, once a day), apt's
+# Network: Trivy's vulnerability database (mirror.gcr.io, once a day), the KEV list (cisa.gov, else CISA's own copy on
+# GitHub, once a day), apt's
 # mirrors. Nothing about this server is sent anywhere.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +28,9 @@ DATA="${TASKDESK_DATA_DIR:-}"
 TRIVY="${TASKDESK_TRIVY:-/usr/local/lib/taskdesk-security/trivy}"
 CACHE="${TASKDESK_TRIVY_CACHE:-/var/cache/taskdesk-security/trivy}"
 KEV_URL="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+# CISA's own copy of the same list (github.com/cisagov/kev-data): cisa.gov refuses some hosting networks (403 from
+# Hetzner, #5169), and without the list nothing is ever marked known exploited.
+KEV_MIRROR="https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 NODE="$(command -v node || echo /usr/local/bin/node)"
 REPORT="$STATE_DIR/scan.json"
 
@@ -192,7 +196,13 @@ done
 # --- Known exploited vulnerabilities (CISA KEV), once a day --------------------------------------------------------
 KEV="$STATE_DIR/kev.json"
 if [ ! -s "$KEV" ] || [ -n "$(find "$KEV" -mmin +1200 2>/dev/null)" ]; then
-  if curl -fsSL --max-time 60 -o "$KEV.new" "$KEV_URL" 2>/dev/null && "$NODE" -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).vulnerabilities.length > 0 || process.exit(1)' "$KEV.new" 2>/dev/null; then
+  kev_ok=""
+  for url in "$KEV_URL" "$KEV_MIRROR"; do
+    if curl -fsSL --max-time 60 -o "$KEV.new" "$url" 2>/dev/null && "$NODE" -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).vulnerabilities.length > 0 || process.exit(1)' "$KEV.new" 2>/dev/null; then
+      kev_ok=1; break
+    fi
+  done
+  if [ -n "$kev_ok" ]; then
     chmod 0644 "$KEV.new" && mv "$KEV.new" "$KEV"
   else
     rm -f "$KEV.new"

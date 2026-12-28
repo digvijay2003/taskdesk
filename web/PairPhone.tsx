@@ -1,6 +1,6 @@
 // ⇧I: pair the Dreamshift phone app (iPhone and Android) with this Dreamshift server, without a Mac or SSH. The phone
 // reaches a server only over its Dreamshift network (docs/mesh.md, TAS-298): this page shows the phone invite link
-// (POST /api/mesh/join, the same as Settings › Environments › Dreamshift network › Add phone) as a QR code to scan on the
+// (POST /api/mesh/join, the same as Settings › Environments › Add › Add phone) as a QR code to scan on the
 // app's pairing screen (on the iPhone the Camera app opens it too); one scan connects and pairs. "Open in the app" for
 // when this page is open in the phone's own browser. Beside it the app's download (the App Store) as a QR code too
 // (GetPhoneApp.tsx), so nothing has to be copied to the phone.

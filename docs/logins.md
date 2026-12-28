@@ -11,7 +11,7 @@ way to give agents website logins (the server browser loads no password manager 
 Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/loginflow.ts` (what the tools do),
 `server/loginfill.ts` (the fill over CDP), `server/onepass.ts` (the `op` CLI, TOTP), `server/sealed.ts` (sealed
 tokens), `server/routes/sitelogins.ts` (setup API), the phone half in `server/mobile.ts` (`/api/vault/logins/…`) and
-`ios/Taskdesk/WebLogins.swift`, approvals on the Mac in `server/loginsonmac.ts` (server) + `server/loginsmac.ts` and
+`ios/Dreamshift/WebLogins.swift`, approvals on the Mac in `server/loginsonmac.ts` (server) + `server/loginsmac.ts` and
 `native/loginskey.swift` (Mac), the setup in `scripts/logins-setup.ts`, `op` on the server from
 `scripts/install-op.sh`. Bitwarden and KeePassXC: "Other password managers" below. Tests: `server/sitelogins.test.ts`,
 `server/loginsmac.test.ts`, `server/pwmanagers.test.ts`.
@@ -48,7 +48,7 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 4. The fill: Dreamshift's own CDP client attaches to the tab, makes an isolated world in its main frame and calls one
    function there with the values as its argument. The function checks `location` again (a navigation since the
    server's check gets nothing), fills username + password, or the one-time code when the page shows a 2FA field
-   (also one box per digit), or only the username on a first step, fires input/change events and sends the form. The
+   (also one box per digit, even when only the first box says it is a code), or only the username on a first step, fires input/change events and sends the form. The
    isolated world keeps the function from the page's own scripts, not from the agent: an agent with DevTools on the
    same tab sees the world's context and could use it. The form is sent only when it goes to https on the tab's site
    (the button's `formaction`, else the form's `action`: the tab's host, the item's hosts or the same registrable
@@ -64,7 +64,8 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    (`location.ancestorOrigins`) is still https on the exact host the server checked. Such a frame also has to fit the
    item by the same host rule a top page passes (`hostMatch`; on a provider's sign-in tab its own sign-in frames, such as
    idmsa.apple.com, count too), and every frame between it and the top page must be
-   https on the tab's registrable domain (the server computes it), like `card_fill`.
+   https on the tab's registrable domain (the server computes it), like `card_fill`. A child frame on the tab's own
+   host takes the same checks: only the tab's page itself fills by the checked host alone.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
 5. Each fill is logged (site, item title, tier, chat; never a value): an activity row in the chat, the grant's list
@@ -176,7 +177,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
 - A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, chat,
   reason). Requests of one chat within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
-  approved, nothing joins. At most 4 requests per chat in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a scheduled chat that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
+  approved, nothing joins. The limit of unapproved requests per chat (below) applies; approved ones never count, so a scheduled chat that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
   at a time.
 - Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (the Dreamshift network + the
   person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Dreamshift fetches exactly the request's item(s) with them (one `item get` each; a site with
@@ -184,7 +185,8 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that chat and those sites. A new site or another chat asks again.
 - End now (on the phone, or in the app: Settings › Passwords and keys › Website logins now, ⌫ there, or ⌘K "End
-  now: …"), the end of the time, or a restart forget them. Deny is final for that request. End now in the app works
+  now: …"), the end of the time, a change to that item (its secrets or its websites; an approved card too), removing
+  its vault or setting it to "Never for agents", or a restart forget them. Deny is final for that request. End now in the app works
   without the phone: ending only takes rights away, so the person's own browser or desktop app may do it (never an
   agent: `POST /api/approvals/end` refuses them). The same list exists for protected connectors (Connectors › Account
   access now) and Computer guard grants (Your computer › Computer access now); a computer grant ended in the app
@@ -211,7 +213,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
     dialog is replaced, the phone shows the new command, and an approval signed for the old text is refused. A
     one-job ("every time") approval covers only the command it showed.
   - Every kind keeps at most 10 open requests per chat (a new one closes the oldest, `endedBy: replaced`); logins,
-    cards and SMS codes also take at most 4 new requests per chat in 10 minutes.
+    cards and SMS codes also take at most 4 new requests per chat in 10 minutes that the person did not approve (when none of those is still open, the refusal says in how many minutes the chat may ask again).
   - At start, Dreamshift closes the open requests of chats that are gone or archived (unless a schedule of the chat
     still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
     `server/taskapprovals.ts`).
@@ -223,6 +225,11 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
   `/api/vault/grants/<id>/fail`, `{error}`): the request ends (`ended`, `endedBy: error`, `failedOn: phone`) with a
   readable reason (`server/vaulterrors.ts`, one mapping for the iPhone and the Mac) and the agent is told it may ask
   again. The popup shows the reason with Try again (`…/retry`: the same request once more, a new id) and Later.
+- The phone's popup never looks unchanged while a decision is under way: the moment Face ID, Touch ID or the
+  fingerprint passed (or Deny was tapped), it turns into "Approving…" ("Sending…" for an SMS code, "Denying…") with
+  a pulsing mark, until the outcome shows (Approved, Denied, or the failure with Try again). iPhone
+  `ApprovalCenter.working` (the `authed` callback of `ApproveActions`), Android `VaultModel.working` (`authed` of
+  `Approve`, `ApprovalWorkingDialog`).
 - A 1Password rate limit (on the iPhone, or the Mac's `items-cannot … limited`) pauses that vault for an hour on the
   server too (`paused` per person): `login_fill` and `card_fill` then say until when at once and ask no device.
 - Approve, deny and end exist only on the phone listener, not in the app's API (so neither the web app nor an agent's
@@ -231,7 +238,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
 ## Sealed tokens
 
 Every vault token that is stored on the server for a device (never in the clear) is sealed with the same ECIES on
-every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `ios/Taskdesk/Sealing.swift` (iPhone),
+every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `ios/Dreamshift/Sealing.swift` (iPhone),
 `android/.../secure/Crypto.kt` (Android) and `native/loginskey.swift` (the Mac's Touch ID helper, opens only).
 
 - Ephemeral P-256 key → ECDH with the recipient's key (iPhone/Android Keystore or Secure Enclave, the Mac's Secure
@@ -253,7 +260,7 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   device opens an approval's boxes only as `release` and its own tokens only as `keep`; a box sealed for the other
   purpose fails its GCM tag. This holds also for a vault the phone has never seen (a new phone, a reinstall), where
   the phones' memory of item vaults (`ItemVaults`, "One item per approval") cannot help. The Mac opens only `release` boxes (it keeps its item tokens in its Keychain, unsealed).
-- Tests: `server/sealed.test.ts`, `ios/TaskdeskTests/SealingTests.swift` and `android/.../CryptoTest.kt` open the
+- Tests: `server/sealed.test.ts`, `ios/DreamshiftTests/SealingTests.swift` and `android/.../CryptoTest.kt` open the
   same boxes, `server/sealed.cases.json` (made once by `scripts/sealed-cases.ts` with a throwaway key), each for its
   own purpose only, and refuse a box of before.
 - Boxes of before (v 1, AAD `taskdesk-logins/v1/<person>/<vault>`, from older builds) are not read any
@@ -587,7 +594,7 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
   either, any agent could run commands on the Mac and replace the helper with one that holds a plain key and approves
   without Touch ID. Such a Mac is neither asked nor can it approve, and unpairing (Turn Mac guard off on the iPhone)
   removes the Mac's logins key and its sealed copies on the server.
-- The pairing (`server/macguardsig.ts` `pairCode`/`pairCommit`, the same in `ios/Taskdesk/MacGuard.swift`), commit
+- The pairing (`server/macguardsig.ts` `pairCode`/`pairCommit`, the same in `ios/Dreamshift/MacGuard.swift`), commit
   then reveal:
   1. The phone makes a fresh 16-byte nonce and sends only a commitment, `SHA-256("taskdesk-pair/v2/commit\n" + phone
      key + "\n" + nonce)` (`POST /api/vault/mac/pair/begin` → `guard-pair-begin`). The Mac keeps it (one at a time,
@@ -637,7 +644,7 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
 Code: `server/itemlogins.ts` (the shared texts and checks), `server/itemsonmac.ts` (the server's half),
 `server/macitemlogins.ts` (the Mac's half), `server/vaultops.cjs` (reading and writing 1Password through the official
 SDK, the one piece of code the Mac and the iPhone both run), `server/vaultsdk.ts` (the Mac's SDK clients), the iPhone
-in `ios/Taskdesk/WebLogins.swift` and `ios/Taskdesk/OnePassword.swift`, the helper's `confirm` and `token-*` commands in
+in `ios/Dreamshift/WebLogins.swift` and `ios/Dreamshift/OnePassword.swift`, the helper's `confirm` and `token-*` commands in
 `native/loginskey.swift`. Tests `server/itemlogins.test.ts`.
 
 The problem it solves: an on-request vault hands the server the whole vault's token for the seconds of an approval, so
@@ -700,7 +707,8 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   only when its own list has that slug once, with that name and account. Two vaults of the same name in two accounts
   would share a slug (the server knows vaults by slug): the setup refuses the second one, and a list that has both
   anyway uses neither. The Keychain entry is `<account>/<slug>` (older setups: `<slug>`).
-- **Changes.** `login_change` proposes one change (create, edit, delete or archive, move). The person sees it as old →
+- **Changes.** `login_change` proposes one change (create, edit, delete or archive, move: a copy in the other vault,
+  then the original goes to 1Password's Archive with its files and password history, never deleted). The person sees it as old →
   new (`changeLines`, never a password) and approves it; the phone signs the change itself (`changeText` v2: the
   canonical JSON of the change with a given password and one-time-code secret only as SHA-256 hashes, the item as it
   was (title, website, username), the vaults with their accounts, chat and reason; valid 24 h so a sleeping Mac can
@@ -762,9 +770,12 @@ which the extension in the person's own Chrome does not reach as targets of thei
   isolated world there. Inside each frame the function checks its own address and the top page's
   (`location.ancestorOrigins`, all https, the top on the site, and every frame in between on the site or a processor: a third-party frame on the shop's page never gets the card; a checkout hosted by another company inside the shop opens as its own top page and is approved for its own site) again. Fields by `autocomplete` (cc-name, cc-number,
   cc-exp, cc-exp-month/-year, cc-csc, postal-code, address-line1, address-level2) and then by name/id/placeholder/
-  data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (tel, email, one-time-code)
-  never gets card data, and a bare "number" counts only inside a processor's frame. MM/YY or MM/YYYY in one field, month and year as fields or
-  selects. A field that formats its value away or takes only real typing gets the digits typed (`Input.insertText`).
+  data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (address-line2,
+  address-level1, tel, email, organization, one-time-code) never gets card data, a bare "number" counts only inside a
+  processor's frame and never next to address words (apartment, suite, unit, line, street, …), and the number and code
+  go only into a text-like input long enough for them. MM/YY or MM/YYYY in one field, month and year as fields or
+  selects. A field that formats its value away or takes only real typing gets the digits typed (`Input.insertText`),
+  after select all and Backspace as real keys, so the text replaces what the field had (never in front of or after it); checked after typing and typed once more after a short pause when it still does not hold the value. The fill turns on focus emulation for its own sessions, so a tab without focus (another tab in front, a busy machine) still takes the typing.
   A billing address block (Stripe's Address Element and the like: `billing name`, a `country` select matched by code or
   name, an address search combobox) is filled the same way; address, ZIP, city and name that a combobox threw away are
   typed with the focus in the field itself, so a page's keyboard shortcuts (x.com) never see the keys.
@@ -923,6 +934,20 @@ a vault is read differs:
 
 Tests: `server/pwmanagers.test.ts` (tokens, the parsers, a fake `bw` that fails on a secret in argv, a real `.kdbx`
 through keepassxc-cli, the logins flow on a Bitwarden vault).
+
+## Connect a password manager step by step
+
+The person sees these guides as "Step by step" under the Connect form (web, iPhone, Android, translated), and the agent
+leads the person through connecting 1Password, Bitwarden / Vaultwarden or KeePassXC with the same guides in
+`server/pwguides.ts` (`connectGuides` of `GET /api/passwords`; the Passwords setup item and `login_list` point there).
+Each guide has what the person needs, the steps in their order, the pitfalls and links, plus shared rules (one step
+per card, never a credential in the chat, `login_list` as the check). The order matters most in 1Password: a new vault
+of its own first (a service account can never get the built-in Private, Personal or Employee vault, nor a family's
+default Shared vault), then the logins moved or copied into it, then the read-only service account for that vault (its
+vaults cannot change after it is made), then the token into Dreamshift. Bitwarden: best a separate agents account in a
+free organization with one collection (the member must be confirmed; items moved into an organization cannot move
+back), an EU account needs the server field. KeePassXC: best a separate `.kdbx` with a password (no hardware key), the
+file on the server, the group name exact. Change the guides there when a manager changes its menus.
 
 ## Setup (once per person)
 

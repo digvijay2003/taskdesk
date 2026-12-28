@@ -109,9 +109,9 @@ function digestOf(req: http.IncomingMessage, ms: number): Promise<string | undef
  * A repeat of a finished request gets the kept answer (with `Idempotent-Replay: true`), or 422 when its body differs;
  * a repeat of a running one waits for it first. The answer is kept even when the phone left before it came (the
  * repeat then gets it). A first request whose handler threw or never answered, or whose answer is not worth keeping
- * (`keepable`), is forgotten: one waiting repeat becomes the first and runs, the others wait for it.
+ * (`keep`, by default `keepable`), is forgotten: one waiting repeat becomes the first and runs, the others wait for it.
  */
-export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now(), key: unknown = req.headers[IDEMPOTENCY_HEADER]): Promise<void> {
+export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now(), key: unknown = req.headers[IDEMPOTENCY_HEADER], keep: (status: number) => boolean = keepable): Promise<void> {
   const method = req.method ?? 'GET';
   if (method === 'GET' || method === 'HEAD' || !validKey(key)) {
     await handle();
@@ -157,7 +157,7 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
     done(null);
     throw e;
   }
-  if (a && keepable(a.status) && kept.get(id) === entry) {
+  if (a && keep(a.status) && kept.get(id) === entry) {
     entry.body = await digestOf(req, 5_000);
     entry.answer = a;
     bytes += a.body.length;

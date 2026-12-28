@@ -56,8 +56,8 @@ test('setupAgentPrompt on S1 (where) does not infer server choice from radio sel
   const model: SetupModel = {
     active: true,
     saved: true,
-    line: 'curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
-    cloud: '#cloud-config\nruncmd:\n  - curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
+    line: 'curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
+    cloud: '#cloud-config\nruncmd:\n  - curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok123 bash',
     providers: [{ id: 'hetzner', name: 'Hetzner', kind: 'cloud', where: '', url: '', plan: '', steps: [], userData: '', prompt: 'HETZNER_PROMPT' }],
   };
   const pRent = setupAgentPrompt(model, { screen: 'where', where: 'rent', ownChoice: 'install', host: 'hetzner', other: 'lightsail' });
@@ -76,7 +76,7 @@ test('troubleshootProgressPrompt includes status, questions, diagnostic steps, a
   const model: SetupModel = {
     active: true,
     saved: true,
-    line: 'curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_CLAIM=tok999 bash',
+    line: 'curl -fsSL https://dreamshift.dev/install.sh | TASKDESK_CLAIM=tok999 bash',
     cloud: '#cloud-config\nruncmd:\n  - echo tok999',
   };
   const pWait = troubleshootProgressPrompt(model, undefined, null);

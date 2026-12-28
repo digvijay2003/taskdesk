@@ -26,6 +26,16 @@ test("citedEvent finds the newest person message with the quote's first words", 
   assert.equal(citedEvent(ev, { who: "x", excerpt: "Fix the login" }, 0), undefined, "only messages before it");
 });
 
+test("citedEvent prefers the message the quote came from over a newer one with the same first 60 characters", () => {
+  // Both start with the same 60 UTF-16 units, the 60th being the first half of an emoji (📅 and 📆 share it).
+  const prefix = "a".repeat(59);
+  const list = [
+    { id: "old", kind: "user", by: "person", text: `${prefix}📅 invoice` },
+    { id: "new", kind: "user", by: "person", text: `${prefix}📆 receipt` },
+  ];
+  assert.equal(citedEvent(list, { who: "x", excerpt: `${prefix}📅 invoice…` })?.id, "old");
+});
+
 test("repliesTo counts the agent messages that cite each person message", () => {
   assert.deepEqual(repliesTo(ev), { u2: ["a1"], u1: ["a2"] });
 });

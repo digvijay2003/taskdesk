@@ -7,7 +7,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import dev.taskdesk.mobile.BuildConfig
 import dev.taskdesk.mobile.Pairing
 import dev.taskdesk.mobile.SavedServers
-import dev.taskdesk.mobile.TaskdeskApp
+import dev.taskdesk.mobile.DreamshiftApp
 import dev.taskdesk.mobile.api.Api
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** The phone's FCM token on the server (POST /api/push, platform "fcm"), like ios/Taskdesk/Push.swift: with this phone's
+/** The phone's FCM token on the server (POST /api/push, platform "fcm"), like ios/Dreamshift/Push.swift: with this phone's
  *  own switch (`muted`) and the kinds it does not want (`off`), both set in Settings › Profile › Notifications. */
 object Push {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -63,7 +63,7 @@ object Push {
      * current one's); it was registered while it was current and stays registered.
      */
     fun register(ctx: Context, token: String? = null) {
-        if (!TaskdeskApp.pushBuilt) return
+        if (!DreamshiftApp.pushBuilt) return
         load(ctx)
         val current = SavedServers.current(ctx)
         for (e in SavedServers.list(ctx)) {
@@ -148,7 +148,7 @@ object Push {
     /** A removed server stops pushing to this phone, and its own seal key goes (each server has its own). */
     suspend fun stop(ctx: Context, pairing: Pairing) {
         PushSeal.forget(ctx, dev.taskdesk.mobile.Servers.idOf(pairing))
-        if (!TaskdeskApp.pushBuilt) return
+        if (!DreamshiftApp.pushBuilt) return
         fcmToken()?.let { t -> runCatching { Api(pairing).removePush(t) } }
         synchronized(sending) { sent.remove(dev.taskdesk.mobile.Servers.idOf(pairing)) }
     }

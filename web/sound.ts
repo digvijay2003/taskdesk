@@ -46,11 +46,39 @@ function context(): AudioContext | null {
   return ctx;
 }
 
+type SoundBridge = { soundAllowed?: () => Promise<boolean> };
+
+/** The desktop app's sound gate, also when this page runs inside a same-origin iframe of the desktop app
+ *  (such as the welcome tour's practice frame, web/Practice.tsx, where Electron preload does not expose dreamshiftApp). */
+export function desktopSoundBridge(win: Window | undefined = typeof window === "undefined" ? undefined : window): SoundBridge | undefined {
+  if (!win) return undefined;
+  const own = (win as Window & { dreamshiftApp?: SoundBridge }).dreamshiftApp;
+  if (own) return own;
+  try {
+    if (win.parent && win.parent !== win) return (win.parent as Window & { dreamshiftApp?: SoundBridge }).dreamshiftApp;
+  } catch {
+    // cross-origin parent: not the desktop app's own window
+  }
+  return undefined;
+}
+
+/** True inside the Electron desktop app, including its subframes (#5179). */
+export function isDesktopAudioHost(
+  win: Window | undefined = typeof window === "undefined" ? undefined : window,
+  nav: Pick<Navigator, "userAgent"> | undefined = typeof navigator === "undefined" ? undefined : navigator,
+): boolean {
+  return !!desktopSoundBridge(win) || /\bElectron\//.test(nav?.userAgent ?? "");
+}
+
+function isMacAudioHost(nav: Pick<Navigator, "platform" | "userAgent"> | undefined = typeof navigator === "undefined" ? undefined : navigator): boolean {
+  return /Mac/i.test(nav?.platform || nav?.userAgent || "");
+}
+
 // A browser lets audio start only after a gesture: wake the context on the first one, so a later sound plays.
-// Not in the desktop app: it plays without a gesture, and on some Macs (a VM's audio device that is also an input)
-// opening audio at the first click made macOS ask for the microphone in the middle of the first-start tour. There the
-// context is made only when a sound really plays.
-const desktopApp = typeof window !== "undefined" && !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp;
+// Not in the desktop app (including subframes like the practice iframe): it plays without a gesture, and on some Macs
+// (a VM's audio device that is also an input) opening audio at the first click made macOS ask for the microphone in the
+// middle of the first-start tour (#1374, #5179). There the context is made only when a sound really plays.
+const desktopApp = isDesktopAudioHost();
 if (typeof window !== "undefined" && !desktopApp) {
   const wake = () => {
     if (context()?.state === "running") for (const k of ["pointerdown", "keydown"]) window.removeEventListener(k, wake, true);
@@ -72,6 +100,9 @@ let shared: SharedSound[] = [];
 export async function loadSharedSounds(): Promise<SharedSound[]> {
   try {
     shared = await plainApi.sounds();
+    // A shared sound someone removed is no longer a choice: the chime, as on the phones (PushSound.swift, NeedsYouSoundRules.kt).
+    const pick = pickedSound();
+    if (!BUILTIN.some((b) => b.id === pick) && !shared.some((s) => s.id === pick)) pickSound("chime");
   } catch {
     // an older service without shared sounds: only the built-ins
   }
@@ -141,11 +172,18 @@ function playTones(c: AudioContext, tones: Tone[]) {
 /** Play one sound now (a preview in Settings, or the Needs you sound). The desktop app may say no first: on a Mac
  *  whose output device is also an input, any sound makes macOS ask for the microphone until it is granted (#1374). */
 export function playSound(id: string) {
-  const ask = typeof window === "undefined" ? undefined : (window as Window & { taskdeskApp?: { soundAllowed?: () => Promise<boolean> } }).taskdeskApp?.soundAllowed;
-  if (!ask) return playNow(id);
+  const ask = desktopSoundBridge()?.soundAllowed;
+  if (!ask) {
+    // Inside an Electron frame on macOS without a reachable sound gate, fail closed rather than opening AudioContext unasked (#5179).
+    if (isDesktopAudioHost() && isMacAudioHost()) return;
+    return playNow(id);
+  }
   void ask().then(
     (ok) => ok && playNow(id),
-    () => playNow(id),
+    () => {
+      if (isMacAudioHost()) return;
+      playNow(id);
+    },
   );
 }
 

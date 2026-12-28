@@ -9,6 +9,7 @@
 // hub files like App.tsx are in almost every change), and edits on the trunk (main, master, the origin's default
 // branch), which many unrelated tasks make. A merge card whose pair no longer meets the rule closes by itself.
 import { activity, refOf } from './activity.ts';
+import { todoCardOf } from '../shared/items/chatitem.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS, type GitPlace, gitOf, isTrunk } from './gitplace.ts';
@@ -16,14 +17,15 @@ import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, askEvents
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
 import { computerWord } from './macchannel.ts';
+import { standingBot } from './bots.ts';
+import { clipDots } from '../shared/text/clip.ts';
+import { plainLines } from '../web/headline.ts';
 
-/** One line of text (markdown marks and line breaks out), at most `max` characters. */
+/** The first line with text, without Markdown marks (`plainLines` of web/headline.ts, as a folded card and a push: a `*`
+ *  or `_` of the text stays, `rm *.tmp` keeps its star), at most `max` characters. */
 export function oneLine(text: string | undefined, max = 160): string {
-  const line = (text ?? '')
-    .split('\n')
-    .map((l) => l.replace(/^[#>*\-\s]+/, '').replace(/[*_`]/g, '').trim())
-    .find(Boolean) ?? '';
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  const line = plainLines(text ?? '')[0] ?? '';
+  return clipDots(line, max);
 }
 
 // ---- Where a task works (pure, tested) ----
@@ -207,7 +209,11 @@ export function cachedWorkInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, now: numbe
 }
 
 export function candidates(mine: Task[], info: (t: Task, must: boolean) => WorkInfo | null, last: (id: string) => number, proposals: (id: string) => AskEv[]): WorkInfo[] {
-  const infos = new Map<string, WorkInfo | null>(mine.filter((t) => t.busy || t.status === 'working').map((t) => [t.id, info(t, true)]));
+  const mainOf = mainsOf(mine);
+  // A task works while it or one of its side chats works: every task of a working stream is read.
+  const working = new Set(mine.filter((t) => t.busy || t.status === 'working').map((t) => mainOf(t.id)));
+  const works = (t: Task) => working.has(mainOf(t.id));
+  const infos = new Map<string, WorkInfo | null>(mine.filter(works).map((t) => [t.id, info(t, true)]));
   let first = Infinity;
   for (const w of infos.values()) for (const e of w?.edits ?? []) if (e.branch && !e.trunk) first = Math.min(first, e.at);
   const ids = new Set(mine.map((t) => t.id));
@@ -297,6 +303,8 @@ export function checkCollisions(now = Date.now()): number {
       if (now - (s.proposed[key] ?? -Infinity) < PAIR_AGAIN) continue;
       if ([a, b].some((t) => openProposals(t.id).some((p) => p.proposal?.kind === 'merge'))) continue;
       const [older, newer] = a.createdAt <= b.createdAt ? [a, b] : [b, a];
+      // Merge archives the chat it is answered in: in a Bot's chat that would end the Bot (only End Bot does, #5791).
+      if (standingBot(newer)) continue;
       proposeMerge(newer, older, c.reason, now);
       lastCard.set(person ?? '', now);
       made++;
@@ -310,7 +318,8 @@ export function checkCollisions(now = Date.now()): number {
 export function handover(t: Task, events: ChatEvent[] = getEvents(t.id)): string {
   const lines = [`Goal: ${oneLine(t.brief || t.prompt, 400)}`];
   if (t.brief && oneLine(t.prompt, 400) !== oneLine(t.brief, 400)) lines.push(`Asked for: ${oneLine(t.prompt, 400)}`);
-  const done = [...events].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+  // The done card that stands (`todoCardOf`): not one the orchestrator still decides on or turned back.
+  const done = todoCardOf(events);
   if (done) lines.push(`Done: ${oneLine(done.summary, 500)}`);
   const last = [...events].reverse().find((e) => e.kind === 'assistant' && e.text.trim());
   if (last?.kind === 'assistant' && (!done || last.at > done.at)) lines.push(`Last state: ${oneLine(last.text, 400)}`);

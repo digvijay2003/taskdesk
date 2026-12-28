@@ -15,6 +15,7 @@ import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
 import { infoSummary } from './infosummary.ts';
 import { THINK_MAX } from './thinking.ts';
+import { clip } from '../text/clip.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -62,19 +63,10 @@ function partMap(x: unknown, depth = 0): Record<string, Part> | undefined {
   }
   return Object.keys(out).length ? out : undefined;
 }
-/** Cut a text to `max` UTF-16 units without splitting a surrogate pair. */
-function cutText(s: string, max: number): { text: string; cut: boolean } {
-  if (s.length <= max) return { text: s, cut: false };
-  let end = max;
-  const c = s.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end--;
-  return { text: s.slice(0, end), cut: true };
-}
 const output = (x: unknown, max = ITEM_OUTPUT_MAX): { output?: string; outputCut?: true } => {
   const s = str(x);
   if (s === undefined || s === '') return {};
-  const c = cutText(s, max);
-  return { output: c.text, ...(c.cut ? { outputCut: true } : {}) };
+  return { output: clip(s, max), ...(s.length > max ? { outputCut: true } : {}) };
 };
 const clean = <T extends Record<string, unknown>>(o: T): T => {
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
@@ -168,7 +160,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
       const ms = num(input.ms);
       const text = str(ev.result);
       const thinkMax = o.thinkMax ?? THINK_MAX;
-      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, thinkMax).text, durationMs: ms });
+      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : clip(text, thinkMax), durationMs: ms });
     }
     case 'command': {
       const command = toolArgs({ name, input: ev.input }).command ?? str(ev.cmd) ?? pick('command', 'cmd') ?? t.label;
@@ -188,8 +180,8 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
         change,
         added: num(ev.added),
         removed: num(ev.removed),
-        oldText: oldText === undefined ? undefined : cutText(oldText, diffMax).text,
-        newText: newText === undefined ? undefined : cutText(newText, diffMax).text,
+        oldText: oldText === undefined ? undefined : clip(oldText, diffMax),
+        newText: newText === undefined ? undefined : clip(newText, diffMax),
       });
     }
     case 'search':
@@ -207,7 +199,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
         description: pick('description', 'prompt'),
         toolUses: num(sub?.toolUses),
         tokens: num(sub?.tokens),
-        result: str(sub?.summary) ?? (str(ev.result) === undefined ? undefined : cutText(str(ev.result)!, max).text),
+        result: str(sub?.summary) ?? (str(ev.result) === undefined ? undefined : clip(str(ev.result)!, max)),
         // A running subagent stays visible even when its turn folds.
         ...(status === 'running' ? { keep: true as const } : {}),
       });
@@ -244,12 +236,12 @@ function noteLabel(ev: ItemEvent) {
   return { tone, label: clean({ labelKey: n.labelKey, vars: n.labelVars && Object.keys(n.labelVars).length ? n.labelVars : undefined, subs: partMap(n.labelSubs as Record<string, NotePart> | undefined), label: text || undefined, icon }) };
 }
 
-function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone) {
+function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone, action?: string) {
   const { labelKey, vars, subs } = label;
   const detail = kind === 'user' ? text.split('\n')[0].trim() : text.trim();
   const shown = labelKey ? fillNoteEnglish(labelKey, vars, subs) : detail;
   return {
-    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone }),
+    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone, action }),
     detail: shown !== detail && detail ? detail : undefined,
   };
 }
@@ -264,7 +256,8 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Dreamshift: a scheduled run\b|\[Dreamshift care:|\[Dreamshift Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+// Messages from before the rename (#4736) open with "[Taskdesk".
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[(?:Dreamshift|Taskdesk)(?:: a scheduled run\b| care:| Inbox:)|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {
@@ -339,8 +332,9 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     case 'status': {
       const n = noteLabel(ev);
       const text = str(ev.text) ?? '';
-      const presentation = noticePresentation('status', text, n.label, n.tone);
-      const action = actionOf(ev.action) ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
+      const given = actionOf(ev.action);
+      const presentation = noticePresentation('status', text, n.label, n.tone, given?.key);
+      const action = given ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
       return clean({ ...base(ev, 'notice', 'completed'), ...n.label, ...presentation, tone: n.tone, text, action });
     }
     case 'error': {
@@ -393,8 +387,9 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return request(ev, 'ask', rs, str(ev.question), str(ev.closed));
     }
     case 'done': {
-      const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-      return request(ev, 'done', chosen ? 'answered' : 'pending', str(ev.summary));
+      const closed = str(ev.closed);
+      const rs: RequestStatus = closed ? 'closed' : doneChosen(ev) ? 'answered' : 'pending';
+      return request(ev, 'done', rs, str(ev.summary), closed);
     }
     case 'stack': {
       const cards = Array.isArray(ev.cards) ? ev.cards.filter(isObj) : [];
@@ -410,7 +405,7 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
 function request(ev: ItemEvent, requestKind: 'ask' | 'done' | 'stack', requestStatus: RequestStatus, title: string | undefined, closedReason?: string): ChatItem {
   // A question waits for the person; a done report and a stack are finished work whatever was picked on them.
   const status: ItemStatus = requestStatus === 'closed' ? 'cancelled' : requestKind === 'ask' && requestStatus === 'pending' ? 'pending' : 'completed';
-  return clean({ ...base(ev, 'request', status), requestKind, requestStatus, title: cutText(title ?? '', ITEM_TITLE_MAX).text, closedReason });
+  return clean({ ...base(ev, 'request', status), requestKind, requestStatus, title: clip(title ?? '', ITEM_TITLE_MAX), closedReason });
 }
 
 export type WithItemsOptions = ToItemOptions & {
@@ -426,7 +421,10 @@ export type WithItemsOptions = ToItemOptions & {
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
 const closesCard = (ev: ItemEvent) => ev.kind === 'user' && !ev.hidden && !ev.explain && ev.by === 'person' && !isVoiceEmpty(ev);
-const movesOn = (ev: ItemEvent) =>
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not an
+ *  Explain, not a question the agent only answered (`asks`), not a voice message in which nothing was said. Dreamshift's
+ *  note of a person's act (`handover`: a merge) counts as theirs. */
+export const movesOn = (ev: ItemEvent) =>
   ev.kind === 'user' && !ev.hidden && (ev.by === 'person' || ev.by === 'coordinator' || !!ev.handover) && !ev.explain && !ev.asks && ev.mode !== 'wait' && !isVoiceEmpty(ev);
 
 /** Whether an event (or its item) is a running subagent that stays visible when its turn folds. */
@@ -452,6 +450,34 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
   return [];
 }
 
+const doneChosen = (ev: ItemEvent) =>
+  num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
+
+/** The open done card: the newest done event that no person message moved on after (`movesOn`), with no next step
+ *  chosen, not closed and not still deciding (report_done while the orchestrator decides). Its index, or -1. One rule
+ *  for the chat items, the web's dock (web/dock.ts openDoneOf) and the messengers (server/channels.ts openDone). */
+export function openDoneAt(list: readonly ItemEvent[]): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i];
+    if (ev.hidden) continue;
+    if (movesOn(ev)) return -1;
+    if (ev.kind === 'done') return !doneChosen(ev) && !str(ev.closed) && ev.deciding !== true ? i : -1;
+  }
+  return -1;
+}
+
+/** The done card whose to-dos count: the newest one that stands. One the orchestrator still decides on (`deciding`) or
+ *  turned back (`turnedBack`, "Not done yet") has none; the card before it keeps them. A card closed otherwise (Back to
+ *  Bots) keeps its to-dos. One rule for Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a
+ *  tick or edit by index (the `todo` action, server/todos.ts) and the web's ticks shown at once (web/App.tsx). */
+export function todoCardOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i] as unknown as ItemEvent;
+    if (ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true) return list[i] as Extract<E, { kind: 'done' }>;
+  }
+  return undefined;
+}
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -470,19 +496,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       break;
     }
   }
-  let openDone = -1;
-  if (!archived) {
-    for (let i = list.length - 1; i >= 0; i--) {
-      const ev = list[i];
-      if (ev.hidden) continue;
-      if (movesOn(ev)) break;
-      if (ev.kind === 'done') {
-        const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-        if (!chosen) openDone = i;
-        break;
-      }
-    }
-  }
+  const openDone = archived ? -1 : openDoneAt(list);
   for (let i = 0; i < list.length; i++) {
     const it = items[i];
     if (!it || it.type !== 'request') continue;
@@ -495,7 +509,8 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       else if (archived || (!ev.proposal && newestOpenAsk >= 0 && i !== newestOpenAsk)) rs = 'closed';
       else rs = 'pending';
     } else if (it.requestKind === 'done') {
-      if (it.requestStatus === 'answered') rs = 'answered';
+      if (str(ev.closed)) rs = 'closed';
+      else if (it.requestStatus === 'answered') rs = 'answered';
       else rs = i === openDone ? 'pending' : 'closed';
     } else if (it.requestKind === 'stack') {
       if (str(ev.closed)) rs = 'closed';
@@ -599,6 +614,10 @@ export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}):
 export type FoldStubEvent = {
   id: string;
   at: number;
+  /** When its earliest and its latest step happened (a clock that went back can make them other than the first and the
+   *  last): a later change of an event in between that the client does not have is one of its steps. */
+  start: number;
+  end: number;
   kind: 'fold';
   foldId: string;
   ms: number | null;
@@ -627,9 +646,12 @@ export function foldEventsForWire<E extends object>(list: (E & { item?: ChatItem
       const files = new Set<string>();
       for (const i of x.rows) for (const f of rows[i].files ?? []) if (f) files.add(f);
       const firstId = str(firstEv.id) ?? String(x.rows[0]);
+      const times = x.rows.map((i) => num(evs[visibleIdx[i]].at) ?? 0);
       result.push({
         id: x.id,
         at: num(firstEv.at) ?? 0,
+        start: times.reduce((a, b) => Math.min(a, b)),
+        end: times.reduce((a, b) => Math.max(a, b)),
         kind: 'fold',
         foldId: firstId,
         ms: x.ms,

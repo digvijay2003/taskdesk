@@ -5,6 +5,7 @@
 // browser). Pure, tested in updateprogress.test.ts.
 
 import { t as tr, uiLocale } from './i18n.ts';
+import { clip } from './imagerefs.ts';
 
 export type UpdatePhase =
   | 'starting' // asked, nothing reported yet
@@ -144,17 +145,19 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
   if (!text) return null;
   let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(text) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    raw = parsed as Record<string, unknown>;
   } catch {
     return null;
   }
+  if (typeof raw.phase !== 'string' || !Object.hasOwn(LINES, raw.phase)) return null;
   const phase = raw.phase as UpdatePhase;
-  if (!(phase in LINES)) return null;
   const at = typeof raw.at === 'number' ? raw.at * (raw.at < 1e12 ? 1000 : 1) : 0;
   if (at && at < since) return null; // from an earlier update
   const f: UpdateFeed = { where: 'mac', phase, at: at || Date.now() };
   if (typeof raw.percent === 'number' && Number.isFinite(raw.percent)) f.percent = clamp(raw.percent);
-  if (typeof raw.message === 'string' && raw.message) f.message = raw.message.slice(0, 300);
+  if (typeof raw.message === 'string' && raw.message) f.message = clip(raw.message, 300);
   return f;
 }
 

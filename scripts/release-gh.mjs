@@ -14,7 +14,7 @@ import {
 } from './release-lib.mjs'
 import { parseInfo } from './desktop-files.mjs'
 
-export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+export const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 export const BRANCH = process.env.RELEASE_BRANCH || 'master'
 
 /** Validates a branch passed to planBeta/planStable: default BRANCH (master) or a hotfix release/X.Y branch. */
@@ -73,6 +73,18 @@ export function commitOf(ref) {
 export const branchCommits = (n = 60, branch = BRANCH) =>
   gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&per_page=${n}`, { jq: '.[] | {sha, date: .commit.committer.date, subject: (.commit.message | split("\n")[0])}' }) ?? []
 
+/**
+ * The commits of the branch since `since` (ms), newest first, and after them the newest one from before it: every head
+ * a run inside the window can have tested. Paged, so a busy day with more than 100 merges is still read whole.
+ */
+export function branchCommitsSince(since, branch = BRANCH) {
+  const jq = '.[] | {sha, date: .commit.committer.date, subject: (.commit.message | split("\n")[0])}'
+  const iso = new Date(since).toISOString()
+  const inside = gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&since=${iso}&per_page=100`, { paginate: true, jq }) ?? []
+  const before = gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&until=${iso}&per_page=1`, { jq }) ?? []
+  return [...inside, ...before.slice(0, 1)]
+}
+
 /** The commits in `head` that are not in `base`, oldest first ({ sha, subject }). Without base: none. */
 export function commitsBetween(base, head) {
   if (!base || base === head) return []
@@ -81,9 +93,13 @@ export function commitsBetween(base, head) {
 
 const checkRuns = (sha) => gh(`repos/${REPO}/commits/${sha}/check-runs?per_page=100`, { jq: '.check_runs[] | {name, status, conclusion, started_at}' }) ?? []
 
-/** A commit's CI state (release-lib.mjs ciState): its own checks, else the ones of the pull request it came from. */
+/**
+ * A commit's CI state (release-lib.mjs ciState): its own checks, else the ones of the pull request it came from.
+ * 'unknown' for a commit the merge queue tested only together with the pull requests behind it (ci.yml, job `inside`).
+ */
 export function ciOf(sha) {
   const own = checkRuns(sha)
+  if (own.some((r) => r.name === 'Tested only with the PRs behind it' && r.conclusion !== 'skipped')) return 'unknown'
   const pr = (gh(`repos/${REPO}/commits/${sha}/pulls`, { jq: '.[] | select(.merged_at != null) | {sha: .head.sha}' }) ?? [])[0]?.sha
   return ciState(own, pr ? checkRuns(pr) : null)
 }
@@ -150,26 +166,40 @@ export function androidInfo(a) {
   return { versionName, versionCode: a.versionCode, tag: a.name, sha: a.sha }
 }
 
+/** The commits of the newest `n` desktop builds on the branch that have their macOS files, newest build first. */
+function* desktopCommits(desktop, n, branch) {
+  const head = commitOf(branch)?.sha
+  const seen = new Set()
+  for (const d of desktop) {
+    if (!head || seen.size >= n) return
+    if (seen.has(d.sha) || !contains(d.sha, head)) continue // another branch's build (a hotfix)
+    seen.add(d.sha)
+    const c = hasMacFiles(d.name) && commitOf(d.sha)
+    if (c) yield c
+    // Still here: this build is not taken. Said aloud, since the next one is a night older.
+    console.error(`Passed over ${d.name} (${d.sha.slice(0, 8)}): ${c ? 'its checks are not green' : 'it has no macOS files'}.`)
+  }
+}
+
 /**
  * The beta candidate: the newest commit of the branch whose checks are green and that holds the newest edge builds
  * (the newest iPhone and Android build tags). Throws when the newest green commit is older than an edge build.
+ * With `desktopOnly` only commits a complete desktop build was made of (the newest `builds` of the branch): those are
+ * read from the build tags, since the nightly build can be a hundred merges back by the evening.
  */
-export function findCandidate(tags, { limit = 60, desktopOnly = false, branch = BRANCH } = {}) {
+export function findCandidate(tags, { limit = 60, builds: newest = 7, desktopOnly = false, branch = BRANCH } = {}) {
   const { ios, android, desktop } = buildTags(tags)
   // On a hotfix release/X.Y branch, edge phone builds live on master and are not ancestors of the release branch.
   const edge = parseReleaseBranch(branch) ? [] : [ios[0], android[0]].filter(Boolean)
-  // A promotion takes the app of its own commit (desktopProblem): with desktopOnly only commits a complete desktop build
-  // was made of count.
-  const builds = desktopOnly ? new Map(desktop.map((d) => [d.sha, d.name])) : null
-  for (const c of branchCommits(limit, branch)) {
-    if (builds && (!builds.has(c.sha) || !hasMacFiles(builds.get(c.sha)))) continue
+  // A promotion takes the app of its own commit (desktopProblem).
+  for (const c of desktopOnly ? desktopCommits(desktop, newest, branch) : branchCommits(limit, branch)) {
     const ci = ciOf(c.sha)
     if (ci === 'red') continue
     if (!isGreen(ci)) continue
     const missing = edge.filter((b) => !contains(b.sha, c.sha))
     // With desktopOnly the phone builds may be newer than the newest desktop build (they come from other changes):
     // the phones then take their newest build on or before the commit, and the plan says so.
-    if (missing.length && builds) return { ...c, ci, olderPhones: missing.map((b) => b.name) }
+    if (missing.length && desktopOnly) return { ...c, ci, olderPhones: missing.map((b) => b.name) }
     if (missing.length) throw new Error(`The newest commit with green checks (${c.sha.slice(0, 8)}) is older than the edge build ${missing.map((b) => b.name).join(', ')}: wait for its checks or name a commit.`)
     return { ...c, ci }
   }
@@ -226,10 +256,17 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
   }
   let commitStatus = commitSha ? canaryCommitStatus(commitSha) : null
   if (!commitStatus) {
-    for (const c of branchCommits(15, branch)) {
-      if (c.sha === commitSha) continue
-      commitStatus = canaryCommitStatus(c.sha)
-      if (commitStatus) break
+    // Look back by time, not by count: the merge queue can land dozens of commits a day.
+    // A run inside the window tested the branch head of its moment: a commit from inside the window,
+    // or the newest one from before it (nothing merged since), so the walk stops after that one.
+    const since = Date.now() - maxAgeHours * 3600_000
+    for (const c of branchCommitsSince(since, branch)) {
+      const older = c.date && Date.parse(c.date) < since
+      if (c.sha !== commitSha) {
+        commitStatus = canaryCommitStatus(c.sha)
+        if (commitStatus) break
+      }
+      if (older) break
     }
   }
   const issues = openIssues('chat-canary')
@@ -240,19 +277,19 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
 export const CHROME_DIR = 'chrome-extension/extension/'
 
 /** The beta store item's id (CHROME_BETA_ID in server/chromestore.ts at the commit): '' while it does not exist. */
-const chromeBetaId = (sha) => /CHROME_BETA_ID = '([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
+const chromeBetaId = (sha) => /CHROME_BETA_ID(?:\s*:\s*string)?\s*=\s*'([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
 
 /**
  * The Chrome extension of a promotion (release-lib chromeItems): { items: [{ item, version, since }], zip }, items
  * empty when no store item gets a new package (the release still carries the file).
  */
-export function chromeOn(sha, tags, to, taskdeskVersion) {
+export function chromeOn(sha, tags, to, dreamshiftVersion) {
   if (!fileAt(`${CHROME_DIR}manifest.json`, sha)) return null
   const items = chromeItems({
-    to, taskdeskVersion, tags, betaItem: !!chromeBetaId(sha),
+    to, dreamshiftVersion, tags, betaItem: !!chromeBetaId(sha),
     changedSince: (from) => filesBetween(from, sha).some((f) => f.startsWith(CHROME_DIR)),
   })
-  return { items, zip: `chrome-extension-${taskdeskVersion.replace(/^v/, '')}.zip` }
+  return { items, zip: `chrome-extension-${dreamshiftVersion.replace(/^v/, '')}.zip` }
 }
 
 /** The changed file names between two commits (GitHub lists up to 300; enough to tell whether a folder changed). */

@@ -2,12 +2,13 @@
 // people (↑↓, ↵ or Tab picks, Esc closes; the pick becomes a real mention when it is sent), ⌘B / ⌘I / ⌘⇧X wrap the
 // selection in Slack's markers, a preview shows how formatted text will look, and a thread reply can go to the
 // channel too. The rules are in slackview.ts; the box itself stays InboxPage's textarea.
+import { escUsed } from "./typing.ts";
 import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { api } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SlackText } from "./SlackBody.tsx";
-import { hasMarkup, insertMention, matchMembers, mentionQuery, toSlackText, wrapSelection, type Member } from "./slackview.ts";
+import { hasMarkup, insertMention, matchMembers, mentionPool, mentionQuery, toSlackText, wrapSelection, type Member } from "./slackview.ts";
 import { Switch, Shimmer } from "./ui.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
 import { menuItem } from "./components/ui/dropdown-menu.tsx";
@@ -58,13 +59,7 @@ export function SlackCompose(props: {
   useEffect(() => {
     if (members) onMembers(members);
   }, [members, onMembers]);
-  // The conversation's own people first, so @a finds the person you talk to before the rest of the workspace.
-  const pool = useMemo(() => {
-    const here = Object.entries(view?.people ?? {})
-      .filter(([id, p]) => id !== view?.me && !p.bot)
-      .map(([id, p]) => ({ id, name: p.name, full: p.full, avatar: p.avatar }));
-    return [...here, ...(members ?? []).filter((m) => m.id !== view?.me && !here.some((h) => h.id === m.id))];
-  }, [view, members]);
+  const pool = useMemo(() => mentionPool(view, members), [view, members]);
   const hits = useMemo(() => (open && query ? matchMembers(pool, query.q, 8) : []), [open, query?.q, pool]);
   useEffect(() => setAt(0), [query?.q]);
   const listId = useId();
@@ -107,8 +102,7 @@ export function SlackCompose(props: {
           return;
         }
         if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
+          escUsed(e);
           setClosed(query!.start);
           return;
         }

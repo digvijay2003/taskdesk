@@ -1,6 +1,6 @@
 # The Android app
 
-Fully supported: every feature of the iPhone app. Google Play (`dev.dreamshift.mobile`) is coming soon; until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself (below). Install and pair: SETUP.md,
+Fully supported: every feature of the iPhone app. Get it on [Google Play](https://play.google.com/store/apps/details?id=dev.dreamshift.mobile) (`dev.dreamshift.mobile`), or build it yourself (below). Install and pair: SETUP.md,
 "6b1. Android app". This page is for people who build, pair or host it.
 
 Maintainers: the plan it was built by, the decisions, the security review and how it is released (signing, Google Play)
@@ -13,7 +13,7 @@ may call, Android may call, and nothing more.
 
 The app lives in `android/` (Gradle, its own build; no Node in it). Shared rules stay where they are and are tested on
 every platform: `web/view.cases.json` (which list a chat is in) runs in `android/app/src/test` too, like
-`ios/TaskdeskTests/ViewTests.swift`.
+`ios/DreamshiftTests/ViewTests.swift`.
 
 ## Server: FCM next to APNs
 
@@ -43,7 +43,7 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 
 ## The Dreamshift network
 
-The server's own network (docs/mesh.md) is the phone's only way in: it pairs the phone with the code of Settings › Environments › Dreamshift network › Add a
+The server's own network (docs/mesh.md) is the phone's only way in: it pairs the phone with the code of Settings › Environments › Add › Add
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
 as a link). The app needs no other app and no VPN. When the camera cannot scan, "Type the code
 instead" takes the server's address and the short code shown under the QR code (docs/phone-setup.md, "Type the code").
@@ -59,21 +59,37 @@ instead" takes the server's address and the short code shown under the QR code (
   kept as before). An old Tailscale link `taskdesk://pair?…` no longer pairs and shows `Pairing.OLD_CODE`. The control URL
   and target go into the preferences, the token into the Keystore file as before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
   and `/api/me` answers; a code that failed is not tried again by the scanner (codes work once, for 30 minutes).
-- `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
-  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`), once the requests
-  on their way are done (`began`/`ended`). Every request that waits for it waits for one shared start (`ensure`). A
+- `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when the app comes to the front and stops 20 s after it went to the background (`MeshNode.WARM_MS`, iOS `WarmNetwork.keep`; back in front within them it simply keeps running, so a quick look at another app needs no new start and no lost first handshake; `ProcessLifecycleOwner` in `DreamshiftApp`), once the requests on their way are done (`began`/`ended`). Every request that waits for it waits for one shared start (`ensure`). A
   call from the background (a notification's action, the push token) starts it and it stops again after 30 s without
   a call. Requests wait, go out again and carry an Idempotency-Key by the rule of docs/mesh.md "Requests and the
   connection" (`api/ConnectionRules.kt`, `SendKeys`, `Api.sendRaw`).
   Disconnect (or connecting to another server) stops it and deletes its keys; the device stays listed under Settings ›
-  Places › Dreamshift network until the person removes it there (on the web or in the phone apps).
+  Environments until the person removes it there (on the web or in the phone apps).
 - `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
   `X-Taskdesk-Net: <secret>` next to the bearer token (`base()`, `authorized()`); the proxy forwards to the phone
   listener on the server, which checks the token as always. The network security config allows plain http only
   to 127.0.0.1, the node's proxy.
 - Tests: `PairingTest` (invite links), `MeshNodeTest` (a fake node: start once, no key on later starts, another server,
-  forget, only a loopback answer, host names, one shared start, a bounded wait, the background stop after a send),
+  forget, only a loopback answer, host names, one shared start, a bounded wait, the background stop after a send and after its 20 s grace),
   `ConnectionRulesTest` (every case of `web/connection.cases.json`, the send keys).
+
+## Staying current
+
+- The push stream (`LiveStream.kt`, the iPhone's `LiveStream.swift`): `GET /api/stream` on the phone listener
+  (server/mobilestream.ts) through the node's proxy, open while the app is in front. Its `tasks` event carries the
+  list's change inline (`?list=<ETag>` of the list the app has, applied with `TaskListMerge.applying`, no request at
+  all), its `task` event makes the open chat load at once, and `restart` says an update installs. While it is
+  connected the 4-second poll loads the list (with the to-dos, issues and Bots) only every 30 s and the open chat every
+  15 s; while it is down the poll runs as before. It reconnects after 1, 2, 5, then every 10 s, starts again on a
+  network change (`MeshNode.changed`) and another server, and pauses for an hour on an older server without it (404) or
+  a refused token (401), for 5 minutes when another stream of the same person replaced it. The open chat
+  goes along as `?task=`: the agent's text shows as it writes it (`delta`, `delta-end`, `AgentText.kt`), in a bubble
+  with the message's look above the Working line, until the chat's load shows the message. Tests `LiveStreamTest`,
+  `AgentTextTest`.
+- Chats load ahead: after the list changed, the newest tasks' chats (their last page, with their ETag) load in the
+  background into `ChatCache`, so a chat not opened lately opens on its newest messages (`Store.prefetch`,
+  `ChatPrefetch.pick`: not a task at work, each chat at most every minute and only when its task changed, at most 12
+  per run). Test `ChatCacheTest`.
 
 ## Connectors that ask you
 

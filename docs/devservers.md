@@ -62,7 +62,7 @@ server or a local address; `web/devservers.ts`), the empty state's main button i
 the reason and the last log lines, with **Ask the agent to fix it**. While a page of a configured server is shown, the
 pane's header has **Restart server** (⌥⇧R, also in ⌘K).
 
-The phone apps' Local browser list (iPhone `PreviewsList` in `ios/Taskdesk/LocalBrowser.swift`, Android `PreviewsButton` in
+The phone apps' Local browser list (iPhone `PreviewsList` in `ios/Dreamshift/LocalBrowser.swift`, Android `PreviewsButton` in
 `ui/LocalBrowserScreen.kt`) has a **Dev servers** section below the pages, like the desktop app's list
 (`web/LocalBrowserList.tsx`): each configured or running server with its state, **Start**, or **Restart** and **Stop**, and a
 tap opens a running one in the local browser. It loads again every 5 s while the list shows and is hidden when there are none.

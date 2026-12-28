@@ -41,6 +41,11 @@ export type ConnectorRow = {
   keys?: string[];
   /** The account it signs in to. */
   email?: string;
+  /** Its account name, so two accounts of one service tell apart (linear-work → work). */
+  account?: string;
+  /** Rename gives it another account name (POST /api/connectors/rename): every connector but GitHub's one sign-in
+   *  and a sign-in still on the phone. */
+  canRename?: true;
   /** Its sign-in lives on the person's phone: the provider (google, microsoft). */
   provider?: string;
   /** "Sign in again on the server" goes with a code (a Microsoft account; POST /api/logins/device), not a page. */
@@ -134,6 +139,8 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
         group: groupOf(c),
         ...(c.keys?.length ? { keys: c.keys.map((k) => `${KIT_SERVICE}/${k}`) } : {}),
         ...(c.email ? { email: c.email } : {}),
+        ...(c.account ? { account: c.account } : {}),
+        ...(c.name !== 'github' && !c.protected ? { canRename: true as const } : {}),
         ...(c.protected && c.protected !== 'yes' ? { provider: c.protected } : {}),
         ...(code ? { codeLogin: true as const } : {}),
         ...(c.sealed && !locked ? { sealed: true as const } : {}),
@@ -153,6 +160,23 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
     ...secrets.filter((s) => s.check?.ok === false).map((s) => ({ kind: 'secret' as const, id: `secret:${s.service}/${s.name}`, name: secretLabel(s), reason: s.check?.detail || 'The last check failed' })),
   ];
   return { connectors, secrets, broken, at: now.toISOString() };
+}
+
+/**
+ * The connectors that need the person (Settings › Connectors' "Needs you"): broken (not signed in, sign-in broken or
+ * expired, key missing) or using a stored key whose check failed. The catalog shows none of them as "Connected".
+ */
+export function needsYou(l: Pick<Logins, 'connectors' | 'broken'>): Set<string> {
+  const badSecrets = new Set(l.broken.filter((b) => b.kind === 'secret').map((b) => b.id.replace(/^secret:/, '')));
+  const names = new Set(l.broken.filter((b) => b.kind === 'connector').map((b) => b.name));
+  for (const c of l.connectors) if (c.keys?.some((k) => badSecrets.has(k))) names.add(c.name);
+  return names;
+}
+
+/** "Connected" only by connectors that work: one that is not signed in or misses its key is not connected yet, and its
+ *  Connect (the same service's name, kit/lib/connectors.mjs addConnector; `added` keeps them all for titles and icons) finishes that one. */
+export function onlyWorking<T extends { connected: string[] }>(entries: T[], needs: Set<string>): T[] {
+  return needs.size ? entries.map((e) => (e.connected.some((n) => needs.has(n)) ? { ...e, connected: e.connected.filter((n) => !needs.has(n)), added: e.connected } : e)) : entries;
 }
 
 export const secretLabel = (s: Pick<SecretItem, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service}/${s.name}`);
@@ -245,6 +269,19 @@ export function noteSignin(person: string, name: string, error: string | null, n
   else delete mine[name];
   if (Object.keys(mine).length) all[person] = mine;
   else delete all[person];
+  try {
+    fs.writeFileSync(FAILED(), `${JSON.stringify(all)}\n`, { mode: 0o600 });
+  } catch {
+    // not kept: the row is honest again at the next failed try
+  }
+}
+/** A renamed connector takes its failed "Sign in again" along; nothing stays under the old name for a new one. */
+export function renameSigninFailed(person: string, from: string, to: string): void {
+  const all = loadFailed();
+  const mine = all[person];
+  if (!mine?.[from]) return;
+  mine[to] = mine[from];
+  delete mine[from];
   try {
     fs.writeFileSync(FAILED(), `${JSON.stringify(all)}\n`, { mode: 0o600 });
   } catch {

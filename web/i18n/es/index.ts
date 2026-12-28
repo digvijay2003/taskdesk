@@ -23,6 +23,7 @@ import { ES_SERVERS } from './servers.ts';
 import { ES_KEYBINDINGS } from './keybindings.ts';
 import { ES_SEARCH } from './search.ts';
 import { ES_BOTS } from './bots.ts';
+import { ES_DEMO } from './demo.ts';
 
 export const PARTS: Record<string, Record<string, string>> = {
   app: ES_APP,
@@ -49,4 +50,5 @@ export const PARTS: Record<string, Record<string, string>> = {
   keybindings: ES_KEYBINDINGS,
   search: ES_SEARCH,
   bots: ES_BOTS,
+  demo: ES_DEMO,
 };

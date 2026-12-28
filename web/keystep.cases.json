@@ -1,0 +1,24 @@
+{
+  "_": "The wizard's API key screen (S3): when it goes on to S4 (taken) and when it starts the company's key step (start). web/keystep.ts, iPhone KeyStep in CreateServerViews.swift, Android KeyStep in setup/ServerWizard.kt; tests web/keystep.test.ts, ios/DreamshiftTests/KeyStepTests.swift, android KeyStepTest.kt.",
+  "taken": [
+    { "name": "plan step, not busy: the key was taken", "view": { "step": "plan", "provider": "hetzner", "busy": "" }, "leftPlan": false, "taken": true },
+    { "name": "plan step with an earlier error still on it: still taken", "view": { "step": "plan", "provider": "hetzner", "busy": "", "error": "Hetzner did not answer." }, "leftPlan": false, "taken": true },
+    { "name": "plan step but still reading the account", "view": { "step": "plan", "provider": "hostinger", "busy": "Reading your Hostinger account…" }, "leftPlan": false, "taken": false },
+    { "name": "reading the account with the key", "view": { "step": "token", "provider": "hetzner", "busy": "Reading your Hetzner account…" }, "leftPlan": false, "taken": false },
+    { "name": "the key was refused", "view": { "step": "token", "provider": "hetzner", "busy": "", "error": "Hetzner did not accept this API token." }, "leftPlan": false, "taken": false },
+    { "name": "Back on S4, the flow has not left its plan step yet", "view": { "step": "plan", "provider": "hetzner", "busy": "" }, "leftPlan": true, "taken": false },
+    { "name": "a create under way", "view": { "step": "creating", "provider": "hetzner", "busy": "Starting", "creating": true }, "leftPlan": false, "taken": false },
+    { "name": "no view yet", "view": null, "leftPlan": false, "taken": false }
+  ],
+  "start": [
+    { "name": "the flow at the company list (the app restarted)", "view": { "step": "provider", "provider": "hetzner" }, "who": "hetzner", "known": true, "start": true },
+    { "name": "no flow at all", "view": null, "who": "hetzner", "known": true, "start": true },
+    { "name": "not read yet", "view": null, "who": "hetzner", "known": false, "start": false },
+    { "name": "at this company's key step", "view": { "step": "token", "provider": "hetzner" }, "who": "hetzner", "known": true, "start": false },
+    { "name": "at another company's key step", "view": { "step": "token", "provider": "digitalocean" }, "who": "hetzner", "known": true, "start": true },
+    { "name": "already at this company's plan step", "view": { "step": "plan", "provider": "hetzner" }, "who": "hetzner", "known": true, "start": false },
+    { "name": "a create under way keeps its page", "view": { "step": "creating", "provider": "vultr", "creating": true }, "who": "hetzner", "known": true, "start": false },
+    { "name": "another hosting company has no key step", "view": { "step": "provider", "provider": "hetzner" }, "who": "other", "known": true, "start": false },
+    { "name": "no company picked", "view": { "step": "provider", "provider": "hetzner" }, "who": null, "known": true, "start": false }
+  ]
+}

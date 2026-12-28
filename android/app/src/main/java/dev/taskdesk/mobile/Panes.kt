@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * Whether the preview stands beside the chat, and how wide the chat is (dp), like the desktop app's preview next to the
- * chat (the iPhone's split view on the Duo and the iPad, ios/Taskdesk/TaskListView.swift `Beside`). Pure, tested in
+ * chat (the iPhone's split view on the Duo and the iPad, ios/Dreamshift/TaskListView.swift `Beside`). Pure, tested in
  * PanesTest; ui/Beside.kt reads the window (Jetpack WindowManager) and lays it out.
  *
  * - A two-screen phone or a foldable half open like a book (a vertical fold or hinge that separates): the chat on one

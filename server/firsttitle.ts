@@ -3,7 +3,8 @@
 // Only a title that is still the automatic one is replaced: a title the person, the agent (set_title), a to-do or a
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
-import { clip, cutLine } from '../web/imagerefs.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
+import { fullStops } from '../web/textin.ts';
 
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
 const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the local browser', '\n\nElements picked in the preview'];
@@ -28,7 +29,7 @@ export function promptTitle(prompt: string): string {
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? '';
-  return cutLine(first, 80) || 'New chat';
+  return clipDots(first, 80) || 'New chat';
 }
 
 /** The small model's instructions: one title line and one summary line. */
@@ -54,34 +55,57 @@ const unmark = (s: string) =>
     .replace(/(?<![\p{L}\p{N}*])\*(?=[^\s*])([^*]*[^\s*])\*(?![\p{L}\p{N}*])/gu, '$1')
     .replace(/^(__?)(?=[^\s_])([^_]*\s[^_]*[^\s_])\1$/, '$2'); // only around the whole title: `__init__` is a name
 
+/** A quote mark, not an apostrophe inside a word ("don't" has none). */
+const QUOTE_MARK = /(?<![\p{L}\p{N}])["'“”„«»‘’]|["'“”„«»‘’](?![\p{L}\p{N}])/gu;
+
+/** The model's quotes around the whole value go ("\"Fix login\"" → "Fix login"), and so does a stray one at an end with
+ *  no partner; a quoted word at the end keeps both of its quotes ("Explain \"git rebase\"" stays). */
+export function unwrapQuotes(s: string): string {
+  for (let i = 0; i < 2; i++) {
+    const n = s.match(QUOTE_MARK)?.length ?? 0;
+    const open = /^["'“„«‘]/.test(s);
+    const close = /["'”“»’]$/.test(s);
+    if (open && close && n === 2 && s.length > 1) s = s.slice(1, -1).trim();
+    else if ((open || close) && n === 1) s = (open ? s.slice(1) : s.slice(0, -1)).trim();
+    else break;
+  }
+  return s;
+}
+
+/** The labels of the two lines. A model that writes them in the app's language often translates the label too. */
+const TITLE = 'title|titel|titre|t[ií]tulo';
+const SUMMARY = 'summary|zusammenfassung|r[ée]sumé|resumen';
+const BEFORE = '^\\s*(?:[-*•]|\\d+[.)])?\\s*(?:\\*\\*)?\\s*';
+const TITLE_LABEL = new RegExp(`${BEFORE}(?:${TITLE})\\s*(?:\\*\\*)?\\s*:\\s*(?:\\*\\*(?!\\*))?`, 'i');
+const SUMMARY_LABEL = new RegExp(`${BEFORE}(?:${SUMMARY})\\s*(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?`, 'i');
+
 /** A model title cleaned for the list; '' when it is not usable. */
 export function cleanTitle(raw: string): string {
-  const t = unmark(
+  const t0 = unmark(
     raw
-      .replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:\s*(?:\*\*(?!\*))?/i, '')
+      .replace(TITLE_LABEL, '')
       .replace(IMAGE_REF, ' '),
   )
-    .trim()
-    .replace(/^["'“„«]+|["'”“»]+$/g, '')
-    .replace(/[.。]+$/, '')
+    .trim();
+  const u = unwrapQuotes(t0)
+    .replace(/\p{Sentence_Terminal}+$/u, (end) => (fullStops(end) ? '' : end)) // ".", "。", not "?"
     .replace(/\s+/g, ' ')
     .trim();
+  // Once more after the period: quotes before a final period ("Fix login".) go too.
+  const t = unwrapQuotes(u);
   if (!t || t.length > 60) return '';
   return t;
 }
 
 /** Reads the model's two lines. A reply without the labels counts as a summary only (the older format). */
 export function parseBriefTitle(text: string): { title: string; brief: string } {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const titleRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:/i;
-  const briefRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:summary|zusammenfassung)\s*(?:\*\*)?\s*:\s*(?:\*\*)?/i;
-  const titleLine = lines.find((l) => titleRe.test(l));
-  const briefLine = lines.find((l) => briefRe.test(l));
+  const lines = text.normalize('NFC').split('\n').map((l) => l.trim()).filter(Boolean);
+  const titleLine = lines.find((l) => TITLE_LABEL.test(l));
+  const briefLine = lines.find((l) => SUMMARY_LABEL.test(l));
   const title = titleLine ? cleanTitle(titleLine) : '';
-  const brief = (briefLine ? briefLine.replace(briefRe, '') : titleLine ? '' : text)
-    .trim()
-    .replace(/^["']|["']$/g, '');
-  return { title, brief: clip(brief, 300) };
+  const rawBrief = (briefLine ? briefLine.replace(SUMMARY_LABEL, '') : titleLine ? '' : text).trim();
+  const brief = briefLine && /^\s*(?:[-*•]|\d+[.)])?\s*\*\*/.test(briefLine) && (rawBrief.match(/\*\*/g)?.length ?? 0) % 2 === 1 ? rawBrief.replace(/\*\*$/, '').trim() : rawBrief;
+  return { title, brief: clip(unwrapQuotes(brief), 300) };
 }
 
 /** Whether the model's title may replace the task's: only while the title is still the one made from the text. */

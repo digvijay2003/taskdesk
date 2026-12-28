@@ -48,7 +48,7 @@ test('the phone apps up to 0.5.0 still get the pages: as `previews`, all at /pre
     const [task] = (await (await fetch(`${base}/api/tasks`, { headers: { authorization: `Bearer ${mobileToken()}` } })).json()) as { previews: { url: string }[] }[];
     assert.match(task.previews[0].url, /^\/preview\//);
     const page = await (await fetch(base + task.previews[0].url, { headers: { 'sec-fetch-dest': 'document' } })).text();
-    assert.match(page, /\/preview\/[\w-]+\/_taskdesk\/pdfjs/, "the PDF viewer's own files too");
+    assert.match(page, /\/preview\/[\w-]+\/_dreamshift\/pdfjs/, "the PDF viewer's own files too");
   } finally {
     server.close();
   }

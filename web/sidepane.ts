@@ -38,6 +38,11 @@ export const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` :
 
 export const isMarkdown = (p: string) => /\.(md|markdown|mdx)$/i.test(p);
 
+/** A file's text as the rendered view shows it: without a UTF-8 byte order mark (Notepad's "UTF-8 with BOM", PowerShell
+ *  5's `Out-File -Encoding utf8`), which in front of `# Title` makes Markdown show the heading as a paragraph with its
+ *  `#`. Source and Edit keep it: the file saves back as it was (server/taskfiles.ts). */
+export const viewText = (text: string) => text.replace(/^\uFEFF/, '');
+
 export type DiffLine = { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta'; text: string };
 export type FileDiff = { path: string; adds: number; dels: number; lines: DiffLine[] };
 

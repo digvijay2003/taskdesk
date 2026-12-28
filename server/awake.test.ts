@@ -28,6 +28,8 @@ exit 1
 `,
       { mode: 0o755 },
     );
+    // No user manager either (a server): the polkit rule is the only way.
+    fs.writeFileSync(path.join(bin, 'systemd-run'), `#!/bin/bash\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n`, { mode: 0o755 });
     const child = path.join(dir, 'child.ts');
     fs.writeFileSync(
       child,
@@ -55,6 +57,54 @@ process.exit(0);
     assert.match(r.stdout, /held again/);
     // The re-check started the refused holder several times; the log names it once.
     assert.equal(r.stderr.match(/the holder ended: Failed to inhibit: Access denied/g)?.length, 1, r.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Linux: started outside the desktop session, the holder runs in the user manager, no rule needed (#5764)', { skip: process.platform === 'win32' && 'needs bash' }, () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-awake-')));
+  try {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    // logind refuses Dreamshift's own process (an SSH login's) but allows the user manager's (the desktop session's).
+    fs.writeFileSync(
+      path.join(bin, 'systemd-inhibit'),
+      `#!/bin/bash
+if [ -n "$IN_USER_MANAGER" ]; then echo "lock \${@: -1}" >> '${dir}/inhibit.log'; exec "\${@: -1}"; fi
+echo "refused \${@: -1}" >> '${dir}/inhibit.log'
+echo 'Failed to inhibit: Access denied' >&2
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    // systemd-run --user --scope --quiet PROGRAM…: runs PROGRAM in place.
+    fs.writeFileSync(path.join(bin, 'systemd-run'), `#!/bin/bash\n[ "$1 $2 $3" = '--user --scope --quiet' ] || exit 2\nshift 3\nIN_USER_MANAGER=1 exec "$@"\n`, { mode: 0o755 });
+    const child = path.join(dir, 'child.ts');
+    fs.writeFileSync(
+      child,
+      `Object.defineProperty(process, 'platform', { value: 'linux' });
+import fs from 'node:fs';
+const { until } = await import(${JSON.stringify(path.join(SERVER, 'testuntil.ts'))});
+const awake = await import(${JSON.stringify(path.join(SERVER, 'awake.ts'))});
+const log = () => (fs.existsSync('${dir}/inhibit.log') ? fs.readFileSync('${dir}/inhibit.log', 'utf8') : '');
+const s = awake.awakeStatus();
+if (!s.ready || s.command !== null) throw new Error('not ready: ' + JSON.stringify(s));
+awake.startAwake({ tickMs: 100 });
+awake.setChannelBusy(1);
+await until('the holder runs', () => /lock cat/.test(log()) && awake.awakeStatus().holding, 5_000);
+console.log('held');
+process.exit(0);
+`,
+    );
+    const r = spawnSync(process.execPath, [child], {
+      env: { ...process.env, TASKDESK_MODE: '', PATH: `${bin}:${process.env.PATH}`, HOME: dir, TASKDESK_DATA: path.join(dir, 'data'), TASKDESK_PORT: '5299' },
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /held/);
+    assert.doesNotMatch(r.stderr, /holder ended/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

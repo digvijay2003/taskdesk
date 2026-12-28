@@ -28,6 +28,16 @@
     { "name": "a little behind is not news", "in": { "update": { "installed": true, "state": "current" }, "behind": { "commits": 3, "stale": false } }, "out": "Connected" },
     { "name": "far behind", "in": { "update": { "installed": false }, "behind": { "commits": 40, "stale": true } }, "out": "40 changes behind" }
   ],
+  "meshNotice": [
+    { "name": "nothing known", "in": null, "out": null },
+    { "name": "switched: pair again, once", "in": { "state": "switched", "at": 1800000000 }, "out": { "title": "This server now uses the Dreamshift network", "text": "Pair your phone and other computers again: Settings › Environments › Add", "command": null } },
+    { "name": "443 taken by another program", "in": { "state": "failed", "reason": "port443" }, "out": { "title": "No Dreamshift network on this server", "text": "Port 443 is already used by another program. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add", "command": "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" } },
+    { "name": "no public IPv4", "in": { "state": "failed", "reason": "noip" }, "out": { "title": "No Dreamshift network on this server", "text": "The server has no public IPv4 address. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add", "command": "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" } },
+    { "name": "443 blocked from outside", "in": { "state": "failed", "reason": "firewall" }, "out": { "title": "No Dreamshift network on this server", "text": "Port 443 is blocked from outside by a firewall in front of the server. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add", "command": "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" } },
+    { "name": "mesh.sh failed", "in": { "state": "failed", "reason": "failed" }, "out": { "title": "No Dreamshift network on this server", "text": "The server could not set up the Dreamshift network. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add", "command": "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" } },
+    { "name": "a reason this app does not know yet", "in": { "state": "failed", "reason": "newer" }, "out": { "title": "No Dreamshift network on this server", "text": "The server could not set up the Dreamshift network. Run this command on the server, then pair your phone and other computers again: Settings › Environments › Add", "command": "sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" } },
+    { "name": "a state this app does not know yet", "in": { "state": "newer" }, "out": null }
+  ],
   "appVersion": [
     { "name": "version and build", "in": { "version": "0.3.3", "build": "195" }, "out": "0.3.3 (build 195)" },
     { "name": "no build", "in": { "version": "0.3.3", "build": null }, "out": "0.3.3" },
@@ -38,5 +48,25 @@
     { "name": "an older server without the version", "in": { "version": null, "commit": "abcdef123456" }, "out": "abcdef1" },
     { "name": "no commit", "in": { "version": "0.3.3", "commit": null }, "out": "0.3.3" },
     { "name": "nothing", "in": { "version": null, "commit": null }, "out": null }
+  ],
+  "badge": [
+    {"name":  "nothing known", "in":  {}, "out":  null},
+    {"name":  "up to date", "in":  {"update":  {"installed":  true, "state":  "current"}, "behind":  {"commits":  0}}, "out":  {"text":  "Up to date", "tone":  "ok"}},
+    {"name":  "up to date, newer version out", "in":  {"update":  {"installed":  true, "state":  "current"}, "behind":  {"commits":  3}}, "out":  {"text":  "3 changes behind", "tone":  "now"}},
+    {"name":  "paused and behind", "in":  {"update":  {"installed":  true, "state":  "off", "auto":  false}, "behind":  {"commits":  1}}, "out":  {"text":  "1 change behind", "tone":  "now"}},
+    {"name":  "waiting keeps its state", "in":  {"update":  {"installed":  true, "state":  "waiting"}, "behind":  {"commits":  2}}, "out":  {"text":  "New version waits", "tone":  "now"}},
+    {"name":  "failed keeps its state", "in":  {"update":  {"installed":  true, "state":  "failed"}, "behind":  {"commits":  2}}, "out":  {"text":  "Last update failed", "tone":  "warn"}}
+  ],
+  "updateNow": [
+    {"name":  "nothing known", "in":  {}, "out":  null},
+    {"name":  "not set up", "in":  {"update":  {"installed":  false}, "behind":  {"commits":  4}}, "out":  null},
+    {"name":  "up to date: no button", "in":  {"update":  {"installed":  true, "state":  "current"}, "behind":  {"commits":  0}}, "out":  null},
+    {"name":  "up to date, behind unknown: no button", "in":  {"update":  {"installed":  true, "state":  "current"}}, "out":  null},
+    {"name":  "newer version out", "in":  {"update":  {"installed":  true, "state":  "current"}, "behind":  {"commits":  3}}, "out":  "Update now"},
+    {"name":  "paused and behind", "in":  {"update":  {"installed":  true, "state":  "off", "auto":  false}, "behind":  {"commits":  1}}, "out":  "Update now"},
+    {"name":  "waits for chats", "in":  {"update":  {"installed":  true, "state":  "waiting"}}, "out":  "Update now, chats resume"},
+    {"name":  "failed", "in":  {"update":  {"installed":  true, "state":  "failed"}}, "out":  "Try again"},
+    {"name":  "already updating", "in":  {"update":  {"installed":  true, "state":  "updating"}, "behind":  {"commits":  3}}, "out":  null},
+    {"name":  "asked, not picked up yet", "in":  {"update":  {"installed":  true, "state":  "current", "pending":  true}, "behind":  {"commits":  3}}, "out":  null}
   ]
 }

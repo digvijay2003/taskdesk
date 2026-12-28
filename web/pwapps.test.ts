@@ -1,5 +1,5 @@
 // The phone apps offer the same password managers for Import as the web (pwapps.data.ts): the same names, steps,
-// formats, files and logos, in the same order (ios/Taskdesk/PwApps.swift, android/…/ui/PwApps.kt).
+// formats, files and logos, in the same order (ios/Dreamshift/PwApps.swift, android/…/ui/PwApps.kt).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { PW_APPS } from "./pwapps.data.ts";
 
 const root = new URL("..", import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, root), "utf8");
-const swift = read("ios/Taskdesk/PwApps.swift");
+const swift = read("ios/Dreamshift/PwApps.swift");
 const kotlin = read("android/app/src/main/java/dev/taskdesk/mobile/ui/PwApps.kt");
 const q = (s: string) => JSON.stringify(s);
 
@@ -23,7 +23,7 @@ test("every app of the web's Import is on the iPhone and Android, with the same 
       if (a.mono) assert.ok(line.includes(q(a.mono)), `${name}: ${a.id} letter`);
       if (a.glyph) {
         if (name === "Android") assert.ok(line.includes(q(a.glyph)), `Android: ${a.id} logo`);
-        else assert.ok(read(`ios/Taskdesk/Assets.xcassets/pw-${a.id}.imageset/pw-${a.id}.svg`).includes(`d="${a.glyph}"`), `iOS: ${a.id} logo`);
+        else assert.ok(read(`ios/Dreamshift/Assets.xcassets/pw-${a.id}.imageset/pw-${a.id}.svg`).includes(`d="${a.glyph}"`), `iOS: ${a.id} logo`);
       }
     }
     assert.equal((src.match(/PwApp\(/g) ?? []).length - (name === "iOS" ? 0 : 1), PW_APPS.length, `${name}: an app the web does not have`);

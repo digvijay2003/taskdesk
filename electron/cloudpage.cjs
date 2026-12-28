@@ -67,7 +67,7 @@ function pageState(view) {
     case 'joined':
       s = {
         title: L('Your server is connected already'),
-        body: L('Another device joined it first. On that device, make an invite link in Settings › Environments › Dreamshift network and open it here.'),
+        body: L('Another device joined it first. On that device, make an invite link in Settings › Environments › Add › Add computer and open it here.'),
         busy: false,
         buttons: [again, back],
       };

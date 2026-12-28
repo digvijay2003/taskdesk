@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * Every case of web/view.cases.json (the test resources include web/: app/build.gradle.kts), the cases web/view.test.ts
- * and ios/TaskdeskTests/ViewTests.swift run too.
+ * and ios/DreamshiftTests/ViewTests.swift run too.
  */
 class ViewRuleTest {
     private data class T(

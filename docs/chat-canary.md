@@ -122,9 +122,9 @@ updates one GitHub issue, and closes it once the canary is green again.
 Both phone apps read the same catalog (`scripts/chat-canary.scenarios.json`) so adding a scenario enforces coverage
 across Web, iOS and Android:
 
-- **iOS (`ios/TaskdeskTests/ChatScenarioTests.swift`, `ios/TaskdeskUITests/ChatScenarioUITests.swift`,
-  `scripts/ios-shots.sh`):** unit tests check catalog coverage and model/card decoding (`TaskdeskTests`), while
-  `ChatScenarioUITests` drives the real iOS app in the simulator paired to a real local Taskdesk server (`-demoPair`)
+- **iOS (`ios/DreamshiftTests/ChatScenarioTests.swift`, `ios/DreamshiftUITests/ChatScenarioUITests.swift`,
+  `scripts/ios-shots.sh`):** unit tests check catalog coverage and model/card decoding (`DreamshiftTests`), while
+  `ChatScenarioUITests` drives the real iOS app in the simulator paired to a real local Dreamshift server (`-demoPair`)
   with real taps on every card type, `?` explain questions, `/media` image preview + full-screen `MediaViewer`, and
   exports screenshots to `ios-shots/chat-scenarios/` (run via `SHOTS_ONLY=chat-scenarios scripts/ios-shots.sh` and in
   `.github/workflows/ios.yml`).
@@ -152,6 +152,6 @@ records a warning in the plan.
 Every bug in a chat that a scenario could have caught gets one, before or with its fix. Add it to
 `chat-canary.scenarios.json`: a `send` first, then the actions and an `expect` after each of them. Ask for code words
 the agent must repeat, so a check never depends on wording. `node scripts/chat-canary.mjs --check`,
-`node --test scripts/chat-canary-lib.test.mjs`, `node scripts/chat-e2e.mjs`, `ios/TaskdeskTests/ChatScenarioTests.swift`
-+ `ios/TaskdeskUITests/ChatScenarioUITests.swift`, and `android/.../ChatScenarioUiTest.kt` all check the catalog and UI
+`node --test scripts/chat-canary-lib.test.mjs`, `node scripts/chat-e2e.mjs`, `ios/DreamshiftTests/ChatScenarioTests.swift`
++ `ios/DreamshiftUITests/ChatScenarioUITests.swift`, and `android/.../ChatScenarioUiTest.kt` all check the catalog and UI
 paths. Then run the new scenario once on every live engine (`--scenarios <id>`).

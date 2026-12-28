@@ -11,12 +11,12 @@
 // agent's): only the site's name, the kind of block and which exit it came through leave (sitereport.ts). The reports
 // of many servers lead to new sites on the list (hardsites.json) after a maintainer's approval.
 import { browserExits, carefulSites, loadHomeIp, loadSiteRoutes, saveHomeIp, saveSiteRoute } from './browsernet.ts';
-import { isLocalHost, siteHost } from './browserproxy.ts';
+import { siteHost } from './browserproxy.ts';
 import { HARD_HELPERS, hardSiteOf } from './hardsites.ts';
 import { nearHost } from './providers.ts';
 import { siteOf } from './sitefilter.ts';
 import { addEvent, getEvents, getTask, patchEvent } from './store.ts';
-import { isMultiplayer, listPeople } from './people.ts';
+import { adminOnServer } from './people.ts';
 
 /** How a site refused the server: the service whose page it showed, `denied` a plain refusal, `agent` the agent said so. */
 export type BlockHow = 'cloudflare' | 'akamai' | 'human' | 'imperva' | 'datadome' | 'kasada' | 'denied' | 'agent';
@@ -55,7 +55,7 @@ export function blockOfTitle(title: string): BlockHow | null {
 
 /** The person's own page: on this machine, its local network, the Dreamshift network, or a name for tests. Its 403 is no block, and no
  *  exit helps there. */
-export const ownHost = (host: string): boolean => !siteHost(host) || isLocalHost(host) || nearHost(host) || host.endsWith('.test');
+export const ownHost = (host: string): boolean => !siteHost(host) || nearHost(host) || host.endsWith('.test');
 
 /** Which exit a site goes through right now. */
 export function exitOf(site: string, env: NodeJS.ProcessEnv = process.env): BlockExit {
@@ -81,13 +81,6 @@ export type SiteBlockedProposal = {
 };
 
 type Card = { id: string; kind: string; answered?: boolean; closed?: string; proposal?: { kind: string; site?: string; state?: string }; tick?: { on: boolean } };
-
-/** Whether the task's owner may change the server browser's routes (an admin; single-user: always). */
-function ownerAdmin(taskId: string): boolean {
-  if (!isMultiplayer()) return true;
-  const owner = getTask(taskId)?.owner;
-  return !!owner && listPeople().some((p) => p.id === owner && p.admin);
-}
 
 function cardOf(site: string, host: string, how: BlockHow, state: State, admin: boolean) {
   const who = hardSiteOf(site)?.who ?? host;
@@ -136,14 +129,14 @@ export function siteBlocked(taskId: string, url: string, how: BlockHow, env: Nod
   }
   if (ownHost(host) || !getTask(taskId)) return null;
   const site = siteOf(host);
-  if (HARD_HELPERS.includes(site)) return null;
+  if (HARD_HELPERS.some((h) => host === h || host.endsWith(`.${h}`))) return null;
   const exit = exitOf(site, env);
   const state: State = !browserExits(env).careful ? 'setup' : exit === 'home' ? 'home' : 'try';
   const events = getEvents(taskId) as Card[];
   if (events.some((e) => e.kind === 'ask' && e.proposal?.kind === 'site-blocked' && e.proposal.site === site && e.proposal.state === state)) return null;
   // One open blocked-site card per site: a newer state replaces it.
   for (const e of events) if (e.kind === 'ask' && e.proposal?.kind === 'site-blocked' && e.proposal.site === site && !e.answered && !e.closed) patchEvent(taskId, e.id, { closed: 'The site changed how it refuses' });
-  const admin = ownerAdmin(taskId);
+  const admin = adminOnServer(getTask(taskId)?.owner);
   const card = cardOf(site, host, how, state, admin);
   const proposal: SiteBlockedProposal = { kind: 'site-blocked', site, host, how, exit, state };
   addEvent(taskId, { kind: 'ask', ...card, links: [], commands: [], proposal, tick: { label: 'Report to Dreamshift', on: true, hint: TICK_HINT } });
@@ -156,32 +149,40 @@ export function siteBlocked(taskId: string, url: string, how: BlockHow, env: Nod
 export const reportTicked = (e: { tick?: { on: boolean } }): boolean => e.tick?.on !== false;
 
 /** "Try it through the residential IP": the site on it until TRIAL_MS from now (unless it already was on it for good). The
- *  exit it had before (a named exit such as a VPN, `trialFrom`) is kept, so the trial's end puts it back there. */
+ *  exit it had before (a named exit such as a VPN, `trialFrom`) is kept, so the trial's end puts it back there; so is
+ *  the route of every helper the trial itself puts on the residential IP (`trialHelpers`). */
 export function startTrial(site: string, env: NodeJS.ProcessEnv = process.env, now = Date.now()) {
   const f = loadHomeIp(env);
   if (carefulSites(env).includes(site) && !f.trials?.[site]) return;
   const from = loadSiteRoutes(env)[site];
   saveSiteRoute(site, 'careful', env);
-  for (const h of HARD_HELPERS) if (!carefulSites(env).includes(h)) saveSiteRoute(h, 'careful', env);
+  const trialHelpers = { ...(f.trialHelpers ?? {}) };
+  for (const h of HARD_HELPERS) {
+    if (carefulSites(env).includes(h)) continue;
+    if (!(h in trialHelpers)) trialHelpers[h] = loadSiteRoutes(env)[h] ?? null;
+    saveSiteRoute(h, 'careful', env);
+  }
   const trialFrom = { ...(f.trialFrom ?? {}) };
   if (from && from !== 'careful') trialFrom[site] = from;
-  saveHomeIp({ ...f, trials: { ...(f.trials ?? {}), [site]: now + TRIAL_MS }, trialFrom }, env);
+  saveHomeIp({ ...f, trials: { ...(f.trials ?? {}), [site]: now + TRIAL_MS }, trialFrom, trialHelpers }, env);
 }
 
-/** "Always use the residential IP": the site stays on it (a trial of it ends without going back). */
+/** "Always use the residential IP": the site stays on it (a trial of it ends without going back). Helpers this keeps on
+ *  the residential IP are kept there for good too, so no trial's end takes them away. */
 export function keepOnHomeIp(site: string, env: NodeJS.ProcessEnv = process.env) {
   saveSiteRoute(site, 'careful', env);
   for (const h of HARD_HELPERS) if (!carefulSites(env).includes(h)) saveSiteRoute(h, 'careful', env);
   const f = loadHomeIp(env);
-  if (f.trials?.[site] || f.trialFrom?.[site]) {
+  if (f.trials?.[site] || f.trialFrom?.[site] || Object.keys(f.trialHelpers ?? {}).length) {
     const { [site]: _, ...rest } = f.trials ?? {};
     const { [site]: __, ...from } = f.trialFrom ?? {};
-    saveHomeIp({ ...f, trials: rest, trialFrom: from }, env);
+    saveHomeIp({ ...f, trials: rest, trialFrom: from, trialHelpers: {} }, env);
   }
 }
 
 /** Ends the trials that ran out: their sites go back to their old exit (the named exit they had before, while this
- *  server still has it; else the default one). A route an admin set during the trial stays. Returns the sites it ended. */
+ *  server still has it; else the default one). Once no trial is left, the helpers a trial added go back the same way.
+ *  A route an admin set during the trial stays. Returns the sites it ended. */
 export function endTrials(env: NodeJS.ProcessEnv = process.env, now = Date.now()): string[] {
   const f = loadHomeIp(env);
   const over = Object.entries(f.trials ?? {}).filter(([, until]) => until <= now).map(([s]) => s);
@@ -194,7 +195,16 @@ export function endTrials(env: NodeJS.ProcessEnv = process.env, now = Date.now()
   }
   const rest = Object.fromEntries(Object.entries(f.trials ?? {}).filter(([s]) => !over.includes(s)));
   const from = Object.fromEntries(Object.entries(f.trialFrom ?? {}).filter(([s]) => !over.includes(s)));
-  saveHomeIp({ ...f, trials: rest, trialFrom: from }, env);
+  const trialHelpers = { ...(f.trialHelpers ?? {}) };
+  if (!Object.keys(rest).length) {
+    const routes = loadSiteRoutes(env);
+    for (const [h, before] of Object.entries(trialHelpers)) {
+      if (routes[h] !== 'careful') continue;
+      saveSiteRoute(h, before && exits[before] ? before : null, env);
+    }
+    for (const h of Object.keys(trialHelpers)) delete trialHelpers[h];
+  }
+  saveHomeIp({ ...f, trials: rest, trialFrom: from, trialHelpers }, env);
   return over;
 }
 

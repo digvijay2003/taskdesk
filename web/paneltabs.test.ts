@@ -28,6 +28,12 @@ test('close: the right neighbour shows, else the left one; the last tab closes t
   assert.deepEqual(closeTab(one, 'files'), { tabs: [], active: null, open: false });
 });
 
+test('close: a hidden panel stays hidden', () => {
+  const hidden = hidePanel(openTab(openTab(CLOSED, 'local-browser'), 'files'));
+  assert.deepEqual(closeTab(hidden, 'local-browser'), { tabs: ['files'], active: 'files', open: false });
+  assert.equal(panelMode(closeTab(hidden, 'local-browser'), ['files']), null);
+});
+
 test('toggle: a key closes its tab only when that tab is on screen, else opens or focuses it', () => {
   const s: PanelTabs = { tabs: ['local-browser', 'details'], active: 'details', open: true };
   assert.equal(toggleTab(s, 'local-browser', 'details').active, 'local-browser');
@@ -174,9 +180,15 @@ test('reorderTabs: keeps active and open, preserves hidden tabs, includes extra 
   const withHidden: PanelTabs = { tabs: ['local-browser', 'terminal', 'files'], active: 'files', open: true };
   assert.deepEqual(reorderTabs(withHidden, ['files', 'local-browser']).tabs, ['files', 'local-browser', 'terminal']);
   // Extra visible tabs (e.g. docked browser) get persisted at their dragged position.
-  assert.deepEqual(reorderTabs(s, ['browser', 'local-browser', 'local-browser~2', 'files']).tabs, ['browser', 'local-browser', 'local-browser~2', 'files']);
+  assert.deepEqual(reorderTabs(s, ['browser', 'local-browser', 'local-browser~2', 'files'], ['browser']).tabs, ['browser', 'local-browser', 'local-browser~2', 'files']);
   // Duplicates in order are ignored.
   assert.deepEqual(reorderTabs(s, ['files', 'files', 'local-browser', 'local-browser~2']).tabs, ['files', 'local-browser', 'local-browser~2']);
+});
+
+test('reorderTabs: a stale drag order does not reopen a tab closed during the drag', () => {
+  const initial: PanelTabs = { tabs: ['files', 'terminal'], active: 'files', open: true };
+  const current = openTab(closeTab(initial, 'terminal'), 'changes');
+  assert.deepEqual(reorderTabs(current, ['terminal', 'files']), current);
 });
 
 test('moveTab and tabDropIndex: variable-width tabs switch at each neighbour midpoint without jitter', () => {

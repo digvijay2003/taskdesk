@@ -35,6 +35,54 @@ test('insertAt puts the text at the cursor with spaces where needed', () => {
   assert.equal(v.joinSaid('', 'said'), 'said');
 });
 
+test('insertAt adds no space before the punctuation after the cursor, nor inside brackets and quotes', () => {
+  const at = (marked: string, said = 'Anna') => v.insertAt(marked.replace('|', ''), marked.indexOf('|'), said).text;
+  assert.equal(at('Send it to|.'), 'Send it to Anna.');
+  assert.equal(at('Hi |, how are you?'), 'Hi Anna, how are you?');
+  assert.equal(at('Ask someone (|) today'), 'Ask someone (Anna) today');
+  assert.equal(at('Call it "|" now'), 'Call it "Anna" now');
+  assert.equal(at('Name „|“, bitte'), 'Name „Anna“, bitte');
+  assert.equal(at('¿|?', 'Vienes'), '¿Vienes?');
+  // The next word still gets its space, also one that starts with a dot or a quote, and so does text after a quote.
+  assert.equal(at('open |.env', 'the file'), 'open the file .env');
+  assert.equal(at('say |"hello"', 'then'), 'say then "hello"');
+  assert.equal(at('He said "no"|', 'twice'), 'He said "no" twice');
+  // Punctuation outside ASCII follows without a space too, in any script: Chinese and Japanese, the Devanagari danda.
+  assert.equal(at('明天|。', '开会'), '明天开会。');
+  assert.equal(at('「|」', '東京'), '「東京」');
+  assert.equal(at('मीटिंग |।', 'कल'), 'मीटिंग कल।');
+  // Chinese and Japanese go in without spaces, also after their punctuation; next to Latin text they keep them.
+  assert.equal(at('我们|下午开会', '明天'), '我们明天下午开会');
+  assert.equal(at('好的，|', '明天见'), '好的，明天见');
+  assert.equal(at('会議は|です', '十時から'), '会議は十時からです');
+  assert.equal(at('Meeting |', '明天'), 'Meeting 明天');
+  assert.equal(at('明天|', 'meeting'), '明天 meeting');
+  // An opening bracket or quote, or the Spanish "¿", after the cursor still gets its space.
+  assert.equal(at('Llamo a |¿vienes?', 'Ana'), 'Llamo a Ana ¿vienes?');
+  assert.equal(at('Wort |「引用」', 'dann'), 'Wort dann 「引用」');
+  // The cursor lands right after the words, before the punctuation.
+  assert.deepEqual(v.insertAt('Send it to.', 10, 'Anna'), { text: 'Send it to Anna.', caret: 15 });
+});
+
+test('dictated text joined in the app goes before the file list, as the service joins it (#2503)', async () => {
+  const { splitAttachments } = await import('./imagerefs.ts');
+  const sent = v.joinSaid('See [image #1]\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)', 'Make it blue.');
+  assert.deepEqual(splitAttachments(sent).files, ['/tmp/a.png']);
+  assert.equal(splitAttachments(sent).body, 'See [image #1]\n\nMake it blue.');
+});
+
+test('around keeps the box text nearest the cursor, never half an emoji', () => {
+  // No cursor (an unfocused box): the end, cut at 1500 without starting on an emoji's second half.
+  const value = `${'a'.repeat(10)}🚀${'b'.repeat(1499)}`;
+  const d = v.around({ value, selectionStart: null }, false);
+  assert.equal(d.before, 'b'.repeat(1499));
+  assert.equal(d.after, '');
+  // A cursor between the two halves of one emoji.
+  const text = 'hello 🚀 world';
+  const at = text.indexOf('🚀') + 1;
+  assert.deepEqual(v.around({ value: text, selectionStart: at }, true), { before: 'hello ', after: ' world' });
+});
+
 test('a text that is ready goes into the open box, else into its saved draft', async () => {
   v._reset();
   const got: string[] = [];

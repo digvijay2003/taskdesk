@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.offset
@@ -77,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,7 +165,7 @@ const val OFFER_HEAD = "Waiting for you to take over"
 data class RowActions(val trailing: Pair<String, String>?, val leading: Pair<String, String>?)
 
 fun rowActionsOf(t: TaskItem, now: Double = System.currentTimeMillis().toDouble()): RowActions = RowActions(
-    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.hasWorkflow) "To Scheduled" else "Archive"),
+    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.isStandingBot) "Back to Bots" else if (t.hasWorkflow) "To Scheduled" else "Archive"),
     leading = when {
         (t.remindAt ?: 0.0) > now -> "unremind" to "Unremind"
         t.status != "archived" -> "remind" to "Remind 1h"
@@ -195,8 +197,13 @@ fun TaskListScreen(
     botsOn: Boolean = true,
     /** Rows a swipe just took out (Store.hidden). */
     hidden: Set<String> = emptySet(),
-    /** The first read since the app came to the front is not through yet: "Updating…". */
+    /** The first read since the app came to the front is not through yet: the list's status (ListStatus) says it once
+     *  it takes a while. */
     updating: Boolean = false,
+    /** When the list on screen was last current (Store.listAt; null: no list yet): an old one says its time. */
+    listAt: Long? = null,
+    /** Who the list comes from, for the old list's line ("Connecting to {host}…"): the iPhone's Host.name. */
+    host: String = "Dreamshift", // i18n-ignore: product name
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     /** A row's swipe or menu: (task, "archive" | "unarchive" | "remind" | "unremind"); null: no swipes. */
@@ -207,6 +214,8 @@ fun TaskListScreen(
     onPin: ((TaskItem, Boolean) -> Unit)? = null,
     /** Mark a task read or unread for me (a row's long press). */
     onSeen: ((TaskItem, Boolean) -> Unit)? = null,
+    /** Priority on for some minutes (null: until turned off) or off (a row's long press, Store.setPriority). */
+    onPriority: ((TaskItem, Boolean, Int?) -> Unit)? = null,
     /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
     archiveMore: Boolean = false,
     archiveLoading: Boolean = false,
@@ -234,6 +243,9 @@ fun TaskListScreen(
     fixingSystem: Boolean = false,
     onFixSystem: (() -> Unit)? = null,
     onHideSystem: (() -> Unit)? = null,
+    /** Admins: the Dreamshift network notice (ServerInfo.meshNotice, the web's banner); null: none or closed. */
+    meshNotice: dev.taskdesk.mobile.ServerInfo.MeshNotice? = null,
+    onCloseMesh: () -> Unit = {},
     /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
     servers: ServerChoice? = null,
     /** The person's projects (Projects.kt): while they sort by projects, the rows go under a heading per project. */
@@ -274,14 +286,17 @@ fun TaskListScreen(
     // from the tiles under the list as pages of their own (`sub`), with a way back.
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
     val sub = segment in SUB_VIEWS
+    // Screenshots (`--ez demoSyncing true`): the Chats list opens with its search field, where the sync mark shows.
     var searching by remember(segment) { mutableStateOf(false) }
     var query by remember(segment) { mutableStateOf("") }
     var renamingTask by remember { mutableStateOf<TaskItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var movingTask by remember { mutableStateOf<TaskItem?>(null) }
     var remindingTask by remember { mutableStateOf<TaskItem?>(null) }
-    var creatingProject by remember { mutableStateOf(false) }
-    var editingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
+    // The project being edited, by id: an id survives a recreation, the project itself comes from the list again.
+    var editingProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingProject = editingProjectId?.let { id -> projects?.projects?.firstOrNull { it.id == id } }
     var removingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
 
     val closeSearch = { searching = false; query = "" }
@@ -289,6 +304,7 @@ fun TaskListScreen(
     else if (searching && pick == null) androidx.activity.compose.BackHandler { closeSearch() }
     // Chat rows keep their existing order and are filtered by the shared search terms.
     val terms = dev.taskdesk.mobile.SearchMatch.terms(query)
+    val pr = dev.taskdesk.mobile.SearchMatch.prQuery(query)
     LaunchedEffect(segment, query) {
         if (segment == Segment.ARCHIVE && pick == null) {
             val q = query.trim()
@@ -310,6 +326,23 @@ fun TaskListScreen(
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
     val archiveSearching = pick == null && segment == Segment.ARCHIVE && terms.isNotEmpty()
+    // The list's status while it updates (ListStatus, web/liststatus.cases.json): `SYNC` is the small mark in the top
+    // bar, the others the line under it. The shadow rows (no list yet) say it already.
+    var slowUpdate by remember { mutableStateOf(false) }
+    LaunchedEffect(updating) {
+        if (!updating) { slowUpdate = false; return@LaunchedEffect }
+        // The sync mark only when it takes a while: a quick update shows nothing.
+        delay(dev.taskdesk.mobile.ListStatus.SYNC_AFTER_MS.toLong())
+        slowUpdate = true
+    }
+    val listShow = dev.taskdesk.mobile.ListStatus.demo ?: if (!loaded && tasks.isEmpty()) dev.taskdesk.mobile.ListStatus.Show.NONE
+    else dev.taskdesk.mobile.ListStatus.show(
+        updating = updating,
+        updatingForMs = if (slowUpdate) dev.taskdesk.mobile.ListStatus.SYNC_AFTER_MS else 0.0,
+        listAgeMs = listAt?.let { (System.currentTimeMillis() - it).toDouble() },
+        offline = offline,
+        error = error != null,
+    )
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -336,6 +369,9 @@ fun TaskListScreen(
             ) else TopAppBar(
                 title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    // A slow update while the search field is closed (Android opens it with this button; the iPhone's is
+                    // always there): the mark first in the bar. The small title leaves room for it here.
+                    if (!searching && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC) SyncMark()
                     IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, tr("Search chats"), tint = if (searching) p.info else p.inkMuted)
                     }
@@ -370,7 +406,10 @@ fun TaskListScreen(
                 }
                 SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             } else if (searching) {
-                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // A slow update of the list: a small mark at the search field's end while it is empty (ListStatus
+                // `SYNC`), like the iPhone; not in the top bar, where it squeezed the title.
+                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    syncing = !sub && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC)
             }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
@@ -407,11 +446,18 @@ fun TaskListScreen(
                     onHide = if (systemNotice.canHide) onHideSystem else null,
                 )
             }
-            // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
-            if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
-            else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), terms) }
+            if (pick == null && meshNotice != null) MeshNoticeBanner(meshNotice, onCloseMesh)
+            // The list's status (ListStatus): an old list's time during a slow update, else offline or the last error.
+            when {
+                listShow == dev.taskdesk.mobile.ListStatus.Show.STALE ->
+                    StaleLine(host, dev.taskdesk.mobile.ListStatus.demoListAt ?: listAt ?: System.currentTimeMillis())
+                listShow == dev.taskdesk.mobile.ListStatus.Show.OFFLINE || dev.taskdesk.mobile.RestartNotice.demo -> OfflineLine()
+                listShow == dev.taskdesk.mobile.ListStatus.Show.ERROR && error != null ->
+                    Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            // The title the row shows is searched too (a Bot's name, #6395), so a title copied from the row finds its chat;
+            // and a pull request the chat names ("#123", "repo#123", its link; web/prs.ts), like the web's sidebar search.
+            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.chatHit(listOf(t.title, dev.taskdesk.mobile.RowStatus.title(t), t.cwd), t.prs, terms, pr) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, tasks.filter { it.id !in hidden && found(it) }, segment, pinWho)
@@ -445,6 +491,7 @@ fun TaskListScreen(
                             onRename = if (own && onRename != null) ({ renameText = t.title; renamingTask = t }) else null,
                             onMoveProject = if (canMove) ({ movingTask = t }) else null,
                             onLater = if (own && onRemindAt != null && (t.remindAt ?: 0.0) <= System.currentTimeMillis() && t.status != "archived") ({ remindingTask = t }) else null,
+                            priority = if (onPriority != null && !t.isBot && t.status != "archived") ({ on, minutes -> onPriority(t, on, minutes) }) else null,
                         ) { menu ->
                             val offerFrom = if (dev.taskdesk.mobile.Cards.offeredToMe(t.ownerOffer, t.status, viewer.person)) (t.ownerOffer?.from?.let { people[it]?.name ?: it } ?: "") else null
                             TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, query = query, onClick = { onOpen(t.id) }, onLongClick = menu)
@@ -573,7 +620,7 @@ fun TaskListScreen(
                                 onFold = { onFoldProject(pid) },
                                 onOpen = onOpenProject?.let { { it(pid) } },
                                 onNew = onNewInProject?.takeIf { !offline }?.let { { it(pid) } },
-                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProject = proj }) else null,
+                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProjectId = proj.id }) else null,
                                 onRemove = if (!offline && onRemoveProject != null && proj != null) ({ removingProject = proj }) else null,
                             )
                         }
@@ -725,12 +772,12 @@ fun TaskListScreen(
             ProjectEditDialog(
                 project = proj,
                 folders = folders,
-                onDismiss = { editingProject = null },
+                onDismiss = { editingProjectId = null },
                 onSave = { _, cwd, instructions, icon, color ->
                     onEditProject(proj.id, cwd, instructions, icon, color)
-                    editingProject = null
+                    editingProjectId = null
                 },
-                onRemove = if (onRemoveProject != null) ({ editingProject = null; removingProject = proj }) else null,
+                onRemove = if (onRemoveProject != null) ({ editingProjectId = null; removingProject = proj }) else null,
             )
         }
     }
@@ -754,8 +801,8 @@ fun TaskListScreen(
             initial = dev.taskdesk.mobile.RepeatSchedule.fromCron(currentCron),
             edit = true,
             onSave = { picked ->
-                val cron = picked.toCron()
-                if (cron != null && cron != currentCron) {
+                val cron = picked.changedCron(currentCron)
+                if (cron != null) {
                     onScheduleAction?.invoke(taskId, "schedule-time", mapOf("jobId" to jobId, "cron" to cron, "tz" to java.util.TimeZone.getDefault().id))
                 }
             },
@@ -927,6 +974,32 @@ private fun SystemNoticeBanner(
     }
 }
 
+/** The admins' Dreamshift network notice above the task list (ServerInfo.meshNotice, the web's banner and the iPhone's
+ *  MeshNoticeBanner): why the server has no network yet, with the command as a copy line, or once that it switched. */
+@Composable
+private fun MeshNoticeBanner(note: dev.taskdesk.mobile.ServerInfo.MeshNotice, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.surfaceStrong)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(note.title, color = if (note.command != null) p.warn else p.info, style = MaterialTheme.typography.labelLarge)
+            Text(note.text, color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            note.command?.let { Markdown("`$it`") }
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Filled.Close, contentDescription = if (note.command != null) tr("Not now") else tr("Close"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 /** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */
 class ListPick(val header: @Composable () -> Unit, val onCancel: () -> Unit)
 
@@ -945,9 +1018,13 @@ private fun SwipeRow(
     onRename: (() -> Unit)? = null,
     onMoveProject: (() -> Unit)? = null,
     onLater: (() -> Unit)? = null,
+    priority: ((Boolean, Int?) -> Unit)? = null,
     content: @Composable (menu: (() -> Unit)?) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // Priority's choices open under it (the web's submenu) until the menu closes.
+    var priorityOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) { if (!menu) priorityOpen = false }
     val haptic = LocalHapticFeedback.current
     var delete by remember(t.id) { mutableStateOf(false) }
     if (delete && act != null) DeleteChatDialog(t, { delete = false }) { act(t, "delete") }
@@ -955,6 +1032,17 @@ private fun SwipeRow(
         if (pin != null) DropdownMenuItem(text = { Text(if (pinned) tr("Unpin") else tr("Pin")) }, onClick = { menu = false; pin(t, !pinned) })
         if (seen != null) DropdownMenuItem(text = { Text(if (unread) tr("Mark as read") else tr("Mark as unread")) }, onClick = { menu = false; seen(t, !unread) })
         if (onMoveProject != null) DropdownMenuItem(text = { Text(tr("Move to project")) }, onClick = { menu = false; onMoveProject() })
+        // Priority (the row's amber bolt): on, one item to turn it off; off, the timed choices.
+        if (priority != null) {
+            val bolt: @Composable () -> Unit = { Icon(Glyphs.Bolt, null, tint = LocalPalette.current.amber, modifier = Modifier.size(IconSize.row)) }
+            if (t.isPriority()) DropdownMenuItem(text = { Text(tr("Priority off")) }, leadingIcon = bolt, onClick = { menu = false; priority(false, null) })
+            else {
+                DropdownMenuItem(text = { Text(tr("Priority")) }, leadingIcon = bolt, onClick = { priorityOpen = !priorityOpen })
+                if (priorityOpen) Priority.CHOICES.forEach { c ->
+                    DropdownMenuItem(text = { Text(c.label) }, leadingIcon = { Spacer(Modifier.size(IconSize.row)) }, onClick = { menu = false; priority(true, c.minutes.takeIf { it > 0 }) })
+                }
+            }
+        }
     }
     if (act == null) {
         // A teammate's task: no swipes, only Pin / Mark read / Move to project in the long-press menu.
@@ -1047,7 +1135,7 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) tr("Actions") else null)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             // i18n-ignore: the title and status are translated already, "Bot" is the same word
-            .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (t.bot != null) ", Bot" else ""}" },
+            .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (unread) ", " + tr("Unread") else ""}${if (t.bot != null) ", Bot" else ""}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
@@ -1072,9 +1160,11 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             Spacer(Modifier.width(4.dp))
         }
         if (offerFrom != null) Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr("From {name} · take it over?", "name" to offerFrom), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else Text(title, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Unread (web/unread.ts): a dot at the row's end like the web's; the title keeps its weight.
+        if (unread) Dot(DotTone.info, PartSize.sm, modifier = Modifier.padding(start = 8.dp))
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }
@@ -1142,7 +1232,7 @@ internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
         return when {
             m < 60 -> tr("{n} min ago", "n" to m)
             m < 24 * 60 -> tr("{n} h ago", "n" to m / 60)
-            else -> tr("{n} days ago", "n" to m / (24 * 60))
+            else -> plural("1 day ago", "{n} days ago", m / (24 * 60))
         }
     }
     return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
@@ -1180,7 +1270,7 @@ private fun sectionHead(head: String): String {
 private fun rowActionLabel(label: String): String = if (label == "Archive") tr("Archive##verb") else tr(label)
 
 /** The task list's title with the current server's name under it; a tap lists the saved servers (a check on the
- *  current one) and "Add server…" (web/servers.ts serverLabels). */
+ *  current one, each name with its host under it) and "Add server…" (web/servers.ts serverLabels). */
 @Composable
 private fun ServerSwitcher(servers: ServerChoice) {
     val p = LocalPalette.current
@@ -1201,7 +1291,13 @@ private fun ServerSwitcher(servers: ServerChoice) {
             servers.entries.forEach { e ->
                 val here = e.id == servers.current
                 DropdownMenuItem(
-                    text = { Text(e.label, fontWeight = if (here) FontWeight.SemiBold else null, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    // The name, the host small and grey under it (a server without a name shows only its host).
+                    text = {
+                        Column {
+                            Text(e.name.ifEmpty { e.host }, fontWeight = if (here) FontWeight.SemiBold else null, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (e.name.isNotEmpty()) Text(e.host, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    },
                     leadingIcon = { if (here) Icon(Icons.Filled.Check, tr("Current")) else Spacer(Modifier.size(24.dp)) },
                     onClick = { open = false; if (!here) servers.onSwitch(e.id) },
                 )
@@ -1288,4 +1384,31 @@ private fun FilterItem(label: String, on: Boolean, pick: () -> Unit) {
         trailingIcon = { if (on) Icon(Icons.Filled.Check, null, tint = LocalPalette.current.ink) },
         onClick = pick,
     )
+}
+
+/** The list updates and it takes a while (ListStatus `SYNC`): the update mark, quiet and still, with the shimmer of things
+ *  that load, at the end of the list's search field while it is open (SearchField `syncing`), else first in the top bar's
+ *  actions. Not a button (the iPhone's SyncMark). */
+@Composable
+fun SyncMark() {
+    val p = LocalPalette.current
+    val desc = tr("Updating…")
+    Box(Modifier.size(40.dp).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row).shimmer())
+    }
+}
+
+/** The list on screen is old and no new one is in yet (the app just opened, the network is slow): says from when it is,
+ *  so the old copy never looks current (the iPhone's StaleNote). */
+@Composable
+fun StaleLine(host: String, since: Long) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            tr("Connecting to {host}… Showing the list from {time}.", "host" to host, "time" to dev.taskdesk.mobile.DateText.stamp(since)),
+            color = p.inkMuted, style = MaterialTheme.typography.labelMedium,
+        )
+    }
 }

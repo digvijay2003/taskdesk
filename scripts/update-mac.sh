@@ -122,18 +122,19 @@ EXISTING=0
 [ -d "$APP_DIR/.git" ] && EXISTING=1
 if [ ! -d "$APP_DIR/.git" ]; then
   [ "$AUTO" = 1 ] && { say "no copy in $APP_DIR yet: run scripts/update-mac.sh once by hand"; exit 0; }
-  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/taskdeskdev/taskdesk.git)}"
+  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/dreamshiftdev/dreamshift.git)}"
   echo "Creating Dreamshift's own copy in $APP_DIR (from $URL)"
   mkdir -p "$(dirname "$APP_DIR")"
   git clone --quiet "$URL" "$APP_DIR"
   FIRST=1
 fi
 g() { git -C "$APP_DIR" "$@"; }
-# The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026). GitHub forwards
+# The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026),
+# then to github.com/dreamshiftdev/dreamshift (18.12.2026, the rename to Dreamshift). GitHub forwards
 # the old address; this points the copy at the new one. Remove after 2027-06-30.
 case "$(g remote get-url origin 2>/dev/null)" in
-  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git) g remote set-url origin https://github.com/taskdeskdev/taskdesk.git ;;
-  git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git) g remote set-url origin git@github.com:taskdeskdev/taskdesk.git ;;
+  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git | https://github.com/taskdeskdev/taskdesk | https://github.com/taskdeskdev/taskdesk.git) g remote set-url origin https://github.com/dreamshiftdev/dreamshift.git ;;
+  git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git | git@github.com:taskdeskdev/taskdesk.git) g remote set-url origin git@github.com:dreamshiftdev/dreamshift.git ;;
 esac
 
 if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
@@ -188,14 +189,16 @@ grep -qF "<string>$APP_DIR/server/index.ts</string>" "$PLIST" 2>/dev/null && SER
 # leaves nothing pending clears it: a stale timestamp would make the next update's wait read as already over.
 WAIT_FILE="$HOME/.taskdesk/update-waiting"
 # An install that stopped halfway leaves the copy on the new commit while the old one still runs. This file is there
-# from before an install until it is done and holds the commit that was live: a run by hand installs again at once, the
-# job at most once an hour (like update-server.sh).
+# from before an install until it is done and holds the commit that was live; when it is tried again:
+# td_update_retry_due (update-channel.sh, the same rule as update-server.sh).
 UNFINISHED_FILE="$HOME/.taskdesk/update-unfinished"
 LIVE="$BEFORE"
 RETRY=0
 if [ -f "$UNFINISHED_FILE" ]; then
   LIVE="$(cat "$UNFINISHED_FILE")"
-  if [ "$AUTO" = 0 ] || [ -n "$(find "$UNFINISHED_FILE" -mmin +60)" ]; then RETRY=1; fi
+  BY_HAND=0
+  if [ "$AUTO" = 0 ]; then BY_HAND=1; fi
+  if td_update_retry_due "$UNFINISHED_FILE" "$BY_HAND"; then RETRY=1; fi
 fi
 
 if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ] && [ "$RETRY" = 0 ]; then

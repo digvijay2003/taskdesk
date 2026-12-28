@@ -63,5 +63,22 @@ export function verdict(trace: Trace, stuck: boolean, gap: number, now: number):
 /** The report's text: one line per entry, short keys, numbers only. */
 export function traceText(trace: Trace, extra: Record<string, number | string | boolean>): string {
   const line = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(' ');
-  return [line(extra), ...trace.entries.map((e) => line(e))].join('\n').slice(0, 3900);
+  const limit = 3900;
+  const header = line(extra).slice(0, limit);
+  const entries = trace.entries.map(line);
+  const full = [header, ...entries].join('\n');
+  if (full.length <= limit) return full;
+
+  // Reserve room for the newest entries, where the movement that triggered the report is recorded.
+  let opening = header;
+  let openingCount = 0;
+  while (openingCount < FIRST && opening.length + entries[openingCount].length + 1 <= limit / 2) {
+    opening += `\n${entries[openingCount++]}`;
+  }
+  let remaining = limit - opening.length;
+  let recentStart = entries.length;
+  while (recentStart > openingCount && entries[recentStart - 1].length + 1 <= remaining) {
+    remaining -= entries[--recentStart].length + 1;
+  }
+  return [opening, ...entries.slice(recentStart)].join('\n');
 }

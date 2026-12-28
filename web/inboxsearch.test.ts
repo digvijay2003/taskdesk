@@ -2,7 +2,7 @@
 // channels' own search gets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gmailQuery, highlight, marksOf, matchThread, parseSearch, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
+import { gmailQuery, highlight, marksOf, matchThread, parseSearch, searchParticipants, searchThreads, slackQuery, snippetOf } from "./inboxsearch.ts";
 import type { InboxThread } from "./inbox-rules.ts";
 
 const now = 1_800_000_000_000;
@@ -76,6 +76,23 @@ test("matchThread: from:, to:, subject:, is:unread, has:attachment, in:", () => 
   assert.ok(matchThread({ ...th("s"), starred: true }, parseSearch("is:starred"), now));
 });
 
+test("matchThread: an operator with a space after its colon is still an operator", () => {
+  const jane = th("j", { subject: "Pilot price" });
+  for (const q of ["from: jane", "to: tim", 'from: "Jane Weber"', "subject: pilot", "in: inbox", "-from: bob"]) assert.ok(matchThread(jane, parseSearch(q), now), q);
+  for (const q of ["-from: jane", "from: bob"]) assert.ok(!matchThread(jane, parseSearch(q), now), q);
+  assert.deepEqual(parseSearch("Note: jane").terms, ["note:", "jane"], "any other word keeps its colon");
+  assert.equal(gmailQuery("in: done from: jane"), "-in:inbox from: jane");
+});
+
+test("matchThread: cc: and to: find the people in Cc, in a mail to me and in my own", () => {
+  const t = th("c", { messages: [{ id: "1", from: "Ann", addr: "ann@example.com", at: now, text: "hi", to: "tim@example.com", cc: "Bob Marsh <bob@example.com>" }, { id: "2", from: "Tim", fromMe: true, at: now + 1, text: "ok", to: "ann@example.com", cc: "cleo@example.com" }] });
+  for (const q of ["cc:bob", "cc:bob@example.com", "to:bob", "cc:cleo", "cc:ann", "bob marsh"]) assert.ok(matchThread(t, parseSearch(q), now), q);
+  assert.ok(!matchThread(t, parseSearch("cc:dora"), now));
+  assert.ok(!matchThread(t, parseSearch("-cc:bob"), now), "the negation too");
+  // The list the server keeps for a long conversation (searchParticipants) has them as well.
+  assert.ok(matchThread({ ...t, messages: [], searchParticipants: searchParticipants(t.messages) }, parseSearch("cc:cleo"), now));
+});
+
 test("matchThread: -from:, -to:, -subject:, -in:later keep their negation", () => {
   const mine = th("m", { messages: [{ id: "1", from: "Jane Weber", at: now, text: "hi", to: "tim@example.com" }, { id: "2", from: "Tim", fromMe: true, at: now + 1, text: "ok", to: "jane@example.com" }], unread: true });
   assert.ok(!matchThread(mine, parseSearch("-from:jane"), now), "Jane's thread excluded");
@@ -125,10 +142,26 @@ test("searchThreads: -in:later preserves the selected view in either order", () 
   }
 });
 
+test("searchThreads: -in:inbox and -in:done leave out only that view, Later stays", () => {
+  const rows = [th("active"), th("done", { state: "done" }), th("later", { snoozeUntil: now + 60_000 })];
+  for (const [q, expected] of [
+    ["-in:inbox", ["done", "later"]],
+    ["-in:done", ["active", "later"]],
+    ["-in:inbox -in:done", ["later"]],
+  ] as const) {
+    assert.deepEqual(searchThreads(rows, q, now).map((t) => t.id).sort(), expected, q);
+  }
+});
+
 test("searchThreads: every view, newest first", () => {
   const list = [th("old", { lastAt: now - 5000 }), th("done", { state: "done", lastAt: now - 100 }), th("later", { snoozeUntil: now + 1, lastAt: now - 50 }), th("other", { subject: "Lunch", messages: [] , people: ["Bob"] })];
   assert.deepEqual(searchThreads(list, "price", now).map((t) => t.id), ["later", "done", "old"]);
   assert.deepEqual(searchThreads(list, "", now), []);
+});
+
+test("marksOf: highlight literal me outside participant filters", () => {
+  const queries = ["me", "subject:me", "from:me", "to:me", "cc:me", "me from:me", "subject:me to:me"];
+  assert.deepEqual(queries.map((q) => marksOf(parseSearch(q))), [["me"], ["me"], [], [], [], ["me"], ["me"]]);
 });
 
 test("highlight and snippetOf: the found words marked, accents too", () => {
@@ -144,6 +177,14 @@ test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.match(sn, /^…/);
   assert.match(sn, /the contract is ready$/);
   assert.equal(snippetOf(t, ["nothing"]), null);
+});
+
+test("snippetOf: the found word shows in the snippet after a long URL", () => {
+  const t = th("a", { messages: [{ id: "1", from: "J", at: 1, text: `Hi, see https://links.example.com/track?u=${"8f3a".repeat(50)} and the invoice is attached` }] });
+  assert.match(snippetOf(t, ["invoice"])!, /invoice/);
+  // When the match is attached to a long unbroken token after an earlier space, start at the match itself.
+  const t2 = th("b", { messages: [{ id: "2", from: "J", at: 2, text: `see https://example.com/${"a".repeat(20)} ${"b".repeat(160)}invoice` }] });
+  assert.match(snippetOf(t2, ["invoice"], 160)!, /invoice/);
 });
 
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {

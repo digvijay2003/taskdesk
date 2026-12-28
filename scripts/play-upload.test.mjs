@@ -66,6 +66,11 @@ test('internal upload falls back when Play auto-sends changes and skips instead 
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/edits/edit-42')))
 })
 
+test('a commit refused for another reason is a real error, not a skipped review', async () => {
+  const { fetch } = mockPlay([{ status: 400, body: { error: { code: 400, message: 'Release notes are too long.' } } }])
+  await assert.rejects(uploadToPlay(baseOpts, { fetch, log: () => {}, warn: () => {} }), /Release notes are too long/)
+})
+
 test('internal upload succeeds on auto-review fallback when no unsent draft conflicts with review', async () => {
   const { calls, fetch } = mockPlay([
     {

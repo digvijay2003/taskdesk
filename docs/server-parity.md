@@ -33,7 +33,7 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Notifications | Title count of Needs you | works | works |
 | Notifications | System notification when a chat needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; through the Dreamshift network) |
 | Phone app | Phone app, iPhone and Android (listener on 127.0.0.1 behind the server's Dreamshift network node, token) | works | works (only on a server: the phone app needs a Dreamshift server) |
-| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Dreamshift network › Add a phone) shows the person's phone invite link as a QR code (`POST /api/mesh/join`), no SSH |
+| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Add › Add phone) shows the person's phone invite link as a QR code (`POST /api/mesh/join`), no SSH |
 | Phone | Dictation and voice messages from the phone app (the server transcribes) | same | Apple Speech on the phone by default; on the server a cloud key or a local model that fits (`WITH_DICTATION=1` builds whisper.cpp) |
 | Onboarding | Welcome tour | server variant | texts for several accounts and headless browsers |
 | Settings | Settings, demo mode (`TASKDESK_DEMO=1`) | works; demo showed Chrome | works; demo follows the server's capabilities |

@@ -1,5 +1,5 @@
 // SMS codes from the person's iPhone (`sms_code`, tools.ts). iOS lets no app read SMS, so the iPhone gets them in
-// one of two ways (ios/Taskdesk/SMSCodes.swift): a Shortcuts automation ("When I get a message containing Code / TAN")
+// one of two ways (ios/Dreamshift/SMSCodes.swift): a Shortcuts automation ("When I get a message containing Code / TAN")
 // hands the message to the app's intent, which keeps it on the phone for a few minutes; or the person taps iOS's own
 // code suggestion above the keyboard in the request's code field. Either way the code reaches the server only when an
 // agent asked for one and the person approved that request with Face ID on the phone (`/api/vault/sms/<id>/approve`,
@@ -141,8 +141,15 @@ export function requestSms(input: { person: string; taskId: string; taskTitle: s
     }
     return { req: open, joined: true };
   }
-  const recent = [...requests.values()].filter((r) => r.taskId === input.taskId && now - r.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This chat asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  // One the person approved (a code came: `via`) never counts, like website logins (sitelogins.ts recentAsks).
+  const counted = [...requests.values()].filter((r) => r.taskId === input.taskId && now - r.createdAt < 10 * 60_000 && !(r.via && r.state !== 'denied'));
+  const recent = counted.length;
+  if (recent >= MAX_REQUESTS_10MIN) {
+    const hasOpen = counted.some((r) => r.state === 'pending');
+    const oldest = Math.min(...counted.map((r) => r.createdAt));
+    const mins = Math.max(1, Math.ceil((oldest + 10 * 60_000 - now) / 60_000));
+    throw new Error(`This chat asked for SMS codes ${recent} times in 10 minutes without an approval. ${hasOpen ? 'Wait for the answers on the phone.' : `Ask again in ${mins} minute${mins === 1 ? '' : 's'}.`}`);
+  }
   const openOfTask = [...requests.values()].filter((r) => r.taskId === input.taskId && r.state === 'pending').sort((a, b) => a.createdAt - b.createdAt);
   for (const r of openOfTask.slice(0, Math.max(0, openOfTask.length - MAX_OPEN_PER_TASK + 1))) finish(r, 'expired', now, 'replaced');
   const reason = input.reason.trim().slice(0, 200);

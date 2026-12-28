@@ -1,7 +1,7 @@
 name: iOS
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('iOS manual (screenshots={0})', inputs.shots) || 'iOS' }}
 
-# The iPhone/iPad app: builds it for the simulator and takes screenshots against a real Taskdesk in server mode
+# The iPhone/iPad app: builds it for the simulator and takes screenshots against a real Dreamshift in server mode
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
 on:
   # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml). A red run on master
@@ -12,18 +12,20 @@ on:
         description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
         required: false
         default: ''
-  # After the merge, at most once an hour (not at every merge: a run takes a macOS runner for about 40 minutes and
-  # the organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
+  # After the merge, once a night (not at every merge: a run takes a macOS runner for about 40 minutes and the
+  # organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
   # "pick" skips the run when nothing the app builds from changed on master since the last run.
   schedule:
-    - cron: '47 * * * *'
+    # Every hour of the night, since GitHub drops most scheduled runs: the first that starts counts (scripts/ran-tonight.sh).
+    - cron: '47 0-6 * * *'
 
 permissions:
   contents: read
 
 concurrency:
   # Keep a running build and the newest pending request. Recheck manual branch requests when their runner starts.
-  group: ios-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master' && format('-manual({0})', inputs.shots) || '' }}
+  # The nightly starts have their own group: most have nothing to do and must not replace a waiting build.
+  group: ios-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master' && format('-manual({0})', inputs.shots) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -33,7 +35,9 @@ jobs:
     # status issue #975, set by scripts/mac-runners/status.sh. Else GitHub's macOS runner (5 for the organization).
     # Only a push, dispatch or schedule run of master goes to a team Mac: its job guard refuses every other ref and
     # event (scripts/mac-runners/mac-root-setup.sh), so a branch run picked for it would fail before it starts.
-    runs-on: ubuntu-24.04
+    # Depot for the maintainers' repository (GitHub's own runners queue behind every macOS and Windows job); a fork's PR
+    # stays on GitHub's runner, Depot takes no fork jobs (#2033).
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 2
     permissions:
       issues: read
@@ -53,17 +57,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # The hourly run builds only when something the app is built from changed on master since the last successful run of
+          # The nightly run builds only when something the app is built from changed on master since the last successful run of
           # this workflow on master (scheduled or by hand). A run by hand always builds.
-          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'scripts/chat-canary.scenarios.json' 'web/view.cases.json' 'web/connection.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/mobile-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
+          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'scripts/chat-canary.scenarios.json' 'web/view.cases.json' 'web/connection.cases.json' 'web/outbox.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/unread.cases.json' 'web/dock.cases.json' 'web/chatrows.cases.json' 'web/search.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/mobile-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
           if [ "$EVENT" = schedule ]; then
+            if scripts/ran-tonight.sh ios.yml; then echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
             # The comparison point is the last run that passed on master (a failed run says nothing about that code
             # being fine, and it must not hide the next scheduled run). To not loop on the same red state, the run is
             # skipped only when the two newest finished runs both failed and nothing changed since the newest of them.
-            runs="$(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 2 --json headSha,conclusion || true)"
-            last="$(gh run list -R "$REPO" -w ios.yml -b master -s success -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
-            newest="$(jq -r '.[0].headSha // empty' <<<"${runs:-[]}")"
-            failed_twice="$(jq -r 'length == 2 and all(.[]; .conclusion != "success")' <<<"${runs:-[]}")"
+            # Only runs that built count: one that skipped the build passed too, but says nothing about its commit.
+            runs='[]'
+            for id in $(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 40 --json databaseId --jq '.[].databaseId' || true); do
+              one="$(gh api "repos/$REPO/actions/runs/$id/jobs" --jq '.jobs[] | select(.name == "Build and screenshots" and .conclusion != "skipped") | {headSha: .head_sha, conclusion}' || true)"
+              [ -n "$one" ] || continue
+              runs="$(jq -c --argjson one "$one" '. + [$one]' <<<"$runs")"
+              # The two newest, and on until one passed.
+              if jq -e 'length >= 2 and any(.[]; .conclusion == "success")' <<<"$runs" >/dev/null; then break; fi
+            done
+            last="$(jq -r 'map(select(.conclusion == "success"))[0].headSha // empty' <<<"$runs")"
+            newest="$(jq -r '.[0].headSha // empty' <<<"$runs")"
+            failed_twice="$(jq -r 'length >= 2 and all(.[:2][]; .conclusion != "success")' <<<"$runs")"
             if [ "$failed_twice" = true ] && [ -n "$newest" ] && git cat-file -e "$newest^{commit}" 2>/dev/null && git diff --quiet "$newest" HEAD -- "${paths[@]/#/:(glob)}"; then
               echo "::notice::The last two runs failed and nothing changed since ${newest:0:8}: not running it again."
               echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -98,8 +111,9 @@ jobs:
       contents: read
       actions: read
     runs-on: ${{ needs.pick.outputs.mac == 'td-mac' && 'td-mac' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
-    # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
-    timeout-minutes: 50
+    # GitHub's macos-26 (vars.RUNNERS = github) takes ~11-24 min for the build plus ~35 min for tests and all EN/DE
+    # screenshots (including chat-scenarios); 50 cut runs off near the end of Screenshots before German shots ran.
+    timeout-minutes: 80
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -157,36 +171,50 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           xcrun simctl boot "$DEV" || true
-      - name: Taskdesk network from the cache
+      - name: Dreamshift network from the cache
         if: steps.latest.outputs.superseded != 'true'
         # gomobile takes about 10 min; scripts/mesh-ios.sh builds again only when its stamp (mesh/ and the scripts)
         # does not match, so a stale or missing cache only means a fresh build.
         id: meshcache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ios/TaskdeskNet.xcframework
+          path: ios/DreamshiftNet.xcframework
           key: mesh-ios-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-ios.sh') }}
-      - name: Taskdesk network (gomobile)
+      - name: Dreamshift network (gomobile)
         if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
-          "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
-      - name: Taskdesk network into the cache
+          "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Dreamshift network (gomobile, pinned Go)
+      - name: Dreamshift network into the cache
         # Saved right after the build, not at the job's end: runs on master go in parallel, and one that starts while
         # this one still builds the app then finds it.
         if: steps.latest.outputs.superseded != 'true' && steps.meshcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ios/TaskdeskNet.xcframework
+          path: ios/DreamshiftNet.xcframework
           key: ${{ steps.meshcache.outputs.cache-primary-key }}
       - name: Build for the simulator
         if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
-          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
+          xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
+      - name: Keep the simulator app
+        if: steps.latest.outputs.superseded != 'true'
+        # The built app for an iOS simulator (release tests install it with xcrun simctl install; nobody builds on a
+        # person's Mac). Zipped with ditto so the bundle keeps its links and attributes.
+        working-directory: ios
+        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dreamshift.app "$RUNNER_TEMP/Dreamshift-simulator.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.latest.outputs.superseded != 'true'
+        # A full artifact store must not turn a green build red.
+        continue-on-error: true
+        with:
+          name: ios-simulator-app
+          path: ${{ runner.temp }}/Dreamshift-simulator.zip
+          retention-days: 3
       - name: Unit tests (the list rules, web/view.cases.json)
         if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
@@ -197,8 +225,8 @@ jobs:
           # the log and the run's summary (scripts/ios-test-failures.mjs).
           rm -rf "$RUNNER_TEMP/unit-tests.xcresult"
           set +e
-          xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskTests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/unit-tests.xcresult" -quiet
+          xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:DreamshiftTests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/unit-tests.xcresult" -quiet
           code=$?
           set -e
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/unit-tests.xcresult" "iPhone unit tests"
@@ -210,8 +238,8 @@ jobs:
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           rm -rf "$RUNNER_TEMP/connection-tests.xcresult"
           set +e
-          xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskUITests/PhoneConnectionUITests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/connection-tests.xcresult" -quiet
+          xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:DreamshiftUITests/PhoneConnectionUITests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/connection-tests.xcresult" -quiet
           code=$?
           set -e
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
@@ -228,8 +256,8 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           set +e
-          xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskUITests/ScrollPerfTests -testLanguage en -testRegion US > "$RUNNER_TEMP/scroll-perf.log" 2>&1
+          xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:DreamshiftUITests/ScrollPerfTests -testLanguage en -testRegion US > "$RUNNER_TEMP/scroll-perf.log" 2>&1
           code=$?
           set -e
           grep -E "measured \[|error:|' (passed|failed) " "$RUNNER_TEMP/scroll-perf.log" || tail -40 "$RUNNER_TEMP/scroll-perf.log"

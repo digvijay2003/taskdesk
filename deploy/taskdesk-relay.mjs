@@ -26,6 +26,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 export const KEEP = Number(process.env.RELAY_KEEP ?? 64 * 1024 * 1024);
 const LINGER_MS = Number(process.env.RELAY_LINGER_MS ?? 10 * 60_000);
@@ -136,6 +137,7 @@ function serve(sockPath, argv) {
   let detachedAt = Date.now();
   let lingerTimer = null;
   let stopping = false;
+  let exiting = false;
   let missed = ''; // stderr while no client is attached: often why the child failed right at its start
 
   const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -169,13 +171,27 @@ function serve(sockPath, argv) {
   function finish() {
     if (exitCode === null || !stdoutDone) return;
     if (client && !client.destroyed) {
-      client.end(`\0x ${exitCode}\n`, () => done());
+      if (lingerTimer) {
+        clearTimeout(lingerTimer);
+        lingerTimer = null;
+      }
+      if (client.writableEnded) return;
+      const sock = client;
+      sock.end(`\0x ${exitCode}\n`, (err) => {
+        if (!err && sock.writableFinished && (sock === client || client === null)) done();
+      });
       return;
     }
     if (stopping) return done();
     if (!lingerTimer) lingerTimer = setTimeout(done, LINGER_MS);
   }
   function done() {
+    if (exiting) return;
+    exiting = true;
+    if (lingerTimer) {
+      clearTimeout(lingerTimer);
+      lingerTimer = null;
+    }
     try {
       fs.unlinkSync(sockPath);
     } catch {}
@@ -219,6 +235,10 @@ function serve(sockPath, argv) {
       if (!lines) return sock.end('\0g\n');
       // One client at a time: the newest attach wins.
       if (client && client !== sock) client.destroy();
+      if (lingerTimer) {
+        clearTimeout(lingerTimer);
+        lingerTimer = null;
+      }
       client = sock;
       attached = true;
       for (const l of lines) sock.write(l.buf);
@@ -232,6 +252,7 @@ function serve(sockPath, argv) {
       if (sock === client) {
         client = null;
         detachedAt = Date.now();
+        if (!sock.writableFinished) finish();
       }
     });
   });
@@ -274,7 +295,7 @@ function attach(sockPath, from) {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-const main = import.meta.url === `file://${process.argv[1]}`;
+const main = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (main && cmd === 'serve' && rest[1] === '--' && rest.length > 2) serve(rest[0], rest.slice(2));
 else if (main && cmd === 'attach' && rest.length === 2 && /^\d+$/.test(rest[1])) attach(rest[0], Number(rest[1]));
 else if (main) {

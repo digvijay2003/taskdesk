@@ -5,7 +5,9 @@
 //
 // Pure apart from the shared `history` instance; tested in undo.test.ts.
 
+import { FORKED_FROM } from '../shared/items/noteitem.ts';
 import { t as tr } from './i18n.ts';
+import { clipDots } from '../shared/text/clip.ts';
 
 export const UNDO_MAX = 100;
 
@@ -103,6 +105,14 @@ export async function undoable<T>(what: string, run: () => Promise<T>, inverse: 
   }
 }
 
+/** Keeps `step` in the history while `run` is still going: Z says it has not finished and leaves it for a later Z
+ *  (as `undoable` does). For callers that record their own step (undoapi.ts withUndo). */
+export function pendingWhile<T>(step: UndoStep | null, run: Promise<T>): Promise<T> {
+  if (!step) return run;
+  pending.add(step);
+  return run.finally(() => pending.delete(step));
+}
+
 export type UndoOutcome = { ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string };
 
 /** Z: takes the newest step off and runs it. The text is what the toast says. */
@@ -135,5 +145,44 @@ export async function undoLast(h: History = history): Promise<UndoOutcome> {
 export function quote(s: string | undefined | null, max = 40): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
   if (!t) return "it";
-  return `“${t.length > max ? `${t.slice(0, max - 1)}…` : t}”`;
+  return `“${clipDots(t, max)}”`;
+}
+
+type ChatLike = { kind: string; hidden?: string; labelKey?: string };
+
+/** Whether a chat already has an answer or a second message, so undoing its creation would lose work.
+ *  In a forked chat, only events after its "Forked from …" line (the note item's FORKED_FROM) count: any sent message
+ *  there is new work. */
+export function chatWentOn(chat: readonly ChatLike[] | undefined): boolean {
+  if (!chat?.length) return false;
+  const fork = chat.findLastIndex((e) => !e.hidden && e.kind === "status" && e.labelKey === FORKED_FROM);
+  const start = fork + 1;
+  const maxUsers = fork >= 0 ? 0 : 1;
+  let users = 0;
+  for (let i = start; i < chat.length; i++) {
+    const e = chat[i];
+    if (e.hidden) continue;
+    if (e.kind === "assistant" || e.kind === "fold" || e.kind === "ask" || e.kind === "done" || e.kind === "stack") return true;
+    if (e.kind === "user" && ++users > maxUsers) return true;
+  }
+  return false;
+}
+
+/** What undoNewChat needs of the service: web/api.ts's calls (a test passes its own). */
+export type NewChatCalls = {
+  events(id: string): Promise<readonly ChatLike[]>;
+  action(id: string, action: "stop" | "delete"): Promise<unknown>;
+};
+
+export type RemoveChat = (id: string, call: () => Promise<void>) => Promise<void>;
+
+/** Z on a chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, an agent that frees up the
+ *  computer): deletes it while it has no work in it yet (`chatWentOn`, on the service's copy of the chat). Stop and
+ *  delete record no steps of their own: Z only mutes the synchronous part of a step, and this runs after awaits. */
+export async function undoNewChat(id: string, calls: NewChatCalls, removeChat: RemoveChat): Promise<void> {
+  if (chatWentOn(await calls.events(id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
+  await removeChat(id, async () => {
+    await quiet(() => calls.action(id, "stop")).catch(() => {});
+    await quiet(() => calls.action(id, "delete"));
+  });
 }

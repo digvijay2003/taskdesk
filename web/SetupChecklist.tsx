@@ -6,9 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Button, Progress, Skeleton, SkeletonRows, StatusMark } from "./ui.tsx";
+import { Button, Dialog, IconButton, Progress, Skeleton, SkeletonRows, StatusMark } from "./ui.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
-import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
+import { SETUP_ITEMS_EVENT, cuaFailedLine, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
 import { useT } from "./i18n.ts";
 
@@ -74,12 +74,29 @@ function Mark({ i }: { i: SetupItemView }) {
  * (`railGroups`). Later and No leave an item out (the agent reads the list again before each item); an open item
  * shows its manual path.
  */
-export function SetupRail({ onOpenSection, onTerminal, flash }: {
+/** How far the setup is, as a small ring (the setup chat's top bar button, SetupButton in Chat.tsx). */
+export function SetupRing({ done, total, size = 16 }: { done: number; total: number; size?: number }) {
+  const r = size / 2 - 2;
+  const c = 2 * Math.PI * r;
+  const part = total ? Math.min(1, done / total) : 0;
+  return (
+    <svg /* design-lint: allow a drawn progress ring (its arc is data), not an icon */ className="setup-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+      <circle cx={size / 2} cy={size / 2} r={r} className="setup-ring-track" />
+      <circle cx={size / 2} cy={size / 2} r={r} className="setup-ring-done" strokeDasharray={`${c * part} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+    </svg>
+  );
+}
+
+export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = false }: {
   /** Opens a Settings section; false when this app has no such section (then the steps stay the manual path). */
   onOpenSection: (id: string) => boolean;
   /** Starts an item's sign-in in a terminal of the app (`manual.terminal`). */
   onTerminal: (what: "github", star: boolean) => void;
   flash: (text: string) => void;
+  /** Hides the checklist (its X, ⇧S): the setup chat's top bar then shows SetupButton to bring it back. */
+  onHide: () => void;
+  /** The narrow layout (phone width): the checklist as a sheet over the chat instead of a column. */
+  sheet?: boolean;
 }) {
   const tr = useT();
   const [data, setData] = useSetupChecklist(4000);
@@ -133,6 +150,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
             {i.state !== "todo" && <p className={i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
             {i.state === "todo" && (
               <>
+                {i.retryAt && i.detail && <p role="status">{cuaFailedLine(i.detail, i.retryAt)}</p>}
                 {i.manual.steps.length > 0 && (
                   <ol className="sc-steps">
                     {i.manual.steps.map((st) => (
@@ -142,7 +160,11 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                 )}
                 <div className="sc-actions">
                   {i.manual.terminal && (
-                    <Button variant="primary" size="sm" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
+                    <Button variant="primary" size="sm" onClick={() => {
+                        // The sheet gives way to the terminal (and to a Settings page below) on a phone-width window.
+                        if (sheet) onHide();
+                        onTerminal(i.manual.terminal as "github", star);
+                      }}>
                       {tr(i.manual.label)}
                     </Button>
                   )}
@@ -153,10 +175,10 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                       size="sm"
                       variant={i.manual.steps.length ? undefined : "primary"}
                       tip={i.manual.open === "add-phone" ? tr("Opens Settings › Environments › Add phone: get the app, then scan the code") : undefined}
-                      onClick={() =>
-                        !onOpenSection(i.manual.open!) &&
-                        flash(i.manual.steps.length ? tr("{title}: follow the steps above.", { title: tr(i.title) }) : tr("{title}: ask the agent in this chat.", { title: tr(i.title) }))
-                      }
+                      onClick={() => {
+                        if (onOpenSection(i.manual.open!)) return sheet && onHide();
+                        flash(i.manual.steps.length ? tr("{title}: follow the steps above.", { title: tr(i.title) }) : tr("{title}: ask the agent in this chat.", { title: tr(i.title) }));
+                      }}
                     >
                       {tr(i.manual.label)}
                     </Button>
@@ -179,14 +201,17 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
       </Collapsible>
     );
   };
-  return (
-    <aside className="panel setup-rail" aria-label={tr("Setup checklist")}>
+  const rail = (
+    <aside className={`panel setup-rail${sheet ? " setup-rail-sheet" : ""}`} aria-label={tr("Setup checklist")}>
       <div>
         <h3>
           {tr("Setup")}
           <span className="sr-info" data-tip={tr("The agent goes through these with you, one by one. Click an item for more.")}>
             <I.info />
           </span>
+          <IconButton size="sm" className="sr-hide" label={tr("Hide setup checklist")} tip={tr("Hide setup checklist · ⇧S")} onClick={onHide}>
+            <I.close />
+          </IconButton>
         </h3>
         <div className="sc-count">
           {/* No "0 of 0 done" before the checklist is known: the count shimmers with the list below. */}
@@ -211,4 +236,9 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
       )}
     </aside>
   );
+  return sheet ? (
+    <Dialog className="setup-sheet bento-sheet" aria-label={tr("Setup checklist")} onClose={onHide}>
+      {rail}
+    </Dialog>
+  ) : rail;
 }

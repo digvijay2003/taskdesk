@@ -3,17 +3,18 @@
 // "Sending… Undo (Z)" toast with its countdown, the Send later picker (⌘⇧↵), the "Remind me" control (⇧H, ⌘⇧H while
 // typing), a conversation's "Scheduled for …" line, the Scheduled view and the undo window's row in Settings.
 // The rules are pure in sendlater.ts. Styles: css/inbox-send.css.
+import { escUsed, isTyping } from "./typing.ts";
 import { ariaKeys } from "./keys.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
 import { Badge, Button, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 import { I } from "./icons.tsx";
-import { t, useT, whenAt } from "./i18n.ts";
+import { t, uiLocale, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
-import { attemptKey, cancelInFlight, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
+import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
@@ -141,7 +142,15 @@ async function undoHeld(id: string) {
  * Send feels instant. On failure before the send is held, restores the compose and rejects.
  */
 export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot?: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
-  const key = o.key ?? (o.scope ? attemptKey(o.scope, JSON.stringify(o.body)) : newKey());
+  const request = {
+    kind: o.kind,
+    ...(o.thread ? { thread: o.thread } : {}),
+    ...(o.source ? { source: o.source } : {}),
+    body: o.body,
+    ...(o.sendAt ? { sendAt: o.sendAt } : {}),
+    ...(o.remind ? { remind: o.remind } : {}),
+  };
+  const key = o.key ?? (o.scope ? attemptKey(o.scope, request) : newKey());
   const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
   snaps.set(key, entry);
   let step: UndoStep | null = null;
@@ -152,7 +161,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     else recordCant(o.what, t("It went out already."));
     show({ id: key, what: o.what, step, sendAt: optimisticAt });
   }
-  const req = api.inboxOutSend({ key, kind: o.kind, ...(o.thread ? { thread: o.thread } : {}), ...(o.source ? { source: o.source } : {}), body: o.body, ...(o.sendAt ? { sendAt: o.sendAt } : {}), tz: localZone(), ...(o.remind ? { remind: o.remind } : {}) });
+  const req = api.inboxOutSend({ key, ...request, tz: localZone() });
   inflight.set(key, req);
   let r: { item: OutItem; thread?: InboxThread };
   try {
@@ -200,14 +209,14 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
 }
 
 /** Cancel (or Edit: its text back into the compose) of a send later. Z brings it back (`restore`). */
-export function cancelHeld(item: OutItem, edit: boolean, quietly = false): Promise<unknown> {
+export function cancelHeld(item: OutItem, edit: boolean, undoSchedule = false): Promise<unknown> {
   const run = () =>
     api.inboxOutCancel(item.id).then((r) => {
-      if (edit) giveBack(r.item);
+      if (edit || (undoSchedule && restoreOnScheduleUndo(r.item, () => localStorage.getItem("inbox:compose")))) giveBack(r.item);
       loadOutbox();
       return r;
     });
-  if (quietly) return run();
+  if (undoSchedule) return run();
   return undoable(edit ? t("Took the scheduled send back to edit it") : t("Cancelled a scheduled send"), run, () => api.inboxOutRestore(item.id).then(() => loadOutbox()));
 }
 
@@ -298,7 +307,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
     const text = q.trim().toLowerCase();
     const out: Row[] = [];
     if (text) {
-      for (const [i, s] of suggestWhen(text, now).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
+      for (const [i, s] of suggestWhen(text, now, 8, tr, uiLocale()).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
       // What suggestWhen does not list ("+3d", an exact date-time): the same reading as a card's reminder.
       const exact = remindAtOf(text, now);
       if (exact && !out.some((r) => r.hint === whenAt(exact, now))) out.unshift({ key: "exact", label: q.trim(), hint: whenAt(exact, now), run: () => onPick({ at: exact }) });
@@ -313,7 +322,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
   useEffect(() => input.current?.focus(), []);
   const onKey = (e: React.KeyboardEvent) => {
     const take = () => (e.preventDefault(), e.stopPropagation());
-    if (e.key === "Escape") return take(), q ? setQ("") : onClose();
+    if (e.key === "Escape") return escUsed(e), q ? setQ("") : onClose();
     if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) return take(), setActive(rows.length ? (sel + 1) % rows.length : 0);
     if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) return take(), setActive(rows.length ? (sel - 1 + rows.length) % rows.length : 0);
     if (e.key === "Enter") return take(), rows[sel]?.run();
@@ -381,7 +390,7 @@ export function RemindControl({ value, onChange, open, setOpen, keyHint }: { val
     setAct(0);
     const on = (e: KeyboardEvent) => {
       const take = () => (e.preventDefault(), e.stopImmediatePropagation());
-      if (e.key === "Escape") return take(), setOpen(false);
+      if (e.key === "Escape") return escUsed(e), setOpen(false);
       if (e.key === "ArrowDown" || e.key === "j") return take(), setAct((a) => (a + 1) % choices.length);
       if (e.key === "ArrowUp" || e.key === "k") return take(), setAct((a) => (a - 1 + choices.length) % choices.length);
       if (e.key === "Enter") return take(), setAct((a) => (choices[a]?.run(), a));
@@ -497,7 +506,7 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
   );
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim") || /^(INPUT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim") || isTyping(e)) return;
       const take = () => (e.preventDefault(), e.stopPropagation());
       const it = rows[sel];
       if (e.key === "j" || e.key === "ArrowDown") return take(), setCur(Math.min(rows.length - 1, sel + 1));

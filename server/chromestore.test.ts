@@ -62,7 +62,7 @@ test('the extension in the repo has every gated feature, and the baseline has th
     assert.ok(cs.cmpVersion(manifest.version, need) >= 0, `${f} needs ${need}, manifest has ${manifest.version}`);
     assert.ok(cs.cmpVersion(cs.STORE_BASELINE, need) >= 0, `${f} needs ${need}, newer than the live store version`);
   }
-  assert.match(cs.STORE_BASELINE, /^\d+\.\d+\.\d+\.\d+$/, 'four numbers, from Taskdesk\'s version');
+  assert.match(cs.STORE_BASELINE, /^\d+\.\d+\.\d+\.\d+$/, 'four numbers, from Dreamshift\'s version');
   assert.ok(/^[a-p]{32}$/.test(cs.CHROME_STORE_ID) && cs.CHROME_STORE_ID !== cs.LEGACY_STORE_ID);
   assert.ok(cs.CHROME_BETA_ID === '' || /^[a-p]{32}$/.test(cs.CHROME_BETA_ID));
 });

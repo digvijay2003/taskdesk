@@ -29,7 +29,7 @@ const OPENROUTER = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', k
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([CODEX, OPENROUTER]));
 
 const store = await import('./store.ts');
-const { isRunning, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
+const { isRunning, resumeLimited, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 const { saveSettings } = await import('./settings.ts');
@@ -110,6 +110,14 @@ test('claude at its limit on this computer saves the reset time', async (t) => {
   await done(id);
 });
 
+test('claude at its limit on this computer: "Use for new chats" saves the reset time too (#7658)', async (t) => {
+  signCodexOut(t);
+  const id = atLimit(undefined, 'opus', { limitResetsAt: 1_900_000_000_000 });
+  t.after(() => done(id));
+  resumeLimited({ provider: 'openrouter', model: 'vendor/test-model' }, true);
+  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'claude', model: 'opus', until: 1_900_000_000_000 });
+});
+
 test('no home: a pick outside a limit, a pay-per-use provider, a removed provider', async (t) => {
   signCodexOut(t);
   const cases = [
@@ -120,7 +128,7 @@ test('no home: a pick outside a limit, a pay-per-use provider, a removed provide
   for (const id of cases) {
     await move(id, 'claude', 'opus');
     assert.equal(store.getTask(id)!.limitFrom, null);
-    assert.equal(lastModelRow(id), 'Model: Opus 5.5');
+    assert.equal(lastModelRow(id), 'Model: Opus 5.6');
     await done(id);
   }
 });
@@ -169,12 +177,12 @@ const ollama = (baseUrl: string, models = ['local-model']): Local => ({ id: 'oll
 
 test('a task never moves up to a provider that is not running, and takes the next one that is (#4046)', async (t) => {
   const off = await localServer(t);
+  const on = await localServer(t); // bind before stopping `off` so the OS cannot hand out the same port again
   await off.stop(); // its port is free again: nothing answers there
   const { id, limitFrom } = belowLocal(t, ollama(off.baseUrl));
   assert.equal(await returnFromLimit(), 0);
   assert.deepEqual(placeOf(id), { provider: 'openrouter', model: 'vendor/test-model', limitFrom });
 
-  const on = await localServer(t);
   const next = belowLocal(t, ollama(off.baseUrl), { id: 'lmstudio', kind: 'lmstudio', name: 'LM Studio', baseUrl: on.baseUrl, models: ['local-model'] });
   await returnFromLimit();
   assert.deepEqual(placeOf(next.id), { provider: 'lmstudio', model: 'local-model', limitFrom: next.limitFrom });
@@ -195,8 +203,10 @@ test('a provider in between without a saved model: a task gets one the server ha
   assert.deepEqual(placeOf(served.id), { provider: 'ollama', model: 'local-model', limitFrom: served.limitFrom });
   store.updateTask(served.id, { status: 'archived', limitFrom: null });
 
-  // A custom endpoint lists none: without a name no turn can start there.
-  const { id, limitFrom } = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl, models: [] });
+  // A custom endpoint whose list does not answer and has no favourite has no model to start a turn with.
+  const off = await localServer(t);
+  await off.stop();
+  const { id, limitFrom } = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl: off.baseUrl, models: [] });
   assert.equal(await returnFromLimit(), 0);
   assert.deepEqual(placeOf(id), { provider: 'openrouter', model: 'vendor/test-model', limitFrom });
 });
@@ -248,4 +258,11 @@ test('a task that waits at a limit goes on once, though both ways on find the sa
   await turnEnded(id);
   assert.equal(store.getEvents(id).filter((e) => e.kind === 'user').length, 1);
   assert.equal(store.getEvents(id).filter((e) => e.kind === 'activity' && e.act === 'provider').length, 1);
+});
+
+test('a chat on Automatic that moved up to the strong model at a limit goes back on the strong one', async () => {
+  const id = taskOn('codex', 'gpt-test', { pending: 'reply', route: { pick: 'opus', up: true }, limitFrom: { provider: 'claude', model: 'sonnet', until: Date.now() - 1000 } });
+  await returnFromLimit();
+  assert.deepEqual(placeOf(id), { provider: undefined, model: 'opus', limitFrom: null });
+  await done(id);
 });

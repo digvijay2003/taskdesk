@@ -1,6 +1,16 @@
 /* The tour's mascot (web/Mascot.tsx): pops up with each screen, bobs, blinks; a speech bubble beside it. */
+.mascot-face {
+  --mascot-face: #fdc9a4; /* design-lint: allow default Bot face, pastel Dreamshift Corona */
+  --mascot-rim: #f9a06c; /* design-lint: allow default Bot rim, pastel Dreamshift Corona */
+  flex: none;
+  overflow: visible;
+  animation: mascot-bob 3.2s ease-in-out 600ms infinite;
+}
+:where([data-theme="dark"]) .mascot-face {
+  --mascot-face: #f2a172; /* design-lint: allow dark-mode default Bot face, Corona (matches .rim-v-c) */
+  --mascot-rim: #e88952; /* design-lint: allow dark-mode default Bot rim, Corona */
+}
 .mascot { display: flex; align-items: center; gap: 12px; animation: mascot-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both; }
-.mascot-face { flex: none; overflow: visible; animation: mascot-bob 3.2s ease-in-out 600ms infinite; }
 .mascot-light { transform-box: view-box; transform-origin: 90px 94px; animation: mascot-sunrise 6s linear infinite; }
 .mascot-glow { filter: blur(2px); opacity: .55; }
 .mascot-gaze { transform: translate(var(--mascot-x, 0px), var(--mascot-y, 0px)); transition: transform 90ms cubic-bezier(.2, .8, .2, 1); }

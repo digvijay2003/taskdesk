@@ -8,14 +8,16 @@ import { LOCAL_CTX, type Ctx } from '../ctx.ts';
 import { openSafe, type Opened } from '../safefile.ts';
 import { safeFileName } from '../filenames.ts';
 import type { Router } from './router.ts';
-import { allowedHost, json, route } from './router.ts';
+import { allowedHost, json, readCapped, route } from './router.ts';
 import { DATA_DIR, eventPatches, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
 import { can, personHome } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
 import type { CardQuestion } from '../cardqa.ts';
+import { homeData } from '../datahome.ts';
 
 const UPLOAD_LIMIT = 50 * 1024 * 1024;
+const TOO_LARGE = 'The file is larger than 50 MB.';
 
 /** Writes `buf` as `dir/name`, or `dir/2-name`, `dir/3-name`... when that name is taken: two files of one name that
  *  arrive in the same millisecond (two attachments of one email, two pasted screenshots) must not overwrite each other. */
@@ -32,20 +34,13 @@ export function writeUnique(dir: string, name: string, buf: Buffer): string {
 }
 
 /** Saves a dropped or pasted file under ~/.taskdesk/uploads/<day>/ so the agent can read it by path. */
-async function saveUpload(req: http.IncomingMessage, name: string, person: string | null): Promise<{ path: string; name: string; size: number }> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > UPLOAD_LIMIT) throw new Error('The file is larger than 50 MB.');
-    chunks.push(chunk as Buffer);
-  }
+function saveUpload(buf: Buffer, name: string, person: string | null): { path: string; name: string; size: number } {
   const safe = safeFileName(name, 'file');
   // Several people: each one's uploads in a folder of their own, so /media knows whose a file is (sendMedia).
   const dir = path.join(uploadsDir(person), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });
-  const file = writeUnique(dir, `${Date.now().toString(36)}-${safe}`, Buffer.concat(chunks));
-  return { path: file, name: safe, size };
+  const file = writeUnique(dir, `${Date.now().toString(36)}-${safe}`, buf);
+  return { path: file, name: safe, size: buf.length };
 }
 
 export function register(router: Router) {
@@ -53,9 +48,14 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[1] === 'upload' && method === 'POST') {
       try {
-        return json(res, 200, await saveUpload(req, url.searchParams.get('name') ?? 'file', ctx.person));
+        // A file over the limit is 413, answered while the rest of it is still coming (the app shows it and does not
+        // try again); anything else (the connection dropped mid-file, a full disk) is the server's, so the app tries
+        // again (web/uploadfile.ts).
+        const buf = await readCapped(req, res, UPLOAD_LIMIT, TOO_LARGE);
+        if (!buf) return true;
+        return json(res, 200, saveUpload(buf, url.searchParams.get('name') ?? 'file', ctx.person));
       } catch (e) {
-        return json(res, 413, { error: (e as Error).message });
+        return json(res, 500, { error: `Could not save the file: ${(e as Error).message}` });
       }
     }
     return false;
@@ -73,7 +73,7 @@ const MEDIA_MIME: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'vide
 /** The file types a card shows and a messenger sends. */
 export const MEDIA_TYPES = Object.keys(MEDIA_MIME);
 /** Where an agent puts card media in its home: the folders the `media` field of its tools names (tools.ts). */
-export const homeMediaRoots = (home: string) => [path.join(home, 'ui-walkthroughs'), path.join(home, '.taskdesk', 'uploads')];
+export const homeMediaRoots = (home: string) => [path.join(home, 'ui-walkthroughs'), path.join(homeData(home), 'uploads')];
 
 /** Multiplayer: the agents run as each person's own user, so their videos and images are in that person's home. Both
  *  people see all tasks, so the media of both play for both. */
@@ -233,7 +233,7 @@ export function fileOwner(file: string): string | undefined {
 type Mention = { by: string | null; at: number };
 /** Per task: every media path its events name, with who named it and when. Built once, then only new events; again
  *  from the start after an event changed in place. */
-const mentions = new Map<string, { n: number; patches: number; refs: Map<string, Mention[]> }>();
+const mentions = new Map<string, { n: number; patches: number; owners: string; refs: Map<string, Mention[]> }>();
 const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
 
 /** Every non-overlapping `/….<ext>` span in a JSON-stringified text, in linear time (no regex backtracking on `/`). */
@@ -263,7 +263,8 @@ const answersOf = (qa: CardQuestion[] | undefined, by: string | null): Said[] =>
   (qa ?? []).map((q) => ({ by, at: q.aAt ?? Infinity, files: q.media ?? [] }));
 
 /** What of an event counts as a mention, and whose: only what its author wrote. A person's message (its writer), the
- *  agent's text and its cards' text, media and links (the task's owner: their agent); of a decision stack and of the
+ *  agent's text and its cards' text, media and links (the task's owner: their agent; a teammate's held message: the
+ *  teammate); of a decision stack and of the
  *  answers on a card only the media, what the card shows. Not a question on a card, the note on a decision, tool calls,
  *  to-dos, activity rows or anything else another person or another task can put into the event. */
 function mentionsOf(ev: ChatEvent, owner: string | undefined): Said[] {
@@ -275,6 +276,8 @@ function mentionsOf(ev: ChatEvent, owner: string | undefined): Said[] {
     case 'assistant':
       return [{ by, at, text: ev.text }];
     case 'ask':
+      // A teammate's message held for the owner's OK (teammatemsg.ts): its text is the teammate's, like their message.
+      if (ev.proposal?.kind === 'teammate') return [{ by: ev.proposal.from, at, text: ev.context ?? '' }];
       return [{ by, at, text: JSON.stringify([ev.question, ev.context ?? '', ev.media ?? [], ev.links.map((l) => l.url)]) }, ...answersOf(ev.qa, by)];
     case 'done':
       return [{ by, at, text: JSON.stringify([ev.summary, ev.media ?? [], ev.links.map((l) => l.url)]) }, ...answersOf(ev.qa, by)];
@@ -293,11 +296,15 @@ function* pathsIn(text: string): Generator<string> {
 
 function indexOf(taskId: string): Map<string, Mention[]> {
   const evs = rawEvents(taskId);
-  const owner = getTask(taskId)?.owner;
+  const task = getTask(taskId);
+  // Whose agent wrote an event: the owner at its time. After a handover (handover.ts `pastOwners`) what the old
+  // owner's agent wrote stays theirs, so a path it named never counts as named by the new owner.
+  const ownerAt = (at: number) => task?.pastOwners?.find((o) => at <= o.until)?.person ?? task?.owner;
+  const owners = JSON.stringify([task?.owner, task?.pastOwners]);
   const patches = eventPatches(taskId);
   let c = mentions.get(taskId);
-  if (!c || c.patches !== patches || c.n > evs.length) c = { n: 0, patches, refs: new Map() };
-  for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, owner))) {
+  if (!c || c.patches !== patches || c.owners !== owners || c.n > evs.length) c = { n: 0, patches, owners, refs: new Map() };
+  for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, ownerAt(ev.at)))) {
     for (const key of 'files' in said ? said.files : pathsIn(said.text)) {
       if (key.length > 4096) continue;
       // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.

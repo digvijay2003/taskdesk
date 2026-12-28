@@ -4,13 +4,13 @@ import { briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle, promptTitle 
 
 test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('  fix the login\nmore text'), 'fix the login');
-  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(77)}…`);
+  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(79)}…`);
   assert.equal(promptTitle('   \n  '), 'New chat');
 });
 
 test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed the phones\' task list)', () => {
-  assert.equal(promptTitle(`${'a'.repeat(76)}😀 and more`), `${'a'.repeat(76)}…`);
-  assert.equal(promptTitle(`${'a'.repeat(75)}😀${'b'.repeat(10)}`), `${'a'.repeat(75)}😀…`);
+  assert.equal(promptTitle(`${'a'.repeat(78)}😀 and more`), `${'a'.repeat(78)}…`);
+  assert.equal(promptTitle(`${'a'.repeat(77)}😀${'b'.repeat(10)}`), `${'a'.repeat(77)}😀…`);
 });
 
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
@@ -41,6 +41,15 @@ test('parseBriefTitle: markdown bold labels, colon outside bold, lists, German',
   assert.equal(r3.brief, 'Behebt beide Titel-Bugs.');
 });
 
+test('parseBriefTitle: the labels in French and Spanish, as a model that answers in the app\'s language writes them', () => {
+  assert.deepEqual(parseBriefTitle('Titre\u00A0: Corriger la redirection\nRésumé\u00A0: Corrige la redirection après la connexion.'), { title: 'Corriger la redirection', brief: 'Corrige la redirection après la connexion.' });
+  assert.deepEqual(parseBriefTitle('**Título:** Arreglar el inicio\n**Resumen:** Arregla el inicio de sesión.'), { title: 'Arreglar el inicio', brief: 'Arregla el inicio de sesión.' });
+  // Accents sent as a letter and a mark of its own.
+  assert.equal(parseBriefTitle('Título: Planear el viaje\nResumen: Planea un viaje.'.normalize('NFD')).title, 'Planear el viaje');
+  // Only the label goes, not the word in a title.
+  assert.equal(parseBriefTitle('Titre : Résumé du projet\nRésumé : Résume le projet.').title, 'Résumé du projet');
+});
+
 test('parseBriefTitle: a bare sentence is a summary only', () => {
   assert.deepEqual(parseBriefTitle('Fix the login.'), { title: '', brief: 'Fix the login.' });
   assert.deepEqual(parseBriefTitle(''), { title: '', brief: '' });
@@ -50,6 +59,14 @@ test('cleanTitle: refuses empty and too long titles', () => {
   assert.equal(cleanTitle('Title:   '), '');
   assert.equal(cleanTitle('a'.repeat(61)), '');
   assert.equal(cleanTitle('Title: `Explain  task naming`'), 'Explain task naming');
+});
+
+test('cleanTitle: a final full stop goes in any script, a question or exclamation mark stays', () => {
+  assert.equal(cleanTitle('Fix login.'), 'Fix login');
+  assert.equal(cleanTitle('修复登录问题。'), '修复登录问题');
+  assert.equal(cleanTitle('ログインを直す．'), 'ログインを直す');
+  assert.equal(cleanTitle('Why does login fail?'), 'Why does login fail?');
+  assert.equal(cleanTitle('为什么登录失败？'), '为什么登录失败？');
 });
 
 test('cleanTitle: keeps _, # and * that belong to the text, Markdown marks still go', () => {
@@ -83,4 +100,20 @@ test('briefTitlePrompt: the task cut at 6000 never ends in half an emoji (strict
   const p = briefTitlePrompt('Alex', `${'a'.repeat(5999)}😀 and more`);
   assert.ok(p.includes(`${'a'.repeat(5999)}\n`), 'the emoji is left out whole');
   assert.doesNotMatch(p, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});
+
+test('cleanTitle: a quoted word at the end keeps both quotes; quotes around the whole title or a stray one go', () => {
+  assert.equal(cleanTitle('Title: Explain "git rebase"'), 'Explain "git rebase"');
+  assert.equal(cleanTitle("Title: Rename the 'Inbox'"), "Rename the 'Inbox'");
+  assert.equal(cleanTitle('Title: Review Q3 “budget”'), 'Review Q3 “budget”');
+  assert.equal(cleanTitle('Title: Compare "git" and "svn"'), 'Compare "git" and "svn"');
+  assert.equal(cleanTitle('Title: „Login reparieren“'), 'Login reparieren');
+  assert.equal(cleanTitle('Title: "Fix login".'), 'Fix login');
+  assert.equal(cleanTitle('Title: "Fix login'), 'Fix login');
+  assert.equal(cleanTitle("Title: Don't break the build"), "Don't break the build");
+  assert.equal(parseBriefTitle('Title: X\nSummary: Asks what the setting "Smart order" does').brief, 'Asks what the setting "Smart order" does');
+  assert.equal(parseBriefTitle('Title: X\nSummary: Asks what the setting "Smart order"').brief, 'Asks what the setting "Smart order"');
+  assert.equal(parseBriefTitle('Title: X\nSummary: "Fix the login."').brief, 'Fix the login.');
+  assert.equal(parseBriefTitle('Title: Fix login\n**Summary:** Fix the login bug**').brief, 'Fix the login bug');
+  assert.equal(parseBriefTitle('Title: Fix login\n**Summary:** Fix **auth**').brief, 'Fix **auth**');
 });

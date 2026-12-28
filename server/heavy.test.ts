@@ -196,6 +196,10 @@ test('hooksPathOf reads core.hooksPath like git does', () => {
   assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[remote "origin"]\n\thooksPath = b\n'), 'a');
   assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[core]\n\thooksPath = b\n'), 'b');
   assert.equal(hooksPathOf('[core] hooksPath = c\n'), 'c');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = "/tmp/my #1/hooks" # trailing comment\n'), '/tmp/my #1/hooks');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = "/tmp/a ; b/hooks" ; trailing comment\n'), '/tmp/a ; b/hooks');
+  assert.equal(hooksPathOf('[core]\n\thooksPath=.githooks#comment\n'), '.githooks');
+  assert.equal(hooksPathOf('[core]\n\thooksPath=.githooks;comment\n'), '.githooks');
 });
 
 test('script suffixes count, watchers do not', () => {
@@ -356,6 +360,21 @@ test("heavy-env: Codex's shell snapshot and the wrapper around each command take
   await hold;
 });
 
+test('shared Codex: a Node script running bash -c takes the heavy-job slot', { skip: process.platform !== 'linux' || !hasFlock }, async () => {
+  const { heavyEngineEnv } = await import('./heavy.ts');
+  const cwd = fs.mkdtempSync(path.join(dir, 'codex-'));
+  // Bash can exec the last command directly. Leave the inner shell's stdin at Node's default (a socket).
+  const command = 'tsc() { test -f "$TASKDESK_HEAVY_DIR/run.$$"; }; tsc --noEmit';
+  fs.writeFileSync(path.join(cwd, 'run.cjs'), `require('node:child_process').execFileSync('bash', ['-c', ${JSON.stringify(command)}]);`);
+  const env = heavyEngineEnv('abababab', { sharedCodex: true });
+  const r = spawnSync('bash', ['-c', 'node run.cjs'], {
+    cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, HOME: cwd, ...env, BASH_ENV: ENVFILE, TASKDESK_HEAVY_SLOTS: '1', TASKDESK_HEAVY_DIR: process.env.TASKDESK_HEAVY_DIR },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(heavyMarks(), []);
+});
+
 test('heavyEngineEnv: BASH_ENV, the slots and the task on Linux, nothing when off', async () => {
   const { heavyEngineEnv } = await import('./heavy.ts');
   const old = process.env.TASKDESK_HEAVY_SLOTS;
@@ -366,11 +385,18 @@ test('heavyEngineEnv: BASH_ENV, the slots and the task on Linux, nothing when of
       assert.equal(env.TASKDESK_HEAVY_SLOTS, '3');
       assert.equal(env.TASKDESK_TASK, 't1');
       assert.match(env.BASH_ENV, /kit\/bin\/heavy-env$/);
+      assert.equal(env.SHLVL, undefined);
     } else assert.deepEqual(env, {});
     process.env.TASKDESK_HEAVY_SLOTS = 'off';
     assert.deepEqual(heavyEngineEnv('t1'), {});
+    assert.deepEqual(heavyEngineEnv('t1', { sharedCodex: true }), {});
   } finally {
     if (old === undefined) delete process.env.TASKDESK_HEAVY_SLOTS;
     else process.env.TASKDESK_HEAVY_SLOTS = old;
   }
+});
+
+test('the heavy-job label is cut at 80: a whole emoji, never half of one', () => {
+  const wrapped = wrapHeavy(`${'a'.repeat(79)}📅tail`, 1, 10, SCRIPT);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(wrapped), 'no half of a surrogate pair');
 });

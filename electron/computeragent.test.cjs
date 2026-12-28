@@ -28,6 +28,9 @@ test('Windows: PowerShell 7 when it is on the PATH, else Windows PowerShell; no 
   assert.equal(with7.bin, pwsh);
   assert.deepEqual(with7.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
   assert.match(with7.args[5], /OutputEncoding = \[System\.Text\.Encoding\]::UTF8; .*Get-Date\n/);
+  // PowerShell 7 colours even a pipe (an error record, a table header): off, so no ESC text reaches the agent (#5897).
+  // Guarded, since $PSStyle exists only there and not in Windows PowerShell 5.1.
+  assert.match(with7.args[5], /if \(\$PSStyle\) \{ \$PSStyle\.OutputRendering = 'PlainText' \}; /);
   assert.equal(a.shellFor('windows', 'Get-Date', env, () => false).bin, 'powershell.exe');
 });
 
@@ -73,6 +76,20 @@ test('Windows starts one process for the server: Cua Driver\'s MCP server, by it
   assert.equal(a.toolSpawn({ script: 'cua-driver mcp' }, exe), null);
 });
 
+test('Linux starts Cua Driver by the path the app found, with no login shell; everything else through the shell', () => {
+  const exe = '/home/alice/.local/share/taskdesk/cua-driver/0.76.3/cua-driver';
+  const fish = '/usr/bin/fish';
+  // No shell: a login profile that prints would break the MCP server's JSON-RPC on stdout, and fish has no `c=$(…)`.
+  assert.deepEqual(a.procSpawn({ argv: ['cua-driver', 'mcp'], cuaPath: exe, shell: fish }), { bin: exe, args: ['mcp'] });
+  assert.deepEqual(a.procSpawn({ argv: ['cua-driver', '--version'], cuaPath: exe, shell: fish }), { bin: exe, args: ['--version'] });
+  // No driver found: the shell looks for one on the PATH, as before.
+  const none = a.procSpawn({ argv: ['cua-driver', 'mcp'], cuaPath: null, shell: '/bin/bash' });
+  assert.equal(none.bin, '/bin/bash');
+  assert.deepEqual(none.args.slice(-3), ['taskdesk', 'cua-driver', 'mcp']);
+  assert.deepEqual(a.procSpawn({ script: 'cua-driver mcp', argv: [], cuaPath: exe, shell: '/bin/bash' }), { bin: '/bin/bash', args: ['-lc', 'cua-driver mcp'] });
+  assert.equal(a.procSpawn({ argv: ['claude', '-p'], cuaPath: exe, shell: '/bin/bash' }).bin, '/bin/bash');
+});
+
 test('file actions only; the kit\'s actions need the Mac', () => {
   assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Dreamshift on a Mac/);
   assert.match(a.checkFileAction('file.write', { path: '/x' }).error, /content/);
@@ -112,7 +129,7 @@ test('the local question stays short: the start of a long command, the rest behi
   assert.ok(wide.full && wide.detail.length < 400);
 });
 
-test('Taskdesk\'s own steps say what they are for; an unknown purpose falls back to the plain question', () => {
+test('Dreamshift\'s own steps say what they are for; an unknown purpose falls back to the plain question', () => {
   const scan = a.confirmText({ task: { id: 'import-from-computer' }, command: 'Get-ChildItem', kind: 'run', purpose: 'import-scan' });
   assert.match(scan.message, /Import from your computer/);
   assert.match(scan.message, /names and counts/);
@@ -153,6 +170,33 @@ async function channel() {
   };
   return { url: `http://127.0.0.1:${wss.address().port}`, send: (m) => sock.send(JSON.stringify(m)), next, got, headers: () => headers, close: () => wss.close(), sock: () => sock };
 }
+
+test('refused folders: also under a name the paths do not show (same volume and file id), at any depth', () => {
+  // A fake stat: the app's folder under its own name and through a share of this computer give the same ids.
+  const ids = { 'c:\\users\\ann\\appdata\\roaming\\taskdesk': [7n, 42n], '\\\\localhost\\c$\\users\\ann\\appdata\\roaming\\taskdesk': [7n, 42n], 'c:\\users\\ann\\notes': [7n, 43n], 'z:\\nofileids': [0n, 0n] };
+  const stat = (p) => {
+    const id = ids[String(p).toLowerCase().replace(/\\$/, '')];
+    if (!id) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return { dev: id[0], ino: id[1] };
+  };
+  const refused = ['C:\\Users\\ann\\AppData\\Roaming\\Taskdesk'];
+  assert.equal(a.insideAny('\\\\localhost\\C$\\Users\\ann\\AppData\\Roaming\\Taskdesk\\device-key.json', refused, 'windows', stat), true);
+  assert.equal(a.insideAny('\\\\localhost\\C$\\Users\\ann\\AppData\\Roaming\\Taskdesk\\mesh\\new\\x.json', refused, 'windows', stat), true);
+  assert.equal(a.insideAny('\\\\localhost\\C$\\Users\\ann\\AppData\\Roaming\\Taskdesk', refused, 'windows', stat), true);
+  assert.equal(a.insideAny('C:\\Users\\ann\\Notes\\todo.txt', refused, 'windows', stat), false);
+  // File systems without ids (0) never match each other.
+  assert.equal(a.insideAny('Z:\\NoFileIds\\a.txt', ['Z:\\NoFileIds2'], 'windows', (p) => (/nofileids/i.test(p) ? { dev: 0n, ino: 0n } : stat(p))), false);
+});
+
+test('Windows: the app\'s folder through a share of this computer is refused too', { skip: !WIN }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-unc-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'device-key.json'), '{}');
+  const m = /^([A-Za-z]):\\(.*)$/.exec(dir);
+  const unc = m && `\\\\localhost\\${m[1]}$\\${m[2]}\\device-key.json`;
+  if (!unc || !fs.existsSync(unc)) return t.skip('the admin share is not reachable here');
+  assert.equal(a.insideAny(unc, [dir]), true);
+});
 
 test('round trip: pending, ready, one local OK per task, auto, file actions, refused files', async () => {
   const ch = await channel();
@@ -513,4 +557,55 @@ test('onBusy tracks running jobs and tool leases so the desktop app can hold kee
     ch.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('awake: desktop app reports keep awake in hello and switches it on channel message', async () => {
+  assert.equal(a.awakeAnswer(null, true).ok, false);
+  assert.equal(a.awakeAnswer({ set: () => ({ on: true, ready: true }) }, 'yes').ok, false);
+
+  let keepAwake = true;
+  const awake = {
+    get: () => ({ on: keepAwake, ready: true }),
+    set: (on) => {
+      keepAwake = !!on;
+      return { on: keepAwake, ready: true };
+    },
+  };
+  const ch = await channel();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-awake-'));
+  const agent = a.createAgent({
+    server: ch.url,
+    platform: process.platform === 'win32' ? 'windows' : 'linux',
+    host: 'test-pc',
+    home,
+    awake,
+  });
+  agent.start();
+  try {
+    const hello = await ch.next((m) => m.t === 'hello');
+    assert.ok(hello.caps.includes('awake'));
+    assert.deepEqual(hello.awake, { on: true, ready: true });
+    ch.send({ t: 'ready', id: 'c1', name: 'PC' });
+
+    ch.send({ t: 'awake', id: 'aw1', on: false });
+    const r1 = await ch.next((m) => m.t === 'guard-result' && m.id === 'aw1');
+    assert.equal(r1.ok, true);
+    assert.deepEqual(r1.awake, { on: false, ready: true });
+    assert.equal(keepAwake, false);
+
+    ch.send({ t: 'awake', id: 'aw2', on: true });
+    const r2 = await ch.next((m) => m.t === 'guard-result' && m.id === 'aw2');
+    assert.equal(r2.ok, true);
+    assert.deepEqual(r2.awake, { on: true, ready: true });
+    assert.equal(keepAwake, true);
+  } finally {
+    agent.stop();
+    ch.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a job task title cut at 200 keeps a whole emoji', () => {
+  const a = require('./computeragent.cjs');
+  assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });
 });

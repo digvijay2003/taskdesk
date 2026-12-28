@@ -43,6 +43,7 @@ export const ES_SECRETS: Record<string, string> = {
   "Keys and tokens your agents, connectors and models use. Website logins are on Passwords.": "Claves y tokens que usan tus agentes, conectores y modelos. Los inicios de sesión de sitios web están en Contraseñas.",
   "Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.": "El traslado de tus claves a las bóvedas aún no se ha ejecutado: {why}. Dreamshift lo intenta de nuevo en su próximo arranque.",
   "{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.": "{n} claves aún no han podido pasar a las bóvedas ({names}). Dreamshift lo intenta de nuevo en su próximo arranque; hasta entonces funcionan desde donde estaban.",
+  "The key {name} could not move into the vaults yet. Dreamshift tries again at its next start; until then it works from where it was.": "La clave {name} aún no ha podido pasar a las bóvedas. Dreamshift lo intenta de nuevo en su próximo arranque; hasta entonces funciona desde donde estaba.",
   "Filter · /": "Filtrar · /",
   "new": "nuevo",
   "filter": "filtrar",

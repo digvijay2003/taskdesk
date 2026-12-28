@@ -2,7 +2,7 @@
 // docs/cloud-clients.md is the spec. In short: an OAuth client's credentials identify the developer who registered it
 // and its providers' terms do not let other API clients use them (Google APIs terms 4(b)(1): "may not be embedded in
 // open source projects"). So Dreamshift's own clients are never in this public repository and only Dreamshift Cloud
-// servers have them: the operator installs them from the private repository taskdeskdev/cloud into
+// servers have them: the operator installs them from the private repository dreamshiftdev/cloud into
 // /etc/taskdesk/oauth/<provider>.json (TASKDESK_OAUTH_DIR overrides the folder). A self-hosted server, or one another
 // company hosts, has no such files: there each person or admin brings a client of their own, as before.
 // Off switches: TASKDESK_CLOUD_CLIENTS=off (all), TASKDESK_<PROVIDER>_CLIENT=off (one, e.g. TASKDESK_GOOGLE_CLIENT).

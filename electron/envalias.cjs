@@ -1,6 +1,6 @@
 // Taskdesk is being renamed to Dreamshift: every TASKDESK_* variable is also read as DREAMSHIFT_* (the rule "Renames
 // keep the old name working", CLAUDE.md). The code keeps reading TASKDESK_*; this mirror runs once at the start of each
-// of Taskdesk's processes (server/index.ts, kit/bin/dreamshift, electron/main.cjs; scripts/envalias.sh for the shell
+// of Dreamshift's processes (server/index.ts, kit/bin/dreamshift, electron/main.cjs; scripts/envalias.sh for the shell
 // scripts) and makes both names hold the same value, so children see both. TASKDESK_* stays readable forever (no end
 // date): people have it in /etc/taskdesk/env, cloud-init files and their own scripts.
 //

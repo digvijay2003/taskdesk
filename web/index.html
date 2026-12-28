@@ -13,7 +13,7 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .catch(function () { return null; });
         };
-        window.taskdeskFirstList = {
+        window.dreamshiftFirstList = {
           at: Date.now(),
           me: read('/api/me'),
           tasks: read('/api/tasks?archived=none')
@@ -30,10 +30,11 @@
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icon-512.png" />
-    <link rel="icon" type="image/svg+xml" href="/brand/taskdesk-icon.svg" />
+    <link rel="apple-touch-icon" href="/brand/dreamshift-icon-square.png" />
+    <link rel="icon" type="image/svg+xml" href="/brand/dreamshift-icon.svg" />
     <script>
-      // Pre-paint brand favicon and title (web/brand.ts): existing users keep Taskdesk until the v0.6.0 reveal completes.
+      // Pre-paint brand favicon and title (web/brand.ts): Dreamshift by default (a person with no stored brand is new);
+      // existing users keep Taskdesk until the v0.6.0 reveal completes.
       (function () {
         var b = null;
         try {
@@ -45,13 +46,13 @@
         if (b === 'taskdesk') {
           document.title = 'Taskdesk';
           document.documentElement.dataset.brand = 'taskdesk';
-        } else if (b === 'dreamshift') {
+          var icon = document.querySelector('link[rel="icon"]');
+          if (icon) icon.setAttribute('href', '/brand/taskdesk-icon.svg');
+          var touch = document.querySelector('link[rel="apple-touch-icon"]');
+          if (touch) touch.setAttribute('href', '/icon-512.png');
+        } else {
           document.title = 'Dreamshift';
           document.documentElement.dataset.brand = 'dreamshift';
-          var icon = document.querySelector('link[rel="icon"]');
-          if (icon) icon.setAttribute('href', '/brand/dreamshift-icon.svg');
-          var touch = document.querySelector('link[rel="apple-touch-icon"]');
-          if (touch) touch.setAttribute('href', '/brand/dreamshift-icon-square.png');
         }
       })();
     </script>

@@ -183,6 +183,24 @@ for (const sh of [...shells, 'sh']) {
     assert.deepEqual(n.result, { kind: 'clean', untracked: 1, others: 3 });
   });
 
+  test(`${sh}: a folder another task shares: a new file this task staged goes up too, and one it staged and deleted does not stop the rest`, () => {
+    const { dir, origin } = repo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'uses new.txt\n');
+    for (const f of ['new.txt', 'deleted.txt', 'theirs.txt']) fs.writeFileSync(path.join(dir, f), 'staged\n');
+    git(dir, 'add', 'new.txt', 'deleted.txt', 'theirs.txt');
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'edited after git add\n');
+    const mine = ['a.txt', 'new.txt', 'deleted.txt'].map((f) => path.join(dir, f));
+    fs.rmSync(path.join(dir, 'deleted.txt'));
+    const status = git(dir, 'status', '--porcelain');
+    const [r] = runAll(new Map([[dir, mine]]), [dir], 'sh-new', sh);
+    assert.equal(r.result.kind, 'pushed');
+    assert.equal(r.result.others, 1, 'theirs.txt stays');
+    assert.deepEqual(git(origin, 'ls-tree', '-r', '--name-only', r.result.branch!).split('\n'), ['.gitignore', 'a.txt', 'new.txt']);
+    assert.equal(git(origin, 'show', `${r.result.branch}:a.txt`), 'uses new.txt');
+    assert.equal(git(origin, 'show', `${r.result.branch}:new.txt`), 'edited after git add');
+    assert.equal(git(dir, 'status', '--porcelain'), status, 'the checkout stays as it was');
+  });
+
   test(`${sh}: another task's gone folder in the same checkout still marks the checkout as shared`, () => {
     const { dir, origin } = repo();
     fs.writeFileSync(path.join(dir, 'b.txt'), 'base\n');
@@ -218,6 +236,7 @@ test('worktrees a command adds', () => {
   assert.deepEqual(worktreeAdds('git worktree add ../repo-slug -b slug origin/master', '/Users/a/Source/repo'), ['/Users/a/Source/repo-slug']);
   assert.deepEqual(worktreeAdds('cd ~/Source/repo && git fetch && git worktree add -q -b x "../repo two" main', '/Users/a/x'), ['/Users/a/Source/repo two']);
   assert.deepEqual(worktreeAdds('git -C /srv/r worktree add --detach wt; git worktree list', '/tmp'), ['/srv/r/wt']);
+  assert.deepEqual(worktreeAdds('git -C /srv/r -C packages/app worktree add ../wt', '/tmp'), ['/srv/r/packages/wt']);
   assert.deepEqual(worktreeAdds('git worktree add "$WT"', '/tmp'), [], 'a variable is not followed');
   assert.deepEqual(worktreeAdds('git status', '/tmp'), []);
 });

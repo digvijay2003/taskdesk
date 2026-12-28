@@ -152,7 +152,7 @@ test('foldItems on real events: tool runs, the final answer, cards, the person\'
 
 test('every fold word has German on the web, iOS and Android', () => {
   const phone = (dir: string, prefix: string) => Object.assign({}, ...readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => f.startsWith(prefix)).map((f) => JSON.parse(readFileSync(new URL(`../../${dir}/${f}`, import.meta.url), 'utf8')))) as Record<string, string>;
-  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Taskdesk/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
+  const dicts: [string, Record<string, string>][] = [['web', DE], ['ios', phone('ios/Dreamshift/i18n', 'i18n-de-')], ['android', phone('android/app/src/main/assets/i18n', 'de-')]];
   for (const k of FOLD_KEYS) for (const [where, d] of dicts) {
     assert.ok(d[k], `${where}: German for ${k}`);
     assert.equal(d[k], DE[k], `${where}: the web's German for ${k}`);

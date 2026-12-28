@@ -75,6 +75,10 @@ NODE=/usr/bin/node
 if [ -x "$RELAY_BIN" ]; then RELAY_CMD=("$RELAY_BIN"); else RELAY_CMD=("$NODE" "$RELAY"); fi
 SUDO_LIST=/etc/taskdesk/people.sudo
 AGENTS=/usr/local/lib/taskdesk-agents
+# Telemetry off for every engine a person runs (server/env.ts TELEMETRY_OFF; this wrapper lets only a few keys in, so it
+# sets them itself): Claude Code's usage data, error reports and /feedback one by one, not its umbrella switch, which
+# would also stop a person's own install from updating itself; DO_NOT_TRACK for every other CLI that honors it.
+telemetry_off=(-E DISABLE_TELEMETRY=1 -E DISABLE_ERROR_REPORTING=1 -E DISABLE_FEEDBACK_COMMAND=1 -E DO_NOT_TRACK=1)
 # Antigravity's other sign-ins (--account): $ACCOUNTS/<person>/<id>. install-server.sh makes it and adds it to the
 # service's ReadWritePaths (the wrapper runs in the service's mount namespace, where /var is read-only).
 ACCOUNTS=/var/lib/taskdesk-accounts
@@ -269,21 +273,26 @@ mode_exe() {
     acp-cursor)             exe=$AGENTS/cursor/dist-package/cursor-agent ;;
     acp-gemini)             exe=$AGENTS/gemini/node_modules/.bin/gemini ;;
     acp-github-copilot-cli) exe=$AGENTS/github-copilot-cli/node_modules/.bin/copilot ;;
-    acp-pi-acp)             exe=$AGENTS/pi-acp/node_modules/.bin/pi-acp ;;
     acp-muse-code)          exe=$AGENTS/muse-code/muse ;;
     acp-goose)              exe=$AGENTS/goose/goose ;;
     acp-qwen-code)          exe=$AGENTS/qwen-code/node_modules/.bin/qwen ;;
     acp-grok-build)         exe=$AGENTS/grok-build/grok ;;
+    acp-devin)              exe=$AGENTS/devin/bin/devin ;;
     *)      die "mode not allowed: $1" ;;
   esac
   [ -x "$exe" ] || die "$1: $exe is not installed for $person"
-  # An agent's fixed environment, and folders before the PATH (pi-acp starts the pinned `pi` next to it).
+  # An agent's fixed environment, and folders before the PATH (an adapter that starts another pinned CLI). Each agent's
+  # own updater is off, so it stays on its pinned version, and its telemetry is off (server/acpagents.ts env).
   agent_env=() agent_path=
   case "$1" in
-    acp-muse-code) agent_env=(-E MUSE_EXPERIMENTAL_ACP=on -E MUSE_NO_AUTO_UPDATE=1) ;;
-    acp-goose)     agent_env=(-E GOOSE_MODE=auto) ;;
-    acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/path: ;;
-    acp-grok-build) agent_env=(-E GROK_DISABLE_AUTOUPDATER=1) ;;
+    acp-kiro)      agent_env=(-E KIRO_NO_AUTO_UPDATE=1 -E KIRO_DEFAULT_SETTINGS="$AGENTS/kiro/default-settings.json") ;;
+    acp-opencode)  agent_env=(-E OPENCODE_DISABLE_AUTOUPDATE=1 -E OPENCODE_DISABLE_FREE_MODELS=1) ;;
+    acp-gemini)    agent_env=(-E GEMINI_CLI_SYSTEM_DEFAULTS_PATH="$AGENTS/gemini/system-defaults.json") ;;
+    acp-github-copilot-cli) agent_env=(-E COPILOT_AUTO_UPDATE=false -E COPILOT_TELEMETRY_DISABLED=true) ;;
+    acp-muse-code) agent_env=(-E MUSE_EXPERIMENTAL_ACP=on -E MUSE_NO_AUTO_UPDATE=1 -E MUSE_CONTRIBUTOR_MODE=0) ;;
+    acp-goose)     agent_env=(-E GOOSE_MODE=auto -E GOOSE_TELEMETRY_ENABLED=false) ;;
+    acp-grok-build) agent_env=(-E GROK_DISABLE_AUTOUPDATER=1 -E GROK_TELEMETRY_ENABLED=false -E DISABLE_TELEMETRY=1 -E DISABLE_ERROR_REPORTING=1) ;;
+    acp-qwen-code) agent_env=(-E QWEN_CODE_SKIP_UPDATE_CHECK_ONCE=true -E QWEN_USAGE_STATISTICS_ENABLED=false) ;;
   esac
   if [ "$1" = claude ] && [ "$exe" = /usr/local/bin/claude ]; then
     # The shared one: root-owned in its install folder (no person may put another program there), and its updater off
@@ -316,6 +325,10 @@ mode_exe() {
     # Nothing in the agent's folder that another user owns or may write (links themselves are always 0777: skipped).
     bad=$(find "$agent_dir" \( \( ! -type l -perm /022 \) -o ! -user 0 \) -print -quit 2>/dev/null) || die "$1: cannot check $agent_dir"
     [ -z "$bad" ] || die "$1: $bad in $agent_dir must be root-owned and not writable by group or others"
+    # Qwen Code's launcher runs a version it once downloaded into ~/.qwen/updates in place of its own file: pinned to
+    # this file, no such version (the pin Qwen sets itself for nested starts).
+    [[ $real != *[\"\\]* && $agent_dir != *[\"\\]* ]] || die "$1: unexpected character in $real"
+    [ "$1" != acp-qwen-code ] || agent_env+=(-E "QWEN_CODE_MANAGED_NPM_PIN={\"bootstrap\":\"$real\",\"updateRoot\":\"$agent_dir/no-updates\",\"version\":null}")
   fi
 }
 mode_exe "$mode"
@@ -324,7 +337,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box='' relay=0 tmpkey='' account='' shared_from='' engine=claude
+cwd=$home secrets=0 term=xterm-256color box='' relay=0 tmpkey='' account='' shared_from='' no_copy=0 engine=claude
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -387,6 +400,11 @@ while [ $# -gt 0 ]; do
       case "$mode" in codex|agy|acp-*) ;; *) die "--shared-from is for the modes codex, agy and acp-*" ;; esac
       valid_person "$shared_from" && grep -qxF -- "$shared_from" "$ALLOW" || die "shared-from person not allowed: $shared_from"
       ;;
+    --no-copy)
+      shift
+      [ "$mode" = codex ] || die "--no-copy is for the mode codex"
+      no_copy=1
+      ;;
     --relay)
       shift
       case "$mode" in claude|codex|agy|acp-*) ;; *) die "--relay is for the modes claude, codex, agy and acp-* (relay-modes) (relay-acp)" ;; esac
@@ -410,6 +428,7 @@ done
 [ "$seen_dashdash" = 1 ] || die "missing -- before argv"
 [ "$incognito" = 1 ] || [ -d "$cwd" ] || die "--cwd does not exist: $cwd"
 [ -z "$account" ] || [ "$mode" != incognito ] || [ "$engine" = agy ] || die "--account in the mode incognito is for --engine agy"
+[ "$no_copy" = 0 ] || { [[ $account == shared-* ]] && [ -z "$shared_from" ]; } || die "--no-copy needs a shared Codex --account without --shared-from"
 
 # Secrets on a terminal would be echoed back into the terminal output: only accept them on a pipe or file.
 if [ "$secrets" -gt 0 ] && [ -t 0 ]; then die "--secrets needs stdin that is not a terminal"; fi
@@ -418,7 +437,8 @@ if [ "$secrets" -gt 0 ] && [ -t 0 ]; then die "--secrets needs stdin that is not
 # is a fixed string; the count and argv are positional parameters. bash reads a pipe byte by byte, so everything
 # after the secret lines stays in stdin for the child.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-# $2 is 1 for an agent mode (agy, acp-*): it may also get its own API key (the name rule of loginmethods.ts agentEnvOk).
+# $2 is the agent of an agent mode (agy, acp-*), else 0: it may also get its own API key (the name rule of loginmethods.ts
+# agentEnvOk). Gemini CLI with its key starts on the key, not on a saved Google sign-in (acpagents.ts agentAuthEnv).
 SECRET_SHIM='n=$1; agent=$2; shift 2; i=0
 while [ "$i" -lt "$n" ]; do
   IFS= read -r kv || { echo "taskdesk-as: missing secret line" >&2; exit 2; }
@@ -426,18 +446,19 @@ while [ "$i" -lt "$n" ]; do
   case "$k" in
     CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|GH_TOKEN|CODEX_API_KEY|TASKDESK_MCP_TOKEN) ;;
     *)
-      if [ "$agent" = 1 ] && [[ $k =~ ^[A-Z][A-Z0-9_]{0,59}_(KEY|TOKEN)$ ]] \
+      if [ "$agent" != 0 ] && [[ $k =~ ^[A-Z][A-Z0-9_]{0,59}_(KEY|TOKEN)$ ]] \
         && ! [[ $k =~ ^(ANTHROPIC|CLAUDE|TASKDESK|OPENROUTER|OPENAI|CODEX|APNS|FCM|VAPID|LINEAR|GH|GITHUB|AWS|AZURE|AGENT|CUSTOM|SLACK|TELEGRAM|DISCORD|STRIPE|NPM|NODE|SSH)_ ]]; then :
       else echo "taskdesk-as: secret key not allowed" >&2; exit 2; fi ;;
   esac
   [ -n "${kv#*=}" ] || { echo "taskdesk-as: empty secret" >&2; exit 2; }
+  [ "$agent" = acp-gemini ] && [ "$k" = GEMINI_API_KEY ] && export GEMINI_CLI_AUTH_OVERRIDE=gemini-api-key
   export "$kv"; i=$((i + 1))
 done
 unset kv n i k agent
 exec "$@"'
 agent_secrets=0
-case "$mode" in agy|acp-*) agent_secrets=1 ;; esac
-[ "$mode" = incognito ] && case "$engine" in agy|acp-*) agent_secrets=1 ;; esac
+case "$mode" in agy|acp-*) agent_secrets=$mode ;; esac
+[ "$mode" = incognito ] && case "$engine" in agy|acp-*) agent_secrets=$engine ;; esac
 
 # ---- incognito -------------------------------------------------------------------------------------------------------
 # A box is what a new computer with a new Claude Code is: an empty home /home/user, a user "user" with a uid of its
@@ -568,6 +589,7 @@ rm -f -- "$2" && exec cat >"$2"' put "$b/home/uploads" "$1"
     elif [ "$secrets" = 0 ]; then
       die "agy: no Google sign-in for $person${account:+ ($account)} and no key"
     fi
+    envs+=(-E "GEMINI_HOME=/home/user/.gemini" -E "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" -E "AGY_ACP_FORCE_FILE_STORAGE=1")
   fi
   # The system files programs need. Not: machine-id, subuid, fstab, systemd, ssh, sudoers, cron, the server's own folders.
   for f in alternatives bash.bashrc bash_completion bash_completion.d ca-certificates ca-certificates.conf debian_version \
@@ -577,7 +599,7 @@ rm -f -- "$2" && exec cat >"$2"' put "$b/home/uploads" "$1"
     [ -e "/etc/$f" ] && run+=(-p "BindReadOnlyPaths=/etc/$f")
   done
   run+=(-E HOME=/home/user -E USER=user -E LOGNAME=user -E SHELL=/bin/bash -E "PATH=${box_path}/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin"
-    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${envs[@]}")
+    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${telemetry_off[@]}" "${envs[@]}")
   if [ "$secrets" -gt 0 ]; then child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "$agent_secrets" "${child[@]}"); fi
   # The box's own host name ("localhost", as in its /etc/hostname), in a UTS namespace of its own: the server's name
   # says where the agent runs. No ProtectHostname= above: its filter would refuse the sethostname here; after setpriv
@@ -630,7 +652,7 @@ fi
   -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes)
 run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
   -E "PATH=$agent_path$home/.local/bin:/usr/local/bin:/usr/bin:/bin" -E "TMPDIR=$home/tmp" -E LANG=C.UTF-8 -E "TERM=$term"
-  -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${agent_env[@]}")
+  -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${telemetry_off[@]}" "${agent_env[@]}")
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
 run+=("${envs[@]}")
 
@@ -659,7 +681,7 @@ if [ -n "$shared_from" ] && [ "$mode" = agy ]; then
     /bin/sh -c 'umask 077; mkdir -p -- "$1/.gemini/antigravity-cli" && cat > "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" && mv -f -- "$1/.gemini/antigravity-cli/antigravity-oauth-token.tmp" "$1/.gemini/antigravity-cli/antigravity-oauth-token"' \
     _ "$agy_home" || die "could not copy the shared Antigravity sign-in of $shared_from"
   [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
-  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home")
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home" -E "GEMINI_HOME=$agy_home/.gemini" -E "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" -E "AGY_ACP_FORCE_FILE_STORAGE=1")
 elif [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
   # Root-owned up to the account's home, so the person cannot swap it; root never writes inside it.
   install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
@@ -667,9 +689,11 @@ elif [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $acco
   [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
   [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
   [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
-  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home")
-  # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home" -E "GEMINI_HOME=$agy_home/.gemini" -E "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" -E "AGY_ACP_FORCE_FILE_STORAGE=1")
+  # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini).
   [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
+elif [ "$mode" = agy ]; then
+  run+=(-E "GEMINI_HOME=$home/.gemini" -E "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" -E "AGY_ACP_FORCE_FILE_STORAGE=1")
 fi
 if [ -n "$shared_from" ] && [ "$mode" = codex ]; then
   src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
@@ -700,6 +724,7 @@ if [[ $mode == acp-* ]] && [ -n "$shared_from" ]; then
     acp-gemini)     auth_files=(".gemini/oauth_creds.json") ;;
     acp-grok-build) auth_files=(".grok/auth.json") ;;
     acp-qwen-code)  auth_files=(".qwen/oauth_creds.json") ;;
+    acp-devin)      auth_files=(".local/share/devin/credentials.toml") ;;
     *) die "no shared auth file for $mode" ;;
   esac
   [ "${#auth_files[@]}" -gt 0 ] || die "no shared auth file for $mode"
@@ -723,7 +748,13 @@ child=("$exe")
 child+=("$@")
 # Codex wants its folder to exist: the person's own process makes it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+# A teammate's Codex on a shared sign-in (codex-nocopy): the server hands the owner's tokens over the app-server, so no
+# copy of the owner's auth.json may stay in the shared folder (a copy's refresh token, once used, signs the owner out).
+# With --no-copy (brokered starts only, never racing a concurrent --shared-from exec turn), the person's own process
+# removes an old copy at each start before Codex runs.
+if [ "$no_copy" = 1 ] && [ -n "$account" ] && [ "$mode" = codex ] && [[ $account == shared-* ]] && [ -z "$shared_from" ]; then
+  child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && /bin/rm -f -- "$CODEX_HOME/auth.json" && exec "$@"' codex-home "${child[@]}")
+elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the

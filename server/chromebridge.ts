@@ -16,9 +16,11 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Ctx } from './ctx.ts';
 import { viaUnixSocket } from './identity.ts';
+import { clip } from '../web/imagerefs.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
+import { readCapped } from './routes/router.ts';
 import { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID, type StoreChannel } from './chromestore.ts';
 import { CdpCaller, Redactor, USES_TAB } from './cdpmux.ts';
 import { fillTab, type FillRequest, type FillResult } from './loginfill.ts';
@@ -684,7 +686,7 @@ export function handleChromeBridgeUpgrade(req: http.IncomingMessage, socket: Dup
 export function attachBridgeClient(person: string | null, ws: WebSocket, opts: { taskId?: string; label?: string } = {}) {
   const b = bridgeOf(person);
   const cid = b.nextCid++;
-  const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
+  const label = clip(opts.label || opts.taskId || `agent #${cid}`, 80);
   const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), tops: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
   b.clients.set(cid, entry);
   if (b.ext?.readyState === WebSocket.OPEN) {
@@ -875,6 +877,8 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
   if (tab.claimedBy && tab.claimedBy !== 'this chat') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
   // A tab Chrome put to sleep runs no page script until it loads again; the extension reloads it first (1.1.1+).
   if (t.asleep) await ctlRequest(b, { wakeTab: tabId }).catch(() => {});
+  const ownerNow = b.shareOwner.get(tabId);
+  if (ownerNow && ownerNow !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another chat. It can use it until that chat unshares it.`, 409);
   let map = b.shares.get(taskId);
   if (!map) b.shares.set(taskId, (map = new Map()));
   const had = map.has(tabId);
@@ -1209,19 +1213,21 @@ export async function handleChromeBridgePair(req: http.IncomingMessage, res: htt
   const origin = String(req.headers.origin ?? '');
   const ext = /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
   // The extension has no host permissions, so it reads the answer through CORS: allowed for that extension origin only.
+  if (ext) {
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('vary', 'Origin');
+  }
   const send = (code: number, body: unknown) => {
-    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(ext ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
   };
   if (req.method !== 'POST' || !ext) return send(403, { error: 'Only the Dreamshift Chrome extension can pair.' });
-  let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 4096) return send(413, { error: 'too large' });
-  }
+  // Over 4 KB: a 413 the extension can read (the CORS headers above), the connection not cut under it.
+  const body = await readCapped(req, res, 4096, 'too large');
+  if (!body) return;
   let code = '';
   try {
-    code = String((JSON.parse(body) as { code?: unknown }).code ?? '');
+    code = String((JSON.parse(body.toString('utf8')) as { code?: unknown }).code ?? '');
   } catch {
     return send(400, { error: 'bad request' });
   }

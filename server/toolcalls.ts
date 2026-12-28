@@ -4,8 +4,10 @@
 // their own. Persisted per task under <DATA_DIR>/toolcalls/<taskId>.jsonl so they survive service restarts.
 // Tested in toolcalls.test.ts.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { homeData } from './datahome.ts';
+import { clipDots } from '../shared/text/clip.ts';
+import { scrubSecrets } from './secretmask.ts';
 
 export type ToolCall = { at: number; name: string; args: string; failed: boolean };
 
@@ -16,15 +18,20 @@ const COMPACT_AT = KEEP * 2;
 const ARGS_MAX = 160;
 const SAFE_ID = /^[\w.-]{1,128}$/;
 
-/** Keys and tokens that must never be persisted to disk or shown in transcripts. */
-const SECRET_PATTERNS = /\b(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
-const SECRET_KEYS = /^(?:.*[_-])?(?:password|passwd|secret|token|api[-_]?key|authorization|cookie|credential|private[-_]?key)$/i;
+const SECRET_KEYS = /^(?:.*[_-])?(?:password|passwd|passphrase|secret|token|api[-_]?key|access[-_]?key|authorization|cookie|credential|private[-_]?key|otp|totp)$/i;
+/** The `api` tool's call that stores a key: its body is `{ name, value }`, and `value` is the key itself. */
+const SECRET_SET_PATH = /^\/api\/secrets\/set(?:[/?#]|$)/;
+
+/** A key name that holds a secret, also in camelCase (`clientSecret`, `accessToken`, `apiKey`, `privateKey`). */
+export function isSecretKey(k: string): boolean {
+  return SECRET_KEYS.test(k) || SECRET_KEYS.test(k.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
+}
 
 const calls = new Map<string, ToolCall[]>();
 const lineCounts = new Map<string, number>();
 
 function toolCallsDir(): string {
-  const dataDir = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+  const dataDir = process.env.TASKDESK_DATA ?? homeData();
   return path.join(dataDir, 'toolcalls');
 }
 
@@ -33,12 +40,8 @@ function fileFor(taskId: string): string | null {
   return path.join(toolCallsDir(), `${taskId}.jsonl`);
 }
 
-function scrubString(s: string): string {
-  return s.replace(SECRET_PATTERNS, (_m, _key, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));
-}
-
 function scrubValue(v: unknown, seen = new WeakSet<object>()): unknown {
-  if (typeof v === 'string') return scrubString(v);
+  if (typeof v === 'string') return scrubSecrets(v);
   if (Array.isArray(v)) {
     if (seen.has(v)) return '[hidden]';
     seen.add(v);
@@ -49,23 +52,43 @@ function scrubValue(v: unknown, seen = new WeakSet<object>()): unknown {
     seen.add(v);
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = SECRET_KEYS.test(k) ? '[hidden]' : scrubValue(val, seen);
+      out[k] = isSecretKey(k) ? '[hidden]' : scrubValue(val, seen);
     }
     return out;
   }
   return v;
 }
 
+/** An `api` call to POST /api/secrets/set: its body's `value` is the key, under a key name that says nothing. */
+function hideSecretSetBody(args: unknown): unknown {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const a = args as Record<string, unknown>;
+  if (typeof a.path !== 'string' || !SECRET_SET_PATH.test(a.path.trim())) return args;
+  if (!a.body || typeof a.body !== 'object' || Array.isArray(a.body)) return args;
+  const body = a.body as Record<string, unknown>;
+  return 'value' in body ? { ...a, body: { ...body, value: '[hidden]' } } : args;
+}
+
+const JSON_PAIR = /"((?:[^"\\]|\\.)*)":"(?:[^"\\]|\\.)*"?/g;
+
+/** The same rules on an args line already written (an older file, or a line cut short so it no longer parses). */
+export function scrubArgsText(s: string): string {
+  const secretSet = /"path":"\/api\/secrets\/set(?:[/?#"]|$)/.test(s);
+  return scrubSecrets(
+    s.replace(JSON_PAIR, (m, key: string) => (isSecretKey(key) || (secretSet && key === 'value') ? `"${key}":"[hidden]"` : m)),
+  );
+}
+
 /** Short one-line form of a call's arguments, with secrets scrubbed. */
 export function argsLine(args: unknown): string {
   let s = '';
   try {
-    s = JSON.stringify(scrubValue(args ?? {})) ?? '';
+    s = JSON.stringify(scrubValue(hideSecretSetBody(args ?? {}))) ?? '';
   } catch {
     s = '';
   }
-  s = scrubString(s);
-  return s.length > ARGS_MAX ? `${s.slice(0, ARGS_MAX - 1)}…` : s;
+  s = scrubSecrets(s);
+  return clipDots(s, ARGS_MAX);
 }
 
 function loadFromDisk(taskId: string): ToolCall[] {
@@ -84,7 +107,7 @@ function loadFromDisk(taskId: string): ToolCall[] {
     try {
       const item = JSON.parse(trimmed) as Partial<ToolCall>;
       if (typeof item.at === 'number' && typeof item.name === 'string' && typeof item.args === 'string') {
-        parsed.push({ at: item.at, name: item.name, args: item.args, failed: item.failed === true });
+        parsed.push({ at: item.at, name: item.name, args: scrubArgsText(item.args), failed: item.failed === true });
       }
     } catch {
       /* ignore corrupt line */

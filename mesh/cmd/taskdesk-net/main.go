@@ -38,7 +38,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
+	"github.com/dreamshiftdev/dreamshift/mesh/meshclient"
 	"tailscale.com/feature/buildfeatures"
 )
 

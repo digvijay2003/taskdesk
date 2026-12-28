@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type CareReports = 'issue' | 'off';
 // Accept issue+pr from older clients through at least June 2027, as issue-only.
@@ -75,7 +76,7 @@ const sig = (f: Pick<Failure, 'task' | 'job' | 'kind' | 'text'>) => `${f.task}|$
 
 /** Adds a failure (pure): the same one within its window counts up; old rows go. Returns the row. */
 export function addFailure(file: CareFile, input: FailureInput, now = Date.now()): Failure {
-  const text = input.text.trim().slice(0, 2000) || '(no text)';
+  const text = clip(input.text.trim(), 2000) || '(no text)';
   const s = sig({ ...input, text });
   const same = file.failures.find((f) => !f.fixedAt && sig(f) === s && now - f.last < DEDUPE_MS[input.kind]);
   if (same) {
@@ -206,7 +207,7 @@ export function patchFailure(file: CareFile, id: string, body: Record<string, un
     if (!['taskdesk', 'own', 'outside', 'unknown'].includes(body.cause as string)) return 'cause must be taskdesk, own, outside or unknown';
     f.cause = body.cause as Cause;
   }
-  if (typeof body.note === 'string') f.note = body.note.trim().slice(0, 500);
+  if (typeof body.note === 'string') f.note = clip(body.note.trim(), 500);
   if (body.fixed === true) f.fixedAt = f.fixedAt ?? now;
   if (body.fixed === false) delete f.fixedAt;
   const r = body.report as Record<string, unknown> | undefined;

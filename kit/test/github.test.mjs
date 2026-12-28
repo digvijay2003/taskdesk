@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, guardRealGh, installUrl, isGithubMcp, login, logout, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
+import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, guardRealGh, installUrl, isGithubMcp, login, logout, needsRenewal, onlyAppLogin, reachableRepos, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
 
 // Every test injects a fake gh (`cli`, `gh`); should one miss it, gh still only sees a temp config folder.
 process.env.GH_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-config-'))
@@ -365,4 +365,28 @@ test('refresh: a renewal another process made meanwhile is used, never read as "
   assert.equal(await refresh({ file, now, fetchImpl, gh: () => assert.fail('no gh') }), 'fresh')
   assert.ok(signal instanceof AbortSignal)
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refresh_token, 'r2')
+})
+
+test('reachableRepos reads every page: an app on all of an organization\'s 230 repositories names all of them', async () => {
+  const page = (u) => Number(new URL(u, 'https://x').searchParams.get('page'))
+  const { fetchImpl } = fakeGithub({
+    'GET /user/installations': () => ({ total_count: 1, installations: [{ id: 1 }] }),
+    'GET /user/installations/1/repositories': (_, all) => {
+      const p = page(all.at(-1).key.slice(4))
+      return { total_count: 230, repositories: Array.from({ length: p < 3 ? 100 : 30 }, (_, i) => ({ full_name: `acme/r${(p - 1) * 100 + i}` })) }
+    },
+  })
+  const r = await reachableRepos('ghu_x', fetchImpl)
+  assert.equal(r.repos.length, 230)
+  assert.equal(r.repos.at(-1), 'acme/r229')
+})
+
+test('GitHub API requests set a timeout signal so a stalled response cannot hang', async () => {
+  let signal
+  const fetchImpl = async (_url, init = {}) => {
+    signal = init.signal
+    return json({ total_count: 0, installations: [] })
+  }
+  await reachableRepos('ghu_x', fetchImpl)
+  assert.ok(signal instanceof AbortSignal)
 })

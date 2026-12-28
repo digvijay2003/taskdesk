@@ -1,6 +1,6 @@
 // Deterministic fake OpenAI-compatible engine server for the Web-UI chat e2e test (scripts/chat-e2e.mjs).
 // Speaks Ollama (/api/tags, /api/show), LM Studio (/v1/models) and OpenAI streaming chat completions
-// (/v1/chat/completions) so Dreamshift runs its real loop engine, real MCP tools (ask_user, card_answer, report_done),
+// (/v1/chat/completions), and Ollama's native /api/chat (NDJSON) so Dreamshift runs its real loop engine, real MCP tools (ask_user, card_answer, report_done),
 // real Read/Bash tools and real handover transcripts against a fast, zero-cost fake.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -242,7 +242,7 @@ export function decideFakeReply(req) {
             {
               id: 'pr-1',
               question: 'Merge PR #1?',
-              explain: 'Small docs fix.',
+              context: 'Small docs fix.',
               options: [
                 { label: 'Merge', reply: 'MERGE-PR-1' },
                 { label: 'Hold', reply: 'HOLD-PR-1' },
@@ -251,7 +251,7 @@ export function decideFakeReply(req) {
             {
               id: 'pr-2',
               question: 'Merge PR #2?',
-              explain: 'Small test fix.',
+              context: 'Small test fix.',
               options: [
                 { label: 'Merge', reply: 'MERGE-PR-2' },
                 { label: 'Hold', reply: 'HOLD-PR-2' },
@@ -307,6 +307,14 @@ export function decideFakeReply(req) {
   return { calls: [{ name: reportDone, args: { summary: `Received: ${body || text.trim()}` } }] };
 }
 
+/** A native Ollama `/api/chat` body in the chat completions shape `decideFakeReply` reads (arguments as JSON text). */
+export function fromOllamaChat(body) {
+  const messages = (body.messages ?? []).map((m) => (m.tool_calls?.length
+    ? { ...m, tool_calls: m.tool_calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.function?.name, arguments: JSON.stringify(c.function?.arguments ?? {}) } })) }
+    : m));
+  return { ...body, messages };
+}
+
 /** Starts a fake OpenAI/Ollama/LM-Studio server on 127.0.0.1:0. */
 export async function startFakeEngine(model = 'fake-model') {
   let n = 0;
@@ -337,6 +345,18 @@ export async function startFakeEngine(model = 'fake-model') {
     req.on('end', () => {
       const parsed = JSON.parse(body || '{}');
       requests.push(parsed);
+      if (url.startsWith('/api/chat')) {
+        // Ollama's native chat (Dreamshift's loop asks it for num_ctx, #5783): NDJSON, tool arguments as objects.
+        const reply = decideFakeReply(fromOllamaChat(parsed));
+        const k = ++n;
+        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+        const send = (o) => res.write(`${JSON.stringify({ model, created_at: new Date().toISOString(), ...o })}\n`);
+        for (const chunk of reply.text?.match(/.{1,12}/gs) ?? []) send({ message: { role: 'assistant', content: chunk }, done: false });
+        const calls = (reply.calls ?? []).map((c, i) => ({ id: `call_${k}_${i}`, function: { index: i, name: c.name, arguments: c.args ?? {} } }));
+        if (calls.length) send({ message: { role: 'assistant', content: '', tool_calls: calls }, done: false });
+        res.end(`${JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: 120, eval_count: 24 })}\n`);
+        return;
+      }
       const reply = decideFakeReply(parsed);
       const id = `fake-${++n}`;
       const usage = { prompt_tokens: 120, completion_tokens: 24 };

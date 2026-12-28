@@ -17,12 +17,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 const LOCAL_SERVICE = 'http://127.0.0.1:5270';
 /** The header the local service wants for the bundle: the one-time key this app wrote right before (armHandover). */
 const HANDOVER_HEADER = 'x-taskdesk-handover';
 const KEY_FILE = 'join-handover.key';
-const dataDirOf = (env = process.env) => env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk');
+const dataDirOf = (env = process.env) => env.TASKDESK_DATA || require('./dreamshift-paths.cjs').homeDataDir(os.homedir());
 
 /**
  * The bundle carries every connector key: the local service hands it out only with a one-time key that this app
@@ -49,8 +50,7 @@ function disarmHandover(dataDir = dataDirOf()) {
 function movesSetup({ url, mesh }) {
   if (mesh) return false;
   try {
-    const host = new URL(url).hostname;
-    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+    return isLoopbackName(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -60,7 +60,7 @@ function movesSetup({ url, mesh }) {
 function localBase(url) {
   try {
     const u = new URL(url);
-    if (['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return u.origin;
+    if (isLoopbackName(u.hostname)) return u.origin;
   } catch {}
   return LOCAL_SERVICE;
 }

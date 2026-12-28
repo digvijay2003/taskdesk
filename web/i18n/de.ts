@@ -7,6 +7,10 @@ import { PARTS } from './de/index.ts';
 export const DE_CORE: Record<string, string> = {
   // Account menu and footer
   'Settings': 'Einstellungen',
+  'Use Dreamshift with a server': 'Dreamshift mit einem Server nutzen',
+  'We highly recommend using Dreamshift with a server': 'Wir empfehlen dringend, Dreamshift mit einem Server zu nutzen',
+  'Your agents keep working when this computer sleeps or is off, and every device you own reaches them.': 'Deine Agents arbeiten weiter, auch wenn dieser Computer schläft oder aus ist, und alle deine Geräte erreichen sie.',
+  'Set up a server': 'Server einrichten',
   'Usage': 'Nutzung',
   'Shortcuts': 'Tastenkürzel',
   'Language': 'Sprache',
@@ -124,7 +128,7 @@ export const DE_CORE: Record<string, string> = {
   'Add an account by ID': 'Konto per ID hinzufügen',
   "Agent's folder for this chat": 'Ordner des Agenten für diesen Chat',
   'Automatic updates': 'Automatische Updates',
-  'Bring Taskdesk to the front when a chat needs you': 'Dreamshift nach vorne holen, wenn ein Chat dich braucht',
+  'Bring Dreamshift to the front when a chat needs you': 'Dreamshift nach vorne holen, wenn ein Chat dich braucht',
   'Channel': 'Kanal',
   'Releases only, the safest choice': 'Nur Releases, die sicherste Wahl',
   'Tested builds a few days before stable': 'Getestete Versionen, ein paar Tage vor Stable',
@@ -300,6 +304,7 @@ export const DE_CORE: Record<string, string> = {
   'Scheduled: edit schedule': 'Geplant: Zeitplan ändern',
   'Scheduled: delete schedule': 'Geplant: Zeitplan löschen',
   'Back to Scheduled': 'Zurück in Geplant',
+  'Send this chat back to Bots; its wake-ups go on · E': 'Diesen Chat zurück zu den Bots; seine Routinen laufen weiter · E',
   'Send this chat back to Scheduled; its runs go on · E': 'Diesen Chat zurück in Geplant; seine Läufe gehen weiter · E',
   // To-dos page: whose to-dos (web/issues.ts WHO)
   'Mine': 'Meine',

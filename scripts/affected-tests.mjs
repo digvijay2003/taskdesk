@@ -3,14 +3,18 @@
 // A test is affected when a changed file is one of its own imports (followed through every file it imports) or
 // is named in it or in a file it imports by its path (a cases file, a script it starts, a doc it reads). Files that
 // every test depends on (package.json, the lockfile, the test setup, this script, the CI file) select every test.
-// A new test or module needs no list: the graph is read from the code.
+// A new test or module needs no list: the graph is read from the code. A test that walks folders (a guard over every
+// test file, every page, every Swift file) names none of the files it reads; it says what it reads in a line
+//   // scans: web/*.tsx ios/**
+// in the test or in the script that walks (paths from the root; * stays in one folder, ** crosses folders), and a
+// change of such a file counts as a change of the file with that line.
 //   affected-tests.mjs [--mode] [--shard=i/n] <base>          print the affected test files, or ALL
 //   affected-tests.mjs [--mode] [--shard=i/n] --run <base>    run them (--mode limits to server-mode-dependent tests)
 import { readFileSync, existsSync, statSync, globSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, resolve, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importsOf, modeTests, runTestFiles, shardArg, shardTestFiles, testGlobs } from './mode-tests.mjs'
+import { importsOf, inside, modeTests, runTestFiles, shardArg, shardTestFiles, testGlobs } from './mode-tests.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const GLOBAL = /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|tsconfig[^/]*\.json|server\/testenv\.ts|scripts\/(affected|mode)-tests\.mjs|\.github\/workflows\/ci\.yml)$/
@@ -25,10 +29,19 @@ export function refsOf(file, { read, exists, root }) {
     if (!isTest && !/\.(json|sh|ps1)$/.test(t)) continue
     for (const base of [dirname(file), root]) {
       const f = resolve(base, t.replace(/^\.?\//, ''))
-      if (f !== file && f.startsWith(root + '/') && exists(f)) out.add(f)
+      if (f !== file && inside(root, f) && exists(f)) out.add(f)
     }
   }
   return out
+}
+
+const SCANS = /^[ \t]*\/\/ scans: (.+)$/gm
+/** A glob of a `// scans:` line as a pattern for a repo-relative path ("/" between folders, as git writes them). */
+const globRe = (glob) => new RegExp(`^${glob.split('**').map((part) => part.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*')}$`)
+
+/** The files a file says it walks: the patterns of its `// scans:` lines. */
+export function scansOf(file, { read }) {
+  return [...read(file).matchAll(SCANS)].flatMap((m) => m[1].trim().split(/\s+/)).map(globRe)
 }
 
 /** @returns {'ALL' | string[]} the tests (absolute paths) a change of `changed` (repo-relative) can affect. */
@@ -36,12 +49,16 @@ export function affected(tests, changed, { read = (f) => readFileSync(f, 'utf8')
   if (changed.some((c) => GLOBAL.test(c))) return 'ALL'
   // The reference graph once (a file's references are read once), then walked backwards from the changed files.
   const back = new Map() // file -> the files that refer to it
+  const scans = [] // [pattern, the file that walks the files it fits]
   const seen = new Set(tests)
   const queue = [...tests]
   while (queue.length) {
     const f = queue.pop()
     let refs = []
-    try { refs = [...refsOf(f, { read, exists, root })] } catch { /* unreadable: no edge */ }
+    try {
+      refs = [...refsOf(f, { read, exists, root })]
+      for (const re of scansOf(f, { read })) scans.push([re, f])
+    } catch { /* unreadable: no edge */ }
     for (const r of refs) {
       if (!back.has(r)) back.set(r, [])
       back.get(r).push(f)
@@ -50,6 +67,7 @@ export function affected(tests, changed, { read = (f) => readFileSync(f, 'utf8')
   }
   const reached = new Set()
   const walk = changed.map((c) => join(root, c))
+  for (const c of changed) for (const [re, f] of scans) if (re.test(c)) walk.push(f)
   while (walk.length) {
     const f = walk.pop()
     if (reached.has(f)) continue

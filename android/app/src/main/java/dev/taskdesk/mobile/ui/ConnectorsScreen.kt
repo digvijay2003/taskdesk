@@ -53,21 +53,22 @@ import dev.taskdesk.mobile.ConnectorRules.Action
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Api
-import dev.taskdesk.mobile.api.LoginCatalogItem
+import dev.taskdesk.mobile.CatalogRules
+import dev.taskdesk.mobile.api.CatalogItem
+import dev.taskdesk.mobile.api.ConnectRequest
+import dev.taskdesk.mobile.api.ConnectResult
+import dev.taskdesk.mobile.api.connect
+import dev.taskdesk.mobile.api.connectPrompt
 import dev.taskdesk.mobile.api.LoginConnector
 import dev.taskdesk.mobile.api.LoginSecret
 import dev.taskdesk.mobile.api.LoginsPage
-import dev.taskdesk.mobile.api.connectPrompt
 import dev.taskdesk.mobile.api.loginAgain
-import dev.taskdesk.mobile.api.KitSearchHit
 import dev.taskdesk.mobile.api.checkLogin
 import dev.taskdesk.mobile.api.githubLogin
 import dev.taskdesk.mobile.api.githubLoginState
 import dev.taskdesk.mobile.api.githubSignedIn
-import dev.taskdesk.mobile.api.kitAdd
-import dev.taskdesk.mobile.api.kitConnectors
 import dev.taskdesk.mobile.api.kitRemove
-import dev.taskdesk.mobile.api.kitSearch
+import dev.taskdesk.mobile.api.kitRename
 import dev.taskdesk.mobile.api.loginDevice
 import dev.taskdesk.mobile.api.setConnectorLevel
 import dev.taskdesk.mobile.api.loginDeviceState
@@ -97,6 +98,8 @@ fun ConnectorsScreen(
     vault: dev.taskdesk.mobile.vault.VaultModel? = null,
     /** The GitHub row's detail: Settings › GitHub (the GitHub App and the repositories); null: not offered. */
     onGithub: (() -> Unit)? = null,
+    /** The app talks to a shared server (where a connector's package runs: this server or this computer). */
+    server: Boolean = false,
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -123,9 +126,18 @@ fun ConnectorsScreen(
     // A Microsoft account's sign-in with a code (POST /api/logins/device): whose, its id, and the code once it is there.
     // The connector whose Remove waits for its confirmation.
     var removing by remember { mutableStateOf<String?>(null) }
-    // Search all connectors: the text and its results (null: none shown).
-    var query by remember { mutableStateOf("") }
-    var hits by remember { mutableStateOf<List<KitSearchHit>?>(null) }
+    // The connector whose account name is being changed (Rename), and the name typed.
+    var renaming by remember { mutableStateOf<LoginConnector?>(null) }
+    var accountDraft by remember { mutableStateOf("") }
+    // Connect a service: the whole catalog (ConnectorCatalog.kt) and the entry whose sheet is open.
+    val catalog = remember { CatalogModel(api, scope) }
+    var sheet by remember { mutableStateOf<CatalogSheet?>(null) }
+    // A connector that was added but whose sign-in did not start: its entry, its name and why (Do it for me finishes it).
+    var finish by remember { mutableStateOf<Triple<CatalogItem, String, String>?>(null) }
+    // The entry a one-tap Connect (or a pasted address) is connecting.
+    var connecting by remember { mutableStateOf<String?>(null) }
+    // The kit's command that signs a just-added connector in, shown under its note while that note stands.
+    var signInCommand by remember { mutableStateOf<Pair<Note, String>?>(null) }
     // The connector whose level choice is open.
     var leveling by remember { mutableStateOf<LoginConnector?>(null) }
     var codeSignIn by remember { mutableStateOf<Triple<String, String, dev.taskdesk.mobile.api.CodeSignIn?>?>(null) }
@@ -137,6 +149,13 @@ fun ConnectorsScreen(
             .onFailure { error = it.message }
     }
     LaunchedEffect(Unit) { load() }
+    // The catalog shows on a shared server and on a computer for one person alike (there the kit runs as the service's
+    // own user and "Asks you" is off), so it loads once the page is there.
+    LaunchedEffect(page != null) { if (page != null && catalog.answer == null) catalog.load() }
+    // While the server still reads the MCP Registry for the first time, the catalog asks again every few seconds.
+    LaunchedEffect(catalog.answer?.indexing == true) {
+        while (catalog.answer?.indexing == true) { delay(5_000); catalog.load() }
+    }
     LaunchedEffect(Unit) {
         github = runCatching { api.githubSignedIn() }.getOrNull()
         githubChecked = true
@@ -184,13 +203,6 @@ fun ConnectorsScreen(
         }
     }
 
-    // A task that connects the service (a key, an own OAuth app, an account, or a Connect that failed here); it opens at once.
-    suspend fun connectByTask(e: LoginCatalogItem) {
-        runCatching { api.newTask(api.connectPrompt(e.id), "~", null) }
-            .onSuccess { onOpenTask(it.id) }
-            .onFailure { note = Note(false, "${e.title}: ${it.message}") }
-    }
-
     // GitHub by device code (the web's Sign in to GitHub, the phones' first start): the code shows on top until it ends.
     fun githubSignIn() = scope.launch {
         if (githubCode != null) return@launch
@@ -218,58 +230,51 @@ fun ConnectorsScreen(
         }
     }
 
-    // Connect a service, as the web's: a browser login or a service without sign-in is added at once, then what it
-    // still needs follows (the key field, or the sign-in); the rest a Dreamshift task does with you.
-    fun connect(e: LoginCatalogItem) = scope.launch {
-        // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
-        if (e.id == "github") { githubSignIn(); return@launch }
-        busy = "connect:" + e.id
-        if (!ConnectorRules.connectsAtOnce(e)) {
-            connectByTask(e)
-            busy = null
-            return@launch
+    // Connect a catalog entry without an agent (POST /api/connectors/connect): what it still needs keeps the sheet open
+    // with those fields marked; else the sheet closes and the sign-in follows as the server says (a page, a code, done).
+    suspend fun connectEntry(e: CatalogItem, r: ConnectRequest): SheetOutcome {
+        val res = runCatching { api.connect(r) }.getOrElse { return SheetOutcome.Failed(it.message ?: tr("It did not connect.")) }
+        val ok = when (res) {
+            is ConnectResult.Missing -> return SheetOutcome.Missing(res.error, res.missing)
+            is ConnectResult.Ok -> res.answer
         }
-        runCatching {
-            val before = page?.connectors?.map { it.name }.orEmpty()
-            val after = api.kitAdd(e.add, e.id)
-            load()
-            val name = ConnectorRules.addedName(e.id, before, after.map { it.name })
-                ?: page?.catalog?.firstOrNull { it.id == e.id }?.connected
-                ?: error(tr("{name} was added, but its name is not clear; it shows in the list below.", "name" to e.title))
-            name to api.kitConnectors().firstOrNull { it.name == name }
-        }
-            .onSuccess { (name, kc) ->
-                when (val next = ConnectorRules.afterAdd(kc)) {
-                    is ConnectorRules.Next.Key -> replacing = ConnectorRules.missingSecret("taskdesk/" + next.name) to true
-                    is ConnectorRules.Next.Waits -> note = Note(false, tr("{name} waits for: {what}.", "name" to e.title, "what" to next.what.joinToString(", ")))
-                    ConnectorRules.Next.SignIn -> { busy = null; signIn(name) }
-                    ConnectorRules.Next.Connected -> note = Note(true, tr("{name} is connected. Your chats get it from their next turn.", "name" to e.title))
-                }
+        sheet = null
+        finish = null
+        when (val next = CatalogRules.next(ok)) {
+            is CatalogRules.Next.Done -> note = Note(true, tr("{name} is connected. Your chats get it from their next turn.", "name" to e.title))
+            is CatalogRules.Next.Open -> openInAppTab(ctx, next.url)
+            is CatalogRules.Next.Device -> if (next.provider == "github") githubSignIn() else codeLogin(next.name)
+            is CatalogRules.Next.Command -> Note(true, CatalogRules.commandNote(e.title, server)).let { n -> note = n; signInCommand = n to next.command }
+            is CatalogRules.Next.Failed -> {
+                note = Note(false, tr("{name} was added, but its sign-in did not start: {why}", "name" to e.title, "why" to next.error))
+                finish = Triple(e, next.name, next.error)
             }
-            .onFailure { note = Note(false, "${e.title}: ${it.message ?: tr("It did not connect.")}") }
-        if (busy == "connect:" + e.id) busy = null
+        }
+        load()
+        catalog.load()
+        return SheetOutcome.Close
     }
 
-    // Search all connectors (every catalog), or add a pasted connector URL at once.
-    fun add(input: String) = scope.launch {
-        busy = "add:$input"
-        runCatching { api.kitAdd(input) }
-            .onSuccess { hits = null; query = ""; load(); note = Note(true, tr("Added. Your chats get it from their next turn; a key or sign-in it needs shows in its row.")) }
-            .onFailure { note = Note(false, "$input: ${it.message}") }
-        busy = null
-    }
-    fun searchAll() {
-        val text = query.trim()
-        if (text.isEmpty()) return
-        if (ConnectorRules.isUrl(text)) { add(text); return }
-        scope.launch {
-            busy = "search"
-            runCatching { api.kitSearch(text) }
-                .onSuccess { if (query.trim() == text) hits = it }
-                .onFailure { note = Note(false, it.message ?: "") }
-            busy = null
+    // Connect without the sheet's form: a row's one tap (set up here and asking for nothing) or a pasted address. What
+    // it still needs opens the sheet with the form and those fields marked.
+    fun connectAtOnce(e: CatalogItem, level: String) = scope.launch {
+        connecting = e.id
+        when (val o = connectEntry(e, ConnectRequest(id = e.id, level = level))) {
+            SheetOutcome.Close -> Unit
+            is SheetOutcome.Missing -> sheet = CatalogSheet(e, form = true, missing = o.missing)
+            is SheetOutcome.Failed -> note = Note(false, "${e.title}: ${o.error}")
         }
+        connecting = null
     }
+    fun quickConnect(e: CatalogItem) {
+        if (CatalogRules.oneClick(e)) connectAtOnce(e, "free") else sheet = CatalogSheet(e, form = true)
+    }
+
+    // Do it for me: a chat whose agent connects the entry, with the server's brief (the same text on every app); `name`
+    // and `failed` finish a connector that was added but did not sign in. The server's error comes back to show.
+    suspend fun doItForMe(e: CatalogItem, name: String? = null, failed: String? = null): String? =
+        runCatching { api.newTask(api.connectPrompt(e.id, name, failed), "~", null) }
+            .fold({ sheet = null; finish = null; onOpenTask(it.id); dev.taskdesk.mobile.NewChatUndo.made(tr("Started a chat to connect {name}", "name" to e.title), it.id); null }, { it.message ?: tr("It did not start.") })
 
     // Remove a connector from the server (after the confirmation).
     fun remove(name: String) = scope.launch {
@@ -322,12 +327,24 @@ fun ConnectorsScreen(
         busy = null
     }
 
+    // Rename: its account name (linear → linear-work); its sign-in, keys and level stay.
+    fun rename(c: LoginConnector, draft: String) = scope.launch {
+        val account = CatalogRules.accountName(draft)
+        if (account == (c.account ?: "")) return@launch
+        busy = c.name
+        runCatching { api.kitRename(c.name, account) }
+            .onSuccess { to -> load(); note = Note(true, tr("{name} is now {to}.", "name" to c.name, "to" to to)) }
+            .onFailure { note = Note(false, "${c.name}: ${it.message}") }
+        busy = null
+    }
+
     fun run(a: Action) = when (a) {
         is Action.SignIn -> { signIn(a.name); Unit }
         is Action.CodeSignIn -> { codeLogin(a.name); Unit }
         is Action.Check -> { check(a.name); Unit }
         is Action.Level -> leveling = page?.connectors?.firstOrNull { it.name == a.name }
         is Action.Key -> replacing = a.secret to a.add
+        is Action.Rename -> page?.connectors?.firstOrNull { it.name == a.name }?.let { accountDraft = it.account.orEmpty(); renaming = it }
         is Action.Remove -> removing = a.name
         Action.GithubSignIn -> { githubSignIn(); Unit }
     }
@@ -365,16 +382,39 @@ fun ConnectorsScreen(
     } else Page(tr(SettingsTree.section("connectors").key), onBack, onRefresh = {
         // Pull down: the list and GitHub's sign-in again, as the iPhone's .refreshable and the web's refresh.
         load()
+        catalog.load()
         github = runCatching { api.githubSignedIn() }.getOrNull() ?: github
     }) {
         note?.let { n -> item { NoteRow(n) } }
+        signInCommand?.takeIf { it.first === note }?.let { (_, c) -> item { CodeCopyLine(c, Modifier.padding(horizontal = 16.dp)) } }
+        finish?.let { (e, name, why) ->
+            item {
+                TextButton(onClick = { scope.launch { doItForMe(e, name, why)?.let { note = Note(false, "${e.title}: $it") } } }, enabled = !offline, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(tr("Do it for me"), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
         codeSignIn?.let { (name, _, s) -> item { CodeSignInPanel(name, s) } }
         githubCode?.let { (_, s) -> item { GithubCodePanel(s) } }
+        // Connect a service: the whole catalog (search, filters, results, Paste an address or a manifest).
+        fun androidx.compose.foundation.lazy.LazyListScope.connectService() {
+            item { Head(tr(SettingsTree.Connectors.CONNECT_SERVICE)) }
+            catalogSection(
+                api, catalog, offline, connecting,
+                onOpen = { e, form -> sheet = CatalogSheet(e, form) },
+                onConnect = { quickConnect(it) },
+                onAddress = { CatalogRules.entryOf(it).let { e -> connectAtOnce(e, CatalogRules.startLevel(e, page?.available == true)) } },
+            )
+        }
         val pg = page
         when {
             pg == null -> if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.CHEVRON) }
-            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Dreamshift uses the computer's own sign-ins.")) }
+            !pg.available -> {
+                // A computer for one person: no per-person list, but the same catalog ("Asks you" off).
+                item { Foot(tr("Connectors are per person on a shared server. This Dreamshift uses the computer's own sign-ins.")) }
+                connectService()
+            }
             else -> {
                 // Needs you (the spec's blocks: Needs you, Connected, Connect a service): what does not work now, each with
                 // the one button that fixes it. Shown only while something needs you, as on the web.
@@ -445,69 +485,21 @@ fun ConnectorsScreen(
                     }
                 }
                 item { Foot(tr("Every connector that works now, by name; each row says how it gets in")) }
-                if (pg.catalog.isNotEmpty()) {
-                    item { Head(tr(SettingsTree.Connectors.CONNECT_SERVICE)) }
-                    item {
-                        Panel {
-                            pg.catalog.forEachIndexed { i, e ->
-                                if (i > 0) HorizontalDivider(color = p.line)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(e.title, color = p.ink, fontWeight = FontWeight.SemiBold)
-                                        Text(tr(e.about), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-                                    }
-                                    // How it signs in, as the Connectors list's access column shows it (web ConnectorCatalog.tsx HOW_ICON).
-                                    ConnectorRules.how(e.how)?.let { h -> IconCell(h.tip, LineIcons.named(h.icon)) }
-                                    when {
-                                        e.connected != null -> Badge(tr("Connected"), BadgeTone.ok)
-                                        busy == "connect:" + e.id -> BusyMark()
-                                        else -> TextButton(onClick = { connect(e) }, enabled = !offline && busy == null) { Text(tr("Connect"), fontWeight = FontWeight.SemiBold) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Dreamshift chat connects with you.")) }
-                }
-                // Search all connectors (GET /api/connectors/search: every catalog), or paste a connector's URL.
-                item { Head(tr("Search all connectors")) }
-                item {
-                    Panel {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SearchField(query, { query = it; hits = null }, tr("Search services, or paste a connector URL"),
-                                Modifier.weight(1f), onSearch = { if (!offline && busy == null) searchAll() })
-                            if (busy == "search" || busy?.startsWith("add:http") == true) BusyMark()
-                            else TextButton(onClick = { searchAll() }, enabled = !offline && busy == null && query.isNotBlank()) {
-                                Text(if (ConnectorRules.isUrl(query)) tr("Add this URL") else tr("Search"), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        hits?.let { list ->
-                            if (list.isEmpty()) SearchEmpty(query, tr("services"), { query = ""; hits = null })
-                            list.take(8).forEach { h ->
-                                HorizontalDivider(color = p.line)
-                                val have = pg.connectors.any { it.name == h.id }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(highlighted(h.title.ifBlank { h.id }, query, searchHitColor()), color = p.ink, fontWeight = FontWeight.SemiBold)
-                                        Text(listOf(h.trust, h.description).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2)
-                                    }
-                                    when {
-                                        have -> Text(tr("Added"), color = p.live, style = MaterialTheme.typography.bodySmall)
-                                        busy == "add:" + h.id -> BusyMark()
-                                        else -> TextButton(onClick = { add(h.id) }, enabled = !offline && busy == null) { Text(tr("Add"), fontWeight = FontWeight.SemiBold) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                item { Foot(tr("Every connector in Dreamshift's list, Anthropic's directory and the MCP Registry.")) }
+                connectService()
             }
         }
         // The phone's own blocks at the page's end (the spec: approvals happen on the phone).
         if (vault != null && vaultPage != null) asksYouSection(vault, vaultPage, vaultBusy, now, onEarlier = { earlier = true }) { removingAccount = it }
     }
     removingAccount?.let { a -> if (vault != null) AsksYouRemoveDialog(vault, a) { removingAccount = null } }
+
+    // A catalog entry's detail sheet with its connect form. "Asks you" is there on a shared server (the approval goes to
+    // your phone); on a computer for one person it is off.
+    sheet?.let { sh ->
+        val e = sh.e
+        ConnectSheet(api, e, asksYou = page?.available == true, server = server, offline = offline, startForm = sh.form, startMissing = sh.missing,
+            onConnect = { r -> connectEntry(e, r) }, onDoItForMe = { doItForMe(e) }, onDismiss = { sheet = null })
+    }
 
     // Remove: confirmed first (it ends the connector for every task).
     removing?.let { name ->
@@ -517,6 +509,29 @@ fun ConnectorsScreen(
             title = { Text(tr("Remove {name}?", "name" to name)) },
             text = { Text(tr("Your chats lose it from their next turn. Its level goes with it.")) },
             confirmButton = { TextButton(onClick = { close(); remove(name) }) { Text(tr("Remove"), color = p.danger, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
+        )
+    }
+
+    // Rename: the account name, with the name it becomes.
+    renaming?.let { c ->
+        val close = { renaming = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(tr("Rename…")) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = accountDraft,
+                        onValueChange = { accountDraft = it.take(40) },
+                        singleLine = true,
+                        placeholder = { Text(tr("Account name, like work")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(tr("Becomes {name}", "name" to ConnectorRules.renamed(c, accountDraft)), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { close(); rename(c, accountDraft) }) { Text(tr("Rename"), fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
     }
@@ -626,7 +641,7 @@ private fun toneOf(t: String?): CellTone = when (t) { "bad" -> CellTone.BAD; "ok
 
 /** "17 Dec" in the app's language (an account's sign-in ends on that day). */
 private fun dayOf(iso: String): String = runCatching {
-    java.time.format.DateTimeFormatter.ofPattern("d MMM", dev.taskdesk.mobile.I18n.locale).format(java.time.OffsetDateTime.parse(iso))
+    dev.taskdesk.mobile.DateText.day(java.time.OffsetDateTime.parse(iso))
 }.getOrElse { iso.take(10) }
 
 /** A Microsoft account's sign-in: the code from the server (a copy line) and Microsoft's page, until it ends. */

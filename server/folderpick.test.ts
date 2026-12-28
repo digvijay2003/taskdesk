@@ -102,8 +102,13 @@ test('aboutFolder reads package.json, else the README', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-about-'));
   fs.writeFileSync(path.join(dir, 'README.md'), '# Title\n\n![badge](x)\nWelcome to your Lovable project\nforeman start -f Procfile.dev\nA tool that does a useful thing for people.\n');
   assert.equal(aboutFolder(dir), 'A tool that does a useful thing for people.');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Cleaner\n\nRemoves **old** `*.tmp` files in my_tool and *.bak too.\n');
+  assert.equal(aboutFolder(dir), 'Removes old *.tmp files in my_tool and *.bak too.');
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ description: 'From package.json' }));
   assert.equal(aboutFolder(dir), 'From package.json');
+  // Cut at 160: a whole emoji, never half of one.
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ description: `${'d'.repeat(159)}📅tail` }));
+  assert.equal(aboutFolder(dir), 'd'.repeat(159));
 });
 
 test('aboutFolder never follows a README link out of the folder', () => {
@@ -165,6 +170,17 @@ test('promptFolders extracts existing directories inside home, ignores outside/m
   fs.rmSync(outside, { recursive: true, force: true });
 });
 
+test('promptFolders keeps explicitly named folders whose path contains a space', () => {
+  const home = '/home/p';
+  const audio = path.resolve('/home/p/audio transcription');
+  const project = path.resolve('/home/p/My Project/site');
+  const there = (p: string) => p === audio || p === project;
+  assert.deepEqual(promptFolders('Please fix the build in "~/audio transcription" today', home, there), [audio]);
+  assert.deepEqual(promptFolders(`Use '~/audio transcription' and /home/p/My Project/site.`, home, there), [audio, project]);
+  assert.deepEqual(promptFolders('Please fix the build in ~/audio transcription today', home, there), [audio]);
+  assert.deepEqual(promptFolders(`Check /home/p/My Project/site first`, home, there), [project]);
+});
+
 test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readChoice accepts them', () => {
   const discovered = [
     { path: '/home/p/Source/a', recent: true },
@@ -177,4 +193,17 @@ test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readCh
   ]);
   const choice = readChoice('{"folder":"/home/p/open-source/td-test-zeta","reason":"named in prompt"}', merged, root, none);
   assert.deepEqual(choice, { cwd: '/home/p/open-source/td-test-zeta', reason: 'named in prompt' });
+});
+
+test('a brace in prose after the JSON still reads the choice', () => {
+  assert.equal(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": "about Taskdesk"} It is not {app-private}.', cands, root, none)?.cwd, '/home/p/Source/taskdesk');
+});
+
+test('a reason that is not text falls back to "best fit"', () => {
+  assert.equal(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": {"why": "x"}}', cands, root, none)?.reason, 'best fit');
+});
+
+test('readChoice keeps a long reason whole at 120 characters', () => {
+  const out = readChoice(JSON.stringify({ folder: '/home/p/Source/taskdesk', reason: `${'r'.repeat(119)}\u{1F600}tail` }), cands, root, none);
+  assert.equal(out?.reason, 'r'.repeat(119));
 });

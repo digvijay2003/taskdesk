@@ -20,9 +20,11 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { clip } = require('./clip.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 /** Dreamshift Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
-const CLOUD_URL = 'https://app.taskdesk.dev';
+const CLOUD_URL = 'https://app.dreamshift.dev';
 /** How often the app asks for its server while it is prepared or installed. */
 const POLL_MS = 10_000;
 /** A sign-in link older than this is refused (the server's code lives 5 min; the browser part may take a while). */
@@ -45,7 +47,7 @@ function cloudBase(env = process.env) {
   if (!raw) return CLOUD_URL;
   try {
     const u = new URL(raw);
-    const loop = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    const loop = isLoopbackName(u.hostname);
     if (u.protocol === 'https:' || (u.protocol === 'http:' && loop)) return u.origin;
   } catch {}
   return CLOUD_URL;
@@ -127,7 +129,7 @@ async function exchange({ base, fetchImpl = fetch, code, state, verifier, name =
   const r = await call(fetchImpl, `${base}/api/desktop/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, state, code_verifier: verifier, name: String(name).slice(0, 80) }),
+    body: JSON.stringify({ code, state, code_verifier: verifier, name: clip(String(name), 80) }),
   });
   if (!r.ok) throw new CloudError('exchange', r.status >= 500 ? 'Dreamshift Cloud has a problem right now. Try again in a minute.' : 'The sign-in did not work (the code ran out or was used). Sign in again.', r.status);
   const token = r.body && r.body.token;

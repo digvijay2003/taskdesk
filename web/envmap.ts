@@ -1,5 +1,5 @@
 // Settings › Environments (web/Environments.tsx): the pure parts, tested in envmap.test.ts with envmap.cases.json; the
-// iPhone (ios/Taskdesk/EnvMap.swift, EnvMapTests) and Android (android/…/EnvMap.kt, EnvMapTest) run the same cases.
+// iPhone (ios/Dreamshift/EnvMap.swift, EnvMapTests) and Android (android/…/EnvMap.kt, EnvMapTest) run the same cases.
 // One list of every machine you have: the server, your computers and phones on the Dreamshift network, and the machines
 // agents reach over SSH. The map draws the Dreamshift network as one area with the Dreamshift service host at its centre;
 // an SSH environment sits outside it, its line marked "SSH". The list under the map groups the same devices.

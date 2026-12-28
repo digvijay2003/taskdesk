@@ -8,6 +8,7 @@ import { personTerminalPids } from './terminal.ts';
 import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { ownCgroup, type Rules } from './localcaller.ts';
 import { withLocalCaller } from './identity.ts';
+import { dataDirNames } from './datahome.ts';
 import type { Ctx } from './ctx.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
@@ -15,7 +16,7 @@ import { meshConfig } from './mesh.ts';
 
 /** Browsers Dreamshift runs for agents keep their profiles in its data folder (the server browser, the re-login Chrome)
  *  or in the Dreamshift Chrome profile. */
-const AGENT_DIRS = [DATA_DIR, macChromeProfile()];
+const AGENT_DIRS = [...dataDirNames(DATA_DIR), macChromeProfile()];
 let agentCgroups: string[] = [];
 void ownCgroup().then((cg) => {
   // The service's own unit, and the browser host's next to it (its Chromes are the agents' server browser).

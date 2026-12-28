@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doneInInbox, stepFromLeft, upNext } from './inbox.ts';
+import { doneInInbox, inboxLoaded, stepFromLeft, upNext } from './inbox.ts';
 
 test('up next: the task that waits longest, never the current one', () => {
   const tasks = [
@@ -36,4 +36,9 @@ test('next task skips a conversation\'s session whose conversation is done in th
   ], now);
   assert.deepEqual([...ids], ['done']);
   assert.equal(doneInInbox(undefined, now).size, 0);
+});
+
+test('the Inbox keeps only a real answer: {} from a body that was not JSON is dropped', () => {
+  assert.equal(inboxLoaded({}), false);
+  assert.equal(inboxLoaded({ sources: [], threads: [] }), true);
 });

@@ -1,6 +1,6 @@
 // A project's page (#/projects/<id>, web/route.ts): its chats (active, then archived), its default working folder,
 // shared instructions and text files. Keys: C new task in the project (App), J/K move, ↵ opens, S the project's settings.
-// The phone apps have the same page (ios/Taskdesk/ProjectView.swift, Android ui/ProjectScreen.kt) with the rules of
+// The phone apps have the same page (ios/Dreamshift/ProjectView.swift, Android ui/ProjectScreen.kt) with the rules of
 // web/projects.ts.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectAppearance, type ProjectFile, type Sidebar, type SidebarProject, type Task } from "./api.ts";
@@ -11,8 +11,9 @@ import { Page } from "./Page.tsx";
 import { projectChatSplit } from "./projects.ts";
 import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { ProjectSettings } from "./SideSort.tsx";
+import { TaskPageSkeleton } from "./skeletons.tsx";
 import { isTyping } from "./typing.ts";
-import { Badge, Button, Empty, IconButton, StatusMark } from "./ui.tsx";
+import { Badge, Button, Empty, IconButton, SkeletonRows, StatusMark } from "./ui.tsx";
 import { needsYou, viewOf } from "./view.ts";
 
 /** ⌘K "Project settings" on the page (the S key's twin). */
@@ -31,10 +32,14 @@ type Props = {
 export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onOpen, onSave }: Props) {
   const tr = useT();
   const [editing, setEditing] = useState(false);
-  const [loaded, setLoaded] = useState<Task[] | null>(null);
-  const [error, setError] = useState(false);
+  // The chats and a failed load belong to one project: another project's page starts loading again (a shimmer), not
+  // with "No chats in this project yet." before its first answer.
+  const [answer, setAnswer] = useState<{ id: string; tasks: Task[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const id = project?.id;
+  const loaded = answer && answer.id === id ? answer.tasks : null;
+  const error = !!id && failed === id;
   // The server's answer has the archived chats too (the live list has none). Loaded again when the project's chats
   // change (membership, a new or archived chat), not on every update of any task.
   const memberKey = useMemo(
@@ -47,10 +52,10 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
     void api.projectTasks(id).then(
       (tasks) => {
         if (!active) return;
-        setLoaded(tasks);
-        setError(false);
+        setAnswer({ id, tasks });
+        setFailed(null);
       },
-      () => { if (active) setError(true); },
+      () => { if (active) setFailed(id); },
     );
     return () => { active = false; };
   }, [id, memberKey]);
@@ -136,7 +141,8 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
           <section>
             <h2>{tr("Chats")}</h2>
             {active.length ? <div className="tp-list" role="list">{active.map(row)}</div>
-              : loaded && <Empty>{tr("No chats in this project yet.")}</Empty>}
+              : loaded ? <Empty>{tr("No chats in this project yet.")}</Empty>
+              : !error && <TaskPageSkeleton rows={3} label={tr("Loading…")} />}
           </section>
           {archived.length > 0 && (
             <section>
@@ -144,7 +150,7 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
               <div className="tp-list" role="list">{archived.map(row)}</div>
             </section>
           )}
-          <ProjectFiles id={project.id} />
+          <ProjectFiles key={project.id} id={project.id} />
           {editing && <ProjectSettings project={project} onClose={() => setEditing(false)} onSave={(cwd, instructions, appearance) => { onSave(cwd, instructions, appearance); setEditing(false); }} />}
         </>
       ) : <Empty>{tr("This project is unavailable.")}</Empty>}
@@ -154,7 +160,8 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
 
 function ProjectFiles({ id }: { id: string }) {
   const tr = useT();
-  const [files, setFiles] = useState<ProjectFile[]>([]);
+  // null until the first answer: a shimmer, and no Add before the 10-file limit is known.
+  const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
@@ -182,8 +189,9 @@ function ProjectFiles({ id }: { id: string }) {
   return (
     <section>
       <h2>{tr("Project files")}</h2>
+      {!files && !error && <SkeletonRows rows={2} meta={false} label={tr("Loading…")} />}
       <ul className="project-page-files">
-        {files.map((file) => (
+        {(files ?? []).map((file) => (
           <li key={file.id}>
             <I.clip />
             <span>{file.name}</span>
@@ -205,7 +213,7 @@ function ProjectFiles({ id }: { id: string }) {
         void change(async () => api.changeProjectFiles(id, { name: file.name, text: await file.text() }));
       }} />
       <div>
-        <Button size="sm" disabled={busy || files.length >= 10} onClick={() => picker.current?.click()} tip={tr("Text the project's chats can read, up to 10 files")}>
+        <Button size="sm" disabled={busy || (files ? files.length >= 10 : !error)} onClick={() => picker.current?.click()} tip={tr("Text the project's chats can read, up to 10 files")}>
           <I.plus />
           <span>{tr("Add a text file (up to 24 KB)")}</span>
         </Button>

@@ -95,11 +95,17 @@ export function ProviderAccounts({
           ...(items?.(a) ?? []),
           ...(canRemove ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => onRemove(a) }] : []),
         ];
+        const canPickRow = a.ready && !limit && !capped && !isInUse(a) && !!(onUse || i > 0);
+        const refusedBtn = a.ready && a.refreshRefused && canSignIn && !a.sharedFrom ? (
+          <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => onSignIn!(a)} tip={a.refreshRefused}>
+            {tr('Sign in again')}
+          </Button>
+        ) : null;
         return (
           <ProviderCard
             key={a.id}
             current={isInUse(a)}
-            onPick={a.ready && !limit && !capped && !isInUse(a) && (onUse || i > 0) ? () => use(a, i) : undefined}
+            onPick={canPickRow ? () => use(a, i) : undefined}
             logo={<Logo kind={logoKey(provider)} />}
             name={accountLabel(a)}
             badges={<>{
@@ -132,13 +138,16 @@ export function ProviderAccounts({
                     <span>{a.status.split(':')[0]}</span>
                   </span>
                 )
+              ) : !canPickRow && refusedBtn ? (
+                refusedBtn
               ) : undefined
             }
-            noteBad={!a.ready && !isChecking}
+            noteBad={(!a.ready || (!canPickRow && !!refusedBtn)) && !isChecking}
             bars={a.ready ? <LimitBars checkedAt={a.checkedAt} wins={providerWins(a.usage)} /> : undefined}
             items={menu}
             {...card?.(a, i)}
           >
+            {canPickRow && refusedBtn}
             {more?.(a)}
           </ProviderCard>
         );

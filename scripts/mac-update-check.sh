@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-REPO="${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}"
+REPO="${GITHUB_REPOSITORY:-dreamshiftdev/dreamshift}"
 APP=/Applications/Taskdesk.app
 ID=dev.taskdesk.app
 CACHE="$HOME/Library/Caches/$ID.ShipIt"

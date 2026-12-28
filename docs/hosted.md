@@ -63,7 +63,7 @@ Send the customer the invite link (`taskdesk://join?…`) through a private chan
 runs out after 30 minutes. `watch` stops at the first one; `watch acme --no-once` keeps going and shows each newer
 code until the first device is connected. The customer pastes it on the
 desktop app's start page (or File › Server › Add Server…), and is the server's admin. The code is for a computer: the phone
-app gets its own code on that computer afterwards (Settings › Environments › Dreamshift network › Add a phone).
+app gets its own code on that computer afterwards (Settings › Environments › Add › Add phone).
 More people (the Team plan) need no root and no step by the operator: the customer, as admin, adds each one in
 Settings › Team › Add person and sends them its invite link (docs/deploy.md).
 

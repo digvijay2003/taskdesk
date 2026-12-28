@@ -58,6 +58,12 @@ export type WebhookPayload = {
   cwd?: string;
   taskId?: string;
   source?: string;
+  /** Links the sender names as what the delivery is about (`links`), normalized as the chats' own links are. */
+  links?: string[];
+  /** A sender's own event (GitHub, Sentry, Linear): the links of its link fields (`html_url`, `web_url`, a PR's web
+   *  link; Linear's `url`), never of its free text. A reply is routed by these only (routeLinks): a comment's or an
+   *  issue's body is written by anyone who may comment, and must not pick the task it goes into. */
+  subjectLinks?: string[];
 };
 
 function storePath(): string {
@@ -80,7 +86,7 @@ function loadRecords(): WebhookRecord[] {
     if (!Array.isArray(parsed)) throw new Error('not a list');
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(storePath(), e);
+    setAside(storePath(), e);
     return [];
   }
   return parsed
@@ -278,8 +284,9 @@ export function webhookEvent(headers: http.IncomingHttpHeaders): WebhookEvent | 
   return null;
 }
 
-// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, a Linear issue.
-const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.title'];
+// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, error or metric
+// alert (the rule's name first: `description_title` repeats the action, "Critical: …"), a Linear issue.
+const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.error.title', 'data.metric_alert.alert_rule.name', 'data.description_title', 'data.title'];
 
 function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
@@ -296,21 +303,29 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // list `pull_requests[]` with only an API `url` and no `html_url`, so turn that PR link into its web link before
   // dropping the rest of `api.github.com`. An account's page is left out too: every delivery names who sent it, so
   // that link would send it into any task that once printed it (taskForLinks).
+  const subjectLinks: string[] = [];
+  // Sentry puts what the site's own client sent (`contexts`, `request`) inside `data.event`: only a link directly on
+  // `data` or on the object one level below it (`data.event`, `data.issue`) names the alert.
+  const data = (obj.data ?? {}) as Record<string, unknown>;
+  const own = ev.sender === 'Sentry' ? [data, ...Object.values(data)] : null;
+  const linkField = (k: string) => k === 'html_url' || k === 'web_url' || (k === 'url' && ev.sender === 'Linear');
   let text = JSON.stringify(
     obj,
     function (this: Record<string, unknown>, k, v) {
       if (k.endsWith('_url') && k !== 'html_url' && k !== 'web_url') return undefined;
       if (k === 'url' && typeof this.html_url !== 'string' && typeof v === 'string') {
         const pr = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(v);
-        if (pr) return `https://github.com/${pr[1]}/pull/${pr[2]}`;
+        if (pr) return (subjectLinks.push(`https://github.com/${pr[1]}/pull/${pr[2]}`), subjectLinks.at(-1));
       }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
-      return k === 'html_url' && typeof this.login === 'string' ? undefined : v;
+      if (k === 'html_url' && typeof this.login === 'string') return undefined;
+      if (typeof v === 'string' && linkField(k) && (!own || own.includes(this))) subjectLinks.push(v);
+      return v;
     },
     1,
   );
   if (text.length > WEBHOOK_MAX_TEXT) text = `${clip(text, WEBHOOK_MAX_TEXT - 40)}\n… (cut: the payload was longer)`;
-  return { title: clip(title.replace(/\s+/g, ' '), WEBHOOK_MAX_TITLE), text, source: ev.sender };
+  return { title: clip(title.replace(/\s+/g, ' '), WEBHOOK_MAX_TITLE), text, source: ev.sender, subjectLinks: deliveryLinks(subjectLinks.join(' ')) };
 }
 
 export function parseWebhookPayload(
@@ -326,20 +341,13 @@ export function parseWebhookPayload(
     return { ok: true, payload: { text } };
   }
   let parsed: unknown;
-  if (ct === 'application/x-www-form-urlencoded' && !ev) {
-    // A form (an HTML form, a form service, curl --data-urlencode) sends the same fields as the JSON body.
-    parsed = Object.fromEntries(new URLSearchParams(raw));
-  } else {
-    // GitHub's default content type: the JSON comes as the form field `payload`.
-    if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
-    else if (ct && ct !== 'application/json') {
-      return { ok: false, error: 'Content-Type must be application/json, application/x-www-form-urlencoded or text/plain.' };
-    }
-    try {
-      parsed = raw.trim() ? JSON.parse(raw) : {};
-    } catch {
-      return { ok: false, error: 'Invalid JSON body.' };
-    }
+  // GitHub's default content type: the JSON comes as the form field `payload`.
+  if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
+  else if (ct && ct !== 'application/json') return { ok: false, error: 'Content-Type must be application/json or text/plain.' };
+  try {
+    parsed = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    return { ok: false, error: 'Invalid JSON body.' };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, error: 'JSON body must be an object.' };
@@ -382,6 +390,9 @@ export function parseWebhookPayload(
     if (s) source = clip(s, WEBHOOK_MAX_SOURCE);
   }
 
+  const links = senderLinks(obj.links);
+  if (typeof links === 'string') return { ok: false, error: links };
+
   return {
     ok: true,
     payload: {
@@ -390,8 +401,25 @@ export function parseWebhookPayload(
       ...(cwd ? { cwd } : {}),
       ...(taskId ? { taskId } : {}),
       ...(source ? { source } : {}),
+      ...(links.length ? { links } : {}),
     },
   };
+}
+
+/** The `links` field any sender may send (one link, or a list; a form's text may hold several, split at spaces): the
+ *  `https://` links the delivery is about, normalized as a chat's own links (`linksIn`), at most DELIVERY_LINKS_MAX;
+ *  an error text when the field is no link or list of links. */
+function senderLinks(v: unknown): string[] | string {
+  if (v === undefined || v === null) return [];
+  const list = typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : v;
+  if (!Array.isArray(list) || list.some((l) => typeof l !== 'string')) return 'Field "links" must be a link or a list of links.';
+  const out: string[] = [];
+  for (const l of list as string[]) {
+    const [u] = l.trim().startsWith('https://') ? linksIn(l.trim()) : [];
+    if (!u) return `Field "links" takes only https:// links: ${l.trim().slice(0, 100)}`;
+    if (!out.includes(u)) out.push(u);
+  }
+  return out.slice(0, DELIVERY_LINKS_MAX);
 }
 
 /** Frames incoming webhook text as untrusted external input so the agent knows its origin. */
@@ -407,6 +435,9 @@ export function formatWebhookPrompt(webhookName: string, payload: WebhookPayload
   if (payload.title) {
     lines.push(`Title: ${payload.title}`, '');
   }
+  if (payload.links?.length) {
+    lines.push(`Links: ${payload.links.join(' ')}`, '');
+  }
   lines.push(payload.text);
   return lines.join('\n');
 }
@@ -421,6 +452,12 @@ export function deliveryLinks(text: string): string[] {
   return all
     .filter((u) => !all.some((o) => o !== u && (o.startsWith(`${u}/`) || o.startsWith(`${u}?`))))
     .sort((a, b) => b.length - a.length);
+}
+
+/** The links a delivery is routed by: the ones its sender names (`links`) first, then those of its text; for a
+ *  sender's own event only the links of its link fields (`subjectLinks`), never a comment's or an issue's body. */
+export function routeLinks(payload: WebhookPayload): string[] {
+  return [...new Set([...(payload.links ?? []), ...(payload.subjectLinks ?? deliveryLinks(payload.text))])];
 }
 
 /** The person's open task whose agent produced one of the links (deliveryLinks), for a webhook that may reply: the

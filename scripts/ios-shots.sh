@@ -9,6 +9,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="$
 # build's -demoPair (taskdesk://pair?host=127.0.0.1…, Pairing.harnessLink) goes straight to 127.0.0.1 (the only host
 # the app allows plain http to). A quick local run: SHOTS_PORT=5282, and
 # SHOTS_ONLY=remind for only the Remind me shots.
+# SHOTS_ONLY=updating for the list while the server updates itself (and the old-list note, and the sync mark of a slow update).
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=bugreport for the bug report sheet, light and dark.
 # SHOTS_ONLY=approval or approval-de for only the approval popup shots.
@@ -25,12 +26,15 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="$
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=outbox for a reply that did not get through: "Not sent" with Retry and Edit (MessageOutbox).
 # SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
 # Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
+# SHOTS_ONLY=pwguide for the Connect a password manager sheets with their Step by step, closed and open, English and German.
 # SHOTS_ONLY=projects for the list in projects and a project's page (on the in-app demo).
-# SHOTS_ONLY=environments for Settings › Environments as a map.
+# SHOTS_ONLY=environments for Settings › Environments as a map, and its Add computer code sheet (-demoJoinCode).
 # SHOTS_ONLY=settings for the Settings tab, its Sessions and Profile pages, and Settings in dark mode.
+# SHOTS_ONLY=outbox-live for OutboxLiveUITests: a reply sent during a real outage of the server goes out exactly once.
 # SHOTS_ONLY=chat-scenarios for ChatScenarioUITests (scripts/chat-canary.scenarios.json, Phase 3).
 mkdir -p "$OUT" "$DATA/events"
 # SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
@@ -44,10 +48,78 @@ if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
   cd "$ROOT/ios"
   result="$DATA/chat.xcresult"
   code=0
-  xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" \
-    -derivedDataPath build -only-testing:TaskdeskUITests/ChatHoldTests -testLanguage en -testRegion US \
+  xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" \
+    -derivedDataPath build -only-testing:DreamshiftUITests/ChatHoldTests -testLanguage en -testRegion US \
     -resultBundlePath "$result" || code=$?
   xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold"
+  exit "$code"
+fi
+# SHOTS_ONLY=chat-scroll runs only the scroll tests of ChatListTests (T10 in both lists, T11): a quick check of how
+# the chat moves under the finger. The tests' printed lines (the drag trace) go to the log.
+if [ "${SHOTS_ONLY:-}" = chat-scroll ]; then
+  cd "$ROOT/ios"
+  code=0
+  result="$DATA/chat-scroll.xcresult"
+  rm -rf "$result"
+  xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10ScrollUpMovesWithFinger \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10bScrollUpBesideRows \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10cScrollUpStack \
+    -only-testing:DreamshiftUITests/ChatListTests/testT11SlowDragLeavesBottom \
+    -testLanguage en -testRegion US -resultBundlePath "$result" > "$OUT/chat-scroll.log" 2>&1 || code=$?
+  grep -E "T10 |error:|' (passed|failed) " "$OUT/chat-scroll.log" || tail -60 "$OUT/chat-scroll.log"
+  [ "$code" = 0 ] || node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatListTests (scroll)" || true
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-scroll" || true
+  exit "$code"
+fi
+# SHOTS_ONLY=chat-list runs ChatHoldTests in both stack and lazy modes plus ChatListTests (lazy mode).
+if [ "${SHOTS_ONLY:-}" = chat-list ]; then
+  cd "$ROOT/ios"
+  code=0
+  for mode in 0 1; do
+    label=$([ "$mode" = 1 ] && echo lazy || echo stack)
+    result="$DATA/chat-hold-$label.xcresult"
+    rm -rf "$result"
+    TEST_RUNNER_CHAT_LIST="$mode" xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+      -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/ChatHoldTests \
+      -testLanguage en -testRegion US -resultBundlePath "$result" -quiet || {
+        rc=$?; code=$rc
+        node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatHoldTests ($label)" || true
+      }
+    xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold-$label" || true
+  done
+  result="$DATA/chat-list.xcresult"
+  rm -rf "$result"
+  xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/ChatListTests \
+    -testLanguage en -testRegion US -resultBundlePath "$result" -quiet || {
+      rc=$?; code=$rc
+      node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatListTests (lazy)" || true
+    }
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-list-tests" || true
+  exit "$code"
+fi
+# SHOTS_ONLY=typing-ab runs TypingPerfTests in stack vs lazy mode on the same runner and prints the A/B summary.
+if [ "${SHOTS_ONLY:-}" = typing-ab ]; then
+  cd "$ROOT/ios"
+  xcrun simctl spawn "$DEV" log stream --style compact --predicate 'subsystem == "typingprobe"' > "$OUT/typing.log" 2>&1 &
+  log_pid=$!
+  trap 'kill "$log_pid" 2>/dev/null || true' EXIT
+  sleep 2
+  result="$DATA/typing-ab.xcresult"
+  rm -rf "$result"
+  code=0
+  TEST_RUNNER_CHAT_LIST="${CHAT_LIST:-ab}" xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build -only-testing:DreamshiftUITests/TypingPerfTests \
+    -test-iterations "${TYPING_ITERS:-2}" -testLanguage en -testRegion US -resultBundlePath "$result" || code=$?
+  sleep 2
+  kill "$log_pid" 2>/dev/null || true
+  wait "$log_pid" 2>/dev/null || true
+  echo "### Typing A/B (stack vs lazy)" | tee "$OUT/typing-ab.md"
+  node "$ROOT/scripts/ios-typing-summary.mjs" "$OUT/typing.log" | tee -a "$OUT/typing-ab.md"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/typing-ab.md" >> "$GITHUB_STEP_SUMMARY"; fi
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/typing-ab" || true
   exit "$code"
 fi
 # The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
@@ -345,6 +417,8 @@ tasks.extend([
     mk("canary-done-next", "Canary: done next step", "done", 20010),
     mk("canary-media-out", "Canary: media preview", "done", 20011),
     mk("canary-handover", "Canary: model handover", "done", 20012),
+    mk("canary-done-many", "Canary: done two steps", "done", 20013),
+    mk("canary-done-plain", "Canary: done plain message", "done", 20014),
 ])
 json.dump(tasks, open(tasks_path, 'w'))
 def write_ev(tid, rows):
@@ -395,6 +469,14 @@ write_ev("canary-done-next", [
     {"id": "cn1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
     {"id": "cn2", "at": now - 20000, "kind": "done", "summary": "next step test", "links": [], "nextSteps": [{"label": "Send the code", "kind": "here", "reply": "NEXT-STEP-5521"}]},
 ])
+write_ev("canary-done-many", [
+    {"id": "cdm1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me two next steps."},
+    {"id": "cdm2", "at": now - 20000, "kind": "done", "summary": "two steps test", "links": [], "nextSteps": [{"label": "Write the notes", "kind": "here", "reply": "STEP-A-7310"}, {"label": "Tag the release", "kind": "here", "reply": "STEP-B-7311"}]},
+])
+write_ev("canary-done-plain", [
+    {"id": "cdp1", "at": now - 60000, "kind": "user", "by": "person", "text": "Give me a next step."},
+    {"id": "cdp2", "at": now - 20000, "kind": "done", "summary": "plain message test", "links": [], "nextSteps": [{"label": "Ship it", "kind": "here", "reply": "SHIP-6620"}]},
+])
 write_ev("canary-media-out", [
     {"id": "cmo1", "at": now - 60000, "kind": "user", "by": "person", "text": "Show the canary image."},
     {"id": "cmo2", "at": now - 20000, "kind": "done", "summary": "media ok", "media": [f"{up}/canary.png"], "links": [], "nextSteps": []},
@@ -426,14 +508,24 @@ process.once('SIGUSR2', async () => {
 JS
   server_args=(--import "$DATA/relink.mjs")
 fi
-env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT \
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_DRAIN_SECONDS=0 TASKDESK_MOBILE_PORT=$PORT \
   TASKDESK_MESH_CONTROL=https://mesh.example.com TASKDESK_MESH_NAME=td-shots \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node ${server_args[@]+"${server_args[@]}"} "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
 server_pid=$!
+# Stop the test server when this run ends, also on a failure, and wait until its ports are free: the next run (the
+# workflow's German shots) starts the same server on 5290. A SIGTERM alone returns at once while the server drains.
+stop_server() {
+  kill "$server_pid" 2>/dev/null || true
+  for _ in $(seq 1 20); do kill -0 "$server_pid" 2>/dev/null || break; sleep 1; done
+  kill -9 "$server_pid" 2>/dev/null || true
+  wait "$server_pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do lsof -nP -iTCP:5290 -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+}
+trap stop_server EXIT
 for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
 cat "$OUT/server.log"
 TOKEN="$(cat "$DATA/mobile-token")"
-APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
+APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Dreamshift.app"
 xcrun simctl install "$DEV" "$APP"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
 LANG_ARGS=()
@@ -441,16 +533,41 @@ LANG_ARGS=()
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
-  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
+  local list_args=()
+  [ -z "${CHAT_LIST:-}" ] || list_args=(-chatListLazy "$CHAT_LIST")
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} ${list_args[@]+"${list_args[@]}"} -demoPair "$PAIR" "$@"
   [ -z "${BAR:-}" ] || xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100 || true
   sleep "$wait"
+  mkdir -p "$(dirname "$OUT/$name.png")"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }
 # One launch before the first shot: the first launches on a fresh server and simulator come up without the person
 # (Settings' profile card says "Add your name") or with an empty screen.
 shot _warmup 15; rm -f "$OUT/_warmup.png"
+if [ "${SHOTS_ONLY:-}" = chat-diff ]; then
+  BAR=1
+  for mode in 0 1; do
+    label=$([ "$mode" = 1 ] && echo lazy || echo stack)
+    CHAT_LIST="$mode" shot "$label/ask" 8 -demoOpen demo-ask
+    CHAT_LIST="$mode" shot "$label/multi" 6 -demoOpen demo-multi
+    CHAT_LIST="$mode" shot "$label/reply" 6 -demoOpen demo-reply
+    CHAT_LIST="$mode" shot "$label/answered" 6 -demoOpen demo-answered
+    CHAT_LIST="$mode" shot "$label/done" 6 -demoOpen demo-done
+    CHAT_LIST="$mode" shot "$label/limit" 6 -demoOpen demo-limit
+    CHAT_LIST="$mode" shot "$label/long" 6 -demoOpen demo-long
+  done
+  echo "### Chat screenshot diff (stack vs lazy)" | tee "$OUT/chat-diff.md"
+  swift "$ROOT/scripts/ios-shot-diff.swift" "$OUT/stack" "$OUT/lazy" "$OUT/diff" | tee -a "$OUT/chat-diff.md"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/chat-diff.md" >> "$GITHUB_STEP_SUMMARY"; fi
+  exit 0
+fi
+# SHOTS_ONLY=multi: the multi-select card before and after the first tick (its Send row must not move the options).
+if [ "${SHOTS_ONLY:-}" = multi ]; then
+  shot multi-none 10 -demoOpen demo-multi
+  shot multi-one 10 -demoOpen demo-multi -demoPick 0
+  exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = relink ]; then
-  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
   shot relink-before 8 -demoSettings 1
   kill -USR2 "$server_pid"
   sleep 12
@@ -503,8 +620,8 @@ chat_scenario_tests() {
   rm -rf "$result" "$OUT/chat-scenarios"
   local code=0
   (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_API="http://$IP:$PORT" TEST_RUNNER_TOKEN="$TOKEN" \
-    xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" \
-    -derivedDataPath build -only-testing:TaskdeskUITests/ChatScenarioUITests -testLanguage en -testRegion US \
+    xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" \
+    -derivedDataPath build -only-testing:DreamshiftUITests/ChatScenarioUITests -testLanguage en -testRegion US \
     -resultBundlePath "$result" -quiet) || code=$?
   xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-scenarios" 2>/dev/null || true
   if [ "$code" != 0 ]; then
@@ -518,13 +635,50 @@ if [ "${SHOTS_ONLY:-}" = chat-scenarios ]; then
   kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
   exit "$rc"
 fi
+# SHOTS_ONLY=outbox-live: OutboxLiveUITests against this server with a real outage. A small control server on
+# 127.0.0.1:5299 freezes the Dreamshift server (SIGSTOP, its port still takes connections like a dead link) on /stop and
+# lets it go on /cont; the test sends a reply during the outage, closes and opens the app, then checks the server has it
+# exactly once after the reconnect. Screenshots and the timeline in $OUT/outbox-live.
+if [ "${SHOTS_ONLY:-}" = outbox-live ]; then
+  python3 -I - "$server_pid" <<'PY' &
+import http.server, os, signal, sys
+pid = int(sys.argv[1])
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        sig = {'/stop': signal.SIGSTOP, '/cont': signal.SIGCONT}.get(self.path)
+        if sig is None:
+            self.send_response(404); self.end_headers(); return
+        os.kill(pid, sig)
+        print('outbox-live control:', self.path, flush=True)
+        self.send_response(200); self.end_headers(); self.wfile.write(b'ok')
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', 5299), H).serve_forever()
+PY
+  ctl_pid=$!
+  sleep 1
+  result="$DATA/outbox-live.xcresult"
+  rm -rf "$result" "$OUT/outbox-live"
+  rc=0
+  (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_API="http://$IP:$PORT" TEST_RUNNER_TOKEN="$TOKEN" TEST_RUNNER_CTRL="http://127.0.0.1:5299" \
+    xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" \
+    -derivedDataPath build -only-testing:DreamshiftUITests/OutboxLiveUITests -testLanguage en -testRegion US \
+    -resultBundlePath "$result" -quiet) || rc=$?
+  kill -CONT "$server_pid" 2>/dev/null || true
+  kill "$ctl_pid" 2>/dev/null || true
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/outbox-live" 2>/dev/null || true
+  for f in "$OUT"/outbox-live/*.txt; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done
+  grep -n 'reply\|Idempotency\|outbox' "$OUT/server.log" | tail -40 || true
+  [ "$rc" = 0 ] || node "$ROOT/scripts/ios-test-failures.mjs" "$result" "iOS outbox live test" || true
+  kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
+  exit "$rc"
+fi
 if [ "${SHOTS_ONLY:-}" = gestures ]; then
-  # The card's swipes with real touches (ios/TaskdeskUITests), recorded: $OUT/gestures.mp4. TASK picks the demo task.
+  # The card's swipes with real touches (ios/DreamshiftUITests), recorded: $OUT/gestures.mp4. TASK picks the demo task.
   xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/gestures.mp4" &
   REC=$!
   sleep 1
-  (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_TASK="${TASK:-demo-long}" xcodebuild test -project Taskdesk.xcodeproj \
-    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests/CardGestureTests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
+  (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_TASK="${TASK:-demo-long}" xcodebuild test -project Dreamshift.xcodeproj \
+    -scheme Dreamshift -destination "id=$DEV" -only-testing:DreamshiftUITests/CardGestureTests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
   kill -INT "$REC"; wait "$REC" 2>/dev/null || true
   kill %1 2>/dev/null || true
   exit 0
@@ -539,6 +693,10 @@ stream_shots() { # the agent's text while it writes (AgentText.swift): finished 
 }
 if [ "${SHOTS_ONLY:-}" = stream ]; then stream_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
+outbox_shots() { # a reply that did not get through (MessageOutbox, Outbox.swift): "Not sent" with Retry and Edit
+  shot 27-outbox-not-sent 8 -demoOpen demo-remind-done -demoOutbox 1
+}
+if [ "${SHOTS_ONLY:-}" = outbox ]; then outbox_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
   kill %1 2>/dev/null || true
@@ -570,6 +728,8 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 72-approval-mac 8 -demoApproval mac
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
+  shot 74-approval-working 8 -demoApproval working
+  shot 74-approval-denying 8 -demoApproval denying
   shot 74-approval-used 8 -demoApproval login-used
   shot 74-approval-error 8 -demoApproval login-error
   shot 74-approval-chat 8 -demoApproval chat -demoOpen demo-workflow-idle
@@ -599,7 +759,7 @@ dark_shots() { # the main screens in dark mode (contrast: nothing light on light
 }
 # SHOTS_ONLY=share: "Share to…" after a share from another app, and the chat of the picked task with it in the reply box.
 share_shots() {
-  local icon="$ROOT/ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png"
+  local icon="$ROOT/ios/Dreamshift/Assets.xcassets/AppIcon.appiconset/icon.png"
   shot 80-share-picker 8 -demoShare "https://example.com/invoice-march" -demoShareFile "$icon"
   shot 81-share-into-task 10 -demoShare "https://example.com/invoice-march" -demoShareFile "$icon" -demoShareInto demo-remind-done
 }
@@ -632,6 +792,13 @@ bot_team_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=addbutton: New task / New to-do, top right in the Chats and To-dos bars.
+# SHOTS_ONLY=updating: the list's note while the server updates itself (RestartNotice), and the old-list note beside it.
+if [ "${SHOTS_ONLY:-}" = updating ]; then
+  shot 4h-task-list-updating 8 -demoRestart 1
+  shot 4f-task-list-stale 8 -demoStaleList 1
+  shot 4j-task-list-syncing 8 -demoSyncing 1
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
@@ -691,6 +858,7 @@ fi
 # SHOTS_ONLY=environments: Settings › Environments as a map (the demo places: this server, a linked computer, an SSH machine, an offline one).
 if [ "${SHOTS_ONLY:-}" = environments ]; then
   shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
+  shot 93-environments-join-code 10 -demoSettings 1 -demoEnvironments 1 -demoJoinCode 1
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
@@ -745,6 +913,36 @@ if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true
 # SHOTS_ONLY=connect: Settings › Connectors with Connect a service (the in-app demo's catalog).
 if [ "${SHOTS_ONLY:-}" = connect ]; then
   shot 91-connect-service 12 -demoApp 1 -demoLogins 1
+  # The catalog (ConnectorCatalogView.swift): search, filter chips and results; its outside sources behind
+  # Show N more; an entry's sheet with the key form (from the publisher), and one from an outside source.
+  shot 91b-connect-catalog 14 -demoApp 1 -demoLogins 1 -demoCatalog 1
+  shot 91c-connect-search 14 -demoApp 1 -demoLogins 1 -demoCatalogSearch e
+  shot 91d-connect-detail 14 -demoApp 1 -demoLogins 1 -demoCatalogEntry com.example.maps/maps
+  shot 91e-connect-detail-registry 14 -demoApp 1 -demoLogins 1 -demoCatalogSearch notes -demoCatalogEntry io.github.someone/notes
+  shot 91f-connect-team-form 14 -demoApp 1 -demoLogins 1 -demoCatalogEntry crm
+  # A Dreamshift for one person: the catalog under the per-person line; Connect answers the kit's sign-in command.
+  shot 91g-connect-single-user 14 -demoApp 1 -demoLogins 1 -demoSingleUser 1 -demoConnect notion
+  # Stop the server and wait until it is gone: the German shots start their own on the same port right after.
+  kill "$server_pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$server_pid" 2>/dev/null || break; sleep 1; done
+  kill -9 "$server_pid" 2>/dev/null || true
+  exit 0
+fi
+# SHOTS_ONLY=pwguide: Settings › Passwords and keys › Connect a password manager, each manager's sheet with its Step by step
+# closed and open (ConnectGuideSection; the in-app demo's guides from web/demo.json), scrolled with -demoPwAnchor; then the
+# open guides in German (-taskdesk-lang de last: the app keeps the language it was given).
+if [ "${SHOTS_ONLY:-}" = pwguide ]; then
+  for lang in en de; do
+    lang_arg=()
+    [ "$lang" = en ] || lang_arg=(-taskdesk-lang "$lang")
+    for m in onepassword bitwarden keepassxc; do
+      if [ "$lang" = en ]; then
+        shot "pwguide/$lang-$m-closed" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwAnchor bottom
+      fi
+      shot "pwguide/$lang-$m-open-center" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwGuide 1 -demoPwAnchor center
+      shot "pwguide/$lang-$m-open-bottom" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwGuide 1 -demoPwAnchor bottom
+    done
+  done
   kill %1 2>/dev/null || true
   exit 0
 fi
@@ -840,10 +1038,15 @@ if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0;
 shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Dreamshift yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
+# The server updates itself (it said so on the push stream before it stopped): the calm note instead of "Offline".
+shot 4h-task-list-updating 8 -demoRestart 1
+# A slow update of a recent list: the small sync mark at the end of the search field (ListStatus `sync`).
+shot 4j-task-list-syncing 8 -demoSyncing 1
 # Opening on an old list: shadow rows in its place until the new list is in.
 shot 4g-task-list-shadow 8 -demoShadow 1
 if full; then voice_shots; fi
 if full; then voice_shots2; fi
+if full; then outbox_shots; fi
 if full; then shot 4b-settings 8 -demoSettings 1; fi
 if full; then shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1; fi
 if full; then shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1; fi
@@ -852,9 +1055,20 @@ if full; then shot 4d-in-app-link 14 -demoOpen demo-done -demoInAppLink https://
 # sends them together itself and the server must have got one combined reply and the indices of both next steps.
 if full; then shot 5-multi-ask 10 -demoOpen demo-multi -demoPick 0,2; fi
 if full; then shot 6-multi-done 10 -demoOpen demo-done -demoPick 0,2; fi
-shot 7-multi-ask-sent 12 -demoOpen demo-multi -demoPick 0,2 -demoSendPicks 1
-shot 8-multi-done-sent 12 -demoOpen demo-done -demoPick 0,2 -demoSendPicks 1
 ev() { curl -sf -H "authorization: Bearer $TOKEN" "http://$IP:$PORT/api/tasks/$1/events"; }
+# The app sends a while after the card shows; on a slow runner that can be after the shot, and the next launch ends
+# the app. So before it goes on, wait (at most 60 s) until the server has the person's new message; the checks below
+# then say what is wrong when it never came.
+sent_wait() { # task, number of the person's messages before the send
+  for _ in $(seq 1 60); do
+    ev "$1" | node -e 'const ev = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(ev.filter((e) => e.kind === "user").length > Number(process.argv[1]) ? 0 : 1)' "$2" 2>/dev/null && return 0
+    sleep 1
+  done
+}
+shot 7-multi-ask-sent 12 -demoOpen demo-multi -demoPick 0,2 -demoSendPicks 1
+sent_wait demo-multi 1
+shot 8-multi-done-sent 12 -demoOpen demo-done -demoPick 0,2 -demoSendPicks 1
+sent_wait demo-done 2
 ev demo-multi | node -e '
 const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const want = "I pick several of the options:\n- Post it on the blog\n- Post the short version on social";

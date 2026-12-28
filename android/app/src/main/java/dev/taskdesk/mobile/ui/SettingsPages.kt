@@ -93,12 +93,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.taskdesk.mobile.BugReports
 import dev.taskdesk.mobile.I18n
-import dev.taskdesk.mobile.Lang
 import dev.taskdesk.mobile.LinkOpening
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.SettingsRules
 import dev.taskdesk.mobile.SettingsTree
-import dev.taskdesk.mobile.TaskdeskApp
+import dev.taskdesk.mobile.DreamshiftApp
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.BugReportRow
 import dev.taskdesk.mobile.api.BugReportsPage
@@ -159,8 +158,8 @@ internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, on
                         .onFocusChanged { if (!it.isFocused) save() },
                 )
             }
-            // A shared server only (the web's): the picture everyone sees next to your tasks and messages.
-            if (me?.multiplayer == true) item {
+            // The picture everyone sees next to your tasks and messages; alone, your own (the web's).
+            item {
                 ProfilePictureRow(actions.loadPicture, actions.savePicture, offline) { note = it }
             }
             if (me?.multiplayer == true && me.name != null) item {
@@ -285,10 +284,8 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { Spacer8() }
             // The app's language, the person's own setting (the web's): here at once, then on the server.
             item { Text(tr(a.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
-            item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
-            item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
-            item { RadioRow("Español", I18n.lang == Lang.ES) { setLanguage(ctx, "es") } } // i18n-ignore: language names stay as written
-            item { RadioRow("Français", I18n.lang == Lang.FR) { setLanguage(ctx, "fr") } } // i18n-ignore: language names stay as written
+            // Each language by its own name (shared/i18n/languages.json).
+            items(I18n.languages, key = { it.code }) { l -> RadioRow(l.native, I18n.lang.code == l.code) { setLanguage(ctx, l.code) } }
             item { Text(tr(a.APPEARANCE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow(tr("System"), themeMode == dev.taskdesk.mobile.AppTheme.SYSTEM) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.SYSTEM) } }
             item { RadioRow(tr("Light"), themeMode == dev.taskdesk.mobile.AppTheme.LIGHT) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.LIGHT) } }
@@ -1120,7 +1117,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
         runCatching { block() }.onSuccess { error = null }.onFailure { error = it.message }
         load()
     }
-    val auto = use?.let { it.first == "auto" || it.second == "auto" } ?: true
+    val auto = use?.let { it.first == "auto" || (it.second == "auto" && (it.first.isEmpty() || it.first == "claude")) } ?: true
     val usableClaude = accounts.filter { it.mayUse != false }.sortedBy { it.rank ?: Int.MAX_VALUE }
     // Flat hybrid priority order (web/flatorder.ts): every Claude account, Codex/Antigravity account, and single provider.
     val claudeKey = { a: AccountUsage -> a.id ?: a.email }

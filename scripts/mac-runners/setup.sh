@@ -6,7 +6,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="$HOME/.local/share/taskdesk-mac-runners"
 units="$HOME/.config/systemd/user"
-repo="${MAC_RUNNERS_REPO:-taskdeskdev/taskdesk}"
+repo="${MAC_RUNNERS_REPO:-dreamshiftdev/dreamshift}"
 if [ "${1:-}" = --off ]; then
   systemctl --user disable --now taskdesk-mac-runners.timer 2>/dev/null || true
   gh issue edit "${MAC_RUNNERS_ISSUE:-975}" -R "$repo" --remove-label mac-runner:ready >/dev/null 2>&1 || true

@@ -26,7 +26,9 @@ export function isAutoReviewError(err) {
 }
 
 export function isChangesInReviewError(err) {
-  return (err?.status === 400 || err?.status === 409) && /You already have changes in review|FAILED_PRECONDITION.*review|ERROR_IF_IN_REVIEW/i.test(err.message)
+  // The answer's body only: the request URL carries changesInReviewBehavior=ERROR_IF_IN_REVIEW, so matching the whole
+  // message would read every refused commit as an active review and hide the real error.
+  return (err?.status === 400 || err?.status === 409) && /You already have changes in review|FAILED_PRECONDITION.*review|ERROR_IF_IN_REVIEW/i.test(String(err.body ?? ''))
 }
 
 export function readReleaseNotes(dir) {

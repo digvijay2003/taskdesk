@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
+import { isLocalNetwork, isThisMachine } from '../../kit/lib/localaddr.mjs';
 import { ctxPerson, insideHome, personHome } from '../authz.ts';
 import { isServer, publicHosts } from '../mode.ts';
 import { meshConfig } from '../mesh.ts';
@@ -14,7 +15,7 @@ import {
   WEBHOOK_PREFIX,
   checkWebhookRateLimit,
   createWebhook,
-  deliveryLinks,
+  routeLinks,
   extractWebhookToken,
   formatWebhookPrompt,
   hasAnyWebhooks,
@@ -29,29 +30,17 @@ import {
   webhookTaskNote,
 } from '../webhooks.ts';
 import { idempotent } from '../idempotency.ts';
-import { allowedHost, expandHome, json, readBody, requestHost, route, type Router } from './router.ts';
+import { allowedHost, expandHome, json, readBody, readCapped, requestHost, route, type Router } from './router.ts';
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
 
-const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
-function decodeId(raw: string): string | null {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-}
-
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost']);
-
-/** A name only a private network reaches: a 100.64/10 address, the server's name on its Dreamshift network, the Dreamshift
- *  network's own control host (Headscale holds 443 there), this machine. CI or Sentry cannot post to it, so Settings
- *  never offers it as public. Pure. */
+/** A name only a private network reaches: this machine or a network behind it (kit/lib/localaddr.mjs isLocalNetwork:
+ *  the private and 100.64/10 ranges, link-local and unique local IPv6, .local, .internal and the like), the server's
+ *  name on its Dreamshift network, the Dreamshift network's own control host (Headscale holds 443 there). CI or Sentry
+ *  cannot post to it, so Settings never offers it as public. Pure. */
 export function privateWebhookHost(host: string, mesh: { name?: string | null; control?: string | null } = {}): boolean {
   const h = host.toLowerCase().replace(/:\d+$/, '');
-  if (LOCAL_HOSTS.has(h) || h.endsWith('.localhost') || h.endsWith('.local')) return true;
-  if (h.endsWith('.mesh.internal')) return true;
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h)) return true;
+  if (isLocalNetwork(h)) return true;
   if (mesh.name && h === mesh.name.toLowerCase()) return true;
   if (mesh.control) {
     try {
@@ -68,7 +57,7 @@ export function pickWebhookBase(o: { server: boolean; publicHosts: string[]; req
   const pub = o.publicHosts.find((h) => !priv(h));
   if (o.server && pub) return { url: `https://${pub}`, public: true };
   const host = o.requestHost;
-  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return { url: `https://${host}`, public: !priv(host) };
+  if (host && !isThisMachine(host)) return { url: `https://${host}`, public: !priv(host) };
   return { url: `http://${o.rawHost || '127.0.0.1:5270'}`, public: false };
 }
 
@@ -91,21 +80,6 @@ export function webhookBase(req: http.IncomingMessage): { url: string; public: b
     rawHost: phone ? null : typeof req.headers.host === 'string' && req.headers.host.trim() ? req.headers.host.trim() : null,
     mesh: { name: process.env.TASKDESK_MESH_NAME?.trim() || null, control: cfg?.control ?? null },
   });
-}
-
-async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ ok: true; raw: string } | { ok: false; status: 413; error: string }> {
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buf.length;
-    if (size > limit) {
-      req.resume();
-      return { ok: false, status: 413, error: `Webhook payload exceeds ${limit} bytes.` };
-    }
-    chunks.push(buf);
-  }
-  return { ok: true, raw: Buffer.concat(chunks).toString('utf8') };
 }
 
 export type WebhookDispatchDeps = {
@@ -155,7 +129,8 @@ export async function handleIncomingWebhook(
 
   // A sender that delivers again (a timeout, a 5xx, Redeliver) gets the first answer instead of starting a second
   // task: GitHub, Sentry and Linear by their delivery id, anything else by an Idempotency-Key. Called before anything
-  // awaits, so the body is hashed as it comes in.
+  // awaits, so the body is hashed as it comes in. A refused delivery started nothing, so it runs again: the person may
+  // have fixed the webhook since.
   await idempotent(`webhook:${rec.id}`, req, res, async () => {
     const rl = checkWebhookRateLimit(rec.id);
     if (!rl.ok) {
@@ -168,13 +143,11 @@ export async function handleIncomingWebhook(
       return;
     }
 
-    const bodyRes = await readRawBody(req, ev ? WEBHOOK_SENDER_BODY_LIMIT : WEBHOOK_BODY_LIMIT);
-    if (!bodyRes.ok) {
-      json(res, bodyRes.status, { error: bodyRes.error });
-      return;
-    }
+    const limit = ev ? WEBHOOK_SENDER_BODY_LIMIT : WEBHOOK_BODY_LIMIT;
+    const body = await readCapped(req, res, limit, `Webhook payload exceeds ${limit} bytes.`);
+    if (!body) return;
 
-    const parsed = parseWebhookPayload(bodyRes.raw, String(req.headers['content-type'] ?? 'application/json'), ev);
+    const parsed = parseWebhookPayload(body.toString('utf8'), String(req.headers['content-type'] ?? 'application/json'), ev);
     if (!parsed.ok) {
       json(res, 400, { error: parsed.error });
       return;
@@ -189,7 +162,7 @@ export async function handleIncomingWebhook(
     const result = await asPerson(rec.person, async () => {
       // With replies allowed, a delivery that names a link one of the person's open tasks produced (its PR, issue,
       // deploy) goes into that task instead of starting one.
-      const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, deliveryLinks(payload.text)) : null;
+      const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, routeLinks(payload)) : null;
       if (hit) return replyTask(ctx, hit.taskId, { prompt: formatWebhookPrompt(rec.name, payload, hit.link), webhookName: rec.name });
       if (payload.taskId) {
         if (!rec.allowReply) {
@@ -208,7 +181,7 @@ export async function handleIncomingWebhook(
 
     if (result.status < 400) recordWebhookUse(rec.id);
     json(res, result.status, result.body);
-  }, Date.now(), ev?.delivery);
+  }, Date.now(), ev?.delivery, (status) => status < 300);
 }
 
 /** Registers authenticated management routes `/api/webhooks` and `/api/webhooks/:id`. */
@@ -256,8 +229,7 @@ export function register(router: Router) {
 
     if (parts.length === 3 && method === 'PATCH') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can change an incoming webhook (Settings › Webhooks).' });
-      const id = decodeId(parts[2]);
-      if (id === null) return json(res, 400, { error: 'Invalid webhook id.' });
+      const id = decodeURIComponent(parts[2]);
       const body = await readBody(req);
       if (typeof body.allowReply !== 'boolean') return json(res, 400, { error: 'Field "allowReply" must be true or false.' });
       const webhook = updateWebhook(ctx.person, id, { allowReply: body.allowReply });
@@ -267,8 +239,7 @@ export function register(router: Router) {
 
     if (parts.length === 3 && method === 'DELETE') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can revoke an incoming webhook (Settings › Webhooks).' });
-      const id = decodeId(parts[2]);
-      if (id === null) return json(res, 400, { error: 'Invalid webhook id.' });
+      const id = decodeURIComponent(parts[2]);
       if (!revokeWebhook(ctx.person, id)) return json(res, 404, { error: 'Webhook not found.' });
       return json(res, 200, { ok: true });
     }

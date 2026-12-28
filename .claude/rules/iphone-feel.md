@@ -1,12 +1,13 @@
 ---
 paths:
-  - "ios/Taskdesk/Haptics.swift"
-  - "ios/Taskdesk/LastOpen.swift"
-  - "ios/Taskdesk/Theme.swift"
-  - "ios/TaskdeskTests/FeelTests.swift"
+  - "ios/Dreamshift/Haptics.swift"
+  - "ios/Dreamshift/LastOpen.swift"
+  - "ios/Dreamshift/Theme.swift"
+  - "ios/Dreamshift/EdgeSwipeBack.swift"
+  - "ios/DreamshiftTests/FeelTests.swift"
   - "ios/project.yml"
-  - "ios/Taskdesk/ChatModel.swift"
-  - "ios/Taskdesk/TaskListView.swift"
+  - "ios/Dreamshift/ChatModel.swift"
+  - "ios/Dreamshift/TaskListView.swift"
 ---
 
 How the iPhone app feels under the finger (TAS-265).
@@ -16,3 +17,4 @@ How the iPhone app feels under the finger (TAS-265).
 - Motion: what follows a tap (the composer's mic and send swap, the folded card opening again) uses `Motion.tap`; the Store's own changes keep `.snappy`.
 - 120 Hz: `CADisableMinimumFrameDurationOnPhone` in project.yml's Info.plist properties (xcodegen writes Info.plist from them).
 - Where the person was: `LastOpen` saves the open task and tab on every change (`LastOpenTracking` in TaskListView.swift) and the time the app went to the background; a cold start within an hour opens that chat again over the saved list (once the list knows the task still exists), or that tab. Never when a tapped notification, the to-dos push or a link opened something first, and never with `-demo…` launch arguments (screenshots, UI tests).
+- Swipe back from the left edge works on every page that looks pushed. A real push keeps the system's swipe, also with our own back button (the `UINavigationController` extension in TaskListView.swift). A page that swaps its content in place (the tile pages Later, Scheduled and Archived; the steps of the setup tour, the server setup and Add provider) gets `.edgeSwipeBack(enabled:) { back }` (EdgeSwipeBack.swift), which runs the same action as its Back button. A new in-place page with a Back button needs it too. UI test: `PhoneConnectionUITests.testEdgeSwipeGoesBack`.

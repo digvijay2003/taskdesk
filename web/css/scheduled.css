@@ -42,6 +42,8 @@
 .sch-mark { flex: none; width: 16px; height: 20px; display: grid; place-items: center; }
 .sch-job .tp-title { min-width: 0; }
 .sch-sched, .sch-next, .sch-ago { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-muted); }
+/* The next run's time is never cut off: it wraps onto two lines, the time with its AM/PM ("tomorrow\n3:00 AM"). */
+.sch-next { white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; line-height: 1.25; }
 .sch-row.paused .sch-next { color: var(--ink-faint); }
 .sch-last { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink-muted); }
 .sch-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink-muted); }

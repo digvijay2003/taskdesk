@@ -16,21 +16,44 @@ taskdesk add granola
 taskdesk add https://mcp.example.com/mcp --name example
 ```
 
-`search` looks in three places, best first, and labels each hit:
+`search` looks in three places, best first, and names where each hit comes from:
 
-| Label | Source | What it means |
-|---|---|---|
-| `tested` | **Recipes** in [`recipes.json`](../recipes.json) | Tested by us. For services whose vendor publishes no usable server (Slack, HubSpot, Cal.com, Qonto, Google Workspace), or where the vendor's server works better with a key (Linear) |
-| `vendor` | Anthropic's directory or the **official MCP Registry** | Published by the service itself. The registry only accepts `com.notion/…` from whoever controls notion.com, and `io.github.github/…` from the GitHub org "github" |
-| `anthropic` | **Anthropic's connector directory** | The list claude.ai shows, vetted by Anthropic, published by someone other than the service |
-| `community`, `proxy` | Official MCP Registry, only with `--all` | Anyone's server, or a third party relaying the service through its own servers and key |
+| Source | What |
+|---|---|
+| `dreamshift` | **Our setups** in [`connectors/`](../connectors), kept only where we add something a registry entry cannot say: a sign-in Dreamshift does itself (Google, Microsoft, the GitHub App), the key page and steps (Slack, HubSpot, Linear), the steps for an own OAuth app (Asana, Box, Zoom …), a server that drives this computer, or clearly more than the registry has ([connectors/README.md](../connectors/README.md)) |
+| `team` | **Team files and team registries** (below): your own, your server's, your team profile's |
+| `registry` | The **official MCP Registry**. A name like `com.notion/…` is only accepted from whoever controls notion.com, `io.github.github/…` only from the GitHub org "github" |
 
-The second column says how it connects: `login` (a remote server), `local` (a package that runs on your Mac) or `recipe`. A service never shows up twice: when the vendor publishes a server, there is no recipe for it.
+The next column says how it connects: `setup` (ours or a team file), `local` (a package that runs on this computer), `key` or `login` (a remote server). A service never shows up twice: a registry entry that is the same server as a setup (same address or package) is left out. `--all` lists every hit. Nothing is labelled tested or verified: the source says where it comes from, the rest is yours to judge.
+
+Every connector is an MCP **server.json** ([official schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json), the full contract in [docs/connectors-catalog.md](../../docs/connectors-catalog.md)), wherever it comes from, read by one reader (`fromRegistry` in `lib/manifest.mjs`): who publishes it (its namespace), how it runs (`remotes` or `packages`), how it signs in and the values it needs. What the standard cannot say (category, sign-in kind, key labels and pages, several accounts) goes under `_meta["dev.dreamshift/connector"]`, read only from our setups and team files. `taskdesk catalog --json` lists the setups and team entries with the names each is connected as.
+
+### Team connectors
+
+A server.json of your own goes into `~/.config/taskdesk/connectors.d/<name>.json`; a server's for everyone into the folder `TASKDESK_TEAM_CONNECTORS_DIR` names; a team profile's into its `connectors/` folder. `taskdesk add <file-or-https-url>` adds one file directly. A team file may not use the `dev.dreamshift` namespace, `thisMachine` or an `account` sign-in; `taskdesk doctor` names the files it refused. A team file named like a registry entry replaces that entry.
+
+A team that runs its own MCP Registry (any server with the registry's `/v0.1/servers` API) adds it once:
+
+```bash
+taskdesk sources add https://registry.example.com
+```
+
+`taskdesk sources list` and `taskdesk sources remove <url>` manage them; their entries are `team` in search and in Dreamshift's catalog.
+
+### Values and plans
+
+A server that needs a value that is not a key (a tenant, a region) takes it with `--var`, once per value:
+
+```bash
+taskdesk add example --var TENANT=acme
+```
+
+`taskdesk add <id> --plan --json` changes nothing and says what the connector will need: `{ name, kind, keys, vars, missing: { keys, vars } }`. Dreamshift's Connect form is built from it. `--json` on a real `add` never prompts and answers `{ name, kind, waitsFor }`.
 
 When you add a remote server, taskdesk reads its public OAuth metadata and tells you which login it needs:
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
-- **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app).
+- **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the built-in connector if there is one, or see [Own OAuth app](#own-oauth-app).
   GitHub is one login for everything: `taskdesk github login` signs in through Dreamshift's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Dreamshift every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Dreamshift's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › Connectors › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
 - **needs a client metadata document:** the service registers no apps and has no console to create one (ElevenLabs). Publish a small JSON file at a public https address and pass it as the client id: see [Client metadata document](#client-metadata-document).
 - **key:** `add` asks for it with hidden input and stores it in your vaults (Settings › Passwords and keys › Keys, [docs/secrets.md](../../docs/secrets.md)); without Dreamshift running, in the kit's own store (the Keychain on a Mac).
@@ -49,7 +72,7 @@ A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way:
 taskdesk add linear --account acme
 ```
 
-This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `taskdesk rename linear linear-work` (the login and a `max-age` limit stay; a sign-in sealed at "Asks you" stays sealed). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
+This adds `linear-acme` next to `linear`. In Dreamshift: Settings › Connectors, the connected service's **Add account** in Connect a service, then a short name (web, desktop and phone apps alike). To give the first one a matching name, so they sort together: **Rename** on its row in Settings › Connectors, or `taskdesk rename linear --account work` (`linear-work`; the login, its keys and a `max-age` limit stay; a sign-in sealed at "Asks you" stays sealed, and chats still see its tools). A service connected already takes another account only with a name of its own: `taskdesk add linear` refuses while `linear-work` is connected and `linear` is not (the same rule for every connector). Connectors with a key ask for their own one, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
 
 ## Manage
 
@@ -60,6 +83,8 @@ taskdesk list
 ```bash
 taskdesk remove granola
 ```
+
+Its login, its `max-age` limit and the tool list kept at "Asks you" go with it: a connector added later under the same name starts fresh.
 
 ```bash
 taskdesk secret set NOTION_TOKEN
@@ -92,31 +117,31 @@ taskdesk level slack free      # back on (the default)
 taskdesk level slack         # prints its level
 ```
 
-`level never` is kept in `connectors.json` (`"level": "never"`): the connector leaves Claude Code's `~/.claude.json`, `taskdesk list` shows it as off, and the gateway leaves it out of its list and answers every call with an error. In Dreamshift, Settings › Connectors sets it per row (the level next to the access); a phone-held account (below) keeps its level with its account on the server, not with the kit. Only the person sets a level in Dreamshift, never an agent.
+`level never` is kept in `connectors.json` (`"level": "never"`): the connector leaves Claude Code's `~/.claude.json`, `taskdesk list` shows it as off, and the gateway leaves it out of its list and answers every call with an error. In Dreamshift, Settings › Connectors sets it per row (the level next to the access); a phone-held account (below) keeps its level with its account on the server, not with the kit. Only the person sets a level in Dreamshift, never an agent. `taskdesk add` of a connector that exists under that name keeps its level (and a sign-in sealed to the person's devices while the program or address and the account stay the same); only `taskdesk level` (or Dreamshift › Connectors) changes it.
 
 `level approval` ("Asks you") is kept the same way (`"level": "approval"`) for every connector: a key connector, a browser sign-in, a Google or Microsoft account the kit signs in, or GitHub. The connector leaves `~/.claude.json` too, and the gateway leaves it out of its `/connectors` list. Without an approval it answers only `initialize`, `ping` and `tools/list` (the tool names, no data) and refuses every other call with the reason. Dreamshift gives each chat the connector through its own approval endpoint (`/vaultmcp/<task>/<connector>`): the tool list is free, and each call needs that chat's approval on the phone, read only for tools marked `readOnlyHint`, with writing for the others. The call waits 45 s; the agent can also ask ahead (`protected_access`). An approval holds for that chat for the approved minutes (30 by default, 5 to 60), ends with the chat, and is gone on a restart or when the level changes. Its calls then reach the gateway with the approval's headers and run with the key or sign-in the kit keeps: nothing is minted at the provider, the credential never leaves the server. A Bot reaches the connectors at "Asks you" of its manager and team the same way (a connector at "Fills at once" stays its owner's own), and each approval goes to the phone of the person whose connector it is.
 
 Limits: "Asks you" needs a shared server (the approval path runs there; on a computer for one person, and for a chat on the Mac or an SSH place, the connector is simply not there). Like "Never", it keeps the connector out of a session, not out of a shell running as the same person: the kit's store and the gateway key are that person's, and the gateway checks only that approval headers are there (Dreamshift's `/gateway/` route drops them from outside clients). GitHub's level covers the GitHub connector only: `gh` and git on the server keep using the same GitHub App sign-in. The name must be 2 to 40 lowercase letters, digits or dashes.
 
-**Where the sign-ins live.** At "Fills at once" a connector's key or sign-in is on the server (or this computer), in the kit's store. At "Asks you" Dreamshift seals it to the person's devices (`server/connseal.ts`, `lib/credseal.mjs`): `taskdesk cred export <name>` prints the sign-in (gateway-logins.json entry, Google or Microsoft token files, and its `mint` part: the token endpoint, client id and secret and refresh token, `mintOf`) for Dreamshift, which stores it in the vault "Connector sign-ins" at "Never" (only the person's devices hold its key); `taskdesk cred drop <name> --hash <h>` then deletes the clear copies (only while they are what was sealed) and marks the connector `"sealed"` once nothing is left in the clear (a connector with keys only is marked right away); `taskdesk cred import <name>` (stdin) writes it back when the person takes it to "Fills at once" after an approval on a device. Its own keys follow it to "Asks you" unless a connector that does not ask uses them too; API keys have nothing shorter to hand over, so a device releases them as before. Without an approval the gateway answers `initialize` and `tools/list` from the answers it kept before sealing. With one, the approving device opens the sign-in, refreshes it at the provider itself (`electron/connmint.cjs`; a rotated refresh token is sealed again on the device) and Dreamshift hands the gateway only the access token it minted (`POST /u/<person>/grant`, loopback; `-32050` asks for it again after a gateway restart): a remote connector uses it in memory, a local one gets its own server with an access-token-only credential in the approval's folder on tmpfs (`grantEnv`: `MS365_MCP_OAUTH_TOKEN`, a Google token file without a refresh token). When the token ends within 2 minutes the gateway answers `-32051` and Dreamshift asks the device that approved for a new one; no answer ends the approval. The gateway never refreshes a sealed sign-in and refuses a credential without a minted token ("Update the Dreamshift app"). The bundle names what it was sealed for (`def`: a remote connector's URL, a local one's command and arguments without version pins); the gateway refuses it for a connector changed since. Setting the level in a terminal (`level free`), renaming or removing the connector makes Dreamshift forget its seal at the next read: it then needs a new sign-in. A new sign-in at "Asks you" is in the clear until Dreamshift's next read of the person's connectors seals it; until then it is used as usual. `level free` drops the `sealed` mark (docs/security-model.md "Connector sign-ins: the device mints the access token").
+**Where the sign-ins live.** At "Fills at once" a connector's key or sign-in is on the server (or this computer), in the kit's store. At "Asks you" Dreamshift seals it to the person's devices (`server/connseal.ts`, `lib/credseal.mjs`): `taskdesk cred export <name>` prints the sign-in (gateway-logins.json entry, Google or Microsoft token files, and its `mint` part: the token endpoint, client id and secret and refresh token, `mintOf`) for Dreamshift, which stores it in the vault "Connector sign-ins" at "Never" (only the person's devices hold its key); `taskdesk cred drop <name> --hash <h>` then deletes the clear copies (only while they are what was sealed) and marks the connector `"sealed"` once nothing is left in the clear (a connector with keys only is marked right away); `taskdesk cred import <name>` (stdin) writes it back when the person takes it to "Fills at once" after an approval on a device. Its own keys follow it to "Asks you" unless a connector that does not ask uses them too; API keys have nothing shorter to hand over, so a device releases them as before. Without an approval the gateway answers `initialize` and `tools/list` from the answers it kept before sealing. With one, the approving device opens the sign-in, refreshes it at the provider itself (`electron/connmint.cjs`; a rotated refresh token is sealed again on the device, in the `mint` part only: `cred import` writes it into the sign-in's files, replacing just the token the mint was made from) and Dreamshift hands the gateway only the access token it minted (`POST /u/<person>/grant`, loopback; `-32050` asks for it again after a gateway restart): a remote connector uses it in memory, a local one gets its own server with an access-token-only credential in the approval's folder on tmpfs (`grantEnv`: `MS365_MCP_OAUTH_TOKEN`, a Google token file without a refresh token). When the token ends within 2 minutes the gateway answers `-32051` and Dreamshift asks the device that approved for a new one; no answer ends the approval. The gateway never refreshes a sealed sign-in and refuses a credential without a minted token ("Update the Dreamshift app"). The bundle names what it was sealed for (`def`: a remote connector's URL, a local one's command and arguments without version pins); the gateway refuses it for a connector changed since. Setting the level in a terminal (`level free`), renaming or removing the connector makes Dreamshift forget its seal at the next read: it then needs a new sign-in. A new sign-in at "Asks you" is in the clear until Dreamshift's next read of the person's connectors seals it; until then it is used as usual. `level free` drops the `sealed` mark (docs/security-model.md "Connector sign-ins: the device mints the access token").
 
 **Phone-held accounts (until 2027-06-30).** Earlier, a Google or Microsoft account could be added in the phone app with its sign-in on the phone (code name `protected`). Nothing adds new ones now. Existing ones keep working until 2027-06-30 (`PHONE_ACCOUNTS_UNTIL` in `server/vault.ts` and `kit/lib/protected.mjs`) and show in Connectors with "Sign in again on the server". That button runs `taskdesk protect move <name>`, which makes the kit's own `google` or `ms365` connector under the same name and address at "Asks you". The phone-held account is then gone, and the person signs in on the server: Google in the server browser, Microsoft with a device code the server gets and every app shows (web, desktop and phone apps; `GET /api/logins/device/<id>`, `server/msdevice.ts`). `TASKDESK_VAULT_GOOGLE_CLIENT_ID` and `TASKDESK_VAULT_MICROSOFT_CLIENT_ID` only serve these accounts and go with them.
 
 
-## Recipes
+## Setups with a key
 
-| Recipe | Key | Where to get it |
+| Connector | Key | Where to get it |
 |---|---|---|
 | `linear` | `LINEAR_API_KEY` | Linear → Settings → Security & access → Personal API keys. Runs on Linear's own server, with the key instead of the browser login |
 | `slack` | `SLACK_USER_TOKEN` | api.slack.com/apps → Create New App → **From a manifest** → paste [`assets/slack-app-manifest.json`](../assets/slack-app-manifest.json) → Install to Workspace → copy the User OAuth Token (`xoxp-…`). One app per workspace; more workspaces with `--account`. Details: [Slack](#slack) |
 | `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (not needed on Dreamshift Cloud) | see [Google](#google) |
 | `hubspot` | `HUBSPOT_PRIVATE_APP_TOKEN` | HubSpot → Settings → Integrations → **Service keys** (they replace private apps). Scopes: see [HubSpot](#hubspot) |
 | `calcom` | `CAL_API_KEY` | cal.com → Settings → Developer → API Keys |
-| `qonto` | none | Qonto's official server with a browser login; one connector per Qonto organisation (`--account`) |
+| `qonto` | none | Qonto's own server with a browser login; one connector per Qonto organisation (`--account`) |
 
 Each key is created by you, in your own account at that service. Don't share keys between people.
 
-The recipes' packages are pinned to a tested version (`slack-mcp-server@1.3.0`, `@hubspot/mcp-server@0.4.0`, `@calcom/cal-mcp@0.0.6`), so a broken or tampered release never reaches anyone by itself. To update one: raise the version in `recipes.json`, test it, merge it to master; every Mac gets it within about 10 minutes ([Same setup on every Mac](same-setup.md)).
+Our setups' packages are pinned to an exact version (`slack-mcp-server@1.3.0`, `@hubspot/mcp-server@0.4.0`, `@calcom/cal-mcp@0.0.6`), so a broken or tampered release never reaches anyone by itself. To update one: raise the package's `version` in its file in `connectors/`, try it, merge it to master; every Mac gets it within about 10 minutes ([Same setup on every Mac](same-setup.md)).
 
 ### Slack
 
@@ -148,7 +173,7 @@ One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets a
 
 **What it may reach on Dreamshift Cloud.** Google verifies an app for a fixed list of scopes, and the sign-in must ask for exactly that list. With Dreamshift Cloud's client the connector asks for the scopes in the operator file's `desktop.scopes` (default: Calendar only) plus your email address, and offers only the tools those scopes run (`kit/lib/google-scopes.py` starts workspace-mcp with them; `cloudScopes` in `kit/lib/googleclient.mjs`). Today that is Calendar; Drive and Gmail (read, organize, drafts and send) follow once Google approves them. Docs, Sheets, Slides, Forms, Contacts, Tasks, Chat, Apps Script and Gmail settings (filters) are not part of Dreamshift Cloud's app: Drive still reads and exports Docs and Sheets files and imports files into them. Your own client (below) keeps every service.
 
-**How Dreamshift's Connect does it** (Settings › Connectors › Connect a service › Google Workspace, on the web and in the phone apps; the brief is `connectPrompt` in `web/connectorCatalog.ts`, `GET /api/connectors/prompt?id=google`). A chat asks which Google account, then takes the first way that needs no new Google Cloud project:
+**How Dreamshift's Connect does it** (Settings › Connectors › Connect a service › Google Workspace, on the web and in the phone apps; the brief is `connectPrompt` in `server/connectprompt.ts`, `GET /api/connectors/prompt?id=google`). A chat asks which Google account, then takes the first way that needs no new Google Cloud project:
 
 1. **A client that is already here:** `taskdesk secret list --all` names `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (someone of the team made one), or a Dreamshift Cloud server's `/etc/taskdesk/oauth/google.json`. Then only `taskdesk add google --account …` and the sign-in.
 2. **Claude's own Gmail, Google Calendar and Google Drive connectors** (claude.ai › Settings › Connectors), offered only on a person's own computer whose Claude Code is signed in with their claude.ai login. They reach only Claude sessions (not Codex, Antigravity or other models) and have fewer tools (no archive, labels or filters in Gmail). A shared server's Claude accounts are long-lived setup tokens everyone shares, which carry no one's claude.ai connectors, so a server never offers them.

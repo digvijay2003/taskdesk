@@ -30,7 +30,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { CONFIG_DIR } from './util.mjs'
+import { CONFIG_DIR, writeFileAtomic } from './util.mjs'
 import { DEFAULT_APP, appProblem, installUrl } from './githubapp.mjs'
 
 export { DEFAULT_APP, appProblem, installUrl }
@@ -73,9 +73,7 @@ export function setApp(app, { file = TOKEN_FILE, cli = ghCli } = {}) {
   const before = appFor(file)
   if (next && next.clientId !== DEFAULT_APP.clientId) {
     fs.mkdirSync(path.dirname(conf), { recursive: true, mode: 0o700 })
-    const tmp = `${conf}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
-    fs.renameSync(tmp, conf)
+    writeFileAtomic(conf, JSON.stringify(next, null, 2))
   } else {
     fs.rmSync(conf, { force: true })
   }
@@ -112,6 +110,7 @@ async function post(url, params, fetchImpl = fetch) {
 
 async function api(token, route, fetchImpl = fetch) {
   const res = await fetchImpl(`https://api.github.com${route}`, {
+    signal: AbortSignal.timeout(REQUEST_MS),
     headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'User-Agent': 'taskdesk', 'X-GitHub-Api-Version': '2022-11-28' },
   })
   if (!res.ok) throw new Error(`GitHub ${route}: ${res.status}`)
@@ -130,9 +129,7 @@ export function loadToken(file = TOKEN_FILE) {
 
 function saveToken(t, file = TOKEN_FILE) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(t, null, 2), { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, JSON.stringify(t, null, 2))
 }
 
 /**
@@ -323,15 +320,28 @@ export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN
   return t
 }
 
-/** The repositories the token reaches (through the installations the person can see). */
-export async function reachableRepos(token, fetchImpl = fetch) {
-  const inst = await api(token, '/user/installations?per_page=100', fetchImpl)
-  const repos = []
-  for (const i of inst.installations ?? []) {
-    const r = await api(token, `/user/installations/${i.id}/repositories?per_page=100`, fetchImpl)
-    repos.push(...(r.repositories ?? []).map(x => x.full_name))
+/** Every page of a GitHub list (`key` holds the page's items): 100 a page, until a short page or `total_count`. */
+async function allPages(token, route, key, fetchImpl, maxPages = 50) {
+  const all = []
+  for (let page = 1; page <= maxPages; page++) {
+    const r = await api(token, `${route}${route.includes('?') ? '&' : '?'}per_page=100&page=${page}`, fetchImpl)
+    const items = Array.isArray(r?.[key]) ? r[key] : []
+    all.push(...items)
+    if (items.length < 100 || (typeof r.total_count === 'number' && all.length >= r.total_count)) break
   }
-  return { installations: inst.installations ?? [], repos }
+  return all
+}
+
+/** The repositories the token reaches (through the installations the person can see), every page of both lists: an
+ *  app installed on all of an organization's repositories reaches more than the 100 of one page. */
+export async function reachableRepos(token, fetchImpl = fetch) {
+  const installations = await allPages(token, '/user/installations', 'installations', fetchImpl)
+  const repos = []
+  for (const i of installations) {
+    const r = await allPages(token, `/user/installations/${i.id}/repositories`, 'repositories', fetchImpl)
+    repos.push(...r.map(x => x.full_name))
+  }
+  return { installations, repos }
 }
 
 /** After the sign-in: when the app is installed nowhere yet, the person picks the repositories on GitHub; waits for it. */

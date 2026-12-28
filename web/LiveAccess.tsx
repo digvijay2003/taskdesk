@@ -10,6 +10,7 @@ import { Notice } from "./ui.tsx";
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { useT } from "./i18n.ts";
 import { keyAway } from "./surface.tsx";
+import { clock as approvalClock } from "./approval.ts";
 import { isTyping } from "./typing.ts";
 import { endTarget, liveLine, liveName, ofKind, type LiveKind } from "./liveaccess.ts";
 import { MAC_EVENT, SITE_LOGINS_EVENT } from "./Mac.tsx";
@@ -47,7 +48,9 @@ export async function endLive(a: LiveAccess): Promise<void> {
   set(r.live);
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// "14:32" today, else with its day ("tomorrow 9:00"): your computer can be opened for up to 24 h, and "until 09:30"
+// for tomorrow morning read as an access that was already over.
+const clock = (ms: number) => approvalClock(ms);
 
 /** One kind's block on its page; nothing while none of that kind is live. */
 export function LiveAccesses({ kind }: { kind: LiveKind }) {

@@ -249,7 +249,7 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
 })
 
 test('release notes: thanks every contributor once, A-Z, no bots; then the star sentence', () => {
-  const star = 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
+  const star = 'If this release helped you, [star Dreamshift on GitHub](https://github.com/dreamshiftdev/dreamshift) so others can find it.'
   assert.equal(thanksLines(['zoe', 'dependabot[bot]', 'Alice', 'zoe', '', 'renovate-bot']),
     `Thanks to everyone who contributed to this release: @Alice, @zoe.\n\n${star}`)
   assert.equal(thanksLines([]), star)
@@ -309,14 +309,14 @@ test('Chrome extension: store versions from Dreamshift versions, and which items
   const changed = () => true
   const same = () => false
   // A beta: only the beta item, and only while it exists.
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed }), [{ item: 'beta', version: '0.5.1.11', since: 'chrome-beta-v0.5.1.10' }])
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed, betaItem: false }), [])
-  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: same }), [], 'unchanged: no package')
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: changed }), [{ item: 'beta', version: '0.5.1.11', since: 'chrome-beta-v0.5.1.10' }])
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: changed, betaItem: false }), [])
+  assert.deepEqual(chromeItems({ to: 'beta', dreamshiftVersion: 'v0.5.1-beta.11', tags, changedSince: same }), [], 'unchanged: no package')
   // A stable: both items, each when the extension changed since its own last package.
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags, changedSince: (sha) => sha === 's1' }).map((i) => i.item), ['stable'])
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags: [], changedSince: same }).map((i) => [i.item, i.version]), [['stable', '0.5.1.999'], ['beta', '0.5.1.999']])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.1', tags, changedSince: (sha) => sha === 's1' }).map((i) => i.item), ['stable'])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.1', tags: [], changedSince: same }).map((i) => [i.item, i.version]), [['stable', '0.5.1.999'], ['beta', '0.5.1.999']])
   // Never a store version at or below the item's last one (a hotfix of an older minor).
-  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.0', tags, changedSince: changed, betaItem: false }), [])
+  assert.deepEqual(chromeItems({ to: 'stable', dreamshiftVersion: '0.5.0', tags, changedSince: changed, betaItem: false }), [])
 })
 
 test('Chrome extension: the store steps of one item', async () => {

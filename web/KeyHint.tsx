@@ -1,7 +1,7 @@
 // The shortcut hint pill (rules in keyhints.ts): a click with the mouse on a button with `data-hint` may show
 // "Next time: E to archive" for a moment, in the toast's place (below the toast when one shows). The first real
 // question card and the first done card name their key once ("An agent asks you something: 1 picks an answer").
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Kbd } from './ui.tsx';
 import { FIRST_EVENT, FIRST_FOR, FIRST_SAY, HINTS, LIMITS, isHintId, onFirst, onKey, onMouse, type FirstId, type HintId } from "./keyhints.ts";
 import { inField as isField, isTyping } from "./typing.ts";
@@ -17,7 +17,7 @@ const storage = () => {
 
 const inField = (t: EventTarget | null) => isField(t) || isTyping();
 
-export function KeyHint({ below }: { below: boolean }) {
+export const KeyHint = memo(function KeyHint({ below }: { below: boolean }) {
   const tn = useTN();
   const tr = useT();
   const [hint, setHint] = useState<{ id: HintId; key: string; at: number; first?: FirstId } | null>(null);
@@ -72,4 +72,4 @@ export function KeyHint({ below }: { below: boolean }) {
         : tn("Next time: {key} {say}", { key: <Kbd>{hint.key}</Kbd>, say: tr(HINTS[hint.id].say) })}
     </div>
   );
-}
+});

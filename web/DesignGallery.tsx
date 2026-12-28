@@ -4,7 +4,7 @@
 // docs/design-system.md.
 import { ariaKeys } from "./keys.ts";
 import { useEffect, useState } from "react";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 import { filterBy } from "./search.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
@@ -347,8 +347,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || inOverlay(e)) return;
-      if (dialog) return setDialog(false);
+      if (dialog) return escUsed(e), setDialog(false);
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
+      escUsed(e);
       onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -696,7 +697,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           {/* i18n-ignore */}
           <UpdatePanel feed={{ where: "server", phase: "failed", message: "pnpm install failed: ERR_PNPM_OUTDATED_LOCKFILE Cannot install with frozen-lockfile because pnpm-lock.yaml is not up to date" }} startedAt={Date.now()} onClose={() => {}} onRetry={() => {}} />
           <div className="dg-rail">
-            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} />
+            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} onHide={() => {}} />
           </div>
         </div>
       </Section>

@@ -124,7 +124,7 @@ private fun badgeKind(state: BotAvatarState): StatusKind? = when (state) {
 }
 
 /**
- * Round Dreamshift Bot avatar, the "sunrise" face of web/BotFace.tsx (`Rim`, `rim-v-c`) and ios/Taskdesk/BotFace.swift:
+ * Round Dreamshift Bot avatar, the "sunrise" face of web/BotFace.tsx (`Rim`, `rim-v-c`) and ios/Dreamshift/BotFace.swift:
  * a pastel head left of centre with a full rim in the Bot's colour, a sunrise light along the rim (it travels around
  * the head while the Bot works), expressive eyes/mouth and the status badge on the upper right. All in a 64 box.
  */

@@ -1,6 +1,7 @@
 // The WhatsApp chat log: writing, reading by date, search, the new-day rule, the context of a new session, backfill.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,18 +42,44 @@ test('render: who, number, voice; long chats keep the newest', () => {
   assert.match(out, /Müller\?$/);
 });
 
-test('search: all words, either word, accents, sender and dates, context, regex', () => {
-  assert.equal(log.searchChat('ann', { query: 'lissabon flug' }, 'Ann').hits, 1);
-  assert.equal(log.searchChat('ann', { query: 'flight|flug' }, 'Ann').hits, 1);
-  assert.equal(log.searchChat('ann', { query: 'MULLER hotel' }, 'Ann').hits, 1);
-  assert.equal(log.searchChat('ann', { query: 'tap', from: 'person' }, 'Ann').hits, 0);
-  assert.equal(log.searchChat('ann', { query: 'tap', from: 'agent' }, 'Ann').hits, 1);
-  assert.equal(log.searchChat('ann', { query: 'flug', since: at('2026-12-01T00:00') }, 'Ann').hits, 0);
-  const r = log.searchChat('ann', { query: 'TAP', context: 1 }, 'Ann');
+test('search: all words, either word, accents, sender and dates, context, regex', async () => {
+  assert.equal((await log.searchChat('ann', { query: 'lissabon flug' }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: 'flight|flug' }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: 'lissabon | flug' }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: '|' }, 'Ann')).hits, 0);
+  assert.equal((await log.searchChat('ann', { query: 'MULLER hotel' }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: 'tap', from: 'person' }, 'Ann')).hits, 0);
+  assert.equal((await log.searchChat('ann', { query: 'tap', from: 'agent' }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: 'flug', since: at('2026-12-01T00:00') }, 'Ann')).hits, 0);
+  const r = await log.searchChat('ann', { query: 'TAP', context: 1 }, 'Ann');
   assert.match(r.text, /  2026-11-30 10:00 · Ann #1/);
   assert.match(r.text, /> 2026-12-01 09:00 · You/);
-  assert.equal(log.searchChat('ann', { query: 'seat \\d+C', regex: true }, 'Ann').hits, 1);
-  assert.equal(log.searchChat('ann', { query: 'zebra' }, 'Ann').text, 'No message matches.');
+  assert.equal((await log.searchChat('ann', { query: 'seat \\d+C', regex: true }, 'Ann')).hits, 1);
+  assert.equal((await log.searchChat('ann', { query: 'zebra' }, 'Ann')).text, 'No message matches.');
+});
+
+test('search: a word with ı is found when typed with i', async () => {
+  log.appendChat('ali', { at: at('2026-12-03T10:00'), from: 'person', text: 'Kadıköy ofisinde toplantı' });
+  assert.equal((await log.searchChat('ali', { query: 'kadikoy' }, 'Ali')).hits, 1);
+});
+
+test('search: a regex runs off the main thread with a time limit, a broken one fails at once', async () => {
+  // Nested quantifiers on one long run of a letter: exponential backtracking (seconds to hours). Built at run time,
+  // so code scanning does not take the test's own pattern for a slow regex in the product.
+  const slow = ['(a+', ')+b'].join('');
+  log.appendChat('eve', { at: at('2026-12-05T10:00'), from: 'person', text: 'a'.repeat(40) });
+  log.appendChat('eve', { at: at('2026-12-05T10:01'), from: 'person', text: 'aab' });
+  let ticks = 0;
+  const tick = setInterval(() => ticks++, 20);
+  const started = Date.now();
+  await assert.rejects(log.searchChat('eve', { query: slow, regex: true }, 'Eve'), /longer than 2 s and was stopped/);
+  clearInterval(tick);
+  assert.ok(Date.now() - started < 5000, 'stopped near the limit');
+  assert.ok(ticks >= 40, `the event loop kept running (${ticks} ticks)`);
+  await assert.rejects(log.regexMatches(slow, ['a'.repeat(40)], 200), /longer than 0.2 s/);
+  assert.deepEqual(await log.regexMatches(slow, ['aab', 'x']), [true, false]); // default limit: starting the worker can take over 0.2 s on a busy machine
+  assert.equal((await log.searchChat('eve', { query: 'a{2}b$', regex: true }, 'Eve')).hits, 1);
+  await assert.rejects(log.searchChat('eve', { query: '(', regex: true }, 'Eve'), /Invalid regular expression/);
 });
 
 test('dates for the tools: a day, a time, the end of a day, junk refused', () => {
@@ -60,6 +87,7 @@ test('dates for the tools: a day, a time, the end of a day, junk refused', () =>
   assert.equal(parseWhen('2026-12-03 18:30'), at('2026-12-03T18:30'));
   assert.equal(parseWhen('2026-12-03', true), at('2026-12-04T00:00') - 1);
   assert.equal(parseWhen('2026-12-03T18:30'), at('2026-12-03T18:30'));
+  assert.equal(parseWhen('2026-12-03 9:05'), at('2026-12-03T09:05'));
   assert.equal(parseWhen(undefined), undefined);
   assert.throws(() => parseWhen('yesterday'), /Not a date/);
   // Out-of-range fields roll over inside new Date instead of failing; they are refused too.
@@ -90,6 +118,12 @@ test('the person\'s zone: times, the chat day and the tools\' dates are on their
   assert.equal(parseWhen('2026-12-13', false, 'America/Los_Angeles'), Date.parse('2026-12-13T00:00-08:00'));
 });
 
+test("the person's zone: a clock time it skips lands on the time it skipped to", () => {
+  const LA = 'America/Los_Angeles';
+  assert.equal(parseWhen('2026-03-08 02:30', false, LA), Date.parse('2026-03-08T10:30:00Z'));
+  assert.equal(parseWhen('2026-03-08', false, 'America/Havana'), Date.parse('2026-03-08T05:00:00Z'));
+});
+
 test('context of a new session: threads (cut), last two days, hint to the tools', () => {
   const home = path.join(dir, 'home-ann');
   fs.mkdirSync(path.join(home, '.claude', 'wa'), { recursive: true });
@@ -105,6 +139,15 @@ test('context of a new session: threads (cut), last two days, hint to the tools'
   assert.match(c, /keep threads.md under 3000/);
 });
 
+test('threads.md cut at 3,000 keeps a whole emoji', () => {
+  const d = fs.mkdtempSync(path.join(dir, 'threads-'));
+  const head = '- hotel: waiting for dates\n';
+  fs.writeFileSync(path.join(d, 'threads.md'), `${head}${'x'.repeat(2999 - head.length)}📅tail`);
+  const t = log.readThreads(d);
+  assert.match(t, /keep threads.md under 3000/);
+  assert.ok(!/[\uD800-\uDBFF]/.test(t), 'no half of a surrogate pair');
+});
+
 test('threads.md is read only from inside the home on a shared server', () => {
   const home = path.join(dir, 'home-dan');
   const wa = path.join(home, '.claude', 'wa');
@@ -117,6 +160,18 @@ test('threads.md is read only from inside the home on a shared server', () => {
   fs.rmSync(path.join(wa, 'threads.md'));
   fs.writeFileSync(path.join(wa, 'threads.md'), '- own thread');
   assert.equal(log.readThreads(wa, home), '- own thread');
+});
+
+test('threads.md: a FIFO in its place is not read and never blocks the service', { skip: process.platform === 'win32' }, () => {
+  const home = path.join(dir, 'home-eve');
+  const wa = path.join(home, '.claude', 'wa');
+  fs.mkdirSync(wa, { recursive: true });
+  assert.equal(spawnSync('mkfifo', [path.join(wa, 'threads.md')]).status, 0);
+  // In a child: a read that blocks would hang this process for good.
+  const code = `const log = await import(${JSON.stringify(path.resolve('server/chatlog.ts'))}); console.log(JSON.stringify([log.readThreads(process.argv[1], process.argv[2]), log.readThreads(process.argv[1])]));`;
+  const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, wa, home], { encoding: 'utf8', timeout: 10_000, env: process.env });
+  assert.equal(r.signal, null, 'readThreads came back');
+  assert.equal(r.stdout.trim(), '["",""]');
 });
 
 test('backfill: the chat tasks\' events once, before what the live log has', () => {

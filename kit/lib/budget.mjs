@@ -3,8 +3,10 @@
 // whether recent sessions really compacted at the threshold the kit set.
 import fs from 'node:fs'
 import path from 'node:path'
+import { importRefs, importTarget } from './claudeimports.mjs'
 import { autoCompactState } from './compact.mjs'
 import { compactWindow, scanTranscript } from './context.mjs'
+import { shortCount } from './count.mjs'
 import { HOOKS } from './hooks.mjs'
 import { mcpState } from './mcp.mjs'
 import { CONFIG_DIR, HOME, readJson } from './util.mjs'
@@ -12,7 +14,7 @@ import { CONFIG_DIR, HOME, readJson } from './util.mjs'
 export const MAX_LINES = 200
 export const MAX_BYTES = 25 * 1024
 
-/** ~/.claude/CLAUDE.md and the files it imports (@path lines, up to 5 levels), each once. */
+/** ~/.claude/CLAUDE.md and the files it imports (`importRefs`, up to 5 levels), each once. */
 export function claudeMdFiles(home = HOME) {
   const out = []
   const seen = new Set()
@@ -26,9 +28,9 @@ export function claudeMdFiles(home = HOME) {
     seen.add(file)
     const text = fs.readFileSync(file, 'utf8')
     out.push({ file, lines: text.split('\n').length - (text.endsWith('\n') ? 1 : 0), bytes: Buffer.byteLength(text) })
-    for (const m of text.matchAll(/^@(\S+)\s*$/gm)) {
-      const p = m[1].replace(/^~(?=\/)/, home)
-      walk(path.isAbsolute(p) ? p : path.resolve(path.dirname(file), p), depth + 1)
+    for (const { ref } of importRefs(text)) {
+      const p = importTarget(ref, file, home)
+      if (p) walk(p, depth + 1)
     }
   }
   walk(path.join(home, '.claude', 'CLAUDE.md'), 0)
@@ -100,7 +102,7 @@ export function budgetLines({ home = HOME, cwd = process.cwd(), transcripts } = 
   const md = claudeMdFiles(home)
   const total = md.reduce((a, f) => ({ lines: a.lines + f.lines, bytes: a.bytes + f.bytes }), { lines: 0, bytes: 0 })
   const kb = b => `${(b / 1024).toFixed(1)} KB`
-  lines.push(`CLAUDE.md: ${md.length ? `${md.length} file(s), ${total.lines} lines, ${kb(total.bytes)} (~${Math.round(total.bytes / 4 / 1000)}k tokens in every turn)` : 'none'}`)
+  lines.push(`CLAUDE.md: ${md.length ? `${md.length} file(s), ${total.lines} lines, ${kb(total.bytes)} (~${shortCount(total.bytes / 4)} tokens in every turn)` : 'none'}`)
   for (const f of md.filter(tooBig)) lines.push(`  ! ${f.file.replace(home, '~')}: ${f.lines} lines, ${kb(f.bytes)}; keep each under ${MAX_LINES} lines / ${kb(MAX_BYTES)} (move workflows into skills)`)
   if (total.lines > MAX_LINES || total.bytes > MAX_BYTES) lines.push(`  ! together over ${MAX_LINES} lines / ${kb(MAX_BYTES)}`)
   const mem = memoryFile(cwd, home)
@@ -119,9 +121,12 @@ export function budgetLines({ home = HOME, cwd = process.cwd(), transcripts } = 
     const settings = readJson(path.join(home, '.claude', 'settings.json'), {})
     const config = readJson(path.join(CONFIG_DIR, 'config.json'), {})
     const since = Date.parse(ac.ours.at ?? '') || 0
-    const files = (transcripts ?? recentTranscripts(home)).filter(f => fs.statSync(f).mtimeMs > since)
+    const files = (transcripts ?? recentTranscripts(home)).filter(f => {
+      const st = fs.statSync(f, { throwIfNoEntry: false })
+      return st ? st.mtimeMs > since : false
+    })
     const missed = missedCompactions(files, { pct: ac.pct, settings, config })
-    for (const x of missed) lines.push(`  ! ${path.basename(x.file, '.jsonl').slice(0, 8)} reached ${x.pct}% of ${Math.round(x.window / 1000)}k without compacting (expected by ${x.limit}%): the override seems ignored there (docs/token-budget.md, "Known limits")`)
+    for (const x of missed) lines.push(`  ! ${path.basename(x.file, '.jsonl').slice(0, 8)} reached ${x.pct}% of ${shortCount(x.window)} without compacting (expected by ${x.limit}%): the override seems ignored there (docs/token-budget.md, "Known limits")`)
     if (!missed.length) lines.push(`  ${files.length} recent session(s) checked: none went past ${Number(ac.pct) + 10}% without compacting`)
   }
   return lines

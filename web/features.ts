@@ -12,8 +12,9 @@
 //
 // Developer is the same kind of switch for the coding parts (folders and branches on New task, the terminal, changes,
 // places, model details): off for everyday use, on by itself once a task ran in a git folder (`gitSeen` in the settings),
-// and the first-start question "How will you use Dreamshift?" sets it. Computer use is on until the person says no (the
-// first-start question in the desktop app on a Mac, or this switch): only then does anything ask for its permissions.
+// and the first-start question "How will you use Dreamshift?" sets it. Computer use is off until the person says yes (the
+// welcome tour's question and permissions screen, or this switch): only a yes installs Cua Driver and asks for its permissions.
+// Agents may still use a Cua Driver that is already there unless the person said no (computerUseOn).
 export type Feature = 'developer' | 'inbox' | 'assistant' | 'passwords' | 'computerUse';
 export type FeatureSettings = Partial<Record<Feature, boolean>>;
 export type FeatureUse = Partial<Record<Feature, boolean>>;
@@ -27,7 +28,7 @@ export const FEATURES: { id: Feature; label: string; about: string }[] = [
   { id: 'computerUse', label: 'Computer use', about: 'Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once' }, // i18n-ignore (translated at render)
 ];
 
-/** Computer use (Cua Driver on the person's computer) is on unless the person said no (the first-start question
+/** Agents may use Cua Driver on the person's computer (when it is there) unless the person said no (the first-start question
  *  "Should agents use apps on this computer?", Settings › Optional features). Off: no Cua connector, no permission asks for it. */
 export const computerUseOn = (set: FeatureSettings | undefined): boolean => set?.computerUse !== false;
 

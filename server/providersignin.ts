@@ -2,9 +2,10 @@
 // apps' Settings › AI providers (Sign in, Sign in again, and right after Add provider). The server runs the same sign-in
 // command as the web (POST /api/providers/<id>/login, in a terminal no app needs to show) and the apps read from its
 // output what the web's TourSignIn reads: the provider's page, Codex's one-time code, and whether Antigravity waits for
-// the code Google shows at the end (sent back with POST …/login/<id>/code). Only the provider's own sign-in page counts
-// as the address (signinoncomputer.ts `linkFromTerminal`), so a line in the output never sends the person elsewhere.
-// Pure; tests providersignin.test.ts.
+// the code Google shows at the end or a local loopback callback (sent back with POST …/login/<id>/code). Only the
+// provider's own sign-in page counts as the address (signinoncomputer.ts `linkFromTerminal`), so a line in the output
+// never sends the person elsewhere. Pure; tests providersignin.test.ts.
+import { parseGoogleAuthUrl } from './agylogin.ts';
 import { linkFromTerminal } from './signinoncomputer.ts';
 import { plainTail } from './terminal.ts';
 import { tourSignIn } from '../web/tourSignIn.ts';
@@ -14,8 +15,11 @@ export type ProviderSignIn = {
   url: string | null;
   /** Codex's one-time code, typed on its page. */
   code: string | null;
-  /** Antigravity: the sign-in waits for the code Google's page shows (POST …/code). */
+  /** Antigravity: the sign-in waits for a code or callback link (POST …/code). */
   pasteCode: boolean;
+  /** Antigravity: when Google's authorize URL redirects to a local loopback listener, its port and callback path. */
+  loopbackPort?: number;
+  loopbackPath?: string;
   /** Antigravity: Google asks to verify the account in a browser before retrying. */
   verify?: boolean;
   done: boolean;
@@ -45,8 +49,19 @@ export function providerSignInOf(kind: string, output: string, exitCode: number 
   const done = exitCode !== null;
   const ok = exitCode === 0;
   const verify = kind === 'antigravity' && !ok && !!link && !!parsed?.verify;
-  // Once it ended, nothing waits for a code any more.
-  const pasteCode = !done && kind === 'antigravity' && !!link && !!parsed?.pasteCode;
+  const googleAuth = kind === 'antigravity' && link ? parseGoogleAuthUrl(link.url) : null;
+  const loopback = googleAuth?.mode === 'loopback' ? googleAuth : null;
+  // Once it ended, nothing waits for a code or callback any more.
+  const pasteCode = !done && kind === 'antigravity' && !!link && !verify && (!!parsed?.pasteCode || !!loopback);
   const error = done && !ok && !verify ? lastLine(output) : undefined;
-  return { url: link?.url ?? null, code: kind === 'codex' ? (link?.code ?? null) : null, pasteCode, ...(verify ? { verify: true } : {}), done, ok, ...(error ? { error } : {}) };
+  return {
+    url: link?.url ?? null,
+    code: kind === 'codex' ? (link?.code ?? null) : null,
+    pasteCode,
+    ...(loopback ? { loopbackPort: loopback.port, loopbackPath: loopback.path } : {}),
+    ...(verify ? { verify: true } : {}),
+    done,
+    ok,
+    ...(error ? { error } : {}),
+  };
 }

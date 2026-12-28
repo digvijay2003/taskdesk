@@ -1,11 +1,13 @@
 // The tour's agent connection: pick a model account and connect it right here, without leaving the tour.
-// Claude (sign in in the browser), Codex or Google Antigravity (sign in), OpenRouter (an API key) or a local model (Ollama, LM Studio).
+// The choices come from the provider catalog Settings' Add uses (GET /api/providers/catalog, grouped by web/tourmodel.ts):
+// Claude, OpenAI Codex or Google Antigravity (sign in), OpenRouter (a key), Ollama or LM Studio (a model here), and the
+// custom endpoint and every agent the server can run, which open Settings' add wizard on that entry.
 // Sign-in opens in the browser. The terminal is an alternative, and keys go straight to the key store.
 // On a server with the paired computer online, ChatGPT, Google and OpenRouter can open their page on that computer
 // ("Sign in on <computer>", server/signinoncomputer.ts); the sign-in itself still runs on the server.
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
-import { api, type ClaudeKeyView, type ClaudeOffer, type ProviderKind, type ProviderStatus, type SignInComputer } from './api.ts';
+import { api, logoKey, type CatalogEntry, type ClaudeKeyView, type ClaudeOffer, type ProviderKind, type ProviderStatus, type SignInComputer } from './api.ts';
 import { opensOnComputer, remoteButton, remoteLine, type RemoteState } from './signinoncomputer.ts';
 import { keyLine, keyStep, offerChoice } from './claudefromcomputer.ts';
 import { KIND_INFO } from './dialogs.tsx';
@@ -17,7 +19,9 @@ import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { InstallList } from './TourInstall.tsx';
 import { useT, useTN, serverText } from './i18n.ts';
-import { Button, Card } from './ui.tsx';
+import { Button, Card, SkeletonRows } from './ui.tsx';
+import { ProviderWizard } from './ProviderWizard.tsx';
+import { tourChoices, tourGo, tourKey } from './tourmodel.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -26,20 +30,18 @@ import { TourMore } from './TourChoice.tsx';
 
 // 'computer': "Use Claude from <computer>" (server/claudefromcomputer.ts), first and recommended when the person's
 // computer is online and signed in to Claude Code there; Claude's own sign-in stays the next card.
-type Pick = 'computer' | 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'local';
-// English (the keys); translated where they show. OpenRouter and a model on this computer share one card.
-const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind; go: string }[] = [
-  // i18n-ignore
-  { id: 'claude', label: 'Claude', note: 'Pro or Max plan.', kind: 'claude', go: 'Sign in with Claude' },
-  // i18n-ignore
-  { id: 'codex', label: 'ChatGPT', note: 'Plus or Pro plan.', kind: 'codex', go: 'Sign in with ChatGPT' },
-  // i18n-ignore
-  { id: 'antigravity', label: 'Google Gemini', note: '', kind: 'antigravity', go: 'Sign in with Google' },
-  // i18n-ignore
-  { id: 'openrouter', label: 'OpenRouter, or a model on this computer', note: 'Pay per use, or free with Ollama or LM Studio.', kind: 'openrouter', go: 'Continue' },
+// `acp:<agent>`: an AI agent of the catalog (tourKey); it and the custom endpoint ('anthropic') open the add wizard.
+type Pick = 'computer' | 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'ollama' | 'lmstudio' | 'anthropic' | `acp:${string}`;
+/** The kinds this tour connects inline (sign-in, key, local model); the rest open Settings' add wizard on their entry. */
+const INLINE = new Set<string>(['claude', 'codex', 'antigravity', 'openrouter', 'ollama', 'lmstudio']);
+/** The catalog did not load: the kinds Dreamshift always has (KIND_INFO, the same names as Settings). */
+const FALLBACK: CatalogEntry[] = [
+  { kind: 'claude', label: 'Claude', hint: 'Your Claude account.', short: 'Sign in with Claude Pro or Max.', multi: false }, // i18n-ignore: tr() at render
+  ...KIND_INFO.map((k) => ({ kind: k.kind, label: k.label, hint: k.hint, multi: k.kind !== 'codex' && k.kind !== 'antigravity' })),
 ];
-/** The label a sign-in shows for each choice ('local' shares OpenRouter's card). */
-const LABEL: Record<Pick, string> = { computer: 'Claude', claude: 'Claude', codex: 'ChatGPT', antigravity: 'Google Gemini', openrouter: 'OpenRouter', local: 'Local model' };
+/** The catalog entry's own label for a pick. */
+const labelOf = (entries: CatalogEntry[], p: Pick) => (p === 'computer' ? 'Claude' : (entries.find((e) => tourKey(e) === p)?.label ?? p));
+const kindOf = (p: Pick): ProviderKind => (p === 'computer' ? 'claude' : p.startsWith('acp:') ? 'acp' : (p as ProviderKind));
 
 /** The setup wizard's footer for this part (web/SetupShell.tsx): on the list its primary button picks and starts the
  *  sign-in; once a choice is open, Back returns to the list and the sign-in button in the content is the main action. */
@@ -68,7 +70,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const [pick, setPick] = useState<Pick | null>(null);
   const [key, setKey] = useState('');
   const [term, setTerm] = useState<TermSpec | null>(null);
-  const [login, setLogin] = useState<{ provider: Exclude<BrowserProvider, 'github'>; spec: TermSpec; tab: Window | null } | null>(null);
+  const [login, setLogin] = useState<{ provider: Exclude<BrowserProvider, 'github'>; providerId?: string; spec: TermSpec; tab: Window | null } | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
   const [keyForm, setKeyForm] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -77,6 +79,21 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const [local, setLocal] = useState<ProviderStatus | null>(null);
   const [teamClaude, setTeamClaude] = useState(false);
   const [openRouterUrl, setOpenRouterUrl] = useState<string | null>(null);
+  // The provider catalog (the same as Settings' Add): null while it loads.
+  const [entries, setEntries] = useState<CatalogEntry[] | null>(null);
+  // A custom endpoint or an agent: Settings' add wizard, opened on that entry.
+  const [wizard, setWizard] = useState<{ kind: ProviderKind; agent?: string } | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api
+      .providerCatalog()
+      .then((c) => live && setEntries(c.entries.length ? c.entries : FALLBACK))
+      .catch(() => live && setEntries(FALLBACK));
+    return () => {
+      live = false;
+    };
+  }, []);
   const cancelLogin = useRef<(() => void) | null>(null);
   const canAuthorizeOpenRouter = !server || window.location.protocol === 'https:';
   // The computer's Claude Code, on a server only: asked once (its hello says whether it is signed in there).
@@ -114,7 +131,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const onComputer = opensOnComputer({ server, computer, desktop });
   const [orRemote, setOrRemote] = useState<RemoteState | null>(null);
   const fromComputer = offer ? offerChoice(offer) : null;
-  const choices: { id: Pick; label: string; note: string; kind: ProviderKind; go: string; own?: boolean }[] = fromComputer ? [{ id: 'computer', kind: 'claude', own: true, ...fromComputer }, ...CHOICES] : CHOICES;
+  const list = entries ?? FALLBACK;
+  const groups = tourChoices(list);
 
   useEffect(() => onKeys(!!pick), [pick, onKeys]);
 
@@ -141,21 +159,35 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   // The list's main button: pick the card and, where a sign-in can start at once, start it in the same click (the
   // browser tab must open inside the click). Claude here needs Claude Code first: then only the card opens.
   const start = (c: Pick) => {
+    if (!INLINE.has(c) && c !== 'computer') {
+      // The custom endpoint and the agents: Settings' add wizard on that entry (settings, sign-in, key or install).
+      setWizard({ kind: kindOf(c), agent: c.startsWith('acp:') ? c.slice(4) : undefined });
+      return;
+    }
     choose(c);
     if (c === 'codex' || c === 'antigravity' || (c === 'claude' && !server && claudeInstalled)) void begin(c);
+    if (c === 'ollama' || c === 'lmstudio') void connectLocal(c);
   };
-  const choice = choices.find((x) => x.id === sel) ?? choices[0];
-  useEffect(() => {
+  const goLabel = (p: Pick): string => {
+    if (p === 'computer' && fromComputer) return fromComputer.go;
     // On the computer: ChatGPT's and Google's main button says where the page opens.
-    const there = onComputer && computer && (choice.id === 'codex' || choice.id === 'antigravity');
-    bindFoot({ picked: !!pick, label: choice.own ? choice.go : there ? tr('Sign in on {computer}', { computer: computer.name }) : tr(choice.go), go: () => start(sel), other: () => chooseAnother() });
+    if (onComputer && computer && (p === 'codex' || p === 'antigravity')) return tr('Sign in on {computer}', { computer: computer.name });
+    const go = tourGo({ kind: kindOf(p), agent: p.startsWith('acp:') ? p.slice(4) : undefined, label: labelOf(list, p) });
+    if (go.kind === 'continue') return tr('Continue');
+    if (p === 'claude') return tr('Sign in with Claude');
+    if (p === 'codex') return tr('Sign in with ChatGPT');
+    if (p === 'antigravity') return tr('Sign in with Google');
+    return tr('Sign in with {name}', { name: go.name });
+  };
+  useEffect(() => {
+    bindFoot({ picked: !!pick, label: goLabel(sel), go: () => start(sel), other: () => chooseAnother() });
   });
 
   const localPollSeq = useRef(0);
   const localPollInFlight = useRef(false);
   useEffect(() => {
     const localId = local?.id;
-    if ((pick !== 'local' && pick !== 'openrouter') || !localId || local?.ready) return;
+    if ((pick !== 'ollama' && pick !== 'lmstudio') || !localId || local?.ready) return;
     const poll = () => {
       if (localPollInFlight.current) return;
       const seq = ++localPollSeq.current;
@@ -190,20 +222,22 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     reset();
     // On the computer (a server viewed from a phone or another browser): no tab here, the page opens there.
     const tab = terminal || (onComputer && provider !== 'claude') ? null : reserveLoginTab();
-    const label = tr('{name}: sign in', { name: tr(LABEL[provider]) });
+    const label = tr('{name}: sign in', { name: tr(labelOf(list, provider)) });
     setShowTerminal(terminal);
     setBusy(true);
     setLogin({ provider, spec: { id: '', label }, tab });
     try {
       let result: { terminalId: string };
+      let providerId: string | undefined;
       if (provider === 'claude') {
         result = await api.loginAccount('', method);
       } else {
         const configured = await ensure(provider);
         if (!configured.loginCommand && /not installed/i.test(configured.status)) throw new Error(configured.status);
+        providerId = configured.id;
         result = await api.providerLogin(configured.id);
       }
-      setLogin({ provider, spec: { id: result.terminalId, label }, tab });
+      setLogin({ provider, providerId, spec: { id: result.terminalId, label }, tab });
     } catch (e) {
       tab?.close();
       setLogin(null);
@@ -297,28 +331,80 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     }
   };
 
-  if (!pick)
+  const wizardEl = wizard && (
+    <ProviderWizard
+      initialKind={wizard.kind}
+      initialAgent={wizard.agent}
+      onClose={(r) => {
+        setWizard(null);
+        // A provider added or signed in: the tour checks again (its step is done once one is ready).
+        if (r?.provider) onConnected();
+      }}
+    />
+  );
+
+  if (!pick) {
+    if (!entries) return <SkeletonRows rows={4} meta label={tr('Loading…')} />;
+    const card = (id: Pick, e: { kind: ProviderKind; agent?: string; label: string; note: string }, rec: boolean, own = false) => (
+      <Card key={id} role="radio" aria-checked={sel === id} selected={sel === id} className={`tm-card ${sel === id ? 'sel' : ''}`} onClick={() => setSel(id)} onDoubleClick={() => start(id)}>
+        <span className="tm-logo"><Logo kind={logoKey(e)} size={22} /></span>
+        <span className="tm-text">
+          <b>
+            {own ? e.label : tr(e.label)}
+            {rec && <span className="tm-rec">{tr('Recommended')}</span>}
+          </b>
+          {e.note && <span>{own ? e.note : serverText(e.note)}</span>}
+        </span>
+        <span className="tm-radio" aria-hidden />
+      </Card>
+    );
+    const noteOf = (e: CatalogEntry) => e.short ?? e.hint;
     return (
-      <div className="tm-grid" role="radiogroup" aria-label={tr('AI account')}>
-        {choices.map((c, i) => (
-          <Card key={c.id} role="radio" aria-checked={sel === c.id} selected={sel === c.id} className={`tm-card ${sel === c.id ? 'sel' : ''}`} onClick={() => setSel(c.id)} onDoubleClick={() => start(c.id)}>
-            <Logo kind={c.kind} size={22} />
-            <span className="tm-text">
-              <b>
-                {c.own ? c.label : tr(c.label)}
-                {i === 0 && <span className="tm-rec">{tr('Recommended')}</span>}
-              </b>
-              {c.note && <span>{c.own ? c.note : tr(c.note)}</span>}
-            </span>
-            <span className="tm-radio" aria-hidden />
-          </Card>
-        ))}
+      <div className="tm-pick" role="radiogroup" aria-label={tr('AI account')}>
+        <h3 className="tm-group">{tr('With your plan')}</h3>
+        <div className="tm-grid">
+          {fromComputer && card('computer', { kind: 'claude', label: fromComputer.label, note: fromComputer.note }, true, true)}
+          {groups.plan.map((e) => card(tourKey(e) as Pick, { ...e, note: noteOf(e) }, !fromComputer && e.kind === 'claude'))}
+        </div>
+        {groups.pay.length > 0 && (
+          <>
+            <h3 className="tm-group">{server ? tr('Pay per use or on this server') : tr('Pay per use or on this computer')}</h3>
+            <div className="tm-grid">{groups.pay.map((e) => card(tourKey(e) as Pick, { ...e, note: noteOf(e) }, false))}</div>
+          </>
+        )}
+        {groups.agentCount > 0 && (
+          <TourMore className="tm-more" open={moreOpen} onOpenChange={setMoreOpen} summary={tr('More agents ({n})', { n: groups.agentCount })}>
+            <div className="tm-agents">
+              {groups.agents.map((part) => (
+                <div key={part.open ? 'open' : 'makers'} className="tm-agent-part">
+                  <div className="tm-vend">{part.open ? tr('Open source') : part.vendors.join(' · ')}</div>
+                  {part.entries.map((e) => {
+                    const id = tourKey(e) as Pick;
+                    return (
+                      <div key={id} role="radio" tabIndex={0} aria-checked={sel === id} className={`tm-agent ${sel === id ? 'sel' : ''}`} onClick={() => setSel(id)} onDoubleClick={() => start(id)} onKeyDown={(ev) => { if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); if (ev.key === 'Enter' && sel === id) start(id); else setSel(id); } }}>
+                        <span className="tm-logo sm"><Logo kind={logoKey(e)} size={18} /></span>
+                        <span className="tm-text">
+                          <b>{tr(e.label)}</b>
+                          <span>{serverText(noteOf(e))}</span>
+                        </span>
+                        <span className="tm-radio" aria-hidden />
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </TourMore>
+        )}
+        {note && <p className="tm-note" role="status">{note}</p>}
+        {wizardEl}
       </div>
     );
+  }
 
   if (pick === 'computer' && offer)
     return <FromComputer offer={offer} onConnected={onConnected} onOther={() => choose('claude')} />;
-  const c = { ...(CHOICES.find((x) => x.id === pick) ?? CHOICES[3]), label: LABEL[pick] };
+  const c = { kind: kindOf(pick), label: labelOf(list, pick) };
   // Only Claude needs Claude Code: without it, OpenRouter and local models run on Dreamshift's own agent loop.
   const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
   // A sign-in runs the provider's CLI: never before it is installed (it could only fail, "Login did not finish").
@@ -333,7 +419,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
 
       {pick === 'claude' && server && (
         shared ? (
-          teamClaude ? <AddAccount openBrowser connectorsByDefault own={!admin} onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
+          teamClaude ? <AddAccount connectorsByDefault own={!admin} onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
             <Button variant="primary" onClick={() => setTeamClaude(true)}>{tr('Sign in with Claude')}</Button>
           )
         ) : <p className="tm-note">{tr('A Claude account on this server is added by an admin. Every other provider you can connect here.')}</p>
@@ -380,6 +466,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
           {login && (
             <TourSignIn
               provider={login.provider}
+              providerId={login.providerId}
               spec={login.spec}
               tab={login.tab}
               terminal={showTerminal}
@@ -463,13 +550,11 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         </form>
       )}
 
-      {(pick === 'local' || pick === 'openrouter') && (
+      {(pick === 'ollama' || pick === 'lmstudio') && (
         <>
-          <p className="tm-note tm-local-head"><b>{tr('A model on this computer')}</b></p>
-          <p className="tm-note">{tr('Start Ollama or LM Studio and load a model before connecting.')}</p>
+          <p className="tm-note">{tr('Start {name} and load a model before connecting.', { name: pick === 'ollama' ? 'Ollama' : 'LM Studio' })}</p>
           <div className="tm-actions">
-            <Button disabled={busy} onClick={() => void connectLocal('ollama')}>{tr('Connect Ollama')}</Button>
-            <Button disabled={busy} onClick={() => void connectLocal('lmstudio')}>{tr('Connect LM Studio')}</Button>
+            <Button disabled={busy} onClick={() => void connectLocal(pick === 'ollama' ? 'ollama' : 'lmstudio')}>{pick === 'ollama' ? tr('Connect Ollama') : tr('Connect LM Studio')}</Button>
           </div>
           {local && <p className="tm-note" role="status">{serverText(local.status)}</p>}
         </>

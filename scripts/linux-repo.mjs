@@ -8,7 +8,7 @@
 //     Its `Filename:` lines are relative to .../releases/download/, so they point into the versioned release
 //     (desktop-v<version>/taskdesk_amd64.deb), which never changes after it is published. apt checks InRelease's
 //     signature and every file's SHA-256.
-//   - dnf: repodata (createrepo_c) on the website (https://taskdesk.dev/rpm/repodata/, the deploy of taskdeskdev/website puts it there); every
+//   - dnf: repodata (createrepo_c) on the website (https://taskdesk.dev/rpm/repodata/, the deploy of dreamshiftdev/website puts it there); every
 //     package's location has the versioned release as its xml:base. repomd.xml is signed (repo_gpgcheck), the .rpm
 //     files themselves too (rpmsign, gpgcheck).
 //
@@ -28,6 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const run = (cmd, args, opts = {}) => {
@@ -143,7 +144,7 @@ function main(argv) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (err) {

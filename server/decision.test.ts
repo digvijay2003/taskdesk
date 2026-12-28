@@ -15,6 +15,8 @@ test('parseDecision: valid continue, answer and escalate decisions', () => {
     parseDecision(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true })),
     { action: 'escalate', message: '', reason: 'Sam decides.', stuck: false, card: true, bug: undefined },
   );
+  // The bug text is cut at 500: a whole emoji, never half of one.
+  assert.equal(parseDecision(JSON.stringify({ action: 'escalate', message: '', reason: 'r', bug: `${'b'.repeat(499)}📅tail` })).bug, 'b'.repeat(499));
 });
 
 test('parseDecision: continue/answer with non-string, missing or empty message escalates', () => {
@@ -57,4 +59,10 @@ test('parseDecision: invalid JSON, non-object JSON or unknown action escalates',
       reason: 'The orchestrator gave no clear decision.',
     });
   }
+});
+
+test('parseDecision: a brace in prose around the JSON still reads the decision', () => {
+  const answer = JSON.stringify({ action: 'answer', message: 'Use option A.', reason: 'matches config' });
+  assert.equal(parseDecision(`The agent asks about {env}.\n${answer}`).action, 'answer', 'brace before the JSON');
+  assert.equal(parseDecision(`${answer}\n(see {config})`).action, 'answer', 'brace after the JSON');
 });

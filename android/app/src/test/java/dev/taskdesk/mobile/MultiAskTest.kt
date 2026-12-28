@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A card with several questions (ask_user `more`): every case of web/multiask.cases.json (the test resources include
- *  web/), the cases web/multiask.test.ts and ios/TaskdeskTests/MultiAskTests.swift run too. */
+ *  web/), the cases web/multiask.test.ts and ios/DreamshiftTests/MultiAskTests.swift run too. */
 class MultiAskTest {
     private val cases = json.parseToJsonElement(javaClass.classLoader!!.getResource("multiask.cases.json")!!.readText()).jsonObject
     private val ask = cases["ask"]!!.jsonObject

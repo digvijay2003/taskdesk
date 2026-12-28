@@ -15,7 +15,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The live view as video (WebRTC), like ios/Taskdesk/LiveVideo.swift: the server browser's Chrome captures the viewed
+ * The live view as video (WebRTC), like ios/Dreamshift/LiveVideo.swift: the server browser's Chrome captures the viewed
  * tab and sends it (server/livevideo.ts); a small WebView is the receiving end (it has WebRTC built in, decoded in
  * hardware). Offer, answer and ICE candidates go over the live view's WebSocket ({t:"rtc"}). Touches never reach this
  * view (the stage's gestures stay native); it loads nothing from the network: its page is a string, every request refused.

@@ -32,7 +32,7 @@ function code(dir: string, ext: RegExp, skip: RegExp): string {
 
 const SRC: Record<Platform, string> = {
   web: code("web", /\.tsx?$/, /\.test\.ts$|\/i18n(\/|$)|node_modules|\/dist(\/|$)/),
-  ios: code("ios/Taskdesk", /\.swift$/, /Localizable|\.lproj|\/L10n|Strings\w*\.swift$/),
+  ios: code("ios/Dreamshift", /\.swift$/, /Localizable|\.lproj|\/L10n|Strings\w*\.swift$/),
   android: code("android/app/src/main/java", /\.kt$/, /\/i18n\/|Strings\w*\.kt$/),
 };
 

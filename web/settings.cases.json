@@ -1,5 +1,5 @@
 {
-  "about": "One Settings for every Dreamshift app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
+  "about": "One Settings for every Dreamshift app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Dreamshift/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
   "accountSelection": { "label": "Use for new chats", "badge": "In use", "on": ["web", "ios", "android"] },
   "groups": ["Preferences", "AI agents", "Connections", "Dreamshift"],
   "profile": { "id": "profile", "label": "Profile settings", "sub": "", "on": ["web", "ios", "android"] },
@@ -68,7 +68,7 @@
       { "title": "", "rows": [
         { "label": "This browser", "on": ["web"], "why": "the browser's own notifications" },
         { "label": "With no tab open", "on": ["web"], "why": "the browser's own notifications" },
-        { "label": "Bring Taskdesk to the front when a chat needs you", "on": ["web"], "why": "a window on the computer" },
+        { "label": "Bring Dreamshift to the front when a chat needs you", "on": ["web"], "why": "a window on the computer" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" },
         { "label": "Sound when a chat needs you" }
       ] },
@@ -98,7 +98,8 @@
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Appearance", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
-        { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
+        { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] },
+        { "label": "Start at sign-in", "on": ["web"], "why": "the phones have no start at sign-in", "approved": true }
       ] },
       { "title": "Sidebar", "rows": [
         { "label": "Later" },
@@ -236,7 +237,7 @@
         { "label": "Import from your computer" },
         { "label": "Closing your computer? Move its chats here first", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "This computer", "on": ["web"], "why": "power and windows of the computer itself", "rows": [
+      { "title": "Keep awake", "on": ["web", "ios", "android"], "rows": [
         { "label": "Keep the computer awake while chats work" }
       ] },
       { "title": "Security", "on": ["web", "ios", "android"], "rows": [
@@ -265,7 +266,7 @@
         { "label": "Chats on my computer at once" }
       ] },
       { "title": "Shared links", "rows": [] },
-      { "title": "SSH over the Taskdesk network", "on": ["web"], "why": "the desktop app reaches SSH through its own network helper", "rows": [] }
+      { "title": "SSH over the Dreamshift network", "on": ["web"], "why": "the desktop app reaches SSH through its own network helper", "rows": [] }
     ],
     "care": [
       { "title": "", "rows": [

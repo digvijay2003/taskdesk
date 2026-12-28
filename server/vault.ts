@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../shared/text/clip.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
@@ -255,7 +256,7 @@ function load(): Saved {
     const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
     saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    setAside(FILE, e);
     saved = { accounts: {}, grants: [] };
   }
   for (const g of saved.grants) {
@@ -478,7 +479,7 @@ export function pendingGrant(taskId: string, accountId: string, mode: Mode, pers
 }
 
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
   if (mode === 'write' && !input.account.write) throw new Error(`${accountLabel(input.account)} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);

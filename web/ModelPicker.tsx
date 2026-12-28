@@ -13,7 +13,9 @@ import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
-import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
+import { isAutoPick, useModels, type Pick } from './Models.tsx';
+import { taskPick } from './defaultModel.ts';
+import { quiet } from './undo.ts';
 import { Badge, Chip, Count, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
 import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
@@ -210,7 +212,7 @@ export function ModelPicker({
   // ⌘1–⌘9 and ⌘⇧↑/↓ win over the app while the picker is open (capture phase, like T3).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!mod(e) || e.altKey || e.isComposing) return;
+      if (!mod(e) || e.altKey) return;
       if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
         const r = pickable[Number(e.code.slice(5)) - 1];
         if (!r) return;
@@ -282,7 +284,6 @@ export function ModelPicker({
               value={q}
               onChange={setQ}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
                 else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
                 else if (e.key === 'Enter') {
@@ -453,17 +454,18 @@ function Footer({ options, traits, onSet }: { options: OptionDescriptor[]; trait
   );
 }
 
-/** The button under the reply box: "<logo> Opus 5.5  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
+/** The button under the reply box: "<logo> Opus 5.6  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
  *  the Reasoning column). A pick changes this task from the next message. */
 export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'start' | 'end' }) {
   const tr = useT();
+  const failed = (e: unknown) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: tr('Could not change the model: {error}', { error: (e as Error).message }) }));
   const { models, providers, taskLabel, providerKind } = useModels();
   const [open, setOpen] = useState<false | 'models' | 'effort'>(false);
   // The popup opens above the whole reply box (its frame) at its edge, like T3's composer picker; elsewhere above the
   // button. A virtual anchor: Radix measures it each time it places the popup.
   const btn = useRef<HTMLButtonElement>(null);
   const frame = useRef({ getBoundingClientRect: () => (btn.current?.closest('.composer') ?? btn.current)?.getBoundingClientRect() ?? new DOMRect() });
-  const current: Pick = task.route ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
+  const current: Pick = taskPick(task);
   // A task on one of an agent's accounts (`codex-3`) shows as its agent; the account's email is in the tooltip.
   const real: Pick = { provider: agentIdOf(task.provider, providers), model: task.model };
   const account = accountOf(task.provider, providers);
@@ -533,14 +535,23 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               current={current}
               traits={task.traits}
               autoMode={task.route?.mode}
-              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
+              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(failed)}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
-                if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
-                if (isAutoPick(p)) return;
-                if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
+                const was = task.traits ?? {};
+                const options = !isAutoPick(p) && t && JSON.stringify(t) !== JSON.stringify(was) ? t : null;
+                if (p.provider === (isAutoPick(current) ? current.provider : real.provider) && p.model === current.model) {
+                  if (options) void api.setTraits(task.id, options, was).catch(failed);
+                  return;
+                }
+                // One pick is one undo step (setModel's): its undo puts back the model and the options it changed too.
+                // The options go once the model is set, so a refused model leaves them as they were.
+                void api
+                  .setModel(task.id, p.provider, p.model, options ? { ...current, traits: was } : current)
+                  .then(() => options && quiet(() => api.setTraits(task.id, options, was)))
+                  .catch(failed);
               }}
-              onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {})}
+              onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(failed)}
             />
         </PopoverContent>
       </Popover>

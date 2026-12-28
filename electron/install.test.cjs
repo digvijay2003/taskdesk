@@ -58,6 +58,15 @@ test('the volume to eject: the image the app ran from, never anything else', () 
   assert.equal(i.volumeToEject({ bundle: translocated, images: two, hasApp: () => true }), null, 'two candidates: eject none');
 });
 
+test('the volume to eject: an image downloaded under the name Dreamshift is ours too (#5182)', () => {
+  const images = [{ image: '/Users/alice/Downloads/Dreamshift-arm64.dmg', mounts: ['/Volumes/Dreamshift'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift/Taskdesk.app', images }), '/Volumes/Dreamshift');
+  const again = [{ image: '/Users/alice/Downloads/Dreamshift-x64 (1).dmg', mounts: ['/Volumes/Dreamshift 1'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift 1/Taskdesk.app', images: again }), '/Volumes/Dreamshift 1');
+  const other = [{ image: '/Users/alice/Downloads/DreamshiftNotes.dmg', mounts: ['/Volumes/Dreamshift'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Dreamshift/Taskdesk.app', images: other }), null, 'another app\'s image: never ejected');
+});
+
 test('safe volume paths only', () => {
   assert.equal(i.safeVolume('/Volumes/Taskdesk'), '/Volumes/Taskdesk');
   for (const bad of ['/', '/Volumes', '/Volumes/', '/Volumes/a/b', '/Volumes/..', '/Users/x', 7, null]) assert.equal(i.safeVolume(bad), null, String(bad));

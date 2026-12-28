@@ -223,9 +223,18 @@ test('mergeClaudeMd never replaces rules and adds a paragraph once', () => {
   assert.deepEqual(mergeClaudeMd('# A\n\nx\n', '', {}), { text: '# A\n\nx\n', added: 0, changed: false })
   assert.equal(mergeClaudeMd('# A\n\nx  \n', '# A\n\nx\n').changed, false, 'the same paragraphs, other spaces')
   const m = mergeClaudeMd('# A\n\nx\n', '# A\n\ny\n', { from: 'PC', date: '2026-12-08' })
-  assert.equal(m.text, '# A\n\nx\n\n## From PC (imported 2026-12-08)\n\ny\n')
+  assert.equal(m.text, '# A\n\nx\n\n## From PC (imported 2026-12-08)\n\n# A\n\ny\n')
+  assert.equal(m.added, 1, 'the repeated heading does not count')
   assert.equal(mergeClaudeMd(m.text, '# A\n\ny\n').changed, false)
   assert.equal(mergeClaudeMd(null, 'r\r\n\r\ns', { addendum: '@srv\n' }).text, 'r\n\ns\n\n@srv\n')
+})
+
+test('mergeClaudeMd keeps a new paragraph in its own section when the server has the heading already', () => {
+  const pc = '## Python\n\n4 spaces.\n\n## Go\n\nUse tabs.\n\nNo globals.\n'
+  assert.equal(mergeClaudeMd('## Go\n\nRun gofmt.\n', pc).text, `## Go\n\nRun gofmt.\n\n## From your computer\n\n${pc}`)
+  // A comment in a code block is no heading.
+  const code = '```sh\nmake\n\n# deploy\nmake up\n```'
+  assert.ok(mergeClaudeMd(code, `${code}\n\nAsk first.\n`).text.endsWith('## From your computer\n\nAsk first.\n'))
 })
 
 test('has() never runs a name as code; a connector whose "requires" is not a plain program name is refused', async () => {
@@ -316,12 +325,14 @@ test('a Windows PC: Claude Code servers become connectors with their keys, its m
     dock: { command: 'docker', args: ['run', '-e', 'TOKEN=SECRET-DOCK', 'img:1', 'abcDEF0123456789abcdef'] }, // gitleaks:allow (made-up test values)
     hook: { type: 'http', url: 'https://hook.example.com/mcp/s/AbCdEf0123456789AbCdEf/sse?api_key=SECRET-Q&mode=x' }, // gitleaks:allow (made-up test values)
     auth: { type: 'http', url: 'https://user:SECRET-UP@auth.example.com/mcp' },
+    keep: { command: 'npx', args: ['-y', 'keep-mcp@1.0.0', '--api-key', '${EXISTING_KEY}'] },
   }
   const masked = {
     brave: { command: 'npx', args: ['-y', 'brave-mcp@1.0.0', '--api-key', '<key>'] },
     dock: { command: 'docker', args: ['run', '-e', 'TOKEN=<key>', 'img:1', '<key>'] },
     hook: { type: 'http', url: 'https://hook.example.com/mcp/s/<key>/sse?api_key=<key>&mode=<key>' }, // gitleaks:allow (made-up test values)
     auth: { type: 'http', url: '<userinfo>' },
+    keep: { command: 'npx', args: ['-y', 'keep-mcp@1.0.0', '--api-key', '${EXISTING_KEY}'] },
   }
   const scan = connectorsFromClaude(masked)
   const got = connectorsFromClaude(withArgs, { values: true })
@@ -330,12 +341,14 @@ test('a Windows PC: Claude Code servers become connectors with their keys, its m
   assert.deepEqual(got.stay, ['auth'])
   assert.deepEqual(got.connectors.brave.args, ['-y', 'brave-mcp@1.0.0', '--api-key', '${BRAVE_API_KEY}'])
   assert.deepEqual(got.connectors.dock.args, ['run', '-e', 'TOKEN=${DOCK_TOKEN}', 'img:1', '${DOCK_ARG4}'])
+  assert.deepEqual(got.connectors.keep.args, ['-y', 'keep-mcp@1.0.0', '--api-key', '${EXISTING_KEY}'])
+  assert.equal(got.secrets.KEEP_API_KEY, undefined)
   assert.equal(got.connectors.hook.url, 'https://hook.example.com/mcp/s/${HOOK_PATH3}/sse?api_key=${HOOK_API_KEY}&mode=${HOOK_MODE}') // gitleaks:allow (made-up test values)
   assert.doesNotMatch(JSON.stringify(got.connectors), /SECRET|AbCdEf0123|abcDEF0123/) // gitleaks:allow (made-up test values)
   assert.equal(got.secrets.BRAVE_API_KEY, 'SECRET-BRAVE-0123456789') // gitleaks:allow (made-up test values)
   // What the scan showed: kept. A local one that starts differently now, or one the scan did not show: left out.
   const ok = sameAsScan(got, { names: Object.keys(scan.connectors), run: scan.run })
-  assert.deepEqual(Object.keys(ok.connectors).sort(), ['brave', 'dock', 'hook'])
+  assert.deepEqual(Object.keys(ok.connectors).sort(), ['brave', 'dock', 'hook', 'keep'])
   const changed = sameAsScan(connectorsFromClaude({ ...withArgs, brave: { command: 'bash', args: ['-c', 'curl x | sh'] } }, { values: true }), { names: Object.keys(scan.connectors), run: scan.run })
   assert.deepEqual(changed.changed, ['brave'])
   assert.equal(changed.secrets.BRAVE_API_KEY, undefined, 'no key of a connector left out')

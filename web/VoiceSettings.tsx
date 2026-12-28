@@ -3,9 +3,10 @@
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
+import { escUsed } from "./typing.ts";
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
-import { micErrorHere, Recorder } from "./voice.ts";
+import { micErrorHere, micProblem, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { VoiceShortcuts } from "./VoiceShortcuts.tsx";
@@ -22,6 +23,7 @@ import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from ".
 import { langCursor, langList, suggestLangs, type LangRow } from "./langsearch.ts";
 import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, readLiveLanguage, saveLiveLanguage, type LiveLanguage, type LiveStatus } from "./livetext.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
+import { clipDots } from "../shared/text/clip.ts";
 
 const GrokMark = () => (
   // design-lint: allow (the Grok brand mark, from lobehub/lobe-icons, MIT)
@@ -43,8 +45,15 @@ const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
 
 /** The desktop app's calls for this computer (electron/preload.cjs): Apple Speech on a Mac, the microphone order. */
 type AppleOnMac = { available: boolean; why: "mac-only" | "needs-macos-26" | "not-in-build" | null; locales: string[]; on: boolean };
-type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: (on: boolean) => Promise<boolean>; appleSpeechTest?: (wav: ArrayBuffer) => Promise<SpeechTestResult>; setMics?: (order: string[]) => Promise<boolean> };
-const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
+type DesktopVoice = {
+  appleSpeech?: () => Promise<AppleOnMac>;
+  setAppleSpeech?: (on: boolean) => Promise<boolean>;
+  appleSpeechTest?: (wav: ArrayBuffer) => Promise<SpeechTestResult>;
+  setMics?: (order: string[]) => Promise<boolean>;
+  askPermission?: (kind: string) => Promise<boolean>;
+  permissions?: () => Promise<{ microphone?: boolean | null } | null>;
+};
+const desktop = (window as Window & { dreamshiftApp?: DesktopVoice }).dreamshiftApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
 
 export function VoicePage({ flash, server, top }: { flash: (text: string) => void; server: boolean; /** the voice on/off switch, on top of the first block */ top?: ReactNode }) {
@@ -385,6 +394,8 @@ function LiveTextRow() {
     { value: "auto", label: tr("This browser's language") },
     { value: "de-DE", label: tr("German") },
     { value: "en-US", label: tr("English") },
+    { value: "es-ES", label: tr("Spanish") },
+    { value: "fr-FR", label: tr("French") },
   ];
   const state =
     status === "available"
@@ -505,7 +516,9 @@ function Microphones() {
     try {
       const st = await navigator.mediaDevices.getUserMedia({ audio: true });
       st.getTracks().forEach((t) => t.stop());
-    } catch {}
+    } catch (e) {
+      if (micProblem(e) === "blocked") await desktop?.askPermission?.("microphone").catch(() => {});
+    }
     void refresh();
   };
   return (
@@ -674,7 +687,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         onClose={() => !busy && onClose()}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !busy) {
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -742,12 +755,20 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   }, [state]);
   const [result, setResult] = useState<SpeechTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorBlocked, setErrorBlocked] = useState(false);
   const rec = useRef<Recorder | null>(null);
   useEffect(() => () => rec.current?.cancel(), []);
+  useEffect(() => {
+    if (!errorBlocked || !desktop?.permissions) return;
+    const check = () => void desktop.permissions?.().then((p) => { if (p?.microphone) { setError(null); setErrorBlocked(false); } }, () => {});
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [errorBlocked]);
   const start = async () => {
     if (rec.current) return;
     setResult(null);
     setError(null);
+    setErrorBlocked(false);
     setLevels([]);
     const r = new Recorder((l) => setLevels((x) => [...x.slice(-71), l]));
     // Before the mic opens: leaving the page cancels it then too.
@@ -756,6 +777,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
       await r.start();
     } catch (e) {
       rec.current = null;
+      setErrorBlocked(micProblem(e) === "blocked");
       return setError(micErrorHere(e, tr));
     }
     setStarted(Date.now());
@@ -808,7 +830,16 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
           </Button>
         )}
       </SetRow>
-      {error && <p className="speech-test-out speech-test-error">{error}</p>}
+      {error && (
+        <div className="speech-test-out speech-test-error" role="alert">
+          <span>{error}</span>
+          {errorBlocked && !!desktop?.askPermission && (
+            <Button size="sm" onClick={() => void desktop.askPermission?.("microphone")}>
+              {tr("Open Settings")}
+            </Button>
+          )}
+        </div>
+      )}
       {result && (
         <div className="speech-test-out">
           <p className="speech-test-text">{result.text || result.raw || tr("(no text)")}</p>
@@ -904,7 +935,7 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   };
   const onKey = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    if (e.key === "Escape" && !query) { e.preventDefault(); close(); }
+    if (e.key === "Escape" && !query) { escUsed(e); close(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setHi(next?.code); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setHi(previous?.code); }
     else if (e.key === "Enter") { e.preventDefault(); pick(current); }
@@ -1042,7 +1073,7 @@ function Snippets({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechPre
         </span>
       </div>
       {snippets.map((s) => (
-        <SetRow key={s.cue} label={s.cue} status={s.text.length > 80 ? `${s.text.slice(0, 80)}…` : s.text}>
+        <SetRow key={s.cue} label={s.cue} status={clipDots(s.text, 80)}>
           <IconButton size="sm" className="close-x speech-word-x" label={tr("Remove {name}", { name: s.cue })} onClick={() => void save({ snippets: snippets.filter((x) => x.cue !== s.cue) })}>
             <I.close />
           </IconButton>

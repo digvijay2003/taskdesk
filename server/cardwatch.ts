@@ -23,6 +23,7 @@
 //   pages, as with `browser`.
 // Never for a card that asks for a choice or values (options, a form, several pages, a written answer).
 import type { ChatEvent } from './store.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 
 export type CardWatch = {
   /** A shell command that exits 0 once the step worked. */
@@ -193,11 +194,11 @@ function flagValue(words: string[], i: number, flag: string): string | undefined
 }
 
 /** The kit's command under either name (dreamshift, and taskdesk until kit/lib/cliname.mjs CLI_COMPAT_UNTIL and in old cards). */
-const isTaskdesk = (w: string | undefined) => !!w && /(^|\/)(?:taskdesk|dreamshift)$/.test(w);
+const isKitCommand = (w: string | undefined) => !!w && /(^|\/)(?:taskdesk|dreamshift)$/.test(w);
 
 /** The keys one shell part stores with `taskdesk secret set [--service S] NAME`, or null when it is no such part. */
 function secretSetOf(w: string[]): SecretRef | null {
-  const at = w.findIndex((x, i) => isTaskdesk(x) && w[i + 1] === 'secret' && w[i + 2] === 'set');
+  const at = w.findIndex((x, i) => isKitCommand(x) && w[i + 1] === 'secret' && w[i + 2] === 'set');
   if (at < 0) return null;
   const name = firstArg(w, at + 3);
   if (!name || !SECRET_NAME.test(name)) return null;
@@ -220,7 +221,7 @@ export function secretsSet(commands: { command: string; where?: string }[] = [])
       if (ref) {
         out.set(`${ref.service ?? 'taskdesk'}/${ref.name}`, ref);
         found = true;
-      } else if (!(isTaskdesk(w[0]) && w[1] === 'apply')) return [];
+      } else if (!(isKitCommand(w[0]) && w[1] === 'apply')) return [];
     }
     if (!found) return [];
   }
@@ -233,7 +234,7 @@ function connectorCommands(commands: { command: string; where?: string }[] = [])
   const out = new Set<string>();
   for (const c of commands.filter((c) => c.where !== 'mac'))
     for (const w of shellWords(c.command)) {
-      const at = w.findIndex(isTaskdesk);
+      const at = w.findIndex(isKitCommand);
       if (at < 0) continue;
       const [a, b] = [w[at + 1], w[at + 2]];
       const name = a === 'login' ? firstArg(w, at + 2) : a === 'gateway' && b === 'login' ? firstArg(w, at + 3) : a === 'add' ? firstArg(w, at + 2) : a === 'github' && b === 'login' ? 'github' : undefined;
@@ -271,7 +272,7 @@ export function deriveWatch(c: CardShape, opts: { server: boolean; /** connector
   else if (links.some((l) => CONNECTORS_LINK.test(l.url)) || words) out.connectors = [];
   // A provider's own sign-in command (matched against the providers' sign-in commands, not one of Dreamshift's), or a
   // link to Settings › AI providers (then by name).
-  const otherCommands = (c.commands ?? []).some((x) => x.where !== 'mac' && shellWords(x.command).some((w) => w.length && !isTaskdesk(w[0])));
+  const otherCommands = (c.commands ?? []).some((x) => x.where !== 'mac' && shellWords(x.command).some((w) => w.length && !isKitCommand(w[0])));
   if (links.some((l) => ACCOUNTS_LINK.test(l.url)) || otherCommands) out.providers = true;
   if (opts.server && !c.browser) {
     const page = links.find((l) => /^https:\/\//i.test(l.url) && signInPage(l.url));
@@ -300,13 +301,14 @@ export function commandKey(cmd: string): string {
 
 /** What the agent reads when a watch command passed. */
 export const commandNote = (ask: Pick<AskEv, 'question'>, cmd: string, out: string, who: string) => {
-  const line = out.trim().split('\n').filter(Boolean).pop()?.slice(0, 300);
-  return `[Dreamshift] The card "${ask.question}" is answered by itself: your watch \`${cmd.length > 200 ? `${cmd.slice(0, 200)}…` : cmd}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
+  const last = out.trim().split('\n').filter(Boolean).pop();
+  const line = last ? clip(last, 300) : undefined;
+  return `[Dreamshift] The card "${ask.question}" is answered by itself: your watch \`${clipDots(cmd, 200)}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
 };
 
 /** What the agent reads when the server browser's sign-in went through. */
 export const browserNote = (ask: Pick<AskEv, 'question'>, tab: { url: string; title?: string }, who: string) =>
-  `[Dreamshift] The card "${ask.question}" is answered by itself: ${who}'s sign-in tab in the server browser left the sign-in pages and now shows ${tab.url}${tab.title ? ` ("${tab.title.slice(0, 120)}")` : ''}. The card is closed. Check in the server browser that the sign-in worked, then continue; if it did not, put the card up again.`;
+  `[Dreamshift] The card "${ask.question}" is answered by itself: ${who}'s sign-in tab in the server browser left the sign-in pages and now shows ${tab.url}${tab.title ? ` ("${clip(tab.title, 120)}")` : ''}. The card is closed. Check in the server browser that the sign-in worked, then continue; if it did not, put the card up again.`;
 
 /** What the agent reads when a derived watch saw the step work. */
 export const derivedNote = (ask: Pick<AskEv, 'question'>, saw: string) =>
@@ -386,6 +388,8 @@ export async function checkWatches(d: WatchDeps, now = Date.now()) {
         checkOne(d, t.id, ask)
           .then((note) => {
             if (!note) return;
+            const task = d.tasks().find((task) => task.id === t.id);
+            if (!task || task.status === 'archived') return;
             // The person or the agent may have answered it while the check ran.
             const cur = d.events(t.id).find((e) => e.id === ask.id);
             if (!cur || cur.kind !== 'ask' || cur.answered || cur.closed) return;
@@ -449,6 +453,8 @@ async function checkDerived(d: WatchDeps, taskId: string, ask: WatchedAsk, w: De
       // at all is the same list read with no time (since 0); cannot tell (null) is no missing key.
       const lacking = new Set(mine.filter((n) => row(n)?.keys?.some((k) => d.secretSince?.(taskId, k, 0) === false)));
       const keyed = mine.map(row).find((r) => r && !lacking.has(r.name) && r.keys?.some((k) => stored(k)));
+      // A new key completes only its own step when the card asks for several connectors.
+      if (keyed && mine.length > 1 && mine.some((n) => row(n)?.state !== 'ok' || lacking.has(n))) return null;
       if (keyed) return derivedNote(ask, `${who} stored a new key for the connector \`${keyed.name}\` (${list(keyed.keys!.filter((k) => stored(k)))}; Dreamshift saw it in the key store, it did not read the value)`);
       for (const n of mine) {
         const r = row(n);

@@ -191,6 +191,7 @@ export const FR_BOTS: Record<string, string> = {
   "{n} people": "{n} personnes",
   "{n} pull requests merged in the last 7 days.": "{n} pull requests fusionnées au cours des 7 derniers jours.",
   "{n} readings": "{n} mesures",
+  "1 reading": "1 mesure",
   "{n} runs left": "{n} exécutions restantes",
   "{n}% progress": "{n} % de progression",
   "≤ at most": "≤ au plus",

@@ -64,10 +64,24 @@ test('off the track: warning, switch and the way to the right build', () => {
   assert.match((r.actions[1] as { url: string }).url, /testflight/);
 });
 
+test('an Android app not on Google Play yet never sends anyone to its store or opt-in page', () => {
+  // the store page answers 404 and the opt-in page "App not available" until Google's first review is through
+  for (const channel of ['stable', 'beta', 'edge'] as const) {
+    const [a] = joinActions('android', channel, false);
+    assert.equal(a.kind, 'link');
+    assert.doesNotMatch((a as { url: string }).url, /play\.google\.com/);
+    assert.match(a.label, /internal test/);
+  }
+  // the iPhone is not touched by it
+  assert.match((joinActions('ios', 'beta', false)[0] as { url: string }).url, /testflight\.apple\.com\/join\//);
+});
+
 test('edge means asking the team, stable the store', () => {
   // without a configured address the people ask in the Discussions
   assert.match((joinActions('android', 'edge')[0] as { url: string }).url, /discussions$/);
-  assert.match((joinActions('android', 'stable')[0] as { url: string }).url, /play\.google\.com/);
+  // once the Android app is on Google Play for everyone: stable its store page, beta its opt-in page
+  assert.match((joinActions('android', 'stable', true)[0] as { url: string }).url, /play\.google\.com\/store\/apps\/details/);
+  assert.match((joinActions('android', 'beta', true)[0] as { url: string }).url, /play\.google\.com\/apps\/testing\//);
   assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:/);
   // the iPhone app is on the App Store: stable opens its page (unless a fork sets its own), beta the public TestFlight
   if (!process.env.TASKDESK_APP_STORE_URL) assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:\/\/apps\.apple\.com\/app\/id\d+$/);

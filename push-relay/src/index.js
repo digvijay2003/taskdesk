@@ -7,7 +7,7 @@
 //   - per send: the phone's handle, an encrypted blob only the phone can open (AES-256-GCM with a key the phone gave
 //     its own server), the badge number and an opaque collapse id. Never a task, a question or a name.
 // The notification Apple delivers always says "Dreamshift / A chat needs you"; the app's notification service extension
-// (ios/TaskdeskNotify) replaces that with the decrypted text on the phone. Without the key nobody can put their own
+// (ios/DreamshiftNotify) replaces that with the decrypted text on the phone. Without the key nobody can put their own
 // text on the screen. Android gets a data message only (no notification of Firebase's own): `e` = the blob; the app
 // (android/: push/PushSeal.kt) opens it and shows the notification itself.
 // Limits: 20 sign-ups per network address and hour, 200 sends per phone and hour, 2000 per day.

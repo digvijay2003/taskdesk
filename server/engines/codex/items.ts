@@ -3,6 +3,7 @@
 import type { ChatItem, ItemStatus, Phase } from '../../../shared/contracts/chatitem.gen.ts';
 import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
 import { isOwnFlagNotice } from '../../../shared/items/hiddenrows.ts';
+import { clip, clipEnd } from '../../../web/imagerefs.ts';
 import { AppServerMapper, type CodexTurnEvent } from '../../codexturn.ts';
 import {
   buildReasoningItem,
@@ -140,7 +141,8 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             name: 'Bash',
             summary: item.command.split('\n')[0].slice(0, 160),
             input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
-            ...(done ? { result: item.aggregated_output.slice(-4000), isError: failed } : {}),
+            // The kept tail never starts on the second half of an emoji.
+            ...(done ? { result: clipEnd(item.aggregated_output, 4000), isError: failed } : {}),
             status,
             ...(typeof item.exit_code === 'number' ? { exitCode: item.exit_code } : {}),
           });
@@ -182,7 +184,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             name: `mcp__${item.server}__${item.tool}`,
             summary: summarizeToolInput(item.tool, input),
             input: JSON.stringify(input, null, 2).slice(0, 4000),
-            ...(done ? { result: item.error?.message ?? extractToolResultText(item.result?.content).slice(0, 4000), isError: failed } : {}),
+            ...(done ? { result: item.error?.message ?? clip(extractToolResultText(item.result?.content), 4000), isError: failed } : {}),
             status,
           });
           if (chatItem) emitUpsert(out, chatItem);
@@ -222,7 +224,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
         case 'error': {
           // Codex's warning about the hook-trust flag Dreamshift sets: no row (shared/items/hiddenrows.ts).
           if (!done || isOwnFlagNotice(item.message)) return;
-          const chatItem = toItem({ id, at: startedAt, kind: 'error', text: item.message.slice(0, 500) });
+          const chatItem = toItem({ id, at: startedAt, kind: 'error', text: clip(item.message, 500) });
           if (chatItem) emitUpsert(out, chatItem);
           return;
         }

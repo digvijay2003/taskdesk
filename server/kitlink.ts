@@ -24,6 +24,7 @@ import { viaUnixSocket } from './identity.ts';
 import { DEFAULT_SERVICE, allSecrets, checkableSecret, checkName, pw, putSecret, readSecretFor, findSecret } from './secrets.ts';
 import { openSecretValue } from './pwstore.ts';
 import { archivedSecretKeys, archivedSecretOf as archivedOnce, noteSecret } from './pwstore.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 export const LINK_NAME = 'TASKDESK_KIT_VAULT';
 const FILE = () => path.join(DATA_DIR, 'kit-links.json');
@@ -84,7 +85,7 @@ export function linksAllowed(port: number, env = process.env): boolean {
   return !(data && (data.startsWith(path.resolve(os.tmpdir()) + path.sep) || data.startsWith('/tmp/')));
 }
 
-const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+const isLoopback = (req: http.IncomingMessage) => isThisMachine(req.socket.remoteAddress ?? '');
 const bearer = (req: http.IncomingMessage) => {
   const h = req.headers.authorization;
   return typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : '';

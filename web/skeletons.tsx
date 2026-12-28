@@ -536,3 +536,32 @@ export function SettingsPageSkeleton({ label }: { label?: string }) {
     </div>
   );
 }
+
+/** Local browser preview page skeleton: mirrors a web/document page with header, hero, content card and text lines. */
+export function PreviewPageSkeleton({ label }: { label?: string }) {
+  return (
+    <div className="sk-pv td-skel" role="status" aria-busy="true" aria-label={label ?? t("Loading…")}>
+      <div className="sk-pv-inner" aria-hidden="true">
+        <div className="sk-pv-top">
+          <Skeleton className="sk-pv-brand" />
+          <div className="sk-pv-nav">
+            <Skeleton className="sk-pv-pill" />
+            <Skeleton className="sk-pv-pill" />
+          </div>
+        </div>
+        <div className="sk-pv-hero">
+          <Skeleton className="sk-pv-h1" />
+          <Skeleton className="sk-meta sk-w-5" />
+          <Skeleton className="sk-meta sk-w-3" />
+        </div>
+        <Skeleton shape="block" className="sk-pv-card" />
+        <div className="sk-pv-lines">
+          <Skeleton className="sk-title sk-w-4" />
+          <Skeleton className="sk-meta sk-w-full" />
+          <Skeleton className="sk-meta sk-w-6" />
+          <Skeleton className="sk-meta sk-w-4" />
+        </div>
+      </div>
+    </div>
+  );
+}

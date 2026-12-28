@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, antigravityModel, fullAccessCalls, learn, learnedOptions, lowReasoningCalls, modelCall, readOnlyCalls, readPlan, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
+import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentAuthEnv, agentEnv, pinnedFileEnv, agentSpec, askingCalls, choicesOf, keyAuth, antigravityModel, fullAccessCalls, learn, learnedOptions, lowReasoningCalls, modelCall, readOnlyCalls, readPlan, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
 import { ENGINES, can } from './engines.ts';
 import { runAsCommand } from './runas.ts';
 import { AGENT_VENDOR, vendorOf } from '../web/vendors.ts';
@@ -18,8 +18,59 @@ import { reasoningOf } from '../web/modeloptions.ts';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pins = JSON.parse(fs.readFileSync(path.join(root, 'deploy/acp-agents.json'), 'utf8')) as {
   checked: string;
-  agents: Record<string, { version: string; published: string | null; cmd: string; binary?: Record<string, { archive: string; sha256: string }>; npm?: { package: string; version: string; integrity: string }[]; pathBins?: string[] }>;
+  agents: Record<string, { version: string; published: string | null; cmd: string; binary?: Record<string, { archive: string; sha256: string }>; npm?: { package: string; version: string; integrity: string }[]; pathBins?: string[]; settings?: Record<string, unknown> }>;
 };
+
+// Each agent's own updater, off in its fixed env (#5800: a pinned agent must not update itself past its pin). The switch
+// was found in the pinned version's package and checked by running it (a sign-in terminal or an ACP session, strace).
+// null: the agent has no updater that runs by itself in what Dreamshift starts (`acp`, the sign-in, the status check).
+const UPDATE_SWITCHES: Record<string, Record<string, string> | null> = {
+  kiro: { KIRO_NO_AUTO_UPDATE: '1' },
+  opencode: { OPENCODE_DISABLE_AUTOUPDATE: '1' },
+  // Only its interactive chat updates (`--disable-auto-update`); acp, login and status never do.
+  cursor: null,
+  gemini: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: `${AGENTS_ROOT}/gemini/system-defaults.json` },
+  'github-copilot-cli': { COPILOT_AUTO_UPDATE: 'false' },
+  'grok-build': { GROK_DISABLE_AUTOUPDATER: '1' },
+  'muse-code': { MUSE_NO_AUTO_UPDATE: '1' },
+  // Only `goose update` by hand.
+  goose: null,
+  'qwen-code': { QWEN_CODE_SKIP_UPDATE_CHECK_ONCE: 'true' },
+  // Only an install made by its own script updates itself; acp and the sign-in leave the pinned folder as it is.
+  devin: null,
+};
+
+test('every agent starts with its own updater off, also in the wrapper and the sign-in terminal', () => {
+  assert.deepEqual(Object.keys(UPDATE_SWITCHES).sort(), AGENTS.map((a) => a.id).sort(), 'a new agent: find its update switch');
+  for (const a of AGENTS) {
+    for (const [k, v] of Object.entries(UPDATE_SWITCHES[a.id] ?? {})) {
+      assert.equal(a.env?.[k], v, `${a.id}: ${k}`);
+      // The sign-in terminal (acpLoginCommand) puts the table's env in front of the command; the wrapper's mode has
+      // the same env (the test above).
+      assert.equal(agentEnv(a, '/usr/bin')[k], v, `${a.id}: ${k}`);
+    }
+  }
+});
+
+test('a settings file the env names is in the pin, as JSON the installer writes', () => {
+  for (const a of AGENTS) {
+    for (const v of Object.values(a.env ?? {})) {
+      if (!v.startsWith(`${AGENTS_ROOT}/`)) continue;
+      assert.ok(v.startsWith(`${AGENTS_ROOT}/${a.id}/`), `${a.id}: ${v} is not in its own folder`);
+      const name = v.slice(`${AGENTS_ROOT}/${a.id}/`.length);
+      assert.ok(pins.agents[a.id].settings?.[name], `${a.id}: ${name} is not in the pin's settings`);
+    }
+    for (const name of Object.keys(pins.agents[a.id].settings ?? {})) assert.match(name, /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,59}\.json$/, a.id);
+  }
+  // Gemini CLI: auto update and its check off, and its usage statistics and telemetry (server/telemetry.test.ts).
+  assert.deepEqual(pins.agents.gemini.settings?.['system-defaults.json'], { general: { enableAutoUpdate: false, enableAutoUpdateNotification: false }, privacy: { usageStatisticsEnabled: false }, telemetry: { enabled: false } });
+});
+
+test('the wrapper keeps Qwen Code on its own file, never a version it downloaded before', () => {
+  const line = wrapper.split('\n').find((l) => l.includes('QWEN_CODE_MANAGED_NPM_PIN'));
+  assert.ok(line, 'the pin line');
+  assert.match(line!, /^\s*\[ "\$1" != acp-qwen-code \] \|\| agent_env\+=\(-E "QWEN_CODE_MANAGED_NPM_PIN=\{\\"bootstrap\\":\\"\$real\\",\\"updateRoot\\":\\"\$agent_dir\/no-updates\\",\\"version\\":null\}"\)$/);
+});
 const wrapper = fs.readFileSync(path.join(root, 'deploy/taskdesk-as'), 'utf8');
 
 test('the agent table: unique registry ids, a fixed root-owned path each, a vendor the web knows', () => {
@@ -76,7 +127,7 @@ test('the wrapper has one mode per agent with exactly its file and env, and no o
   // Each agent's fixed env in the wrapper is the table's.
   for (const a of AGENTS) {
     const line = wrapper.match(new RegExp(`^\\s*acp-${a.id}\\)\\s+agent_env=\\(([^)]*)\\)`, 'm'));
-    const env = Object.fromEntries([...(line?.[1] ?? '').matchAll(/-E (\w+)=(\S+)/g)].map((m) => [m[1], m[2]]));
+    const env = Object.fromEntries([...(line?.[1] ?? '').matchAll(/-E (\w+)=(\S+)/g)].map((m) => [m[1], m[2].replace(/^"(.*)"$/, '$1').replace('$AGENTS', AGENTS_ROOT)]));
     assert.deepEqual(env, a.env ?? {}, `${a.id}: env`);
   }
   // Each agent's PATH folders in the wrapper are the table's: only a folder the installer makes from the pin's
@@ -151,9 +202,9 @@ test('the acp engine: runs as the owner on a shared server, on other places and 
 });
 
 test('agentEnv: fixed env and PATH folders first', () => {
-  const pi = agentSpec('pi-acp')!;
-  assert.deepEqual(agentEnv(pi, '/usr/bin'), { PI_SKIP_VERSION_CHECK: '1', PATH: `${AGENTS_ROOT}/pi-acp/path:/usr/bin` });
-  assert.deepEqual(agentEnv(agentSpec('opencode')!, '/usr/bin'), {});
+  const adapter = { ...agentSpec('cursor')!, env: { X_NO_UPDATE: '1' }, path: [`${AGENTS_ROOT}/x/path`] };
+  assert.deepEqual(agentEnv(adapter, '/usr/bin'), { X_NO_UPDATE: '1', PATH: `${AGENTS_ROOT}/x/path:/usr/bin` });
+  assert.deepEqual(agentEnv(agentSpec('cursor')!, '/usr/bin'), {});
 });
 
 /** A session as Kiro V3 reports one (model, effort, agent mode, autopilot). */
@@ -230,6 +281,17 @@ test('fullAccessCalls: the agent\'s own setting, else a full-access mode the ses
   assert.deepEqual(fullAccessCalls({}, 's', agentSpec('goose')!), []);
 });
 
+test('askingCalls: a session still in full access (resumed) goes back to asking; one that asks stays', () => {
+  const kiroOn: AcpSession = { ...KIRO, configOptions: KIRO.configOptions!.map((o) => (o.id === 'autopilot' ? { ...o, currentValue: 'on' } : o)) };
+  assert.deepEqual(askingCalls(kiroOn, 's1', agentSpec('kiro')!).map((c) => c.params), [{ sessionId: 's1', configId: 'autopilot', value: 'off' }]);
+  assert.deepEqual(askingCalls(KIRO, 's1', agentSpec('kiro')!), []);
+  const yolo: AcpSession = { modes: { currentModeId: 'yolo', availableModes: [{ id: 'yolo' }, { id: 'autoEdit' }, { id: 'default' }] } };
+  assert.deepEqual(askingCalls(yolo, 's', agentSpec('gemini')!), [{ method: 'session/set_mode', params: { sessionId: 's', modeId: 'default' } }]);
+  assert.deepEqual(askingCalls({ modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'yolo' }] } }, 's', agentSpec('gemini')!), []);
+  const modeOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'bypassPermissions', options: [{ value: 'bypassPermissions' }, { value: 'plan' }, { value: 'ask' }] }] };
+  assert.deepEqual(askingCalls(modeOpt, 's', agentSpec('opencode')!).map((c) => c.params), [{ sessionId: 's', configId: 'mode', value: 'ask' }], 'not read only, not full access');
+});
+
 test('one-shots are read only: a read-only mode when listed; goose (acts without asking) gets none', () => {
   const planOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'plan' }, { value: 'yolo' }] }] };
   assert.deepEqual(readOnlyCalls(planOpt, 's'), [{ method: 'session/set_config_option', params: { sessionId: 's', configId: 'mode', value: 'plan' } }]);
@@ -298,6 +360,15 @@ test('probe: one session tells signed in and the models, and the options are lea
   assert.equal(out.signedOut, true);
   delete process.env.TASKDESK_ACP_OPENCODE_BIN;
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Gemini CLI: a key Dreamshift supplies wins over a saved Google sign-in (#5801)', () => {
+  const gemini = agentSpec('gemini')!;
+  const key = { GEMINI_API_KEY: 'k' };
+  assert.deepEqual(agentAuthEnv(gemini, key), { ...key, GEMINI_CLI_AUTH_OVERRIDE: 'gemini-api-key' });
+  assert.deepEqual(keyAuth(gemini, key), { methodId: 'gemini-api-key' });
+  assert.equal(keyAuth(gemini, undefined), null);
+  assert.equal(keyAuth(null, key), null);
 });
 
 test('Antigravity maps a legacy model variant to its ACP model and effort', () => {
@@ -375,27 +446,44 @@ test('acpSpawn puts the CLI folder first on PATH when a companion node sits besi
   fs.mkdirSync(nvmDir);
   fs.writeFileSync(path.join(brokenDir, 'node'), '#!/bin/sh\necho "broken node" >&2\nexit 134\n', { mode: 0o755 });
   fs.symlinkSync(process.execPath, path.join(nvmDir, 'node'));
-  const bin = path.join(nvmDir, 'pi-acp');
+  const bin = path.join(nvmDir, 'gemini');
   fs.writeFileSync(bin, FAKE, { mode: 0o755 });
 
-  const was = { PATH: process.env.PATH, BIN: process.env.TASKDESK_ACP_PI_ACP_BIN, DATA: process.env.TASKDESK_DATA };
+  const was = { PATH: process.env.PATH, BIN: process.env.TASKDESK_ACP_GEMINI_BIN, DATA: process.env.TASKDESK_DATA };
   try {
     process.env.PATH = `${brokenDir}:${nvmDir}:/usr/bin:/bin`;
-    process.env.TASKDESK_ACP_PI_ACP_BIN = bin;
+    process.env.TASKDESK_ACP_GEMINI_BIN = bin;
     process.env.TASKDESK_DATA = dir;
     const { probe, forgetProbe } = await import('./acpprobe.ts');
-    const spec = agentSpec('pi-acp')!;
-    forgetProbe('pi-acp');
+    const spec = agentSpec('gemini')!;
+    forgetProbe('gemini');
     const r = await probe(spec, null, 10_000);
     assert.equal(r.ok, true, r.error);
     assert.deepEqual(r.models.map((m) => m.id), ['auto', 'claude-sonnet-5.5']);
-    forgetProbe('pi-acp');
+    forgetProbe('gemini');
   } finally {
     process.env.PATH = was.PATH;
-    if (was.BIN === undefined) delete process.env.TASKDESK_ACP_PI_ACP_BIN;
-    else process.env.TASKDESK_ACP_PI_ACP_BIN = was.BIN;
+    if (was.BIN === undefined) delete process.env.TASKDESK_ACP_GEMINI_BIN;
+    else process.env.TASKDESK_ACP_GEMINI_BIN = was.BIN;
     if (was.DATA === undefined) delete process.env.TASKDESK_DATA;
     else process.env.TASKDESK_DATA = was.DATA;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('ACP model and option names cut at their limit keep whole characters', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const name = `${'a'.repeat(79)}\u{1F600}tail`;
+  const sm = sessionModels({ models: { availableModels: [{ modelId: 'm1', name }] } });
+  assert.equal(sm.models[0].label, 'a'.repeat(79));
+  const choices = choicesOf({ id: 'mode', type: 'select', options: [{ value: 'v1', name, description: `${'d'.repeat(299)}\u{1F600}tail` }] });
+  assert.equal(choices[0].name, 'a'.repeat(79));
+  assert.equal(choices[0].description, 'd'.repeat(299));
+  assert.ok(!lone.test(JSON.stringify(choices)), JSON.stringify(choices));
+});
+
+test('a settings file of the pinned install is left out where it is not (another machine, a computer without it)', () => {
+  const env = { KIRO_NO_AUTO_UPDATE: '1', KIRO_DEFAULT_SETTINGS: `${AGENTS_ROOT}/kiro/default-settings.json` };
+  assert.deepEqual(pinnedFileEnv(env), { KIRO_NO_AUTO_UPDATE: '1' });
+  assert.deepEqual(pinnedFileEnv(env, (f) => f === env.KIRO_DEFAULT_SETTINGS), env);
 });

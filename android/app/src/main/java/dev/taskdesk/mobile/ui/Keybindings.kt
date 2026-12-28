@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.KeyHints
 import dev.taskdesk.mobile.PhoneKeys
 import dev.taskdesk.mobile.SettingsTree
+import dev.taskdesk.mobile.Wide
 import dev.taskdesk.mobile.api.KeybindingAction
 import dev.taskdesk.mobile.api.KeybindingAsk
 import dev.taskdesk.mobile.api.KeybindingList
@@ -260,7 +261,7 @@ internal fun KeybindingsPage(
             onDismissRequest = { asking = null },
             text = { Text(tr("{keys} is used by {names}.", "keys" to ask.keys, "names" to names), color = p.ink) },
             confirmButton = {
-                TextButton(onClick = { asking = null; saveKey(ask.id, ask.keys, ask.taken) }, enabled = !saving) { Text(tr("Use it here")) }
+                TextButton(onClick = { asking = null; saveKey(ask.id, if (ask.reset) null else ask.keys, ask.taken) }, enabled = !saving) { Text(tr("Use it here")) }
             },
             dismissButton = {
                 TextButton(onClick = { asking = null }) { Text(tr("Cancel")) }
@@ -271,11 +272,11 @@ internal fun KeybindingsPage(
 
 /** The shortcut hint's pill (web/KeyHint.tsx): "Next time: E to archive", for 2.6 s. */
 @Composable
-internal fun KeyHintPill(modifier: Modifier) {
+internal fun KeyHintPill(modifier: Modifier, bottomBar: Boolean = false) {
     val h by KeyHints.shown.collectAsState()
     val p = LocalPalette.current
     LaunchedEffect(h) { if (h != null) { delay(2_600); KeyHints.shown.value = null } }
-    AnimatedVisibility(h != null, modifier.navigationBarsPadding().padding(bottom = 148.dp), enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(h != null, modifier.navigationBarsPadding().padding(bottom = Wide.keyHintBottomDp(bottomBar).dp), enter = fadeIn(), exit = fadeOut()) {
         val (key, say) = h ?: ("" to "")
         Text(
             tr("Next time: {key} {say}", "key" to key, "say" to tr(say)),

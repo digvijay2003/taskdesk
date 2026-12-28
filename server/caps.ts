@@ -30,15 +30,18 @@ export type UiCaps = {
   incognito: boolean;
   /** Bots (docs/bots.md) for this person: a feature flag while they are new (`TASKDESK_BOTS`, botsOn in bots.ts). */
   bots: boolean;
-  /** The Dreamshift network (mesh.ts, docs/mesh.md) is set up on this server: Settings › Environments › Dreamshift network. */
+  /** The Dreamshift network (mesh.ts, docs/mesh.md) is set up on this server: Settings › Environments › Add. */
   mesh: boolean;
+  /** Settings › Team: on a server for its admins; on a server for one person that person, who sees there how it becomes
+   *  a team server (routes/peopleadmin.ts `solo`). Never on a computer's own install. */
+  team: boolean;
 };
 
 export type CapsInput = {
   mode: Mode;
   multiplayer: boolean;
-  /** The asking person in multiplayer (null: single-user or nobody). */
-  person: { admin: boolean } | null;
+  /** The asking person may run this server (people.ts `adminOnServer`: everyone on a server for one person). */
+  admin: boolean;
   /** The linked server's address (Mac mode), else null. */
   linkedServer: string | null;
   mobileListening: boolean;
@@ -62,7 +65,7 @@ export function uiCaps(i: CapsInput): UiCaps {
   const serverLinked = mac && !!i.linkedServer;
   return {
     multiplayer: i.multiplayer,
-    admin: !i.multiplayer || i.person?.admin === true,
+    admin: i.admin,
     serverLinked,
     mobile: i.mobileListening || serverLinked,
     push: i.pushConfigured || serverLinked,
@@ -75,5 +78,6 @@ export function uiCaps(i: CapsInput): UiCaps {
     incognito: !mac && i.incognito,
     bots: i.bots,
     mesh: !mac && i.mesh === true,
+    team: !mac && i.admin,
   };
 }

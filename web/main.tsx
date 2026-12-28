@@ -1,3 +1,4 @@
+import './desktopbridge.ts';
 import { localizeKeys } from './keys.ts';
 import { installKeymap } from './keymap.ts';
 import { guardComposing } from './typing.ts';

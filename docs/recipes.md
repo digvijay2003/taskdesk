@@ -12,7 +12,7 @@ It judges new issues only: a later comment on an old issue, such as an offer to 
 
 ### 1. Ask for it
 
-Press **C** for a new chat, paste this and press **↵**. Change `taskdeskdev/taskdesk` everywhere it appears (also `taskdeskdev-taskdesk` in the file name), and the list of what needs you, to fit yours.
+Press **C** for a new chat, paste this and press **↵**. Change `dreamshiftdev/dreamshift` everywhere it appears (also `dreamshiftdev-dreamshift` in the file name), and the list of what needs you, to fit yours.
 
 ````text
 Create a schedule for this chat with Dreamshift's schedule tool: weekdays at 9:00, no
@@ -21,17 +21,17 @@ Do not check the issues now; I will start the first run myself.
 
 Gate:
 ```sh
-last=$(cat ~/.taskdesk/workflow-state/issues-taskdeskdev-taskdesk.last 2>/dev/null); url="https://api.github.com/search/issues?q=repo:taskdeskdev/taskdesk+is:issue+is:open&sort=created&order=desc&per_page=1"; out=$(curl -fsS -m 6 "$url") || { sleep 45; out=$(curl -fsS -m 6 "$url"); } || exit 2; new=$(printf '%s\n' "$out" | grep -m1 '"number":' | tr -dc 0-9); [ "${new:-0}" -gt "${last:-0}" ]
+last=$(cat ~/.taskdesk/workflow-state/issues-dreamshiftdev-dreamshift.last 2>/dev/null); url="https://api.github.com/search/issues?q=repo:dreamshiftdev/dreamshift+is:issue+is:open&sort=created&order=desc&per_page=1"; out=$(curl -fsS -m 6 "$url") || { sleep 45; out=$(curl -fsS -m 6 "$url"); } || exit 2; new=$(printf '%s\n' "$out" | grep -m1 '"number":' | tr -dc 0-9); [ "${new:-0}" -gt "${last:-0}" ]
 ```
 
 Prompt:
 ```text
-Report new issues of the GitHub repository taskdeskdev/taskdesk that need me.
+Report new issues of the GitHub repository dreamshiftdev/dreamshift that need me.
 
-The file ~/.taskdesk/workflow-state/issues-taskdeskdev-taskdesk.last holds one number: the
+The file ~/.taskdesk/workflow-state/issues-dreamshiftdev-dreamshift.last holds one number: the
 last issue you have dealt with. Find the open issues with a higher number. If the file is
 missing, take the open issues created in the last 2 days instead. Use GitHub's search with
-curl: https://api.github.com/search/issues?q=repo:taskdeskdev/taskdesk+is:issue+is:open&sort=created&order=desc&per_page=100
+curl: https://api.github.com/search/issues?q=repo:dreamshiftdev/dreamshift+is:issue+is:open&sort=created&order=desc&per_page=100
 and read further pages (&page=2) only while you still need them.
 
 An issue needs me when someone lost data, cannot start the app or reports a security
@@ -176,7 +176,7 @@ It only reads: it edits no file, opens no pull request and writes no comment. A 
 
 ### 1. Ask for it
 
-Press **C** for a new chat, paste this and press **↵**. Change `taskdeskdev/taskdesk` everywhere it appears (also `taskdeskdev-taskdesk` in the file name), and the list of pages to search, to fit yours.
+Press **C** for a new chat, paste this and press **↵**. Change `dreamshiftdev/dreamshift` everywhere it appears (also `dreamshiftdev-dreamshift` in the file name), and the list of pages to search, to fit yours.
 
 ````text
 Create a schedule for this chat with Dreamshift's schedule tool: Mondays at 9:00, no
@@ -185,17 +185,17 @@ Do not check the commits now; I will start the first run myself.
 
 Gate:
 ```sh
-last=$(cat ~/.taskdesk/workflow-state/docs-taskdeskdev-taskdesk.last 2>/dev/null); url=https://github.com/taskdeskdev/taskdesk.git; remote() { GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote -q "$url" HEAD; }; out=$(remote) || { sleep 30; out=$(remote); } || exit 2; new=$(printf '%s\n' "$out" | cut -f1); [ -n "$new" ] && [ "$new" != "$last" ]
+last=$(cat ~/.taskdesk/workflow-state/docs-dreamshiftdev-dreamshift.last 2>/dev/null); url=https://github.com/dreamshiftdev/dreamshift.git; remote() { GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote -q "$url" HEAD; }; out=$(remote) || { sleep 30; out=$(remote); } || exit 2; new=$(printf '%s\n' "$out" | cut -f1); [ -n "$new" ] && [ "$new" != "$last" ]
 ```
 
 Prompt:
 ```text
-Find documentation that a recent change to the GitHub repository taskdeskdev/taskdesk
+Find documentation that a recent change to the GitHub repository dreamshiftdev/dreamshift
 made out of date, and report it to me.
 
-The file ~/.taskdesk/workflow-state/docs-taskdeskdev-taskdesk.last holds one full commit
+The file ~/.taskdesk/workflow-state/docs-dreamshiftdev-dreamshift.last holds one full commit
 ID: the newest commit you have dealt with. In a new empty folder under the system's temp
-folder, run git clone --filter=blob:none https://github.com/taskdeskdev/taskdesk.git
+folder, run git clone --filter=blob:none https://github.com/dreamshiftdev/dreamshift.git
 and list the commits on its default branch after that one, oldest first, with
 git log --reverse --format='%H %s' ID..HEAD. If the file is missing, or git does not
 know that commit, list the commits of the last 7 days instead (--since='7 days ago').

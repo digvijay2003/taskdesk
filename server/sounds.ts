@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const SOUND_MAX = 1_000_000;
 export type Sound = { id: string; name: string; type: string; sha256?: string; by?: string; at: number };
@@ -23,8 +24,10 @@ export function audioType(b: Buffer): string | null {
 
 /** A file name as a sound's name: without its extension, dashes and underscores as spaces. */
 export function soundName(file: string): string {
-  const base = path.basename(file).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[-_]+/g, ' ').replace(/[^\p{L}\p{N} .'!?()]+/gu, '').trim();
-  return (base || 'My sound').slice(0, 40);
+  // NFC first (a Mac may name a file with a separate accent, "cafe" + U+0301), and vowel signs (\p{M}: Hindi, Tamil,
+  // Thai) belong to their letters: without them "डार्क" read "डरक".
+  const base = path.basename(file).normalize('NFC').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[-_]+/g, ' ').replace(/[^\p{L}\p{M}\p{N} .'!?()]+/gu, '').trim();
+  return clip(base || 'My sound', 40);
 }
 
 const dir = (data = DATA_DIR) => path.join(data, 'sounds');
@@ -38,7 +41,7 @@ export function listSounds(data?: string): Sound[] {
     list = JSON.parse(fs.readFileSync(indexFile(data), 'utf8'));
     if (!Array.isArray(list)) throw new SyntaxError('not a list');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(indexFile(data), e);
+    setAside(indexFile(data), e);
     return [];
   }
   return list.filter((s) => s && ID.test(s.id));

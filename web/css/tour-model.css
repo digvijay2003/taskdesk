@@ -1,0 +1,25 @@
+/* The tour's AI account picker (web/TourModel.tsx): the provider catalog in groups (web/tourmodel.ts): two groups of
+   cards, then "More agents" as a list in the style of Settings' Add list. Loads after styles.css, so it refines
+   the older .tm-grid / .tm-card rules there. */
+.tm-pick { display: flex; flex-direction: column; }
+.tm-group { margin: 14px 0 8px; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.tm-group:first-child { margin-top: 0; }
+.tm-pick .tm-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 0 0 4px; }
+.tm-pick .tm-card .tm-text { padding-right: 22px; }
+.tm-pick .tm-text b { flex-wrap: wrap; }
+.tm-logo { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--surface-hover); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.tm-logo.sm { width: 28px; height: 28px; border-radius: var(--radius-xs); }
+.tm-more { margin-top: 14px; }
+.tm-agents { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
+.tm-vend { font-size: var(--fs-2xs); color: var(--ink-muted); padding: 6px 14px; background: var(--surface-hover); border-bottom: 1px solid var(--line); }
+.tm-agent-part + .tm-agent-part .tm-vend { border-top: 1px solid var(--line); }
+.tm-agent { display: flex; gap: 10px; align-items: center; padding: 10px 14px; position: relative; cursor: pointer; }
+.tm-agent + .tm-agent { border-top: 1px solid var(--line); }
+.tm-agent:hover { background: var(--surface-hover); }
+.tm-agent:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.tm-agent .tm-text { flex: 1; }
+.tm-agent .tm-radio { position: static; flex: none; }
+.tm-agent.sel .tm-radio { border-color: var(--action); background: radial-gradient(circle, var(--action) 0 4px, transparent 5px); }
+@media (max-width: 520px) { .tm-pick .tm-grid { grid-template-columns: 1fr; } }
+.tm-more .tm-alt-head { font-weight: 600; color: var(--ink); }
+.tm-more .tm-alt-body { margin-top: 8px; }

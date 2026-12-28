@@ -230,6 +230,10 @@ test('names: one clean form, unique without case or invisible characters, none t
   assert.equal(people.cleanName('a‮b'), 'ab', 'no direction marks');
   assert.equal(people.cleanName('two\nlines'), '');
   assert.equal(people.cleanName('​'), '');
+  // The 40-character limit never splits an emoji: half a surrogate pair is invalid text for the phone apps.
+  assert.equal(people.cleanName(`${'a'.repeat(39)}📅`), 'a'.repeat(39));
+  assert.equal(people.cleanName(`${'a'.repeat(38)}📅x`), `${'a'.repeat(38)}📅`);
+  assert.equal(people.cleanName('b'.repeat(40)), 'b'.repeat(40));
   const here = [{ id: 'ann', name: 'Ann' }, { id: 'bob', name: 'Bob' }];
   assert.equal(people.nameFree('bob', 'ANN', here), false);
   assert.equal(people.nameFree('bob', 'A‍nn', here), false);

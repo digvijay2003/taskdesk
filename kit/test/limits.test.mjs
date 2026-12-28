@@ -35,6 +35,13 @@ test('parseReset reads the reset time of Claude Code limit messages', () => {
   assert.equal(limits.parseReset(null, now), null)
 })
 
+test('parseReset reads the date Claude Code writes for a reset more than a day away', () => {
+  const now = Date.parse('2026-12-23T14:00:00Z')
+  const iso = t => new Date(t).toISOString()
+  assert.equal(iso(limits.parseReset("You've hit your weekly limit · resets Dec 24, 11pm (Europe/Berlin)", now)), '2026-12-24T22:00:00.000Z')
+  assert.equal(iso(limits.parseReset("You've hit your weekly limit · resets Jan 2, 2027, 9am (UTC)", now)), '2027-01-02T09:00:00.000Z', 'year written')
+})
+
 test('pickFree skips blocked accounts and names the one free first when all are blocked', () => {
   const now = 1e12
   const all = ['a', 'b', 'c'].map(email => ({ email }))
@@ -184,4 +191,36 @@ test('checkAccountsUsage reads every account with its own login: live for the ac
   assert.deepEqual(seen, [['https://api.anthropic.com/api/oauth/usage', 'Bearer live-a'], ['https://api.anthropic.com/api/oauth/usage', 'Bearer saved-b']])
   assert.deepEqual(res.map(r => [r.email, r.ok, r.ok ? r.change : r.err]), [['a@example.com', true, null], ['b@example.com', true, 'blocked'], ['c@example.com', false, 'no valid access token right now']])
   assert.equal(limits.blockOf('b@example.com', now).until, now + H)
+})
+
+test('extra usage whose budget is spent does not keep a full account usable (#6825)', () => {
+  const usage = extra => ({ five_hour: { utilization: 100, resets_at: new Date(Date.now() + H).toISOString() }, extra_usage: extra })
+  const open = extra => limits.parseLiveUsage(usage(extra)).extraOpen
+  assert.equal(open({ is_enabled: true, monthly_limit: 10000, used_credits: 10000, utilization: 100 }), false, 'budget spent')
+  assert.equal(open({ is_enabled: true, monthly_limit: 5000, used_credits: 1250, utilization: 25, disabled_reason: null }), true, 'budget left')
+  assert.equal(open({ is_enabled: true, monthly_limit: null, used_credits: 900, utilization: null }), true, 'no monthly limit')
+})
+
+test('an inconclusive usage response leaves an existing account block in place', () => {
+  clear()
+  const now = Date.now()
+  limits.block('a', now + H, '5-hour limit', now)
+  for (const usage of [{}, { five_hour: { utilization: 100, resets_at: null } }]) {
+    assert.equal(limits.applyLive('a', limits.parseLiveUsage(usage), now + 5 * 60e3), null)
+    assert.equal(limits.blockOf('a', now).until, now + H)
+  }
+  assert.equal(limits.applyLive('a', limits.parseLiveUsage({ five_hour: { utilization: 10 } }), now + 5 * 60e3), 'freed')
+})
+
+test('watcher drops a buffered half line when a transcript shrinks', () => {
+  clear()
+  writeAccounts('a@example.com', ['a@example.com'])
+  const file = path.join(root, 'shrink.jsonl')
+  fs.writeFileSync(file, '{"half')
+  watch._check(file)
+  fs.writeFileSync(file, '')
+  watch._check(file)
+  fs.appendFileSync(file, JSON.stringify({ error: 'rate_limit', isApiErrorMessage: true, message: { content: "You've hit your 5-hour limit" } }) + '\n')
+  watch._check(file)
+  assert.ok(limits.blockOf('a@example.com', Date.now()))
 })

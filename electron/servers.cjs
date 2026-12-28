@@ -1,11 +1,15 @@
 // The desktop app's saved servers (Mac, Windows, Linux): one list in server.json (`servers`), the current one also as
 // the top-level fields (url, mesh, cloud) that everything else reads. The list rules are web/servers.ts's, run with the
 // same cases (web/servers.cases.json, servers.test.cjs); the rest is how server.json keeps them. Pure, no Electron.
+const { clip } = require('./clip.cjs');
+
+const { isLoopbackName } = require('./thismachine.cjs');
 
 const DEFAULT_PORT = { 'https:': '443', 'http:': '80' };
 /** The app's own service on this computer (Mac, Linux): its entry's id. */
 const LOCAL_ID = 'local';
 const LOCAL_URL = 'http://127.0.0.1:5270';
+
 
 /** A server's key from its address: lowercase, no path, no default port; an address without a scheme is https. */
 function serverKey(address) {
@@ -47,10 +51,11 @@ function serverLabels(list) {
   return list.map((s) => (!s.name ? s.host : (count.get(s.name) ?? 0) > 1 ? `${s.name} (${s.host})` : s.name));
 }
 
+/** The app's own service: http on this machine, port 5270. */
 const isLocalUrl = (url) => {
   try {
     const u = new URL(url);
-    return u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && (u.port || '80') === '5270';
+    return u.protocol === 'http:' && isLoopbackName(u.hostname) && (u.port || '80') === '5270';
   } catch {
     return false;
   }
@@ -90,7 +95,7 @@ function entryOfTop(json) {
 /** A saved entry as it may be trusted from the file: id, name, url and the optional mesh and cloud. */
 function cleanEntry(e) {
   if (!e || typeof e !== 'object' || typeof e.url !== 'string' || !/^https?:\/\/[^/]+$/.test(e.url)) return null;
-  const out = { id: idOf(e), name: typeof e.name === 'string' ? e.name.slice(0, 80) : '', url: e.url };
+  const out = { id: idOf(e), name: typeof e.name === 'string' ? clip(e.name, 80) : '', url: e.url };
   if (e.mesh && typeof e.mesh === 'object') out.mesh = e.mesh;
   if (e.cloud && typeof e.cloud === 'object') out.cloud = e.cloud;
   return out;
@@ -168,7 +173,7 @@ function view(json, { local = false, localName = 'This computer' } = {}) {
 /** A name for the current server (the server's own, GET /api/setup's hub): kept in its entry. */
 function named(json, name, opts = {}) {
   const top = entryOfTop(json);
-  const clean = String(name || '').trim().slice(0, 80);
+  const clean = clip(String(name || '').trim(), 80);
   if (!top || !clean) return json;
   const list = listOf(json, opts);
   if (list.find((s) => s.id === top.id)?.name === clean) return json;

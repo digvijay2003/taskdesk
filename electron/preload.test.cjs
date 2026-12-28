@@ -9,10 +9,10 @@ const vm = require('node:vm');
 
 const SRC = fs.readFileSync(path.join(__dirname, 'preload.cjs'), 'utf8');
 
-function exposed(platform) {
-  let api = null;
+function bridges(platform) {
+  const named = {};
   const electron = {
-    contextBridge: { exposeInMainWorld: (_name, value) => (api = value) },
+    contextBridge: { exposeInMainWorld: (name, value) => (named[name] = value) },
     ipcRenderer: { invoke: () => Promise.resolve(), send: () => {}, on: () => {}, removeListener: () => {} },
   };
   const sandbox = {
@@ -21,15 +21,27 @@ function exposed(platform) {
     process: { platform },
   };
   vm.runInNewContext(SRC, sandbox);
-  return Object.keys(api).sort();
+  return named;
 }
+
+function exposed(platform) {
+  return Object.keys(bridges(platform).dreamshiftApp).sort();
+}
+
+test('the calls are window.dreamshiftApp, and window.taskdeskApp too for pages of older servers (until 2027-06-30)', () => {
+  for (const platform of PLATFORMS) {
+    const b = bridges(platform);
+    assert.deepEqual(Object.keys(b).sort(), ['dreamshiftApp', 'taskdeskApp'], platform);
+    assert.equal(b.taskdeskApp, b.dreamshiftApp, platform);
+  }
+});
 
 const PLATFORMS = ['darwin', 'win32', 'linux'];
 // Calls allowed to differ, and where they exist. Keep it in step with ONLY_ON in preload.cjs: adding a line here is
 // a decision (is there really no way to have it everywhere?), not a way to make the test pass.
 const EXPECTED_ONLY_ON = {
-  permissions: ['darwin'],
-  askPermission: ['darwin'],
+  permissions: ['darwin', 'win32'],
+  askPermission: ['darwin', 'win32'],
   chromeProfiles: ['darwin'],
   useChromeSignIn: ['darwin'],
   appleSpeech: ['darwin'],
@@ -56,7 +68,7 @@ test('every platform gets the same calls, except the named ones', () => {
 test('the shared settings are there everywhere', () => {
   for (const platform of PLATFORMS) {
     const has = exposed(platform);
-    for (const name of ['dictate', 'bringToFront', 'capture', 'openApproval', 'updateNow', 'updateProgress', 'onUpdateProgress', 'appUpdate', 'onAppUpdate', 'updateChannel', 'setUpdateChannel', 'servers', 'switchServer', 'removeServer', 'addServer', 'nameServer', 'onServersChanged', 'joinServer', 'setupServer', 'serverSetupStart', 'serverSetupState', 'onServerSetup', 'serverSetupJoin', 'serverSetupForget', 'setLanguage', 'setBrand', 'openCreateServer', 'leaveSetup', 'createServerStart', 'createServerState', 'onCreateServer', 'createServerAct', 'createServerToken', 'createServerOpenUrl', 'cloudAvailable', 'openCloud', 'oauthCallbackStart', 'oauthCallbackExpect', 'oauthCallbackCancel', 'onOAuthCallbackDone', 'meshSsh']) {
+    for (const name of ['dictate', 'bringToFront', 'capture', 'openApproval', 'updateNow', 'updateProgress', 'onUpdateProgress', 'appUpdate', 'onAppUpdate', 'updateChannel', 'setUpdateChannel', 'servers', 'switchServer', 'removeServer', 'signOut', 'deviceRemoved', 'addServer', 'nameServer', 'onServersChanged', 'joinServer', 'setupServer', 'serverSetupStart', 'serverSetupState', 'onServerSetup', 'serverSetupJoin', 'serverSetupForget', 'setLanguage', 'setBrand', 'openCreateServer', 'leaveSetup', 'createServerStart', 'createServerState', 'onCreateServer', 'createServerAct', 'createServerToken', 'createServerOpenUrl', 'cloudAvailable', 'openCloud', 'oauthCallbackStart', 'oauthCallbackExpect', 'oauthCallbackCancel', 'onOAuthCallbackDone', 'meshSsh']) {
       assert.ok(has.includes(name), `${name} on ${platform}`);
     }
   }

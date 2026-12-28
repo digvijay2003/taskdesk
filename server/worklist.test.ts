@@ -98,3 +98,21 @@ test("a routine's last run: quiet, failed or a report, without the marker", () =
   assert.equal(long.text.length, 160);
   assert.ok(long.text.startsWith('Found 3 new issues. x'));
 });
+
+test('applyWork keeps long title, note and from whole at their limits', () => {
+  const r = ok(applyWork([], { title: `${'t'.repeat(119)}\u{1F600}tail`, note: `${'n'.repeat(239)}\u{1F600}tail`, from: `${'f'.repeat(39)}\u{1F600}tail` }, 1000));
+  assert.equal(r.item?.title, 't'.repeat(119));
+  assert.equal(r.item?.note, 'n'.repeat(239));
+  assert.equal(r.item?.from, 'f'.repeat(39));
+});
+
+test('the last words of a run are cut at 160: a whole emoji, never half of one', () => {
+  const last = jobLast(`${'a'.repeat(158)}📅tail`);
+  assert.equal(last.text, `${'a'.repeat(158)}…`);
+});
+
+test('a routine\'s last words leave out the Quiet or Failed word with its marks', () => {
+  assert.deepEqual(jobLast('**Quiet:** no **new** mail.', 1), { at: 1, end: 'quiet', text: 'no **new** mail.' });
+  assert.deepEqual(jobLast('**Failed: no login.**', 1), { at: 1, end: 'failed', text: 'no login.' });
+  assert.deepEqual(jobLast('Failed: no login.', 1), { at: 1, end: 'failed', text: 'no login.' });
+});

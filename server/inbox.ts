@@ -21,8 +21,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
+import { readOut } from './inboxsend.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -51,14 +53,15 @@ export function readInbox(person: string | null): InboxData {
       data.v = 2;
     }
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(fileOf(person), e);
+    setAside(fileOf(person), e);
   }
   cache.set(k, data);
   return data;
 }
 
 function save(person: string | null, data: InboxData) {
-  data.threads = keptThreads(data.threads, MAX_THREADS);
+  const out = readOut(person);
+  data.threads = keptThreads(data.threads, MAX_THREADS, new Set([...out.items.filter((i) => i.state === 'waiting' || i.state === 'sending').map((i) => i.thread), ...out.followups.map((f) => f.thread)].filter((x): x is string => !!x)));
   cache.set(key(person), data);
   const file = fileOf(person);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -68,7 +71,7 @@ function save(person: string | null, data: InboxData) {
   broadcast({ type: 'inbox', person });
 }
 
-const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 /** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
  *  Dreamshift's own messages (roundLine, inboxThreadNote), where a second line would read as Dreamshift's. */
 const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
@@ -164,7 +167,15 @@ export function markResearching(person: string | null, id: string, on: boolean) 
   if (on) {
     t.researching = Date.now();
     t.waits = undefined;
-  } else t.researching = undefined;
+    // Like a manager round (startBatch): mail that comes in while it works stays new.
+    const other = lastOther(t)?.id;
+    if (other) roundIds.set(t.id, other);
+  } else {
+    if (data.managerBatch?.includes(t.id)) return; // the manager has it now: endBatch closes it
+    roundIds.delete(t.id);
+    if (!t.researching) return;
+    t.researching = undefined;
+  }
   save(person, data);
 }
 
@@ -256,6 +267,15 @@ export function updateSource(person: string | null, id: string, body: Record<str
   return s;
 }
 
+/** A renamed connector (routes/connectors.ts) keeps its channels: the sync, sends and search find it by its name. */
+export function renameSourceConnector(person: string | null, from: string, to: string) {
+  const data = readInbox(person);
+  const mine = data.sources.filter((s) => s.connector === from);
+  if (!mine.length) return;
+  for (const s of mine) s.connector = to;
+  save(person, data);
+}
+
 export function removeSource(person: string | null, id: string) {
   const data = readInbox(person);
   data.sources = data.sources.filter((s) => s.id !== id);
@@ -264,7 +284,7 @@ export function removeSource(person: string | null, id: string) {
 }
 
 function applyStyle(s: InboxSource, text: unknown, samples: unknown, by: 'agent' | 'person') {
-  const t = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
+  const t = typeof text === 'string' ? clip(text.trim(), 8000) : '';
   if (!t) throw new Error('style is empty');
   s.style = { text: t, samples: typeof samples === 'number' && samples >= 0 ? Math.round(samples) : s.style?.samples ?? 0, at: Date.now(), by };
   s.styleState = 'ready';
@@ -306,9 +326,10 @@ export function setSourceSync(person: string | null, id: string, sync: SourceSyn
 // ---- Threads ----
 
 function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | null {
-  const text = typeof m.text === 'string' ? m.text.slice(0, 20000) : '';
+  const text = typeof m.text === 'string' ? clip(m.text, 20000) : '';
   const at = num(m.at) ?? Date.now();
-  if (!text.trim() && !Array.isArray(m.files)) return null;
+  // A mail can be its subject alone, or one picture: with the channel's own id it is a message all the same.
+  if (!text.trim() && !Array.isArray(m.files) && !str(m.id)) return null;
   return {
     id: str(m.id, 200) ?? `m${at}-${i}`,
     from: line(m.from, 200) ?? 'Unknown',
@@ -316,6 +337,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
     at,
     text,
     to: str(m.to, 400),
+    cc: str(m.cc, 400),
     addr: typeof m.addr === 'string' && m.addr.includes('@') ? str(m.addr, 200) : undefined,
     reply: str(m.reply, 200),
     url: str(m.url, 1000),
@@ -323,10 +345,14 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
   };
 }
 
-const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(/[^\p{L}\p{N}]+/gu, '');
+/** Slack writes an emoji by its name (":tada:", ":+1:", ":pray::skin-tone-4:"): like the emoji itself it is no word. */
+const EMOJI_NAME = /:(?:[+-]1|100|[\d_'+-]*[a-z][\w'+-]*):/gi;
+const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(EMOJI_NAME, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
 /** A message Dreamshift recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
 export function isSentCopy(local: InboxMessage, read: InboxMessage): boolean {
-  return !!local.fromMe && local.id.startsWith('sent-') && Math.abs(read.at - local.at) < 15 * 60_000 && !!plain(read.text) && plain(local.text) === plain(read.text);
+  if (!local.fromMe || !local.id.startsWith('sent-') || Math.abs(read.at - local.at) >= 15 * 60_000 || plain(local.text) !== plain(read.text)) return false;
+  // No words at all ("👍"): the same signs, or Slack's name for them; never a message without text.
+  return !!plain(read.text) || (!!read.text.trim() && (local.text.trim() === read.text.trim() || read.text.search(EMOJI_NAME) >= 0));
 }
 
 /**
@@ -359,8 +385,15 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     body.messages.forEach((raw, i) => {
       const m = raw && typeof raw === 'object' ? cleanMessage(raw as Record<string, unknown>, i) : null;
       if (!m) return;
-      // The channel's own copy of a message recorded at send time without its id (/sent): it replaces that copy.
-      if (m.fromMe && !byId.has(m.id)) for (const [id, x] of byId) if (isSentCopy(x, m)) byId.delete(id);
+      // One channel echo replaces only the closest matching send we recorded without its id.
+      if (m.fromMe && !byId.has(m.id)) {
+        let closest: InboxMessage | undefined;
+        for (const x of byId.values()) {
+          if (closest && Math.abs(x.at - m.at) >= Math.abs(closest.at - m.at)) continue;
+          if (isSentCopy(x, m)) closest = x;
+        }
+        if (closest) byId.delete(closest.id);
+      }
       byId.set(m.id, m);
     });
     t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
@@ -368,6 +401,10 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   // New by id, not by count: a thread at MAX_MESSAGES keeps its length when a message comes in.
   const newOthers = t.messages.some((m) => !known.has(m.id) && !m.fromMe);
   if (newOthers) t.unread = true;
+  if (newOthers && t.snoozeUntil) {
+    t.snoozeUntil = undefined;
+    snoozeSession(t);
+  }
   if (body.state !== undefined) t.state = cleanState(body.state);
   else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again
   if (body.draft !== undefined) {
@@ -416,7 +453,7 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  const text = (d.text as string).slice(0, 20000);
+  const text = clip(d.text as string, 20000);
   // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
@@ -441,7 +478,10 @@ export function updateThread(person: string | null, id: string, body: Record<str
   if (!t) throw new Error('No such thread');
   checkDraft(t, body.draft);
   const wasDone = t.state === 'done';
-  if (body.state !== undefined) t.state = cleanState(body.state);
+  // An agent closes only what it read: a message from someone else that came in during its round keeps it open.
+  const seen = roundIds.get(t.id);
+  const unseen = by === 'agent' && !!seen && lastOther(t)?.id !== seen;
+  if (body.state !== undefined && !(unseen && (body.state === 'done' || body.state === 'handled'))) t.state = cleanState(body.state);
   if (by === 'person' && wasDone && t.state !== 'done') t.backAt = Date.now();
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;
@@ -524,7 +564,7 @@ export function markSent(person: string | null, id: string, body: Record<string,
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
-    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const text = typeof body.text === 'string' ? clip(body.text, 20000) : '';
     if (!text.trim()) throw new Error('This thread has no draft: give the sent message as "text"');
     const at = Date.now();
     const id = str(body.messageId, 200) ?? `sent-${at}`;
@@ -560,7 +600,7 @@ export function recordSent(person: string | null, id: string, body: { messageId?
   if (!t) throw new Error('No such thread');
   const at = Date.now();
   const mid = str(body.messageId, 200) ?? `sent-${at}`;
-  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: clip(body.text, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
   t.lastAt = at;
   t.updatedAt = at;
   save(person, data);

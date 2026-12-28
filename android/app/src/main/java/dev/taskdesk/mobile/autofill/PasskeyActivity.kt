@@ -56,7 +56,7 @@ import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.SkeletonRows
-import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.ui.DreamshiftTheme
 import dev.taskdesk.mobile.vault.PasskeyRequest
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwLevel
@@ -111,7 +111,7 @@ class PasskeyActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by DreamshiftApp, this only covers a miss.
         if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
@@ -133,7 +133,7 @@ class PasskeyActivity : ComponentActivity() {
             }
         } catch (e: Exception) { return fail(e.message ?: tr("The request could not be read.")) }
         if (info?.packageName == packageName) return cancel()
-        setContent { TaskdeskTheme { Screen() } }
+        setContent { DreamshiftTheme { Screen() } }
     }
 
     override fun onResume() { super.onResume(); Auth.attach(this) }

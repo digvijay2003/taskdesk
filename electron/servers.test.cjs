@@ -60,6 +60,16 @@ test('removing: another one stays put, the current one hands over to the next, t
   assert.deepEqual(last, { json: { servers: [] }, switched: true });
 });
 
+test('a server name cut at 80 keeps a whole emoji, from named and from a stored file', () => {
+  const long = `${'a'.repeat(79)}📅`;
+  let j = S.withCurrent({}, { url: 'http://127.0.0.1:41234', mesh: NET });
+  j = S.named(j, long);
+  assert.equal(S.listOf(j)[0].name, 'a'.repeat(79), 'named never stores half an emoji');
+  // An entry written by an older version or another tool is cleaned the same way when the file is read.
+  const raw = { servers: [{ id: 'https://home.example.com', name: long, url: 'https://home.example.com' }] };
+  assert.equal(S.listOf(raw)[0].name, 'a'.repeat(79));
+});
+
 test('view: labels, hosts and the current mark; this computer named', () => {
   let j = S.withCurrent({}, { url: 'http://127.0.0.1:41234', mesh: NET });
   j = S.named(j, 'Office');
@@ -108,6 +118,22 @@ test('server.json: every write keeps the list, a migration runs once, switch and
     assert.equal(r.entry.mesh.control, NET.control);
     assert.equal(server.read(file), 'https://new.example.com');
     assert.equal(server.savedServers(file).list.length, 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server.json: a removed server names the address whose page storage goes, unless another one still opens there', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-servers-'));
+  const file = path.join(dir, 'server.json');
+  try {
+    server.write(file, 'https://a.example.com');
+    server.write(file, 'http://127.0.0.1:41234');
+    server.writeMesh(file, NET);
+    assert.equal(server.removeSaved(file, 'https://a.example.com').origin, 'https://a.example.com');
+    // The network server opens at its proxy address, which the plain entry still has: that storage stays.
+    assert.equal(server.removeSaved(file, 'net:192.0.2.10').origin, null);
+    assert.equal(server.removeSaved(file, 'http://127.0.0.1:41234').origin, 'http://127.0.0.1:41234');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

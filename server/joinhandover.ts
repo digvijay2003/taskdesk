@@ -24,6 +24,7 @@
 // starts both sign-ins itself right after the move and puts ONE card with the links into the moved session
 // (movedsignin.ts): Claude is one Authorize click and a pasted code, GitHub one Authorize click with a shown code. This file is the pure part (tested in
 // joinhandover.test.ts); routes/joinhandover.ts reads and applies.
+import { clipDots } from '../shared/text/clip.ts';
 import { nameGuess } from '../web/tourname.ts';
 import type { ChatEvent } from './store.ts';
 import { isStepId, type StepId, type Tour } from './onboarding.ts';
@@ -68,7 +69,8 @@ const MAX_EVENTS = 400;
 const MAX_TEXT = 20_000;
 const MAX_ALL = 600_000;
 
-const cut = (s: unknown, n = MAX_TEXT) => (typeof s === 'string' ? (s.length > n ? `${s.slice(0, n)}…` : s) : '');
+// clip: a cut never ends on the first half of an emoji (a lone half is not text, and strict model APIs refuse it).
+const cut = (s: unknown, n = MAX_TEXT) => (typeof s === 'string' ? clipDots(s, n) : '');
 
 /** The setup session's chat as it moves: the person's messages, the agent's text, cards (as answered) and done
  *  reports; no tool calls (they name this computer's files), no hidden (rewound) rows, no cards Dreamshift itself made. The newest at most MAX_EVENTS,
@@ -224,7 +226,7 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
   else if (sign.length) lines.push(`Sign in again on this server, say it to ${who} in one line each, no more: ${sign.join(' ')}`);
   if (o.security)
     lines.push(
-      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Dreamshift needs, every other way in only over the Dreamshift network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (closing public SSH is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Dreamshift's card for it up; suggest closing public SSH once ${who} has tested the SSH command in Settings › Environments › Dreamshift network), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
+      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Dreamshift needs, every other way in only over the Dreamshift network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (closing public SSH is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Dreamshift's card for it up; suggest closing public SSH once ${who} has tested the SSH command in Settings › Environments › Advanced), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
     );
   lines.push(`Then go on with the open items below, starting with a short "We're on your server now" in ${who}'s language.]`);
   return lines.join('\n');

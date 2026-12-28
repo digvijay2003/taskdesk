@@ -18,7 +18,25 @@ export const TOOL_SILENCE_MS = minutes('TASKDESK_TURN_TOOL_SILENCE_MIN', 180);
 /** How often a running turn is checked. */
 export const WATCH_EVERY_MS = Math.max(200, Math.min(60_000, Math.floor((SILENCE_MS || 60_000) / 4)));
 
-/** The words of a stalled turn's error (crashRetryDelay retries it; another subscription may take over first). */
+/** Dreamshift's own steps before the engine starts (routing, the git snapshot, the memory brief, Codex's model list,
+ *  each a process of its own on a shared server) are no silence of the engine: until the engine starts, the turn gets
+ *  at least this long. A preparation that hangs still ends, but never counts against the engine's own limit. */
+export const PREP_MS = 2 * 60_000;
+
+/**
+ * The watchdog's clock for a running turn: from when, and with which limit. `start`: when the watchdog began;
+ * `engineAt`: when the engine started (Run.engineAt), unset while Dreamshift still prepares the turn; `reattachedFrom`:
+ * the turn's start before a restart (its engine runs already, and a restart must not reset the clock).
+ */
+export function turnClock(o: { start: number; engineAt?: number; reattachedFrom?: number; silenceMs?: number }): { since: number; silenceMs: number } {
+  const silence = o.silenceMs ?? SILENCE_MS;
+  if (o.reattachedFrom !== undefined) return { since: Math.min(o.start, o.reattachedFrom), silenceMs: silence };
+  if (o.engineAt !== undefined) return { since: o.engineAt, silenceMs: silence };
+  return { since: o.start, silenceMs: silence ? Math.max(silence, PREP_MS) : 0 };
+}
+
+/** The words of a stalled turn's error: an outage (turnfailure.ts), tried again on the same provider first, then another
+ *  subscription may take over. */
 export const STALLED = /\bstopped answering\b/;
 export function stalledText(engine: string, quietMs: number): string {
   const min = Math.max(1, Math.round(quietMs / 60_000));

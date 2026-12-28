@@ -71,6 +71,11 @@ test('formatModelName uses saved metadata before lists arrive', () => {
     ),
     'Gemini 4 Neon (High) · Antigravity',
   );
+  // Secondary account id (e.g. codex-3) still matches its saved label when providers load before models.
+  const codexAcct = { provider: 'codex-3', model: 'gpt-5.5' };
+  const codexProviders = [{ id: 'codex', name: 'OpenAI Codex', kind: 'codex' as const, accountIds: ['codex', 'codex-3'] }];
+  const codexSaved = serializeSavedDefault(codexAcct, [{ provider: 'codex', id: 'gpt-5.5', label: 'GPT-5.5' }], codexProviders);
+  assert.equal(formatModelName([], codexProviders, codexAcct, codexSaved), 'GPT-5.5 · OpenAI Codex');
 });
 
 test('resolveSessionModel and createModelFields never fall back to Automatic while unknown', () => {
@@ -107,6 +112,17 @@ test('resolveSessionModel and createModelFields never fall back to Automatic whi
   // Claude set up first in the order: Automatic.
   assert.deepEqual(resolveSessionModel(null, { provider: 'loop', model: 'x' }, true, boxed, ['claude', 'antigravity']), AUTO_PICK);
   assert.equal(isAutoPick(null), false);
+});
+
+test("an agent's own model called auto is not Automatic", () => {
+  const kiro = { provider: 'kiro', model: 'auto' };
+  const models = [{ provider: 'kiro', id: 'auto', label: 'Auto' }];
+  const providers = [{ id: 'kiro', name: 'Kiro', kind: 'acp' as const, accountIds: ['kiro'] }];
+  assert.equal(isAutoPick(kiro), false);
+  assert.equal(isAutoPick({ provider: 'claude', model: 'auto' }), true);
+  assert.equal(isAutoPick(AUTO_PICK), true);
+  assert.equal(formatModelName(models, providers, kiro), 'Auto · Kiro');
+  assert.deepEqual(createModelFields(kiro, null, true, () => true), { provider: 'kiro', model: 'auto' });
 });
 
 test('creditFallbacks only offers credit-based providers once all resetting providers are limited', () => {

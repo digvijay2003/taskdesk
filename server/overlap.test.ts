@@ -27,7 +27,9 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 
 const store = await import('./store.ts');
 const o = await import('./overlap.ts');
-const { taskdeskTools } = await import('./tools.ts');
+/** A text with its paths in "/" form: the notes name the platform paths (path.join), Windows ones with "\". */
+const posix = (s: string) => s.split(path.sep).join('/');
+const { dreamshiftTools } = await import('./tools.ts');
 
 // One repository with two worktrees on their own branches (Ann's and Bob's), like two agents' worktrees.
 const repo = path.join(dir, 'repo');
@@ -51,7 +53,7 @@ const edit = (taskId: string, file: string) => store.addEvent(taskId, { kind: 't
 const chat = (title: string, owner: string, cwd = repo) => store.createTask({ prompt: `Do: ${title}`, cwd, model: 'opus', title, owner });
 const rows = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' && e.act === 'overlap' ? [e] : []));
 const archiveAll = () => { for (const t of store.listTasks()) if (t.status !== 'archived') store.updateTask(t.id, { status: 'archived', busy: false }); };
-const tool = (taskId: string, name: string) => taskdeskTools(taskId, () => ({ ask: null, done: null }) as never).find((d) => d.name === name)!;
+const tool = (taskId: string, name: string) => dreamshiftTools(taskId, () => ({ ask: null, done: null }) as never).find((d) => d.name === name)!;
 const out = (r: { content: { text: string }[] }) => r.content.map((c) => c.text).join('\n');
 
 // ---- Pure rules ----
@@ -94,14 +96,21 @@ test('similar titles: two shared words that say what it is about, more than half
   assert.deepEqual(o.similarTitles('Straße kaputt', 'Strasse kaputt')?.sort(), ['kaputt', 'strasse']);
   assert.deepEqual(o.similarTitles('東京 渋谷', '東京 渋谷')?.sort(), ['東京', '渋谷']);
   assert.ok(o.titleWords('Straße æther øre').has('strasse'));
-  assert.ok(o.titleWords('Straße æther øre').has('æther'));
-  assert.ok(o.titleWords('Straße æther øre').has('øre'));
+  // Folded like every search (kit/lib/fold.mjs): æ, ø and full-width letters as their plain ones.
+  assert.deepEqual([...o.titleWords('Straße æther Øresund ＬＯＧＩＮ')].sort(), ['aether', 'login', 'oresund', 'strasse']);
   const now = 10 * 3600_000;
   const a = live('a', [], { title: 'iPhone smooth scrolling', createdAt: now, busy: true });
   const b = live('b', [], { title: 'Smooth scrolling on the iPhone', createdAt: now + 5 * 60_000 });
   assert.equal(o.findSimilar([a, b]).length, 1);
   assert.equal(o.findSimilar([a, { ...b, createdAt: now + o.SIMILAR_WINDOW + 1 }]).length, 0, 'started far apart');
   assert.equal(o.findSimilar([{ ...a, busy: false }, b]).length, 0, 'nobody works');
+});
+
+test('similar titles: a word with vowel signs (Hindi, Tamil) stays one word, so only titles about the same thing match', () => {
+  assert.ok(o.titleWords('लॉगिन पेज').has('लॉगिन'.normalize('NFKD')));
+  assert.equal(o.similarTitles('डार्क मोड बनाओ', 'डाउनलोड बटन बनाओ'), null);
+  assert.equal(o.similarTitles('மொழி மாற்று', 'மெனு மாற்று'), null);
+  assert.equal(o.similarTitles('लॉगिन पेज बदलो', 'लॉगिन पेज का रंग')?.length, 2);
 });
 
 test('startNote: the chats in the same repository first, then the working ones; whose each is; none: no note', () => {
@@ -134,14 +143,14 @@ test('two people change the same file on their own branches: both agents hear it
   edit(a.id, path.join(annTree, 'server/vault.ts'));
   edit(b.id, path.join(bobTree, 'server/vault.ts'));
   assert.equal(o.checkOverlaps(), 1);
-  // Ann's agent works: the note waits for its next tool call (the hook); Bob's is idle: it waits in his chat's notes.
-  const forAnn = o.takePending(a.id);
-  assert.match(forAnn, new RegExp(`The chat ${b.id} “Vault token cleanup” \\(Bob's chat\\) also changed server/vault.ts in repo`));
+  // Both notes wait in the chats' saved notes: Ann's working agent takes hers at its next tool call (the hook), Bob's with his next turn.
+  const forAnn = o.takeNotes(a.id);
+  assert.match(posix(forAnn), new RegExp(`The chat ${b.id} “Vault token cleanup” \\(Bob's chat\\) also changed server/vault.ts in repo`));
   assert.match(forAnn, /read_chat with taskId/);
-  assert.equal(o.takePending(a.id), '', 'taken once');
-  assert.match(store.getTask(b.id)?.notes?.[0] ?? '', new RegExp(`The chat ${a.id} “Login crash fix” \\(Ann's chat\\) also changed server/vault.ts`));
+  assert.equal(o.takeNotes(a.id), '', 'taken once');
+  assert.match(posix(store.getTask(b.id)?.notes?.[0] ?? ''), new RegExp(`The chat ${a.id} “Login crash fix” \\(Ann's chat\\) also changed server/vault.ts`));
   assert.equal(rows(a.id).length, 1);
-  assert.match(rows(a.id)[0].text, /^Changes the same files \(server\/vault.ts\) as$/);
+  assert.match(posix(rows(a.id)[0].text), /^Changes the same files \(server\/vault.ts\) as$/);
   assert.equal(rows(a.id)[0].ref?.id, b.id);
   assert.equal(rows(b.id)[0].ref?.id, a.id);
   // Once: the next checks say nothing new.
@@ -149,15 +158,16 @@ test('two people change the same file on their own branches: both agents hear it
   assert.equal(o.checkOverlaps(Date.now() + 3600_000), 0);
 });
 
-test('a note the working agent did not read goes with its next turn (flushPending)', () => {
+test('a note to a working agent is saved at once: a service restart keeps it for its next step (#6147)', () => {
   archiveAll();
   o.resetOverlap();
   const a = chat('Busy one', 'ann');
   store.updateTask(a.id, { status: 'working', busy: true });
   o.tell(a.id, 'note one');
-  o.flushPending(a.id);
+  o.resetOverlap(); // the service restarts: nothing in overlap.ts's memory is left
   assert.deepEqual(store.getTask(a.id)?.notes, ['note one']);
-  assert.equal(o.takePending(a.id), '');
+  assert.equal(o.takeNotes(a.id), 'note one');
+  assert.deepEqual(store.getTask(a.id)?.notes, []);
 });
 
 test('one person on one branch is a merge card (streams.ts), no overlap note', () => {
@@ -180,7 +190,7 @@ test('similar titles started about the same time: both told once, also across pe
   store.updateTask(c.id, { incognito: true, status: 'working', busy: true });
   store.updateTask(a.id, { status: 'working', busy: true });
   assert.equal(o.checkOverlaps(), 1);
-  assert.match(o.takePending(a.id), new RegExp(`maybe the same work.[\\s\\S]*The chat ${b.id}`));
+  assert.match(o.takeNotes(a.id), new RegExp(`maybe the same work.[\\s\\S]*The chat ${b.id}`));
   assert.match(store.getTask(b.id)?.notes?.[0] ?? '', new RegExp(`maybe the same work.[\\s\\S]*The chat ${a.id}`));
   assert.equal(rows(a.id)[0].text, 'Looks like the same work as');
   assert.equal(o.checkOverlaps(), 0);
@@ -194,7 +204,7 @@ test('the start note of a new chat lists the other work; TASKDESK_OVERLAP=off: n
   const me = chat('Live view on Android', 'ann', annTree);
   const note = o.startNoteFor(store.getTask(me.id)!);
   assert.match(note, new RegExp(`- ${a.id} · Bob's chat · working now · “Android live view”`));
-  assert.match(note, /changed repo \(login-crash\): server\/browser.ts/);
+  assert.match(posix(note), /changed repo \(login-crash\): server\/browser.ts/);
   process.env.TASKDESK_OVERLAP = 'off';
   assert.equal(o.startNoteFor(store.getTask(me.id)!), '');
   assert.equal(o.checkOverlaps(), 0);
@@ -315,4 +325,126 @@ test('automatic notices stay within the hourly limit across different matches', 
   assert.equal(rows(a.id).length, 2);
   assert.equal(o.checkOverlaps(now + 60_000), 0);
   assert.equal(o.checkOverlaps(now + 3600_000), 1);
+});
+
+test('named peers from startNoteFor, topicNoteFor and tell_chat survive a service restart', async () => {
+  archiveAll();
+  o.resetOverlap();
+  const a = chat('Visible texts sprint', 'ann');
+  const b = chat('Coordinator plan', 'ann');
+  store.updateTask(b.id, { status: 'working', busy: true });
+  store.addEvent(b.id, { kind: 'assistant', text: 'Coordinator status update.' });
+
+  // Turn 1 start list names b to a; a sends a first tell_chat before a restart.
+  assert.match(o.startNoteFor(store.getTask(a.id)!), new RegExp(`- ${b.id} · `));
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR opened.' }) as never), /^Sent\./);
+
+  // Later chats start after turn 1; a topic shift matches c while unrelated stays unknown.
+  const c = chat('Android keyboard shortcuts', 'bob');
+  const unrelated = chat('Unrelated task', 'bob');
+  store.updateTask(c.id, { status: 'working', busy: true });
+  store.addEvent(c.id, { kind: 'assistant', text: 'Shortcut implementation note.' });
+  const topicText = 'Also check Android keyboard shortcuts';
+  assert.match(o.topicNoteFor(store.getTask(a.id)!, topicText), new RegExp(c.id));
+
+  // Simulate a service restart (clears memory, keeps overlap.json on disk).
+  o.resetOverlap();
+
+  // Sender a can still send follow-up tell_chat notes and read b after the restart.
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR queued.' }) as never), /^Sent\./);
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'PR merged.' }) as never), /^Sent\./);
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: b.id }) as never), /Coordinator status update/);
+  assert.match(out(await tool(b.id, 'tell_chat').handler({ taskId: a.id, text: 'Acknowledged.' }) as never), /^Sent\./);
+
+  // Topic peer survives restart too and is not repeated on another turn.
+  assert.equal(o.topicNoteFor(store.getTask(a.id)!, topicText), '');
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: c.id }) as never), /Shortcut implementation note/);
+
+  // Unrelated chat stays blocked; archiving b revokes access even while in overlap.json.
+  assert.match(out(await tool(unrelated.id, 'tell_chat').handler({ taskId: a.id, text: 'hi' }) as never), /^Not sent/);
+  store.updateTask(b.id, { status: 'archived', busy: false });
+  assert.match(out(await tool(a.id, 'tell_chat').handler({ taskId: b.id, text: 'too late' }) as never), /^Not sent/);
+  assert.match(out(await tool(a.id, 'read_chat').handler({ taskId: b.id }) as never), /not available/);
+});
+
+test('parent and child chats (createdBy, parentTaskId, linkPeers) can always coordinate across restarts', async () => {
+  archiveAll();
+  o.resetOverlap();
+  const parent = chat('Migration coordinator', 'ann');
+  store.updateTask(parent.id, { status: 'working', busy: true });
+  store.addEvent(parent.id, { kind: 'assistant', text: 'Coordinator tracks all parts.' });
+  const child = store.createTask({
+    prompt: 'Handle part 1 and report back',
+    cwd: repo,
+    model: 'opus',
+    title: 'Part 1 visible texts',
+    owner: 'ann',
+    createdBy: { kind: 'agent', taskId: parent.id },
+  });
+  const split = store.createTask({
+    prompt: 'Split follow-up',
+    cwd: repo,
+    model: 'opus',
+    title: 'Follow-up split',
+    owner: 'ann',
+    parentTaskId: parent.id,
+  });
+  const linkedA = chat('Single-user parent', 'ann');
+  const linkedB = chat('Single-user child', 'ann');
+  const outsider = chat('Other work', 'bob');
+
+  // Even without startNoteFor and across a restart, parent <-> child works in both directions.
+  o.linkPeers(linkedA.id, linkedB.id);
+  o.resetOverlap();
+  assert.match(out(await tool(child.id, 'tell_chat').handler({ taskId: parent.id, text: 'Part 1 merged.' }) as never), /^Sent\./);
+  assert.match(out(await tool(child.id, 'read_chat').handler({ taskId: parent.id }) as never), /Coordinator tracks all parts/);
+  assert.match(out(await tool(parent.id, 'tell_chat').handler({ taskId: child.id, text: 'Thanks, moving to part 4.' }) as never), /^Sent\./);
+  assert.match(out(await tool(split.id, 'tell_chat').handler({ taskId: parent.id, text: 'Split ready.' }) as never), /^Sent\./);
+  assert.match(out(await tool(parent.id, 'tell_chat').handler({ taskId: split.id, text: 'Got it.' }) as never), /^Sent\./);
+  assert.match(out(await tool(linkedB.id, 'tell_chat').handler({ taskId: linkedA.id, text: 'Done.' }) as never), /^Sent\./);
+  assert.match(out(await tool(linkedA.id, 'tell_chat').handler({ taskId: linkedB.id, text: 'Confirmed.' }) as never), /^Sent\./);
+
+  // Outsider stays blocked, and incognito parent revokes access immediately.
+  assert.match(out(await tool(outsider.id, 'tell_chat').handler({ taskId: parent.id, text: 'nope' }) as never), /^Not sent/);
+  store.updateTask(parent.id, { incognito: true });
+  assert.match(out(await tool(child.id, 'tell_chat').handler({ taskId: parent.id, text: 'blocked' }) as never), /^Not sent/);
+});
+
+test('read_chat and tell_chat reach every chat of the same person, named or not; a teammate\'s only when named', async () => {
+  archiveAll();
+  o.resetOverlap();
+  // A teammate's chat that falls off the bounded start list (older than the rest).
+  const anns = chat('Ann unrelated', 'ann');
+  store.updateTask(anns.id, { updatedAt: Date.now() - 60_000 });
+  const me = chat('Check the done card', 'bob');
+  // More of Bob's own chats than the start list shows.
+  const own = Array.from({ length: o.START_LIMIT + 3 }, (_, i) => chat(`Bob topic ${i}`, 'bob'));
+  const mine = own[0];
+  store.addEvent(mine.id, { kind: 'assistant', text: 'The done card keeps no text field after PR 3.' });
+  assert.doesNotMatch(o.startNoteFor(store.getTask(me.id)!), new RegExp(anns.id));
+    store.updateTask(mine.id, { updatedAt: Date.now() - o.START_WINDOW - 1000 });
+  // Bob's own chat: readable and reachable, also when idle for over a day and not on the start list.
+  assert.match(out(await tool(me.id, 'read_chat').handler({ taskId: mine.id }) as never), /no text field after PR 3/);
+  assert.match(out(await tool(me.id, 'tell_chat').handler({ taskId: mine.id, text: 'Does PR 3 remove the field everywhere?' }) as never), /^Sent\./);
+  assert.match(rows(mine.id)[0].text, /^Note from another chat: Does PR 3 remove/);
+  // The per-pair limit still holds for own chats.
+  for (let i = 0; i < 2; i++) await tool(me.id, 'tell_chat').handler({ taskId: mine.id, text: `more ${i}` });
+  assert.match(out(await tool(me.id, 'tell_chat').handler({ taskId: mine.id, text: 'too many' }) as never), /at most 3 notes/);
+  // A teammate's chat Dreamshift did not name stays closed, and the error says what can be reached.
+  const refused = out(await tool(me.id, 'read_chat').handler({ taskId: anns.id }) as never);
+  assert.match(refused, /not available/);
+  assert.match(refused, /your person's own chats/);
+  assert.match(out(await tool(me.id, 'tell_chat').handler({ taskId: anns.id, text: 'hi' }) as never), /^Not sent: not a chat you can reach/);
+  assert.ok(!o.reachableFrom(me.id).some((t) => t.id === anns.id));
+  // Archived, incognito and messenger chats of the same person stay closed.
+  const [arch, inc, inbox] = own.slice(1, 4);
+  store.updateTask(arch.id, { status: 'archived' });
+  store.updateTask(inc.id, { incognito: true });
+  store.updateTask(inbox.id, { channel: 'inbox' });
+  for (const t of [arch, inc, inbox]) assert.match(out(await tool(me.id, 'read_chat').handler({ taskId: t.id }) as never), /not available/);
+  // An incognito chat reaches nobody.
+  assert.deepEqual(o.ownChatsOf(inc.id), []);
+  process.env.TASKDESK_OVERLAP = 'off';
+  assert.deepEqual(o.reachableFrom(me.id), []);
+  delete process.env.TASKDESK_OVERLAP;
 });

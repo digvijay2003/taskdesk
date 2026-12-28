@@ -5,7 +5,7 @@
 // through their kit, `taskdesk sessions`) and each paired Mac that is online (the named actions sessions.list and
 // sessions.show, macactions.ts; they run under the Mac guard like any job). The scanner is kit/lib/sessions.mjs.
 //
-// What a task gets: the session's title and folder, its messages (the last 80) as the chat, and `imported`. A session
+// What a task gets: the session's title and folder, its messages (first + latest up to 200) as the chat, and `imported`. A session
 // on this machine whose engine is set up here keeps its id (sessionId + sessionProvider), so the next message resumes
 // the very session (Claude Code --resume, Codex resumeThread, Antigravity session/resume). Every other one (another
 // computer, an engine not set up here) has its id kept with a place or provider that differs, so the runner's handover
@@ -148,7 +148,7 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   const model = (await modelFor(run, undefined)) ?? '';
   const from = sources.get(pick.from) ?? (computer ? 'your computer' : 'this computer');
   const task = createTask({ prompt: s.messages.find((m) => m.role === 'user')?.text ?? s.title, cwd, model, provider: run.id, title: clip(s.title, 90), ...(person ? { owner: person } : {}), ...(createdBy ? { createdBy } : {}) });
-  const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (its last ${s.messages.length} messages; ${s.cut} older ones stay in the session)` : ''}.`;
+  const head = `Brought in from ${ENGINE_NAMES[pick.engine]} on ${from}${s.cut ? ` (${s.keptFirst ? `its first and last ${s.messages.length - 1} messages; ${s.cut} in between` : `its last ${s.messages.length} messages; ${s.cut} older ones`} stay in the session)` : ''}.`;
   activity(task.id, 'import', head);
   for (const m of s.messages) addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue' } : { kind: 'assistant', text: m.text });
   // Resumes as it is: this machine and the engine set up here. Else the place or provider differs on purpose, so the

@@ -32,4 +32,16 @@ function brandIconPath(root, brand, platform = process.platform) {
   return path.join(root, 'assets', `${base}.${ext}`);
 }
 
-module.exports = { brandOf, brandTitle, initialDesktopBrand, brandIconPath };
+/**
+ * A native message box's arguments (`[options]` or `[window, options]`) with the brand's name as its title. Windows and
+ * Linux show the title in the box's title bar; without one Electron puts app.name there, and that stays "Taskdesk"
+ * (it names the userData folder, main.cjs app.setName). A box that has its own title keeps it.
+ */
+function titled(args, title) {
+  const a = [...args];
+  const i = a.length > 1 ? 1 : 0;
+  if (a[i] && typeof a[i] === 'object' && !a[i].title) a[i] = { ...a[i], title };
+  return a;
+}
+
+module.exports = { brandOf, brandTitle, initialDesktopBrand, brandIconPath, titled };

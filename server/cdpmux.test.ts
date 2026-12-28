@@ -49,6 +49,10 @@ class FakeChrome {
     const result = m.method === 'Target.attachToBrowserTarget' ? { sessionId: 'browser-1' } : {};
     setImmediate(() => this.listeners.forEach((fn) => fn(JSON.stringify({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }))));
   }
+  /** An event from Chrome (not an answer to a call). */
+  receive(msg: unknown) {
+    setImmediate(() => this.listeners.forEach((fn) => fn(JSON.stringify(msg))));
+  }
 }
 
 test('an agent opens only web pages: file:, chrome:, devtools:, view-source: and data: never reach Chrome', async () => {
@@ -83,4 +87,33 @@ test('an agent opens only web pages: file:, chrome:, devtools:, view-source: and
   own.sessions.add('s-2');
   mux.fromClient(own, JSON.stringify({ id: 99, method: 'Page.navigate', params: { url: 'file:///x' }, sessionId: 's-2' }));
   await until("Dreamshift's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
+});
+
+test('the agent text shown in the live view is cut without half an emoji', async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
+  const agent = await mux.addClient('agent', () => {});
+  agent.sessions.add('s-1');
+  mux.targets.set('s-1', 'tab-1');
+  const got: string[] = [];
+  mux.on('agentInput', (e: { kind: string; text?: string }) => {
+    if (e.kind === 'text' && e.text !== undefined) got.push(e.text);
+  });
+  mux.fromClient(agent, JSON.stringify({ id: 1, method: 'Input.insertText', params: { text: `${'a'.repeat(39)}📅tail` }, sessionId: 's-1' }));
+  await until('the text went through', () => got.length === 1);
+  assert.equal(got[0], 'a'.repeat(39));
+});
+
+test("an agent's auto-attach to an extension target is let to run before it is detached", async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
+  const agent = await mux.addClient('agent', () => {});
+  // Chrome tells the agent's auto-attach about the live video's service worker, held until a debugger lets it run.
+  chrome.receive({ method: 'Target.attachedToTarget', params: { sessionId: 'sw-1', waitingForDebugger: true, targetInfo: { targetId: 't-sw', type: 'service_worker', url: 'chrome-extension://abc/sw.js' } }, sessionId: agent.browserSession });
+  await until('the paused worker was let to run and then detached', () => chrome.sent.some((s) => s.method === 'Runtime.runIfWaitingForDebugger') && chrome.sent.some((s) => s.method === 'Target.detachFromTarget'));
+  const run = chrome.sent.findIndex((s) => s.method === 'Runtime.runIfWaitingForDebugger');
+  const detach = chrome.sent.findIndex((s) => s.method === 'Target.detachFromTarget');
+  assert.ok(run >= 0 && detach > run, `run (${run}) must come before detach (${detach})`);
 });

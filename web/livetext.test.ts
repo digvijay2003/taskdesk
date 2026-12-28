@@ -2,19 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { liveJoin, liveLocale, liveStatus, localRecognition, readLiveLanguage, readResults, readStatus, type RecognitionEvent } from './livetext.ts';
 
-test('the setting reads like the phones: auto, German or English; anything else is auto', () => {
+test('the setting reads like the phones: auto or one of the app\'s languages; anything else is auto', () => {
   assert.equal(readLiveLanguage('de-DE'), 'de-DE');
   assert.equal(readLiveLanguage('en-US'), 'en-US');
+  assert.equal(readLiveLanguage('es-ES'), 'es-ES');
+  assert.equal(readLiveLanguage('fr-FR'), 'fr-FR');
   assert.equal(readLiveLanguage(null), 'auto');
-  assert.equal(readLiveLanguage('fr-FR'), 'auto');
+  assert.equal(readLiveLanguage('it-IT'), 'auto');
 });
 
-test('auto is the browser language when German, else English (Android liveLocale)', () => {
+test('auto is the browser language when the app speaks it, else English (Android liveLocale)', () => {
   assert.equal(liveLocale('auto', 'de-AT'), 'de-DE');
   assert.equal(liveLocale('auto', 'DE'), 'de-DE');
-  assert.equal(liveLocale('auto', 'fr-FR'), 'en-US');
+  assert.equal(liveLocale('auto', 'fr-FR'), 'fr-FR');
+  assert.equal(liveLocale('auto', 'es-MX'), 'es-ES');
+  assert.equal(liveLocale('auto', 'it-IT'), 'en-US');
   assert.equal(liveLocale('en-US', 'de-DE'), 'en-US');
   assert.equal(liveLocale('de-DE', 'en-GB'), 'de-DE');
+  assert.equal(liveLocale('fr-FR', 'en-GB'), 'fr-FR');
 });
 
 test('liveJoin: finished pieces and the current guess, blanks dropped', () => {

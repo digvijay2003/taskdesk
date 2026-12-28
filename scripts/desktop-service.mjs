@@ -108,7 +108,7 @@ export const NODE_PIN = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'd
  * (server/agentready.ts requires electron/agentsready.cjs; without it the app's own service ends at its start).
  * desktop-service.test.mjs fails when server/ or kit/ requires another one that is not listed here.
  */
-export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/connmint.cjs'];
+export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/connmint.cjs', 'electron/cuadriver.cjs', 'electron/dreamshift-paths.cjs', 'electron/tokenretry.cjs'];
 
 /**
  * Whether a tracked file of the repository goes into the app's service (path relative to the repository, `/`).
@@ -121,8 +121,8 @@ export function includeFile(rel) {
   if (/\.test\.(ts|mjs|cjs)$/.test(rel)) return false;
   if (SHARED_SHELL.includes(rel)) return true;
   if (['package.json', 'pnpm-lock.yaml', 'LICENSE'].includes(rel)) return true;
-  if (rel === 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png') return true;
-  if (rel === 'ios/Taskdesk/Assets.xcassets/DreamshiftIcon.appiconset/icon.png') return true;
+  if (rel === 'ios/Dreamshift/Assets.xcassets/AppIcon.appiconset/icon.png') return true;
+  if (rel === 'ios/Dreamshift/Assets.xcassets/DreamshiftIcon.appiconset/icon.png') return true;
   if (/^web\/[^/]+\.(ts|json)$/.test(rel)) return true;
   if (/^web\/i18n\/.+\.ts$/.test(rel)) return true; // server/push.ts imports web/i18n/server.ts
   if (/^shared\/.+\.(ts|json)$/.test(rel)) return true; // the chat's item model and feed rules (shared/items, shared/feed)

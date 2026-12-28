@@ -8,7 +8,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
-import java.util.Locale
 
 /** Remind me: the times the Later menu offers, and how the toast says when a task comes back. Pure, tested. */
 object RemindTimes {
@@ -42,19 +41,24 @@ object RemindTimes {
     }
 
     /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00"; in the app's language. */
-    fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), lang: Lang = I18n.lang): String {
         val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
         val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val days = ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
-        val loc = if (I18n.lang == Lang.EN) Locale.ENGLISH else I18n.locale
-        val time = t.format(DateTimeFormatter.ofPattern("H:mm", loc))
+        val time = t.format(DateTimeFormatter.ofPattern("H:mm"))
         return when {
             days == 0L -> time
-            days == 1L -> tr("tomorrow {time}", "time" to time)
-            days in 2..6 -> t.format(DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
-            else -> t.format(DateTimeFormatter.ofPattern(if (loc == Locale.GERMAN) "d. MMM" else "d MMM", loc)) + " $time"
+            days == 1L -> translate(lang, "tomorrow {time}", I18n.dicts[lang].orEmpty(), "time" to time)
+            days in 2..6 -> DateText.weekday(t, lang) + " $time"
+            // Another year's day names its year: a yearly job's next run is "17 Dec 2027", never "17 Dec" (yesterday).
+            else -> DateText.day(t, t.year != n.year, lang) + " $time"
         }
     }
+
+    /** Whether `at` falls on the same local calendar day as `now`. */
+    fun isToday(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Boolean =
+        ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone).toLocalDate() ==
+            ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalDate()
 
     /** "At…": the date picker's day (UTC midnight, as Material's DatePicker gives it) at `hour`:`minute` in this phone's
      *  time zone. Pure, tested. */

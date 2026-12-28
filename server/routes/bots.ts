@@ -5,6 +5,7 @@ import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
 import { json, jsonCachedBy, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { cachedLastEventAt, cachedRawEvents, eventsRev, getTask, listTasks, rawEvents, readEventsTextAsync, tasksVersion, type ChatEvent } from '../store.ts';
 import { readConfig, summary } from '../whatsapp.ts';
 import { chatTaskId, linkedLabels } from '../channels.ts';
@@ -43,7 +44,7 @@ export function register(router: Router) {
       firstRead = undefined;
     });
     await firstRead;
-    const everyone = isAdmin(ctx) && url.searchParams.get('all') === '1';
+    const everyone = isAdmin(ctx) && !byAgent(ctx) && url.searchParams.get('all') === '1';
     const botIds = visibleBotIds(ctx.person, everyone);
     await ensureShipped(botIds, Date.now());
     // Built again only when a task changed (store.ts tasksVersion) or after CACHED_BODY_MS (15 s: the spend, chat and
@@ -53,8 +54,30 @@ export function register(router: Router) {
   });
 }
 
-function ledgerStart(owners: Set<string | undefined>, now: number) {
-  return Math.min(...[...owners].flatMap((o) => [weekStart(now, personZone(o)), monthStart(now, personZone(o))]));
+function subPlanOf(owner: string | null | undefined, now: number) {
+  const planPct: Partial<Record<string, number>> = {};
+  const since: Partial<Record<string, number>> = {};
+  for (const [k, v] of Object.entries(cachedProviderSubPcts(owner, now))) {
+    if (!v) continue;
+    planPct[k] = v.pct;
+    if (v.since !== null) since[k] = v.since;
+  }
+  const claude = cachedClaudeSubPct(owner, now);
+  if (claude !== null) {
+    planPct.claude = claude.pct;
+    if (claude.since !== null) since.claude = claude.since;
+  }
+  return { planPct, since };
+}
+
+function ledgerStart(owners: Set<string | undefined>, now: number, planOf = (o: string | undefined) => subPlanOf(o, now)) {
+  return Math.min(
+    ...[...owners].flatMap((o) => [
+      weekStart(now, personZone(o)),
+      monthStart(now, personZone(o)),
+      ...Object.values(planOf(o).since).filter((s): s is number => s !== undefined),
+    ]),
+  );
 }
 
 async function warmBotUsage() {
@@ -63,7 +86,7 @@ async function warmBotUsage() {
   if (owners.size) await warmLedger(ledgerStart(owners, now), now);
 }
 
-/** The Bots of GET /api/bots, with their stats (`everyone`: an admin's ?all=1). */
+/** The Bots of GET /api/bots, with their stats (`everyone`: an admin's own ?all=1, never their agent's). */
 function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const all = listTasks();
   // An archived Bot whose wake-ups go on is still at work (Archive only clears it from Needs you): it stays here.
@@ -77,13 +100,9 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   // (Two days before the server's Monday were not enough: on a Sunday evening in Los Angeles a UTC server is already
   // in its Monday, and the owner's week began six days before that.)
   const owners = new Set([...mine.map((t) => t.owner), ...(pa ? [getTask(pa.task.id)?.owner] : []), ...(im ? [getTask(im.task.id)?.owner] : [])]);
-  const ledger = owners.size ? loadLedgerRows(ledgerStart(owners, now), now) : [];
+  const planOf = perOwner((owner) => subPlanOf(owner, now));
+  const ledger = owners.size ? loadLedgerRows(ledgerStart(owners, now, planOf), now) : [];
   const usageRows: UsageRow[] = ledger.filter((r): r is UsageRow => 'm' in r);
-  // Once per owner, not once per Bot: a week of rows is tens of thousands, and every Bot of an owner reads the same.
-  const weekLedgerOf = perOwner((owner) => {
-    const since = weekStart(now, personZone(owner));
-    return ledger.filter((r) => r.t >= since);
-  });
   // Per task sums: each Bot then adds up its family's few tasks instead of walking every row again.
   const weekOf = perOwner((owner) => {
     const since = weekStart(now, personZone(owner));
@@ -93,19 +112,10 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
     const since = monthStart(now, personZone(owner));
     return sumsByTask(usageRows.filter((r) => r.t >= since), paidOf);
   });
-  const subLedger = perOwner((owner) => subLedgerOf(weekLedgerOf(owner), owner));
-  const planPctCache = new Map<string, Partial<Record<string, number>>>();
-  const planPctOf = (owner: string | null | undefined) => {
-    const key = owner ?? '';
-    if (planPctCache.has(key)) return planPctCache.get(key)!;
-    const p: Partial<Record<string, number>> = { ...cachedProviderSubPcts(owner, now) };
-    const claude = cachedClaudeSubPct(owner, now);
-    if (claude !== null) p.claude = claude;
-    planPctCache.set(key, p);
-    return p;
-  };
+  // Once per owner, not once per Bot: a week of rows is tens of thousands, and every Bot of an owner reads the same.
+  const subLedger = perOwner((owner) => subLedgerOf(ledger, owner, planOf(owner).since, weekStart(now, personZone(owner))));
   const aiUsageFor = (fam: Set<string>, owner: string | null | undefined) => ({
-    subPct: subscriptionPctFrom(fam, subLedger(owner), planPctOf(owner)),
+    subPct: subscriptionPctFrom(fam, subLedger(owner), planOf(owner).planPct),
     paidUsd: paidSpentOf(fam, monthUsageOf(owner)),
   });
   const bots = mine.map((t) => {

@@ -16,7 +16,6 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -29,20 +28,23 @@ import type { Ctx } from './ctx.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 import { agentPeer } from './localcaller.ts';
 import { viaSocket as viaServe } from './routes/router.ts';
-import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
+import { DATA_DIR, addEvent, askEvents, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
 import { turnMcpTokenOk } from './authz.ts';
 import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
 import { type MacAction, OUTPUT_MAX, actionLabel, outputMaxOf } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
-import { type GuardScope, scopeOf } from './macguardsig.ts';
+import { type GuardScope, jobReason, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
+import { clip, clipEnd } from '../web/imagerefs.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
+import { ownAddresses } from './netaddr.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -217,9 +219,15 @@ export type LogEntry = {
   error?: string;
 };
 
+/** Adds one line to the log. Never throws: it also runs when a process on the computer ends or the computer disconnects
+ *  (spawnOnMac), where an error (the disk is full) ended the whole service and every running chat. */
 export function log(e: LogEntry) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.appendFileSync(LOG, `${JSON.stringify(e)}\n`, { mode: 0o600 });
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(LOG, `${JSON.stringify(e)}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.error(`[mac] the log line of a run could not be saved: ${(err as Error).message}`);
+  }
 }
 
 /** The person's last runs, newest first (with the task's title while the task is there). */
@@ -305,8 +313,7 @@ export function setSelfNode(fn: (() => Promise<string | null>) | null) {
 }
 /** The connection comes from this machine: one of its own addresses, or its own network node. */
 async function isSelf(ip: string, nodeId: string): Promise<boolean> {
-  const own = Object.values(os.networkInterfaces()).flat().map((a) => a?.address);
-  if (own.includes(ip)) return true;
+  if (ownAddresses(true).has(ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, ''))) return true;
   const self = await selfId();
   return !!self && self === nodeId;
 }
@@ -324,7 +331,7 @@ export function forwardedFor(req: http.IncomingMessage): string | null {
  * named "test-mac", so the flow can be tried without a Mac; a real server never sets that.
  */
 export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<MacNode | string> {
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) {
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
@@ -360,7 +367,7 @@ export async function callerComputer(req: http.IncomingMessage, person: string |
   };
   // A request made in process (an agent's `api` call) has no socket: no device.
   if (!req.socket) return { known: false, ids: [] };
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
   if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
   const ip = forwardedFor(req);
   const w = ip ? await whois(ip) : null;
@@ -406,7 +413,7 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** When its CPU, memory and disk numbers last came (hello, stats): the apps say how old they are. */ statsAt?: number; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** The step of an update of its own install that runs or just ended (computerupdate.ts; hello, stats, update-progress). */ update?: ComputerFeed | null; /** A newer version of its channel is out (true), or it is up to date (false); missing when it cannot say. */ available?: boolean; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+export type MacInfo = { caps: string[]; home: string | null; /** A failed first install of Cua Driver on a Windows or Linux desktop app (electron/cuadriver.cjs `installStatus`): GitHub's rate limit or another failure, and when it tries again by itself. Sent with hello and stats while it lasts. */ cuaFailed?: CuaFailed; /** Cua Driver installed on that Mac, with its two macOS switches (macagent.ts `cuaHere`); missing when it is not there. */ cua?: { accessibility: boolean; screenRecording: boolean }; /** Keep awake on that computer (macagent.ts `awakeHere`): its switches hold it awake for the server's sessions (`on`), and it may (`ready`: the sudoers rule on macOS). Missing: a Windows or Linux desktop app (it holds itself awake while it works, no setup) or an older service. */ awake?: { on: boolean; ready: boolean }; /** Apple's on-device speech to text is there (macagent.ts `speechHere`, macOS 26): the Mac app dictates with it. */ appleSpeech?: boolean; /** When its CPU, memory and disk numbers last came (hello, stats): the apps say how old they are. */ statsAt?: number; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** The step of an update of its own install that runs or just ended (computerupdate.ts; hello, stats, update-progress). */ update?: ComputerFeed | null; /** A newer version of its channel is out (true), or it is up to date (false); missing when it cannot say. */ available?: boolean; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
  *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The agent commands
  *  installed there (and signed in, where a file tells it), of those the server named in `ready` (agentready.ts). */ agents?: AgentsThere; /** The loopback port of the desktop app's
  *  Chrome relay there on the Dreamshift network (electron/chromerelay.cjs), so the phone app can make a connect code
@@ -536,7 +543,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; channel?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
+type GuardAnswer = { ok: boolean; error?: string; channel?: string; awake?: { on: boolean; ready: boolean }; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -560,6 +567,16 @@ export function guardCall(person: string | null, msg: Record<string, unknown>, t
 type GrantProvider = (person: string | null, taskId: string, scope: GuardScope, reason: string, macId?: string) => Promise<string | null>;
 let grantProvider: GrantProvider = async () => null;
 export const setGrantProvider = (fn: GrantProvider) => void (grantProvider = fn);
+/**
+ * The guard's grant for a job, then the connection to send it on. The person may take minutes to decide and the Mac
+ * may reconnect meanwhile (a new socket, the old one closed), so every caller sends on the connection this returns,
+ * never on the one from before the wait (undefined: offline now). Throws when the grant is refused.
+ */
+async function granted(person: string | null, taskId: string, scope: GuardScope, reason: string, macId: string): Promise<{ grant: string | null; conn: Conn | undefined }> {
+  const grant = await grantProvider(person, taskId, scope, reason, macId);
+  const conn = connFor(person, macId);
+  return { grant, conn: conn && conn.ws.readyState === conn.ws.OPEN ? conn : undefined };
+}
 /** A guard message to the Mac without an answer (guard-ask, guard-dismiss): only to a Mac that knows it. */
 export function guardNotify(person: string | null, msg: Record<string, unknown>, cap = 'guard-ask', macId?: string | null): boolean {
   const conn = reachable(person, cap, macId);
@@ -626,6 +643,24 @@ export async function setChannelOn(person: string | null, macId: string | null |
   return { ok: true, channel: now };
 }
 
+/**
+ * Settings › Your computer › Keep awake (the web, the phone apps): whether a paired computer stays awake while this
+ * server runs chats or tools on it. The computer writes its own setting (a Mac's service: settings.json; Windows and
+ * Linux desktop apps: prefs.json) and updates its sleep lock at once. Not a job: no command runs, so no grant of the
+ * computer guard is asked.
+ */
+export async function setAwakeOn(person: string | null, macId: string | null | undefined, on: boolean): Promise<{ ok: true; awake: { on: boolean; ready: boolean } } | { ok: false; error: string; status: number }> {
+  const conn = connFor(person, macId);
+  if (!conn?.ready) return { ok: false, error: 'The computer is not connected: open Dreamshift there and try again.', status: 409 };
+  if (!conn.info.caps.includes('awake')) return { ok: false, error: 'Dreamshift on that computer is too old to switch keep awake from here: update it there first.', status: 409 };
+  const r = await guardCall(person, { t: 'awake', on }, 15_000, 'awake', conn.node.id);
+  if (!r.ok) return { ok: false, error: r.error ?? 'The computer did not change keep awake.', status: 400 };
+  const awake = r.awake ?? { on, ready: conn.info.awake?.ready ?? (conn.node.platform ?? 'mac') !== 'mac' };
+  conn.info = { ...conn.info, awake };
+  changed(person);
+  return { ok: true, awake };
+}
+
 /** Whether the person's connected Mac knows this (e.g. "guard-pair2": the one pairing that also binds its logins key). */
 export const macHasCap = (person: string | null, cap: string, macId?: string | null) => {
   const conn = connFor(person, macId);
@@ -679,11 +714,14 @@ export const setPairingAskedForTest = (fn: typeof pairingAsked | null) => void (
 
 /** One computer under two names: the same host name, apart from case, ".local", the "-2" a network adds to a
  *  second device of the same name (a computer that joined again) and dots versus
- *  dashes (the network's name for "host.example.box" is "host-example-box"). */
+ *  dashes (the network's name for "host.example.box" is "host-example-box"). Two different numbers are two
+ *  computers ("office-1" and "office-2"). */
 export function sameComputer(a: { name: string; hostName?: string }, b: { name: string; hostName?: string }): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/-\d+$/, '');
-  const na = new Set([a.name, a.hostName].filter((x): x is string => !!x).map(norm));
-  return [b.name, b.hostName].filter((x): x is string => !!x).some((x) => na.has(norm(x)));
+  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  const bare = (s: string) => s.replace(/-\d+$/, '');
+  const same = (x: string, y: string) => !!x && (x === y || bare(x) === y || x === bare(y));
+  const names = (c: { name: string; hostName?: string }) => [c.name, c.hostName].filter((x): x is string => !!x).map(norm);
+  return names(a).some((x) => names(b).some((y) => same(x, y)));
 }
 
 /** Adds (or renews) a paired computer; the first one becomes the default. */
@@ -725,7 +763,8 @@ function markReady(conn: Conn) {
   rememberGuard(key, conn);
   if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
   // `agents`: the commands a task's engine may start there; the computer says in its stats which it has (agentready.ts).
-  conn.ws.send(JSON.stringify({ t: 'ready', person, agents: computerBins() }));
+  // `cuaAllowed`: only after the person's explicit yes to computer use may the Mac probe Cua Driver (#1046).
+  conn.ws.send(JSON.stringify({ t: 'ready', person, agents: computerBins(), cuaAllowed: getSettings(person).features.computerUse === true }));
   guardHello(person, node.id);
   console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
   macReady(person, node.id);
@@ -749,7 +788,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   ws.on('pong', heard);
   const ping = setInterval(() => {
     if (Date.now() - seen > SILENT_MS) return ws.terminate();
-    send({ t: 'ping' });
+    send({ t: 'ping', cuaAllowed: getSettings(person).features.computerUse === true });
   }, BEAT_MS);
   ws.on('message', (raw) => {
     heard();
@@ -763,6 +802,9 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     if (m.t === 'hello' || m.t === 'stats') {
       const before = conn.info.caps?.join(',');
       conn.info = { ...conn.info, ...macInfo(m), ...(typeof (m as { memTotalMb?: unknown }).memTotalMb === 'number' ? { statsAt: Date.now() } : {}) };
+      if ('cua' in m && !cuaThereOf(m.cua)) delete conn.info.cua; // explicit null: Cua Driver gone or computer use off
+      if (!cuaFailedOf(m.cuaFailed)) delete conn.info.cuaFailed; // said with every hello and stats while it lasts
+      if (m.appleSpeech !== true) delete conn.info.appleSpeech; // said with every hello and stats while it is there
       if (m.t === 'stats') rememberGuard(key, conn);
       // New caps on a live channel (a helper replaced without a service restart, macagent.ts capsHere): the apps read
       // the computer again, and what waits for a cap it now has is asked again (`onMacCaps`; not the ready hooks, which
@@ -915,7 +957,9 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         conn.info = { ...conn.info, ...macInfo({ guard: r.guard }) };
         rememberGuard(key, conn);
       }
-      w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
+      const awake = awakeThereOf((m as { awake?: unknown }).awake);
+      if (awake) conn.info = { ...conn.info, awake };
+      w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof (m as { channel?: unknown }).channel === 'string' ? { channel: String((m as { channel: string }).channel).slice(0, 20) } : {}), ...(awake ? { awake } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
         // The computer's key (loginsmac.ts registerHere, devicekey.cjs register): bound to the Mac's signed helper, and on
         // Windows and Linux where it is kept and how the person says yes there.
         ...((m as { bound?: unknown }).bound === true ? { bound: true } : {}),
@@ -1070,6 +1114,14 @@ function macReady(person: string | null, macId?: string) {
   }
 }
 
+/** Every ready computer of every person, with its own install's channel (channelfollow.ts: one channel for the
+ *  server and every paired computer). */
+export function readyComputers(): { person: string | null; macId: string; channel?: 'stable' | 'beta' | 'edge'; caps: string[] }[] {
+  const out: { person: string | null; macId: string; channel?: 'stable' | 'beta' | 'edge'; caps: string[] }[] = [];
+  for (const map of conns.values()) for (const c of map.values()) if (c.ready) out.push({ person: c.person, macId: c.node.id, channel: c.info.channel, caps: c.info.caps ?? [] });
+  return out;
+}
+
 /** Is the person's Mac connected (a specific one, else the default Mac, where tasks on "my-mac" run)? `macStatus().online`: any of them. */
 export const macConnected = (person: string | null, macId?: string | null) => !!connFor(person, macId, false)?.ready;
 
@@ -1124,6 +1176,7 @@ export type PairedMacStatus = Omit<PairedMac, 'label'> & {
   label: string;
   since: number | null;
   info: MacInfo | null;
+  version?: string;
 };
 
 /** The person's own custom name for a paired computer (default: the primary one), or null if never renamed. */
@@ -1192,6 +1245,8 @@ export function macStatus(person: string | null) {
         label: macShownLabel(m, c),
         since: online ? c!.since : null,
         info: online ? shownInfo(c!.info) : null,
+        // Its Dreamshift version (Settings › Maintenance › Updates lists it per computer).
+        ...(online && c!.version ? { version: c!.version } : {}),
       };
     })
     .sort((a, b) => (a.primary === b.primary ? a.pairedAt - b.pairedAt : a.primary ? -1 : 1));
@@ -1278,7 +1333,7 @@ export function setPrimaryMac(person: string | null, macId: string) {
 
 /** Give a paired computer a name of the person's own (shown in Environments, the sidebar and Your computer). */
 export function renameMac(person: string | null, macId: string, name: string) {
-  const clean = name.trim().slice(0, 80);
+  const clean = clip(name.trim(), 80);
   if (!clean) throw new Error('The name is empty.');
   const d = load();
   const key = keyOf(person);
@@ -1431,37 +1486,46 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
+    // What the person approves: the whole job (its folder, a fingerprint where the text cannot show all of it); the
+    // computer checks a one-job grant against the same text (macguardsig.ts jobReason).
+    const reason = jobReason(base);
     let grant: string | null = null;
     let refused: string | null = null;
+    let to: Conn | undefined = conn;
     if (scope) {
       try {
-        grant = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
+        ({ grant, conn: to } = await granted(person, taskId, scope, reason, macId));
       } catch (e) {
         refused = (e as Error).message;
       }
     }
     // A retry gets a new job id: the Mac keeps each id's first result (a resend of the same id gets that answer).
-    const send = (grant: string | null, id = base.id) => new Promise<MacResult>((resolve) => {
-      const msg = { ...base, ...context, id, ...(grant ? { grant } : {}) };
-      // The Mac stops the command at timeoutMs; a little longer here for the result to arrive (and for a Mac that was
-      // away a moment). Past that, the job ends here.
-      const timer = setTimeout(() => {
-        jobsOf(key, macId).delete(id);
-        const j = job;
-        if (j.away) clearTimeout(j.away);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
-      }, timeoutMs + 15_000);
-      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
-      jobsOf(key, macId).set(id, job);
-      conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
-    });
+    const send = (grant: string | null, id = base.id): Promise<MacResult> => {
+      const c = to;
+      if (!c) return Promise.resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: 'The computer went offline.', offline: true });
+      return new Promise<MacResult>((resolve) => {
+        const msg = { ...base, ...context, id, ...(grant ? { grant } : {}) };
+        // The Mac stops the command at timeoutMs; a little longer here for the result to arrive (and for a Mac that was
+        // away a moment). Past that, the job ends here.
+        const timer = setTimeout(() => {
+          jobsOf(key, macId).delete(id);
+          const j = job;
+          if (j.away) clearTimeout(j.away);
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(c), error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
+        }, timeoutMs + 15_000);
+        const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: c.agent };
+        jobsOf(key, macId).set(id, job);
+        c.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+      });
+    };
     r = refused ? { exitCode: null, output: '', ms: 0, mac: shownOf(conn), error: refused } : await send(grant);
     // The Mac does not know the grant the server sent (it dropped its grants: a new pairing, a restart before it kept
     // them): that grant is over here too, and the person is asked again (push, the Mac's dialog), once.
     if (grant && scope && !refused && r.exitCode === null && /needs an approval for/.test(r.error ?? '')) {
       grantRefused(person, grant, macId);
       try {
-        const again = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
+        let again: string | null;
+        ({ grant: again, conn: to } = await granted(person, taskId, scope, reason, macId));
         jobsOf(key, macId).delete(id);
         r = await send(again, randomUUID());
       } catch (e) {
@@ -1585,39 +1649,42 @@ export async function updateComputerNow(person: string | null, macId?: string | 
   const label = actionLabel({ name: 'taskdesk.update' });
   const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
   let grant: string | null = null;
+  let to: Conn | undefined = conn;
   let r: MacResult;
   try {
-    if (scope) grant = await grantProvider(person, 'update', scope, `Settings: ${label}`, cid);
-    if (!conn.ready || conn.ws.readyState !== conn.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: 'The computer went offline.', offline: true };
+    if (scope) ({ grant, conn: to } = await granted(person, 'update', scope, `Settings: ${label}`, cid));
+    if (!to?.ready || to.ws.readyState !== to.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: 'The computer went offline.', offline: true };
     else {
+      const c = to;
       const sent = { ...msg, ...(grant ? { grant } : {}) };
       // The update's first step shows at once, before the computer's own report.
-      conn.info = { ...conn.info, update: { where: (conn.node.platform ?? 'mac') === 'mac' ? 'mac' : 'windows', phase: 'starting', at: Date.now() } };
+      c.info = { ...c.info, update: { where: (c.node.platform ?? 'mac') === 'mac' ? 'mac' : 'windows', phase: 'starting', at: Date.now() } };
       changed(person);
       r = await new Promise<MacResult>((resolve) => {
         const timer = setTimeout(() => {
           jobsOf(key, cid).delete(id);
-          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: c.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
         }, timeoutMs);
-        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: conn.agent };
+        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: c.agent };
         jobsOf(key, cid).set(id, job);
-        conn.ws.send(JSON.stringify({ ...sent, timeoutMs }));
+        c.ws.send(JSON.stringify({ ...sent, timeoutMs }));
       });
     }
   } catch (e) {
     r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: (e as Error).message };
   }
+  const live = to ?? conn;
   log({ at: started, person: key, taskId: 'update', command: label, mac: conn.host, approvedBy: 'the person, in Settings', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
   if (r.exitCode !== 0) {
     const error = r.error ?? 'The update did not start on the computer.';
-    conn.info = { ...conn.info, update: { where: conn.info.update?.where ?? 'mac', phase: 'failed', message: error.slice(0, 300), at: Date.now() } };
+    live.info = { ...live.info, update: { where: live.info.update?.where ?? 'mac', phase: 'failed', message: error.slice(0, 300), at: Date.now() } };
     changed(person);
     return { ok: false, error, status: r.offline ? 409 : 400 };
   }
   const state = answerOf(r.output);
   // Nothing to do, or the system's package manager does it: the step says so (the computer may not report one).
-  if (state === 'latest') conn.info = { ...conn.info, update: { where: conn.info.update?.where ?? 'windows', phase: 'latest', at: Date.now() }, available: false };
-  if (state === 'package') conn.info = { ...conn.info, update: null };
+  if (state === 'latest') live.info = { ...live.info, update: { where: live.info.update?.where ?? 'windows', phase: 'latest', at: Date.now() }, available: false };
+  if (state === 'package') live.info = { ...live.info, update: null };
   if (state !== 'started') changed(person);
   return { ok: true, state, mac: conn.host };
 }
@@ -1696,25 +1763,27 @@ export async function macBrowserOnMac(person: string | null, op: MacBrowserOp, a
     const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
     let grant: string | null = null;
     let refused: string | null = null;
+    let to: Conn | undefined = conn;
     if (scope) {
       try {
-        grant = await grantProvider(person, 'browser', scope, `Settings: ${label}`, cid);
+        ({ grant, conn: to } = await granted(person, 'browser', scope, `Settings: ${label}`, cid));
       } catch (e) {
         refused = (e as Error).message;
       }
     }
     if (refused) r = { exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: refused };
-    else if (!conn.ready || conn.ws.readyState !== conn.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: 'Your computer went offline.', offline: true };
+    else if (!to?.ready || to.ws.readyState !== to.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: 'Your computer went offline.', offline: true };
     else {
+      const c = to;
       const sent = { ...msg, ...(grant ? { grant } : {}) };
       r = await new Promise<MacResult>((resolve) => {
         const timer = setTimeout(() => {
           jobsOf(key, cid).delete(id);
-          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(conn), error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: shownOf(c), error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
         }, timeoutMs);
-        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: conn.agent };
+        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: c.agent };
         jobsOf(key, cid).set(id, job);
-        conn.ws.send(JSON.stringify({ ...sent, timeoutMs }));
+        c.ws.send(JSON.stringify({ ...sent, timeoutMs }));
       });
     }
   }
@@ -1791,18 +1860,30 @@ export function approveCardCommand(taskId: string, askId: string, index: number,
   return 'running';
 }
 
+/** Card commands this server process is running right now (`taskId:askId:index`). */
+const liveCards = new Set<string>();
+const cardKey = (taskId: string, askId: string, index: number) => `${taskId}:${askId}:${index}`;
+
 async function runCard(taskId: string, askId: string, index: number, approver: string) {
   const ask0 = findAsk(taskId, askId);
   const cmd = ask0?.commands[index];
   const task = getTask(taskId);
   if (!ask0 || !cmd || !task) return;
-  setState(taskId, ask0, index, { state: 'running', by: approver });
-  const r = await runOnMac(task.owner ?? null, taskId, cmd, approver);
-  const ask = findAsk(taskId, askId);
-  const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.');
-  if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
-  if (isOffline) return;
-  cardDone(taskId, cmd, r, { askId, index }, approver);
+  const key = cardKey(taskId, askId, index);
+  liveCards.add(key);
+  try {
+    setState(taskId, ask0, index, { state: 'running', by: approver });
+    const owner = task.owner ?? null;
+    const r = await runOnMac(owner, taskId, cmd, approver);
+    const ask = findAsk(taskId, askId);
+    // Queued again only for the same owner: after a handover the approval was the old owner's (endTaskMacQueue).
+    const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.') && (getTask(taskId)?.owner ?? null) === owner;
+    if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
+    if (isOffline) return;
+    cardDone(taskId, cmd, r, { askId, index }, approver);
+  } finally {
+    liveCards.delete(key);
+  }
 }
 
 /** The command event and what the agent hears, as for a terminal command of a card. */
@@ -1834,18 +1915,37 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
   const next = afterCardCommand(getEvents(taskId), card.askId, code, `${userName(t.owner ?? null)}’s Mac`);
   if (next.action === 'answer') notify(taskId, next.text, 'continue', card.askId);
   else if (next.action === 'inform') notify(taskId, next.text, 'wait');
-  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open; fix the cause or ask again.`, 'wait');
+  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open for its other commands; once each ran, you get all results.`, 'wait');
 }
 
-const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
+
+const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${clipEnd(r.output, 1500)}\n` : ''}${r.error}` : clipEnd(r.output, 1500));
+
+/** The task is archived, deleted or handed over (taskapprovals.ts): the card commands approved for a computer that was
+ *  away do not run any more; a new owner's computer must never run what the old owner approved. */
+export function endTaskMacQueue(taskId: string): number {
+  let n = 0;
+  for (const e of getEvents(taskId)) {
+    if (e.kind !== 'ask') continue;
+    const state = (e as { mac?: MacState }).mac ?? {};
+    const keep = Object.fromEntries(Object.entries(state).filter(([, s]) => s.state !== 'queued'));
+    const dropped = Object.keys(state).length - Object.keys(keep).length;
+    // run_on_mac's card waits only for that run: it closes, so it does not wait for ever.
+    const ends = dropped && !e.answered && (e.macJob || e.proposal?.kind === 'mac');
+    if (dropped) patchEvent(taskId, e.id, { mac: keep, ...(ends ? { answered: true, closed: 'The approval ended with the handover or archive' } : {}) });
+    n += dropped;
+  }
+  return n;
+}
 
 /** After one of the person's Macs connects: run the commands approved for it while it was away (oldest first). */
 async function runQueued(person: string | null, macId?: string) {
   for (const t of listTasks()) {
     if ((t.owner ?? null) !== person || t.status === 'archived') continue;
-    for (const e of getEvents(t.id)) {
+    // The card index, not the whole chat: this runs over every open chat each time a computer connects.
+    for (const e of [...askEvents(t.id)]) {
       // An approved command runs also when a message answered its card meanwhile; only a card the agent closed is off.
-      if (e.kind !== 'ask' || (e as { closed?: string }).closed) continue;
+      if (e.hidden || e.kind !== 'ask' || (e as { closed?: string }).closed) continue;
       const state = (e as { mac?: MacState }).mac ?? {};
       for (const [i, s] of Object.entries(state)) {
         const idx = Number(i);
@@ -1855,18 +1955,32 @@ async function runQueued(person: string | null, macId?: string) {
           if (target.ok && target.id !== macId) continue;
         }
         // Read again right before: a second runQueued (the Mac reconnected meanwhile) may have run it already.
-        const now = (findAsk(t.id, e.id) as { mac?: MacState } | undefined)?.mac?.[idx];
+        const fresh = findAsk(t.id, e.id);
+        const now = (fresh as { mac?: MacState } | undefined)?.mac?.[idx];
         if (s.state === 'queued' && now?.state === 'queued') await runCard(t.id, e.id, idx, s.by);
+        else if (s.state === 'running' && now?.state === 'running' && !liveCards.has(cardKey(t.id, e.id, idx)) && fresh && cmd) {
+          // Saved as running before a server restart; the job lived only in memory, so end it without running again.
+          setState(t.id, fresh, idx, null);
+          cardDone(t.id, cmd, { exitCode: null, output: '', ms: 0, error: 'Dreamshift restarted while it ran; its result is lost. It may still finish there.' }, { askId: e.id, index: idx }, s.by);
+        }
       }
     }
   }
 }
 
-/** For the agent's tool result and the log: the output (or error) of a run, cut to the end. */
-export function resultText(cmd: { command: string; secret?: boolean; mac?: string }, r: MacResult, why: string): string {
+/** What the agent reads of a run's output: a command's end (its result and errors are there), but a file's start
+ *  (file.read) with how much more there is, so the end of a file is never taken for the whole file. */
+function agentOutput(cmd: { action?: MacAction }, output: string, max = 8000): string {
+  if (cmd.action?.name !== 'file.read' || output.length <= max) return clipEnd(output, max);
+  const head = clip(output, max);
+  return `${head}\n… (${output.length - head.length} more characters not shown: read the rest with a command)`;
+}
+
+/** For the agent's tool result and the log: the output (or error) of a run, cut to the end (a file to its start). */
+export function resultText(cmd: { command: string; secret?: boolean; mac?: string; action?: MacAction }, r: MacResult, why: string): string {
   const on = cmd.mac && r.mac ? r.mac : 'the computer';
   if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
-  const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${(r.output || '').slice(-8000)}\n\`\`\``;
+  const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${agentOutput(cmd, r.output || '')}\n\`\`\``;
   return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
 }
 
@@ -1899,7 +2013,35 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   const ag = agentsThereOf(m.agents);
   if (ag) out.agents = ag;
   if (Number.isInteger(m.chromePort) && (m.chromePort as number) >= 1024 && (m.chromePort as number) <= 65535) out.chromePort = m.chromePort as number;
+  const cuaFailed = cuaFailedOf(m.cuaFailed);
+  if (cuaFailed) out.cuaFailed = cuaFailed;
+  const cua = cuaThereOf(m.cua);
+  if (cua) out.cua = cua;
+  const awake = awakeThereOf(m.awake);
+  if (awake) out.awake = awake;
+  if (m.appleSpeech === true) out.appleSpeech = true;
   return out;
+}
+
+export type CuaFailed = { rateLimit: boolean; retryAt: number };
+function cuaFailedOf(v: unknown): CuaFailed | undefined {
+  const f = v as Partial<CuaFailed> | null;
+  if (f && typeof f === 'object' && typeof f.rateLimit === 'boolean' && Number.isFinite(f.retryAt)) return { rateLimit: f.rateLimit, retryAt: Number(f.retryAt) };
+}
+
+/** Cua Driver on a Mac (macagent.ts `cuaHere`): installed, with its two macOS switches. Missing: not installed there, or a
+ *  Mac too old to say. */
+export function cuaThereOf(v: unknown): { accessibility: boolean; screenRecording: boolean } | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as { accessibility?: unknown; screenRecording?: unknown };
+  return { accessibility: o.accessibility === true, screenRecording: o.screenRecording === true };
+}
+
+/** Keep awake on a computer (macagent.ts `awakeHere`), or undefined when it did not say. */
+export function awakeThereOf(v: unknown): { on: boolean; ready: boolean } | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as { on?: unknown; ready?: unknown };
+  return { on: o.on === true, ready: o.ready === true };
 }
 
 /** The Chrome relay port the person's computer (`macId`, else the default one) said, or null: offline, no relay
@@ -1954,7 +2096,8 @@ export class MacProc extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   killed = false;
-  private done = false;
+  /** Ended: its exit, a kill before its start, or the Mac went away. */
+  done = false;
   readonly id: string;
   private readonly ws: WebSocket | null;
   constructor(id: string, ws: WebSocket | null) {
@@ -1984,6 +2127,7 @@ export class MacProc extends EventEmitter {
     for (const [m, cb] of q) this.send(m, cb);
   }
   private send(m: unknown, cb?: () => void) {
+    if (this.done) return cb?.();
     if (this.queue) return void this.queue.push([m, cb]);
     if (!this.ws || this.ws.readyState !== this.ws.OPEN) return cb?.();
     this.ws.send(JSON.stringify(m), () => cb?.());
@@ -1991,13 +2135,18 @@ export class MacProc extends EventEmitter {
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     if (this.done) return false;
     this.killed = true;
-    this.send({ t: 'kill', id: this.id, signal });
+    // Still waiting for its start (the guard's approval): it never starts, so it ends here.
+    if (this.queue) this.finish(null, signal);
+    else this.send({ t: 'kill', id: this.id, signal });
     return true;
   }
   /** The end: exit code (or signal), or an error when it could not run or the Mac went away. */
   finish(code: number | null, signal: NodeJS.Signals | null, error?: string) {
     if (this.done) return;
     this.done = true;
+    // What waited for the start never goes out; its writers hear it is done.
+    for (const [, cb] of this.queue ?? []) cb?.();
+    this.queue = null;
     this.exitCode = code ?? (error ? 1 : null);
     this.signalCode = signal;
     if (error) this.stderr.write(`${error}\n`);
@@ -2060,15 +2209,19 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   p.hold();
   void (async () => {
     let grant: string | null = null;
-    if (scope) {
-      try {
-        grant = await grantProvider(person, o.taskId, scope, o.label, macId);
-      } catch (e) {
-        conn.procs.delete(id);
-        return p.finish(null, null, (e as Error).message);
-      }
+    let to: Conn | undefined;
+    try {
+      ({ grant, conn: to } = await granted(person, o.taskId, scope, o.label, macId));
+    } catch (e) {
+      conn.procs.delete(id);
+      return p.finish(null, null, (e as Error).message);
     }
-    if (conn.ws.readyState !== conn.ws.OPEN) return p.finish(null, null, 'The computer went offline.');
+    // Stopped while the person decided (killed, or ended with the socket it is bound to): it never starts.
+    if (p.done) return void conn.procs.delete(id);
+    if (to !== conn) {
+      conn.procs.delete(id);
+      return p.finish(null, null, 'The computer went offline.');
+    }
     conn.ws.send(JSON.stringify({ ...msg, ...(grant ? { grant } : {}) }));
     p.release();
   })();

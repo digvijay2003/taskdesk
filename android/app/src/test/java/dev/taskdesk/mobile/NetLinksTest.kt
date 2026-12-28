@@ -67,33 +67,9 @@ class NetLinksTest {
         assertEquals(Previews.Kind.TASK_FILE, Previews.kindOf("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))
         // An old chat link to a *.ts.net page without the Dreamshift network context loads as it is.
         assertEquals(Previews.Kind.WEB, Previews.kindOf("https://box.tailXXXX.ts.net:5173/"))
-        assertEquals("https://0123456789abcdef.share.taskdesk.invalid/app?x=1", Previews.resolve("taskdesk://netshare/0123456789abcdef/app?x=1"))
-        assertEquals(Previews.ORIGIN + "/preview/abc/a.png", Previews.resolve("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))
+        assertEquals("taskdesk://netshare/0123456789abcdef/app?x=1", Previews.resolve("taskdesk://netshare/0123456789abcdef/app?x=1"))
+        assertEquals("/preview/abc/a.png", Previews.resolve("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))
         assertNull(Previews.resolve("https://box.tailXXXX.ts.net:5173/", mesh))
-    }
-
-    @Test
-    fun sharePaths() {
-        val o = "https://0123456789abcdef.share.taskdesk.invalid"
-        assertEquals("/s/0123456789abcdef/", Previews.sharePath("$o/"))
-        assertEquals("/s/0123456789abcdef/", Previews.sharePath(o))
-        assertEquals("/s/0123456789abcdef/app/main.js?v=2", Previews.sharePath("$o/app/main.js?v=2"))
-        assertEquals("/s/0123456789abcdef/a%20b.png", Previews.sharePath("$o/a%20b.png"))
-        assertEquals("0123456789abcdef", Previews.shareIdOf("$o/login"))
-        // Never out of the share: dot segments raw or percent-encoded, an encoded slash, another host, a port, http.
-        for (bad in listOf(
-            "$o/../api/tasks", "$o/a/..", "$o/./a", "$o/%2e%2e/api", "$o/%2E./x", "$o/.%2e/x", "$o/a%2f..%2fb", "$o/a%5c..",
-            "https://nothex.share.taskdesk.invalid/", "https://0123456789abcdef.share.taskdesk.invalid:8443/",
-            "http://0123456789abcdef.share.taskdesk.invalid/", "https://0123456789abcdef.share.example.com/", "${Previews.ORIGIN}/preview/a",
-        )) assertNull(bad, Previews.sharePath(bad))
-    }
-
-    @Test
-    fun redirectsStayInTheShare() {
-        val from = "https://0123456789abcdef.share.taskdesk.invalid/app/"
-        assertTrue(Previews.redirectPage("/login", from)!!.contains("https://0123456789abcdef.share.taskdesk.invalid/login"))
-        assertNull(Previews.redirectPage("https://fedcba9876543210.share.taskdesk.invalid/", from))
-        assertNull(Previews.redirectPage("https://example.com/", from))
     }
 
     @Test

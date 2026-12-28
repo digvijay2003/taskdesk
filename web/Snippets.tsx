@@ -6,14 +6,16 @@
 // - SaveSnippet: "Save as snippet" from a compose (a small dialog: the name).
 // - SnippetsPage (#/inbox/snippets): make, change and delete them.
 // ⌘K's Insert snippet goes to the compose the person typed in last (`activeBox`).
+import { escUsed, isTyping } from "./typing.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
+import { SNIPPETS_CHANGED } from "./undoapi.ts";
 import { Button, Dialog, Empty, Highlight, IconButton, SearchEmpty, SearchField, Switch } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Page } from "./Page.tsx";
-import { fillSnippet, fillText, insertAt, matchSnippets, nextField, triggerAt, varsFor, varsIn, type Snippet } from "./snippets.ts";
+import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn, type Snippet } from "./snippets.ts";
 
 // ---- The person's snippets, read once and again after each change ----
 
@@ -34,6 +36,12 @@ export function reloadSnippets(): Promise<void> {
   ));
 }
 let readAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener(SNIPPETS_CHANGED, () => {
+    readAt = 0;
+    if (subs.size) void reloadSnippets();
+  });
+}
 function useSnippets(): State {
   const [s, setS] = useState(state);
   useEffect(() => {
@@ -140,7 +148,7 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
   useEffect(() => {
     if (!el || document.activeElement !== el) return;
     const caret = el.selectionStart ?? text.length;
-    const trig = el.selectionStart === el.selectionEnd ? triggerAt(text, caret) : null;
+    const trig = el.selectionStart === el.selectionEnd ? snippetTrigger(text, caret) : null;
     if (trig && trig.start !== dismissed.current) setPicker((p) => (p?.mode === "cmd" ? p : { mode: "typed", start: trig.start, end: caret, query: trig.query }));
     else setPicker((p) => (p?.mode === "typed" ? null : p));
     if (!trig) dismissed.current = -1;
@@ -164,7 +172,7 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
         if (e.key === "ArrowUp") return take(), setActive((i) => Math.max(0, i - 1));
         if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey) || e.key === "Tab") return take(), pick(L.hits[L.active] ?? L.hits[0]);
       }
-      if (p && e.key === "Escape") return e.preventDefault(), e.stopPropagation(), p.mode === "typed" && (dismissed.current = p.start), setPicker(null);
+      if (p && e.key === "Escape") return escUsed(e), p.mode === "typed" && (dismissed.current = p.start), setPicker(null);
       // Tab / ⇧Tab: the next or the previous {field} of the snippet put in last.
       if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey && fields.current.length) {
         const r = nextField(el.value, e.shiftKey ? (el.selectionStart ?? 0) : (el.selectionEnd ?? 0), fields.current, e.shiftKey);
@@ -255,7 +263,7 @@ function SnippetPicker({ anchor, mode, query, setQuery, hits, active, setActive,
     if (e.key === "ArrowDown") return take(), setActive((i) => Math.min(hits.length - 1, i + 1));
     if (e.key === "ArrowUp") return take(), setActive((i) => Math.max(0, i - 1));
     if (hits.length && ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === "Tab")) return take(), onPick(hits[active] ?? hits[0]);
-    if (e.key === "Escape") return take(), onClose();
+    if (e.key === "Escape") return escUsed(e), onClose();
   };
   return createPortal(
     <div
@@ -412,10 +420,10 @@ export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m:
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector(".scrim")) return;
-      const typing = !!(document.activeElement as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true]");
+      const typing = isTyping(e);
       if (edit) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return e.preventDefault(), save();
-        if (e.key === "Escape") return e.preventDefault(), e.stopImmediatePropagation(), setEdit(null);
+        if (e.key === "Escape") return escUsed(e), setEdit(null);
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;

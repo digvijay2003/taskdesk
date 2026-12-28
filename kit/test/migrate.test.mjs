@@ -151,3 +151,17 @@ test('an install that moved before the links existed gets them; none overwrites 
 test('shimText quotes the path', () => {
   assert.match(shimText("/opt/it's/bin/taskdesk", '2027-06-30'), /exec '\/opt\/it'\\''s\/bin\/taskdesk' "\$@"/)
 })
+
+test('a desktop app install that never had claude-kit gets no claude-kit shim (#5760)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-compat-fresh-'))
+  fs.mkdirSync(path.join(home, '.config', 'taskdesk'), { recursive: true })
+  const env = { ...ENV, HOME: home }
+  delete env.TASKDESK_KIT_HOME
+  // Twice: the folder link the first start makes must not count as an old install at the next.
+  for (let i = 0; i < 2; i++) {
+    const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+  }
+  assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
+  fs.rmSync(home, { recursive: true, force: true })
+})
