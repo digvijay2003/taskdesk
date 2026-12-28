@@ -69,4 +69,33 @@ class ChatCacheTest {
         assertNull(cache.listAt())
         assertTrue(cache.tasks().isEmpty())
     }
+    /** Which chats load ahead (ChatPrefetch, the iPhone's ChatCache.prefetch rule). */
+    @Test
+    fun thePrefetchPicksTheNewestChatsThatChanged() {
+        val now = 1_000_000L
+        val tasks = listOf(
+            TaskItem(id = "old", title = "", updatedAt = 1.0),
+            TaskItem(id = "new", title = "", updatedAt = 9.0),
+            TaskItem(id = "work", title = "", status = "working", updatedAt = 8.0),
+            TaskItem(id = "busy", title = "", busy = true, updatedAt = 8.0),
+            TaskItem(id = "arch", title = "", status = "archived", updatedAt = 8.0),
+            TaskItem(id = "open", title = "", updatedAt = 8.0),
+            TaskItem(id = "same", title = "", updatedAt = 7.0),
+            TaskItem(id = "asked", title = "", updatedAt = 6.0),
+            TaskItem(id = "askedLong", title = "", updatedAt = 5.0),
+        )
+        val loadedAt = mapOf("same" to 7.0, "old" to 0.5)
+        val askedAt = mapOf("asked" to now - 59_000, "askedLong" to now - 60_000)
+        assertEquals(listOf("new", "askedLong", "old"), ChatPrefetch.pick(tasks, loadedAt, askedAt, now, open = "open").map { it.id })
+        // At most 12 per run, newest first.
+        val many = (1..20).map { TaskItem(id = "t$it", title = "", updatedAt = it.toDouble()) }
+        assertEquals((20 downTo 9).map { "t$it" }, ChatPrefetch.pick(many, emptyMap(), emptyMap(), now, null).map { it.id })
+    }
+
+    @Test
+    fun knowsWhichChatsItKeeps() {
+        assertTrue(!cache.hasEvents("t1"))
+        cache.saveEvents("t1", emptyList())
+        assertTrue(cache.hasEvents("t1"))
+    }
 }

@@ -9,6 +9,7 @@ import { pickBlock, pickName, type Picked } from './picker.ts';
 import { Button, Count, CloseX, IconButton } from "./ui.tsx";
 import { canRetry, sendFile, uploadErrorText } from './uploadfile.ts';
 import { reportError } from './errors.ts';
+import { escUsed } from './typing.ts';
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; retry?: boolean; pick?: Picked; pickOnly?: boolean };
@@ -464,7 +465,7 @@ export function RefChips({ target, text, images, picks = [], onMove }: { target:
     const onKey = (e: KeyboardEvent) => {
       // Backspace or Delete next to a chip takes the whole label (also with ⌥/Ctrl, the word keys): select it and let the
       // key's own deletion remove it, so undo and the composer's change handler work as for any other edit.
-      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.isComposing && ta.selectionStart === ta.selectionEnd) {
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && ta.selectionStart === ta.selectionEnd) {
         const r = refNextTo(ta.value, ta.selectionStart, e.key === 'Backspace');
         if (r) ta.setSelectionRange(r[0], r[1]);
       }
@@ -662,8 +663,7 @@ function useChipDrag(
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !drag) return;
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       end(false);
     };
     const down = (e: PointerEvent) => {

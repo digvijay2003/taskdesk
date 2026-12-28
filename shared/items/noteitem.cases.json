@@ -229,6 +229,60 @@
    "de": "Kiro ist auf Box nicht angemeldet. Installiere es auf diesem Computer und melde dich dort an, drück dann auf Fortsetzen oder verschieb diesen Chat nach This computer (⌘K → Chat ausführen auf…)."
   },
   {
+   "name": "Codex has no sign-in for the chat's owner: an error, with the provider and the person",
+   "ev": {
+    "kind": "error",
+    "text": "OpenAI Codex is not signed in for Alice. Sign in with ChatGPT once (⇧A → OpenAI Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.",
+    "labelVars": {
+     "name": "OpenAI Codex",
+     "person": "Alice"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "OpenAI Codex is not signed in for Alice. Sign in with ChatGPT once (⇧A → OpenAI Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.",
+   "de": "OpenAI Codex ist für Alice nicht angemeldet. Melde dich einmal mit ChatGPT an (⇧A → OpenAI Codex → S oder Einstellungen › KI-Anbieter) oder füge einen OpenAI-API-Schlüssel hinzu; schick die Nachricht dann noch einmal."
+  },
+  {
+   "name": "Antigravity has no sign-in for the chat's owner: an error, with the provider and the person who signs in",
+   "ev": {
+    "kind": "error",
+    "text": "Google Antigravity is not signed in for Tim: Tim signs in once (⇧A → Google Antigravity → Sign in), then send the message again."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.",
+    "labelVars": {
+     "name": "Google Antigravity",
+     "person": "Tim",
+     "owner": "Tim"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "Google Antigravity is not signed in for Tim: Tim signs in once (⇧A → Google Antigravity → Sign in), then send the message again.",
+   "de": "Google Antigravity ist für Tim nicht angemeldet: Tim meldet sich einmal an (⇧A → Google Antigravity → Anmelden), schick die Nachricht dann noch einmal."
+  },
+  {
+   "name": "an incognito chat whose agent runs there only with an API key: an error, with the provider",
+   "ev": {
+    "kind": "error",
+    "text": "Google Antigravity is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → Google Antigravity → API key)."
+   },
+   "item": {
+    "labelKey": "{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).",
+    "labelVars": {
+     "name": "Google Antigravity"
+    },
+    "icon": "lock",
+    "tone": "danger"
+   },
+   "en": "Google Antigravity is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → Google Antigravity → API key).",
+   "de": "Google Antigravity ist für diesen Inkognito-Chat nicht angemeldet: Die Anmeldung bleibt außerhalb der Box, deshalb läuft es dort nur mit einem API-Schlüssel (⇧A → Google Antigravity → API-Schlüssel)."
+  },
+  {
    "name": "an engine error: danger, shown as it came",
    "ev": {
     "kind": "error",

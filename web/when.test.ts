@@ -25,6 +25,14 @@ test('relative times, also written out (like Superhuman)', () => {
   assert.equal(suggestWhen('in a few days', NOW)[0]?.at, NOW + 72 * H);
 });
 
+test('as a Chinese or Japanese keyboard types it: full-width digits, signs and the ideographic space (textin.ts)', () => {
+  assert.equal(parseWhen('＋２ｈ', NOW), NOW + 2 * H);
+  assert.equal(parseWhen('３ｈ', NOW), NOW + 3 * H);
+  assert.equal(parseWhen('2 days　9am', NOW), d(2026, 11, 22, 9));
+  assert.equal(parseWhen('2 days ９：００', NOW), parseWhen('2 days 9:00', NOW));
+  assert.equal(parseWhen('2 days １７．３０', NOW), parseWhen('2 days 17.30', NOW));
+});
+
 test('hours and minutes together, and half hours', () => {
   for (const s of ['1h 30m', 'in 1h30m', '1 hour 30 minutes', '1 hour and 30 minutes', '1 std 30 min', 'an hour and a half', 'in an hour and a half'])
     assert.equal(parseWhen(s, NOW), NOW + 1.5 * H, s);
@@ -79,7 +87,6 @@ for (const [name, [eve]] of Object.entries(JSON.parse(process.env.EVES))) {
     ahead: local(w.parseWhen('9am', t(8))),
     named: [w.parseWhen('tomorrow 9am', late), w.parseWhen(nextName + ' 9am', late)].map(local),
     evening: ['tomorrow evening at 8', '8pm tomorrow evening'].map(s => local(w.remindAtOf(s, late))),
-    card: local(w.cardPresets(late).find((c) => c.label === 'Tomorrow 9:00').at),
     tomorrow: ['tomorrow', 'in 3 days'].map((s) => w.whenText(w.parseWhen(s, late), late).startsWith('tomorrow ')),
     hours: (w.parseWhen('1 day', t(10)) - t(10)) / 3600000,
     // A day count with a time is that calendar day, typed at 23:30 and at 0:30 after midnight.
@@ -109,7 +116,7 @@ test('tomorrow is the next calendar day at that time, also when the clocks chang
         // Tomorrow 9:00; that night the next day reads "tomorrow", three days on does not; "1 day" stays 24 hours;
         // "1 day 9am" is the next day at 9:00, typed at 0:30 the day after that; "+1d" and "+1w" at 23:30 are 9:00 a day
         // and a week on.
-        { passed: `${next} 09:00`, ahead: `${today} 09:00`, named: [`${next} 09:00`, `${next} 09:00`], evening: [`${next} 20:00`, `${next} 20:00`], card: `${next} 09:00`, tomorrow: [true, false], hours: 24, withTime: `${next} 09:00`, early: `${dayAfter(next)} 09:00`, plus: [`${next} 09:00`, `${dayAfter(today, 7)} 09:00`] },
+        { passed: `${next} 09:00`, ahead: `${today} 09:00`, named: [`${next} 09:00`, `${next} 09:00`], evening: [`${next} 20:00`, `${next} 20:00`], tomorrow: [true, false], hours: 24, withTime: `${next} 09:00`, early: `${dayAfter(next)} 09:00`, plus: [`${next} 09:00`, `${dayAfter(today, 7)} 09:00`] },
         `${tz} ${name}`,
       );
     }
@@ -231,6 +238,33 @@ test('a bare hour after tonight or this afternoon or evening is in that part of 
   assert.equal(parseWhen('fri 9', NOW), d(2026, 11, 27, 9));
   // Tonight offers no morning hour.
   assert.deepEqual(suggestWhen('tonight 9', MORNING).map((s) => s.label), ['Tonight 9 PM']);
+});
+
+test('an hour with "Uhr" after a part of the day is in that part, like the bare hour', () => {
+  // "morgen abend um 8 uhr" was 8:00 in the morning, and "heute abend um 8 uhr" was not read at all after 8:00.
+  for (const [query, time] of [
+    ['heute Abend um 8 Uhr', d(2026, 11, 20, 20)],
+    ['morgen Abend um 8 Uhr', d(2026, 11, 21, 20)],
+    ['8 Uhr abends', d(2026, 11, 20, 20)],
+    ['morgen Abend 8:30 Uhr', d(2026, 11, 21, 20, 30)],
+    ['morgen Abend 8h', d(2026, 11, 21, 20)],
+    ['morgen Nachmittag um 3 Uhr', d(2026, 11, 21, 15)],
+    ['morgen Mittag 1 Uhr', d(2026, 11, 21, 13)],
+    ['heute Abend um 12 Uhr', d(2026, 11, 21, 0)],
+    ['heute Abend um 1 Uhr', d(2026, 11, 21, 1)],
+    // Without a part of the day, in the morning, with a leading 0 or from 13 on, the hour stays as written.
+    ['morgen 8 Uhr', d(2026, 11, 21, 8)],
+    ['morgen um 9 Uhr morgens', d(2026, 11, 21, 9)],
+    ['morgen Abend 08 Uhr', d(2026, 11, 21, 8)],
+    ['morgen Mittag 11:30 Uhr', d(2026, 11, 21, 11, 30)],
+    ['morgen Abend 17 Uhr', d(2026, 11, 21, 17)],
+    ['morgen Abend 20 Uhr', d(2026, 11, 21, 20)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // On its own it is the hour as written, so the picker offers no afternoon row beside it.
+  for (const query of ['morgen um 8 Uhr', 'morgen 8:30 Uhr', 'tomorrow 8h']) assert.equal(suggestWhen(query, NOW).length, 1, query);
 });
 
 test('12 after tonight is the midnight that ends it, not noon', () => {
@@ -420,4 +454,61 @@ test('explicit 24-hour times 13:00-17:59 after an evening word keep their hour',
     const at = resolveReminder(readReminder(phrase), now, { timeZone: 'UTC' });
     assert.equal(at === null ? null : new Date(at).toISOString(), expected, phrase);
   }
+});
+
+test('a time with minutes and no am or pm offers the afternoon too', () => {
+  const two = d(2026, 11, 20, 14); // Friday 14:00
+  assert.deepEqual(suggestWhen('today 4:30', two), [{ label: 'Today 4:30 PM', at: d(2026, 11, 20, 16, 30) }]);
+  // The time as typed stays first.
+  const rows = suggestWhen('tomorrow 3:30', two);
+  assert.deepEqual(rows.map((r) => r.at), [d(2026, 11, 21, 3, 30), d(2026, 11, 21, 15, 30)]);
+  for (const r of rows) assert.equal(parseWhen(r.label, two), r.at, r.label);
+});
+
+test('"at 17h" and "um 17h" are the time 17:00, "17h" and "in 17h" stay a duration', () => {
+  const now = new Date(2026, 6, 15, 15, 20).getTime();
+  const at17 = new Date(2026, 6, 15, 17, 0).getTime();
+  for (const s of ['at 17h', 'um 17h', 'At 17 h']) assert.equal(parseWhen(s, now), at17, s);
+  assert.equal(parseWhen('at 17h tomorrow', now), new Date(2026, 6, 16, 17, 0).getTime());
+  for (const s of ['17h', 'in 17h']) assert.equal(parseWhen(s, now), now + 17 * 3600_000, s);
+});
+
+test('a leading "the" and the German counterparts of the number and part-of-day words read like the English ones (#7148, #6098)', () => {
+  for (const [german, english] of [
+    ['the day after tomorrow 4pm', 'day after tomorrow 4pm'],
+    ['the weekend', 'weekend'],
+    ['the next monday', 'next monday'],
+    ['in einer stunde', 'in 1 hour'],
+    ['in einem monat', 'in 1 month'],
+    ['einen tag', '1 day'],
+    ['zwei wochen', 'two weeks'],
+    ['in ein paar tagen', 'in a couple of days'],
+    ['einige stunden', 'a few hours'],
+    ['dienstag früh', 'tuesday morning'],
+    ['morgen nachmittags', 'tomorrow afternoon'],
+    ['freitag nachts 9', 'friday night 9'],
+    ['feierabend', 'eod'],
+    ['eine stunde 30 minuten', '1 hour 30 minutes'],
+    ['twodays', '2 days'],
+  ]) {
+    assert.notEqual(parseWhen(english, NOW), null, english);
+    assert.equal(parseWhen(german, NOW), parseWhen(english, NOW), german);
+  }
+  // The rows offered while typing know the same number words.
+  for (const [typed, row] of [['in einer st', 'In 1 hour'], ['zwei w', 'In 2 weeks'], ['acht', 'In 8 hours'], ['a w', 'In a week']])
+    assert.equal(suggestWhen(typed, NOW)[0]?.label, row, typed);
+});
+
+test('the rows of a typed time are in the app\'s language and match its words (#6128)', async () => {
+  const { translate } = await import('./i18n.ts');
+  const de = (k: string, v?: Record<string, string | number>) => translate('de', k, v);
+  const rows = (typed: string) => suggestWhen(typed, NOW, 8, de, 'de-DE').map((s) => s.label);
+  assert.deepEqual(rows('morgen fr'), ['Morgen früh']);
+  assert.equal(rows('in 2 st')[0], 'In 2 Stunden');
+  assert.equal(rows('in einer st')[0], 'In 1 Stunde');
+  assert.equal(rows('nächsten di')[0], 'Nächsten Dienstag');
+  assert.equal(rows('nächsten mon')[0], 'Nächsten Monat');
+  assert.equal(rows('fr 3')[0], 'Freitag 15:00');
+  // Each row keeps the time of its English reading.
+  assert.equal(suggestWhen('morgen fr', NOW, 8, de, 'de-DE')[0].at, suggestWhen('tomorrow mo', NOW)[0].at);
 });

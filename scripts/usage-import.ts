@@ -179,7 +179,8 @@ for (const [day, rows] of byDay) {
 const catFile = path.join(USAGE, 'categories.json');
 const cats = fs.existsSync(catFile) ? (JSON.parse(fs.readFileSync(catFile, 'utf8')) as Record<string, { c: string; title?: string; at: number }>) : {};
 const seed = CATS && fs.existsSync(CATS) ? (JSON.parse(fs.readFileSync(CATS, 'utf8')) as Record<string, { category: string; title?: string }>) : {};
-for (const [id, v] of Object.entries(seed)) if (!cats[id] && v.category) cats[id] = { c: v.category, title: v.title, at: Date.now() };
+// Only outside sessions keep a title (a chat's title lives with the chat and goes when it is deleted).
+for (const [id, v] of Object.entries(seed)) if (!cats[id] && v.category) cats[id] = { c: v.category, at: Date.now() };
 for (const [sid, title] of outside) {
   const id = `s:${sid}`;
   cats[id] = { c: cats[id]?.c ?? 'other', title: title || 'Claude Code session outside Dreamshift', at: cats[id]?.at ?? Date.now() };

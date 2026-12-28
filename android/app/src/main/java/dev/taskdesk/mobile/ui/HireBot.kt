@@ -52,7 +52,7 @@ internal fun HireBot(api: Api, bots: List<BotStats>, initial: String, close: () 
             TextButton(enabled = !busy && want.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
-                    try { open(api.hireBot(id, want, selected, bots, "", "").id) }
+                    try { val t = api.hireBot(id, want, selected, bots, "", ""); open(t.id); dev.taskdesk.mobile.NewChatUndo.made(tr("Hired a Bot"), t.id) }
                     catch (e: Exception) { error = e.message }
                     finally { busy = false }
                 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { clip, dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -38,6 +38,14 @@ test('a fork puts the message into the new chat\'s reply box: text as draft, fil
   R.keepMessage('f', `Build it like [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/plan.png', 1)}\n${fileLine('/up/notes.pdf')}`);
   assert.equal(store.get('draft:f'), 'Build it like [image\u00A0#1]');
   assert.deepEqual(JSON.parse(store.get('files:f')!).map((f: { image: boolean; upload: { path: string } }) => [f.upload.path, f.image]), [['/up/plan.png', true], ['/up/notes.pdf', false]]);
+});
+
+test('a queued message matches the typed text though uploads added picked elements and files after Send', () => {
+  const typed = 'Make it blue [image #1]';
+  const withFiles = `${typed}\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withFiles).trim(), typed);
+  const withPicks = `${typed}\n\nElements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withPicks).trim(), typed);
 });
 
 test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
@@ -164,14 +172,10 @@ test('promptFirstLine strips [image #n] chips and skips image-only lines', () =>
   assert.equal(promptFirstLine('[image #1]'), '');
 });
 
-test('clip never cuts an emoji in half', () => {
-  assert.equal(clip('ab\u{1F600}c', 3), 'ab');
-  assert.equal(clip('ab\u{1F600}c', 4), 'ab\u{1F600}');
-});
-
 test('stripRefs takes the image labels out of a text and tidies it', () => {
   assert.equal(stripRefs('The gap in [image #1] is too wide.'), 'The gap in is too wide.');
   assert.equal(stripRefs('Look here:\n[image #2]\nMake it like this [image #3].'), 'Look here:\nMake it like this.');
   assert.equal(stripRefs('[image #1] [image #2]'), '');
   assert.equal(stripRefs('No images here.'), 'No images here.');
 });
+

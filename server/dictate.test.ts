@@ -105,6 +105,21 @@ test('the second model being no better keeps the first transcript', async () => 
   assert.equal(calls.length, 2);
 });
 
+test('a transcript in a language without spaces: complete it takes one call, cut the fuller second one wins', async () => {
+  for (const [full, cut] of [
+    ['今天下午我们开会讨论了新版本的发布计划，然后决定下周一上线。', '今天下午。'],
+    ['今日は会議で新しいバージョンのリリース計画について話し合いました。', '今日は。'],
+    ['วันนี้เราประชุมกันเรื่องแผนการเปิดตัวเวอร์ชันใหม่และตัดสินใจเปิดตัววันจันทร์หน้า', 'วันนี้เรา'],
+  ]) {
+    let calls = fakeOpenAI({ 'gpt-transcribe': full });
+    assert.equal(await transcribe(wav(6), 'auto'), full);
+    assert.deepEqual(calls, ['gpt-transcribe']);
+    calls = fakeOpenAI({ 'gpt-transcribe': cut, 'whisper-1': full });
+    assert.equal(await transcribe(wav(6), 'auto'), full);
+    assert.deepEqual(calls, ['gpt-transcribe', 'whisper-1']);
+  }
+});
+
 test('silence never goes to the cloud', async () => {
   const calls = fakeOpenAI({ 'gpt-transcribe': 'Dzień dobry.' });
   assert.equal(await transcribe(wav(0, 3), 'auto'), '');
@@ -139,6 +154,39 @@ test('merge: same text, a failed or far too short merge keep Voxtral\'s transcri
     assert.ok(calls.includes('merge'));
     fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38), merge: 'Kurz.' });
     assert.equal(await transcribe(wav(12), 'auto', { voice: true }), words(40));
+  } finally {
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});
+
+test('merge: an answer the model could not finish keeps the first transcript whole', async () => {
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    const first = '今天下午我们开会讨论了新版本的发布计划，然后决定下周一上线。'.repeat(3);
+    fakeOpenAI({ [VOX]: first, 'gpt-transcribe': first.replace('下午', '上午') });
+    const inner = globalThis.fetch;
+    const answer = { choices: [{ finish_reason: 'length', message: { content: `{"text": "${first.slice(0, -10)}` } }] };
+    let merged = 0;
+    globalThis.fetch = (async (url: string, init: RequestInit) => (url.endsWith('/chat/completions') ? (merged++, new Response(JSON.stringify(answer))) : inner(url, init))) as typeof fetch;
+    assert.equal(await transcribe(wav(12), 'auto', { voice: true }), first);
+    assert.equal(merged, 1);
+  } finally {
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});
+
+test('merge: transcripts that differ only in vowel signs (Hindi, Lao) are not the same text', async () => {
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    for (const [first, second] of [['मुझे दान में फोन करना', 'मुझे दिन में फोन करना'], ['ມື້ນີ້ມີປາ', 'ມື້ນີ້ມືປາ']]) {
+      const calls = fakeOpenAI({ [VOX]: first, 'gpt-transcribe': second, merge: second });
+      assert.equal(await transcribe(wav(3), 'auto', { voice: true }), second);
+      assert.ok(calls.includes('merge'));
+    }
+    // The same text with an accent written as its own character needs no merge.
+    const calls = fakeOpenAI({ [VOX]: 'Schönen Gruß', 'gpt-transcribe': 'Scho\u0308nen Gruß' });
+    assert.equal(await transcribe(wav(3), 'auto', { voice: true }), 'Schönen Gruß');
+    assert.ok(!calls.includes('merge'));
   } finally {
     delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
   }
@@ -434,6 +482,8 @@ test('faithful: any language, also scripts without spaces', async () => {
   // Chinese.
   assert.equal(faithful('嗯那个我们明天下午开会吧', '我们明天下午开会吧。'), '我们明天下午开会吧。');
   assert.equal(faithful('嗯那个我们明天下午开会吧', '好的，这是整理后的文本：我们明天下午开会吧。'), '我们明天下午开会吧。');
+  // Hindi: the danda ends a sentence (Unicode's Sentence_Terminal), so an intro before it is cut off as its own piece.
+  assert.equal(faithful('अं कल सुबह दस बजे मीटिंग है', 'यह रहा साफ़ किया गया पाठ। कल सुबह दस बजे मीटिंग है।'), 'कल सुबह दस बजे मीटिंग है।');
 });
 
 test('cleanup and merge: JSON answers, an intro outside the JSON is dropped', async () => {

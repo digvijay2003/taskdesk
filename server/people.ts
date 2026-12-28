@@ -132,8 +132,11 @@ export const isMultiplayer = (): boolean => current().multiplayer;
 export const listPeople = (): Person[] => [...current().people];
 export const getPerson = (id: PersonId): Person | undefined => current().byId.get(id);
 /** A phone's or browser's person may still get notifications: on a shared server only someone in people.json (a person
- *  removed there gets none, push.ts, webpush.ts). An entry without a person (saved in single-user mode) is not checked. */
-export const onServer = (person: PersonId | null): boolean => person === null || !isMultiplayer() || !!getPerson(person);
+ *  removed there gets none, push.ts, webpush.ts). One without a person (saved before accounts) gets none until it signs in. */
+export const onServer = (person: PersonId | null): boolean => !isMultiplayer() || (person !== null && !!getPerson(person));
+/** The person is an admin of this server now (a server for one person: always). A job that acts for a chat's owner on the
+ *  whole server (Server Security's bot, the server browser's routes) checks it when it acts, not when it was set up. */
+export const adminOnServer = (person: PersonId | null | undefined): boolean => !isMultiplayer() || (!!person && getPerson(person)?.admin === true);
 /** The people as the app may see them (for owner names and colours): no Linux users, git or ports. */
 export const publicPeople = (): { id: PersonId; name: string; color?: string; admin: boolean }[] =>
   current().people.map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}), admin: p.admin }));
@@ -171,7 +174,6 @@ export function reloadPeopleLive(): boolean {
 /** A name as people type it, made one form: Unicode NFKC, no invisible format characters (zero-width, direction
  *  marks), one line, at most 40 characters; '' when nothing is left. Pure. */
 export function cleanName(name: unknown): string {
-  // clip, not slice: half an emoji is invalid text for the phone apps' decoders.
   const n = clip(String(name ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '').trim(), 40).trim();
   return line(n) ? n : '';
 }

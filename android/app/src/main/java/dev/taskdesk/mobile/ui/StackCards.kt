@@ -98,7 +98,11 @@ class CardTarget(
      *  out as a plain message (a done card's Question or instructions with no step ticked). The target is dropped. */
     val asMessage: () -> Boolean = { false },
     val send: (text: String, done: (Boolean) -> Unit) -> Unit,
-)
+) {
+    /** What the reply box held when the form first pointed it at a field: the person's own message, never a field's
+     *  value (web/cardtarget.ts `had`). Set by ComposerLink.pointField, not by the card. */
+    var had: String? = null
+}
 
 /** The chat's reply box as the stack's card sees it (state kept by the chat screen, in memory only): its target, and its
  *  text, which a pick on the target's card takes along as the note. */
@@ -117,7 +121,37 @@ class ComposerLink(
     val putDraft: (String) -> Unit = {},
     /** The person is writing something in the reply box now: a card that comes in must not take the focus from it. */
     val typing: () -> Boolean = { false },
+    /** The trimmed text in the box, left in it (a form reads it to tell a value typed for a field from the message). */
+    val peek: () -> String,
 ) {
+    /** Points the box at a form's field (`focus`: and gives it the keyboard). The text the box holds when the form first
+     *  points it at a field is the person's own message (web/cardtarget.ts setCardTarget). */
+    fun pointField(t: CardTarget, focus: Boolean) {
+        val prev = target()
+        t.had = if (prev?.card == t.card && prev.field != null) prev.had else peek()
+        if (focus) set(t) else point(t)
+    }
+
+    /** The box's text as the value of the field the target points at: what was typed for it, never the message that
+     *  waited there before the form came in. Null: nothing for the field (web/cardtarget.ts `fieldText`). */
+    fun fieldText(): String? {
+        val t = target() ?: return null
+        val text = peek()
+        return if (t.field != null && text.isNotEmpty() && text != t.had) text else null
+    }
+
+    /** The box holds the person's own message while a form points it at a field: Send sends it as a message, and a
+     *  field's value is not put over it. */
+    fun holdsMessage(): Boolean = target()?.field != null && peek().isNotEmpty() && fieldText() == null
+
+    /** The value typed for the form `card` points at, and which field; it leaves the box (the person's message stays). */
+    fun takeFieldDraft(card: String): Pair<Int, String>? {
+        val t = target() ?: return null
+        val f = t.field ?: return null
+        if (t.card != card || fieldText() == null) return null
+        return f to takeDraft()
+    }
+
     /** Takes the target away (`card`: only when it is still that card's). */
     fun clear(card: String? = null) {
         val t = target() ?: return
@@ -201,14 +235,19 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     // Callbacks run after the stack moved on: they read the card and the cards on screen now.
     val nowShown by rememberUpdatedState(shownId)
     val nowCards by rememberUpdatedState(cards)
-    // A new card on screen starts clean: every item ticked, no error; a target in the reply box set on another card goes.
-    LaunchedEffect(shownId) {
-        leftOut = emptyList()
-        error = null
+    // What a change of the card on screen clears (`Stacks.shownReset`, the rule of every client). A target in the reply box
+    // set on another card goes. `lastShown` is the card and revision seen last: a failed pick sets it before it returns
+    // to its card, so that is a retry, not a new card.
+    val lastShown = remember(stack.id) { arrayOf(Stacks.Shown(null, 0)) }
+    LaunchedEffect(shownId, card?.rev) {
+        val now = Stacks.Shown(shownId, card?.rev ?: 0)
+        val reset = Stacks.shownReset(lastShown[0], now)
+        if (reset != Stacks.ShownReset.NONE) leftOut = emptyList()
+        if (reset == Stacks.ShownReset.ALL) error = null
+        lastShown[0] = now
         val t = link?.target()
         if (t != null && t.card.startsWith("${stack.id}:") && t.card != "${stack.id}:${shownId ?: ""}") link?.clear()
     }
-    LaunchedEffect(card?.rev) { leftOut = emptyList() }
 
     fun go(id: String?) {
         error = null
@@ -235,11 +274,16 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             if (kind != "ask") advanceTo(target.id)
         }
     }
+    /** Back to a card as a retry with the items it had left out (not the next card's); the error is set next. */
+    fun returnTo(c: StackCard, out: List<Int>) {
+        lastShown[0] = Stacks.Shown(c.id, c.rev)
+        at = c.id
+        leftOut = out
+    }
     /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */
     fun back(c: StackCard, note: String?, out: List<Int>, message: String) {
-        at = c.id
+        returnTo(c, out)
         note?.let { link?.restoreDraft(it) }
-        if (out.isNotEmpty()) leftOut = out
         error = message
     }
     /** An option (0…), or SKIP: the card is done for the person without an option. Text that waits in the reply box for
@@ -299,6 +343,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
      *  decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
     fun ask(asked: StackCard, text: String, index: Int?, done: (Boolean) -> Unit) {
         val wasWaiting = Stacks.waiting(asked)
+        val askedOut = leftOut
         error = null
         // The next card shows at once, before the server answers (it may first let a small model read the text, up to
         // 8 s; web Stack.tsx `ask`). Text on the whole card without a "?" most likely decides it (Skip with the text as
@@ -325,7 +370,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (moved) {
                     // Back to the card, and the reply box points at it again: the caller puts the text back there.
                     info = null
-                    at = asked.id
+                    returnTo(asked, askedOut)
                     link?.set(CardTarget(tr("Question or instructions · {card}", "card" to asked.id), "${stack.id}:${asked.id}") { t, d -> ask(asked, t, null, d) })
                 }
                 if (moved || nowShown == asked.id) error = err ?: tr("Did not go through.")

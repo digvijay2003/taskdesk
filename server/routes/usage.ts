@@ -10,7 +10,7 @@ import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, listPro
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
 import { claudeSubscriptions, planTokenOf } from '../accounts.ts';
-import { DATA_DIR, listTasks } from '../store.ts';
+import { DATA_DIR, getTask, listTasks, ownerOnlyTask } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
 import type { Ctx } from '../ctx.ts';
 import { isAdmin } from '../authz.ts';
@@ -214,13 +214,19 @@ export function register(router: Router) {
       antigravity.turns++;
       antigravity.tokens += r.antigravityTokens;
     }
+    // Another person's Inbox or assistant chat stays theirs in the cost report too: no title, no classifier call.
+    const hidden = (id: string) => {
+      const t = ctx.person && !id.startsWith('s:') && !id.startsWith('k:') ? getTask(id) : undefined;
+      return !!t && ownerOnlyTask(t) && t.owner !== ctx.person;
+    };
+    const titleFor = (id: string) => (hidden(id) ? 'Private chat' : titleOf(id));
     const names = (id: string) => getPerson(id)?.name ?? (id === 'unknown' ? (isMultiplayer() ? 'Unknown' : userName()) : id);
     const { detected, engines } = snapshot;
     const loading = plansLoading(snapshot);
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
     const picks = loadPicks(DATA_DIR);
     const fees: FeeRow[] = feeRows([...perSubscription(accounts, detected, picks), ...engines], detected, picks, Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
-    const split = costSplit(rows, fees, { from, to, tz, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
+    const split = costSplit(rows, fees, { from, to, tz, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleFor });
     const report = {
       ...split,
       from,
@@ -245,7 +251,7 @@ export function register(router: Router) {
         plansLoading: loading,
       });
     }
-    void classifyMissing(unsortedTasks(rows), classifierKey(ctx.person));
+    void classifyMissing(unsortedTasks(rows).filter((id) => !hidden(id)), classifierKey(ctx.person));
     const zones = new Map<string, string | null>();
     const categories = new Map<string, ReturnType<typeof categoryFor>>();
     const summary = summarize(rows, {
@@ -253,7 +259,7 @@ export function register(router: Router) {
       to,
       tz,
       names,
-      title: titleOf,
+      title: titleFor,
       category: (id) => {
         if (!categories.has(id)) categories.set(id, categoryFor(id));
         return categories.get(id);

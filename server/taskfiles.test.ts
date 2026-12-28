@@ -276,3 +276,16 @@ test('the file list holds only files that are there: one renamed with mv or dele
   assert.deepEqual(all, { paths: ['my notes.md', 'report.md', 'src/app.ts'], more: false });
   for (const p of all.paths) assert.equal((await readPath(undefined, r, p)).kind, 'file', `${p} opens`);
 });
+
+test('a save is refused when the file itself is read-only, both sides', { skip: process.getuid?.() === 0 && 'root may write any file' }, async () => {
+  const f = path.join(root, 'docs', 'locked.md');
+  fs.writeFileSync(f, 'one\n');
+  fs.chmodSync(f, 0o444);
+  try {
+    await rejects(writePath(undefined, root, 'docs/locked.md', 'two\n'), 400);
+    if (gnu) assert.equal(runScript(SCRIPTS.write, 'docs/locked.md', 'two\n').code, 5);
+    assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+  } finally {
+    fs.rmSync(f, { force: true });
+  }
+});

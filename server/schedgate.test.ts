@@ -77,6 +77,9 @@ test('runGate gives the gate the PATH of an agent session, with the tools Dreams
 test('runGate: a TASKDESK_SKIP line survives a log longer than the output limit', async () => {
   const skipped = await runGate(`printf 'TASKDESK_SKIP\\n%300000s' x`, dir, null, 't1');
   assert.deepEqual(gateDecision(skipped), { run: false });
+  // The kept output is the real end of the log, without a line Dreamshift made up.
+  assert.ok(!skipped.out.includes('TASKDESK_SKIP'));
+  assert.equal(gateFailure({ ...skipped, code: null, timedOut: true }), null);
 });
 
 test('a due run whose gate says skip starts no turn and shows nothing', async () => {
@@ -279,6 +282,18 @@ test('two jobs due at the same time both run: the second waits for the next free
   assert.equal(job('a').tally?.runs ?? 0, 0, 'a skipped check is no run');
 });
 
+test('routines a sleeping computer left hours overdue wait their turn instead of being skipped', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Morning routines' });
+  const due = Date.now() - 3 * 3_600_000;
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 7 * * *', prompt: 'a', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '30 7 * * *', prompt: 'b', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
+  const job = (id: string) => store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === id)!;
+  tick();
+  await until("a's gate answered", () => job('a').lastCheckAt);
+  tick();
+  await until("b's gate answered", () => job('b').lastCheckAt);
+  assert.equal(job('b').tally?.checks, 1, 'the second was checked too, not planned for tomorrow');
+});
+
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
   assert.equal(doneBackToWorkflows(1, {}), true);
   assert.equal(doneBackToWorkflows(2, { nextSteps: [], todos: [] }), true);
@@ -306,7 +321,7 @@ test('runGate: a timed-out pipeline ends as a whole and does not keep the caller
   assert.ok(Date.now() - t0 < 5_000);
 });
 
-test('a pending gate cannot start a paused, deleted or reconfigured routine', async () => {
+test('a pending gate cannot start a paused or deleted routine, or one with a new gate; other edits start it as it is now', async () => {
   const { gated } = await import('./runner.ts');
   const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
   for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
@@ -319,9 +334,9 @@ test('a pending gate cannot start a paused, deleted or reconfigured routine', as
     store.updateTask(task.id, { workflow: { jobs: edit ? [{ ...job, ...edit }] : [] } });
     finish(r(0));
     await checking;
-    const shouldLaunch = edit !== null && Object.keys(edit).every((key) => key === 'title');
+    const shouldLaunch = edit !== null && !('paused' in edit) && !('gate' in edit);
     assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
-    if (shouldLaunch) assert.equal(launches[0].title, edit?.title);
+    if (shouldLaunch) assert.deepEqual(launches[0], { ...job, ...edit }, 'it starts as the job is now');
     store.deleteTask(task.id);
   }
 });

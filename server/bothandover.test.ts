@@ -22,6 +22,7 @@ const store = await import('./store.ts');
 const issues = await import('./issues.ts');
 const { callApi } = await import('./tools.ts');
 const { needsPerson } = await import('../web/view.ts');
+const { heldMessageOf } = await import('../web/takeover.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 
 const agentOf = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
@@ -68,6 +69,16 @@ test('a handed-over Bot brings its done-card to-dos to the new owner', async () 
   assert.equal(issues.findIssue('bob', todo.id)?.assignee, 'bob');
   assert.ok(issues.myTodos('bob', { cards: true }).some((i) => i.id === todo.id), 'the new owner has it');
   assert.ok(!issues.myTodos('ann', { cards: true }).some((i) => i.id === todo.id), 'the old owner does not');
+});
+
+test("a teammate's message that waits for the old owner's OK waits for the new owner's after a handover", async () => {
+  const t = bot();
+  await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'please also add the changelog' });
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner has the card');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'bob'), 'the new owner has the card');
+  assert.ok(!heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner does not');
 });
 
 test('a folder the new owner does not have: their home', async () => {
@@ -670,4 +681,24 @@ test('goal optimization approvals end on take-over', async () => {
   const moved = store.getTask(t.id)!.bot!;
   assert.deepEqual([moved.goal!.tracking, moved.goal!.remaining, moved.goal!.paused], [true, 0, false]);
   assert.deepEqual([moved.moreGoals![0].tracking, moved.moreGoals![0].remaining, moved.moreGoals![0].paused], [true, 0, false]);
+});
+
+test('End Bot clears an open handover offer and closes its card; Undo brings back routines but not the offer (#8178)', async () => {
+  const t = bot();
+  store.updateTask(t.id, { workflow: { title: 'Daily', kind: 'bot', jobs: [{ id: 'j1', name: 'Check', prompt: 'Check', cron: '0 9 * * *', nextRun: Date.now() + 60_000 }] } as never });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer?.to, 'bob');
+  const openCard = () => store.getEvents(t.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'takeover' && !e.answered && !e.closed);
+  assert.ok(openCard(), 'offer card is open before End Bot');
+
+  const end = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/archive`, { endJobs: true });
+  assert.equal(end.status, 200, JSON.stringify(end.body));
+  assert.equal(store.getTask(t.id)!.ownerOffer, null, 'End Bot clears ownerOffer');
+  assert.equal(openCard(), undefined, 'End Bot closes the offer card');
+  assert.equal((await take(ctx('bob'), t.id)).status, 400, 'teammate cannot take over an ended Bot');
+
+  const undo = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/unarchive`, {});
+  assert.equal(undo.status, 200, JSON.stringify(undo.body));
+  assert.equal(store.getTask(t.id)!.ownerOffer, null, 'Undo does not restore the offer');
+  assert.equal(store.getTask(t.id)!.workflow?.jobs.length, 1, 'Undo brings back the kept routine');
 });

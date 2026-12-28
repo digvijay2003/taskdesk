@@ -23,10 +23,11 @@
 import { actingPerson, personHome, trackTerminal } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
+import { kitFail } from './kitfail.ts';
 import { json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { KitError, checkConnector, checkSecretItem, kitText, loginFinish, loginStart, setSecretItem } from '../kit.ts';
+import { checkConnector, checkSecretItem, kitText, loginFinish, loginStart, setSecretItem } from '../kit.ts';
 import { kitCommandLine } from '../kitcmd.ts';
 import { loopbackCallback, takeSignin } from '../oauthcallback.ts';
 import { lastLogins, markAppLogin, needsYou, refreshLogins } from '../logins.ts';
@@ -45,7 +46,6 @@ function me(ctx: Ctx): Person | null {
   if (!isMultiplayer()) return null;
   return actingPerson(ctx) ?? null;
 }
-const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
 /** The services Dreamshift offers first (connectorpicks.ts: the most popular entries of the catalog),
  *  each with the connector that has it: the phone apps' "Connect a service" (the web shows the whole catalog). `how`
  *  says what the phone does: login and none add `add` at once (POST /api/connectors/add), key, app and account start a
@@ -97,7 +97,7 @@ export async function startSignin(ctx: Ctx, req: http.IncomingMessage, p: Person
   // A phone-held account: "Sign in again on the server" (from any device) moves it first. Microsoft signs in with
   // a code instead (POST /api/logins/device), which every app shows.
   if (row?.group === 'protected') {
-    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person signs an account in again on the server, in Settings › Connectors.' } };
+    if (byAgent(ctx)) return { status: 403, body: { error: 'Only the person signs an account in again on the server, in Settings › Connectors.' } };
     if (row.provider === 'microsoft') return { status: 409, body: { error: 'A Microsoft account signs in on the server with a code: “Sign in again on the server” in its row in Settings › Connectors.' } };
     // Nothing changes before the server can sign it in: its own address or a public name (below).
     if (!signinReturnOrigin() && !publicHost(req)) return { status: 400, body: { error: noSigninHost() } };
@@ -190,7 +190,7 @@ export function register(router: Router) {
         return json(res, 200, { ok: true, ...(r ? { result: r } : {}), ...(await page(p, ctx)) });
       }
       if (what === 'level' && method === 'POST') {
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: "Only the person sets a connector's level, in Settings › Connectors." });
+        if (byAgent(ctx)) return json(res, 403, { error: "Only the person sets a connector's level, in Settings › Connectors." });
         const body = await readBody(req);
         const name = String(body.name ?? '');
         const level = String(body.level ?? '');
@@ -221,7 +221,7 @@ export function register(router: Router) {
       // A Microsoft account's sign-in on the server: its code and Microsoft's page, while it waits, then done.
       if (what === 'device' && parts.length === 4) {
         if (method !== 'GET') return false;
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The sign-in is the person’s own.' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own.' });
         const out = deviceLogins.get(parts[3]) === p.id ? terminalOutput(parts[3]) : null;
         if (!out) return json(res, 404, { error: 'No such sign-in.' });
         res.setHeader('cache-control', 'no-store');
@@ -229,7 +229,7 @@ export function register(router: Router) {
       }
       // A Microsoft account's sign-in on the server: a device code, as the person; the apps read it with the GET above.
       if (what === 'device' && method === 'POST') {
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The sign-in is the person’s own: put `taskdesk login <name>` on a card instead.' });
+        if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own: put `taskdesk login <name>` on a card instead.' });
         const body = await readBody(req);
         const name = String(body.name ?? '');
         let row = (await refreshLogins(p, { notify: false })).connectors.find((c) => c.name === name);
@@ -247,7 +247,7 @@ export function register(router: Router) {
         return json(res, 200, { terminalId: id });
       }
     } catch (e) {
-      return fail(res, e);
+      return kitFail(res, e);
     }
     return false;
   });

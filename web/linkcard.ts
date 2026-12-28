@@ -23,7 +23,7 @@ const cut = (s: string) => {
 function webUrl(raw: unknown): { url: string; host: string } | null {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s || /[\u0000-\u001f\u007f\s]/.test(s)) return null;
-  const m = /^(https?):\/\/([^/?#@]*@)?([^/?#:]+)(:\d+)?([/?#].*)?$/i.exec(s);
+  const m = /^(https?):\/\/([^/?#@]*@)?(\[[0-9a-f:.]+\]|[^/?#:]+)(:\d+)?([/?#].*)?$/i.exec(s);
   if (!m || !m[3]) return null;
   return { url: s, host: m[3].toLowerCase() + (m[4] ?? '') };
 }

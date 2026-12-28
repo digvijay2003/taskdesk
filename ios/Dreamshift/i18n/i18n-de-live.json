@@ -99,7 +99,7 @@
  "Errors and limits": "Fehler und Limits",
  "Errors and logs": "Fehler und Logs",
  "Performance": "Leistung",
- "Measured by this phone, at most once a day. Goes along with Errors and logs.": "Von diesem Telefon gemessen, höchstens einmal am Tag. Geht mit „Fehler und Logs“ mit.",
+ "Measured by this phone. Goes along with Errors and logs.": "Von diesem Telefon gemessen. Geht mit „Fehler und Logs“ mit.",
  "Every change as it is merged, for the people who build Dreamshift": "Jede Änderung, sobald sie gemergt ist, für alle, die Dreamshift bauen",
  "Everyone of the server can update it now.": "Alle auf dem Server können ihn jetzt aktualisieren.",
  "{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys": "{biometry}-Anfragen: geschützte Konten, dein Computer, Logins, Karten, SMS-Codes, Passkeys",
@@ -142,7 +142,6 @@
  "Last check": "Letzte Prüfung",
  "Last nightly run": "Letzter nächtlicher Lauf",
  "Last update failed": "Letztes Update fehlgeschlagen",
- "less than an hour ago": "vor weniger als einer Stunde",
  "Let agents go on": "Agenten weitermachen lassen",
  "Let them go on": "Weitermachen lassen",
  "Limited": "Limitiert",
@@ -542,5 +541,9 @@
   "Moves to {channel}…": "Wechselt zu {channel}…",
   "Too old to switch from here: update it there once": "Zu alt, um von hier zu wechseln: einmal dort aktualisieren",
   "the invite link has expired. Make a new one on a device that is already connected": "der Einladungslink ist abgelaufen. Erstelle einen neuen auf einem Gerät, das schon verbunden ist",
-  "the invite link was used already. Make a new one on a device that is already connected": "der Einladungslink wurde schon benutzt. Erstelle einen neuen auf einem Gerät, das schon verbunden ist"
+  "the invite link was used already. Make a new one on a device that is already connected": "der Einladungslink wurde schon benutzt. Erstelle einen neuen auf einem Gerät, das schon verbunden ist",
+  "Chats are shared on this server": "Chats sind auf diesem Server geteilt",
+  "Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it.": "Deine Teammitglieder können deine Chats lesen und darin schreiben. Was sie senden, wartet auf dein OK: Es erreicht deinen Agenten erst, wenn du es erlaubst.",
+  "just now": "gerade eben",
+  "{n} min ago": "vor {n} Min."
 }

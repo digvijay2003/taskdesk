@@ -356,3 +356,19 @@ test('unixCallerOf: another user is no agent, a failed lookup is one, off Linux 
   assert.equal(agentPeer(broken), false);
   assert.equal(unixCallerOf(new net.Socket(), rules, { platform: 'darwin' }), null);
 });
+
+test('macTask shares one single-pid ps call per snapshot and does not cache failures', async () => {
+  const { macTask } = await import('./localcaller.ts');
+  const snap = { at: Date.now(), ports: new Map(), procs: new Map() };
+  const calls: string[][] = [];
+  const ok = async (_file: string, args: string[]) => (calls.push(args), '42 1 /bin/sh TASKDESK_TASK=task-a\n');
+  const [a, b] = await Promise.all([macTask(snap, 42, ok), macTask(snap, 42, ok)]);
+  assert.deepEqual([a, b], ['task-a', 'task-a']);
+  assert.deepEqual(calls, [['-Eww', '-o', 'pid=,ppid=,command=', '-p', '42']]);
+  assert.equal(await macTask(snap, 99, async () => Promise.reject(Object.assign(new Error('gone'), { code: 1 }))), undefined);
+  let tries = 0;
+  const flaky = async () => (++tries === 1 ? Promise.reject(new Error('timeout')) : '77 1 /bin/sh\n');
+  await assert.rejects(() => macTask(snap, 77, flaky), /timeout/);
+  assert.equal(await macTask(snap, 77, flaky), null);
+  assert.equal(tries, 2);
+});

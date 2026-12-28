@@ -433,7 +433,7 @@ struct BotSheet: View {
         face = b.bot.face
         name = b.bot.name
         job = b.bot.job
-        budget = b.bot.budget == 0 ? "" : BotStats.money(b.bot.budget).replacingOccurrences(of: "$", with: "")
+        budget = BotStats.budgetField(b.bot.budget)
         level = b.bot.level
         company = b.bot.company ?? ""
         unit = b.bot.unit ?? ""

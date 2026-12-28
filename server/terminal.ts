@@ -13,6 +13,8 @@ import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { runAsCommand, stopRunAs, tmpKeyForTask } from './runas.ts';
 import { currentPerson } from './settings.ts';
 import { getTask, onChange, type Task } from './store.ts';
+import { clipEnd } from '../web/imagerefs.ts';
+import { stripAnsi } from '../web/ansi.ts';
 
 type Term = {
   id: string;
@@ -24,6 +26,8 @@ type Term = {
   byPerson: boolean;
   proc: pty.IPty;
   buffer: string;
+  /** How much of `buffer` a pane has already received, and answered the queries in it. */
+  seen: number;
   // Only for a terminal newly opened by the phone, never a web or provider sign-in terminal.
   phone?: { token: string; secret: boolean; hide: boolean };
   exitCode: number | null;
@@ -105,12 +109,14 @@ export function openTerminal(opts: {
   } else {
     proc = pty.spawn(terminalShell(), shellArgs(opts.command), { name: 'xterm-256color', cols: 100, rows: 24, cwd: opts.cwd, env: shellEnv() });
   }
-  const term: Term = { id, taskId: opts.taskId ?? null, person: person?.id ?? null, unit, byPerson: opts.person === true, proc, buffer: '', exitCode: null, sockets: new Set(), idle: null, onExit: opts.onExit };
+  const term: Term = { id, taskId: opts.taskId ?? null, person: person?.id ?? null, unit, byPerson: opts.person === true, proc, buffer: '', seen: 0, exitCode: null, sockets: new Set(), idle: null, onExit: opts.onExit };
   if (opts.command) term.buffer = `\x1b[2m$ ${opts.command}\x1b[0m\r\n`;
   proc.onData((d) => {
     // After typing a secret, even an echoing program must not put it in scrollback or the command result.
     if (term.phone?.hide) return;
-    term.buffer = (term.buffer + d).slice(-MAX_BUFFER).replace(/^[\uDC00-\uDFFF]/, '');
+    const all = term.buffer + d;
+    term.buffer = clipEnd(all, MAX_BUFFER);
+    term.seen = term.sockets.size > 0 ? term.buffer.length : Math.max(0, term.seen - (all.length - term.buffer.length));
     for (const s of term.sockets) s.send(JSON.stringify({ type: 'data', data: d }));
   });
   proc.onExit(({ exitCode }) => {
@@ -141,6 +147,16 @@ export function clampResize(cols: unknown, rows: unknown): { cols: number; rows:
   return { cols: Math.min(c, MAX_COLS), rows: Math.min(r, MAX_ROWS) };
 }
 
+/** Output without the queries xterm.js answers (cursor position, device attributes, modes, colours). Shown again, it
+ *  would answer them again, and the shell would read the answer as typed text. */
+export function withoutQueries(output: string): string {
+  return output
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip CSI queries (ESC [ 6 n, ESC [ c, ESC [ > q, ESC [ ? 2026 $ p)
+    .replace(/\x1b\[(?:\??[56]n|[>=]?0?c|>0?q|\??[0-9]+\$p)/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC colour queries (ESC ] 11 ; ? BEL) and settings queries (ESC P $ q … ESC \)
+    .replace(/\x1b\](?:4;[0-9]+|1[0-2]);\?(?:\x07|\x1b\\)|\x1bP\$q[^\x07\x1b]*\x1b\\/g, '');
+}
+
 export function attachTerminal(id: string, ws: WebSocket) {
   const term = terms.get(id);
   if (!term || term.phone) {
@@ -150,7 +166,9 @@ export function attachTerminal(id: string, ws: WebSocket) {
   }
   term.sockets.add(ws);
   armIdle(term);
-  ws.send(JSON.stringify({ type: 'data', data: term.buffer }));
+  // A query no pane has seen stays: the program that sent it still waits for the answer.
+  ws.send(JSON.stringify({ type: 'data', data: withoutQueries(term.buffer.slice(0, term.seen)) + term.buffer.slice(term.seen) }));
+  term.seen = term.buffer.length;
   if (term.exitCode !== null) ws.send(JSON.stringify({ type: 'exit', code: term.exitCode, data: '' }));
   ws.on('message', (raw) => {
     try {
@@ -269,13 +287,7 @@ export const terminalOwner = (id: string): string | null => terms.get(id)?.perso
 
 /** Last lines of a terminal's output as the terminal shows them, without colour codes, for the agent. */
 export function plainTail(output: string, maxChars = 2000): string {
-  const plain = output
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escapes (parameters 0-9 : ; < = > ?)
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences, each up to its own end (BEL or ESC \)
-    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip two-character codes (`tput sgr0`'s ESC ( B, keypad ESC = / ESC >, cursor save and restore ESC 7 / ESC 8)
-    .replace(/\x1b[()][A-Za-z0-9]|\x1b[=>78]/g, '')
+  const plain = stripAnsi(output)
     // A line a program draws again after a carriage return (the progress of git clone, curl, pip) shows only its last
     // state; the \r of a line end (\r\n), or at the end of a line still being drawn, keeps the line.
     .split('\n')
@@ -284,5 +296,5 @@ export function plainTail(output: string, maxChars = 2000): string {
       return l.slice(l.lastIndexOf('\r') + 1);
     })
     .join('\n');
-  return plain.length > maxChars ? plain.slice(-maxChars).replace(/^[\uDC00-\uDFFF]/, '') : plain;
+  return plain.length > maxChars ? clipEnd(plain, maxChars) : plain;
 }

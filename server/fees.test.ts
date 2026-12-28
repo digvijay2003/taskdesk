@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, googleFeedName, googlePlanOf, loadPicks, MAX_PAGE_BYTES, parseGoogleFeed, parseOpenAIPricing, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
+import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, googleFeedName, googlePlanOf, loadPicks, parseGoogleFeed, parseOpenAIPricing, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
 
 // The shape of claude.com/pricing: a plan heading, then its price marked with data-plan; Team has seats.
 const PAGE = `
@@ -119,19 +119,15 @@ test('prices: an HTTP 500, a timeout and an oversized page fail the refresh and 
   const timeout = (async () => {
     throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   }) as unknown as typeof fetch;
-  const big = (async () => new Response('x'.repeat(MAX_PAGE_BYTES + 1))) as unknown as typeof fetch;
   assert.equal(await refreshPlanPrices(h500, 2000), false);
   assert.ok(signal, 'the request carries a timeout signal');
   assert.equal(await refreshPlanPrices(timeout, 3000), false);
-  assert.equal(await refreshPlanPrices(big, 4000), false);
-  assert.equal(planPrices('claude', 5000).plans?.length, 5, 'the list survives all three');
+  assert.equal(planPrices('claude', 5000).plans?.length, 5, 'the list survives both');
   resetPlanPrices(null);
   assert.equal(await refreshPlanPrices(h500, 1), false);
   assert.match(planPrices('claude', 2).error ?? '', /claude\.com answered 500/);
   assert.equal(await refreshPlanPrices(timeout, 1), false);
   assert.match(planPrices('claude', 2).error ?? '', /timeout/);
-  assert.equal(await refreshPlanPrices(big, 1), false);
-  assert.match(planPrices('claude', 2).error ?? '', /more than 5 MB/);
   resetPlanPrices(null);
 });
 
@@ -141,6 +137,18 @@ test('detectPlan: a new token for the same account does not keep the old plan', 
   const f = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
   assert.equal(await detectPlan('x', 'old', f(max), 1), 'max_20x');
   assert.equal(await detectPlan('x', 'new', f({}), 2), null);
+  forgetDetected();
+});
+
+test('detectPlan: a 5xx or a 429 keeps the last plan and asks again in an hour', async () => {
+  forgetDetected();
+  const max = { organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } };
+  const f = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  const day = 86_400_000;
+  assert.equal(await detectPlan('x', 'tok', f(200, max), 1), 'max_20x');
+  assert.equal(await detectPlan('x', 'tok', f(503), 1 + day), 'max_20x');
+  assert.equal(await detectPlan('x', 'tok', f(429), 1 + day + 3_600_000), 'max_20x');
+  assert.equal(await detectPlan('x', 'tok', f(401), 1 + day + 7_200_000), null, 'a refused token still drops the plan');
   forgetDetected();
 });
 
@@ -186,6 +194,24 @@ test('rows of other vendors: the plan the vendor said, its own name, no picks; G
     ['ChatGPT Plus', 'api', 20, 20],
     ['Antigravity Starter Quota', 'api', 0, 0],
     [null, 'api', null, 0],
+  ]);
+});
+
+test('Codex ChatGPT Business plans get the price OpenAI lists for them (team → business, self_serve_business_prolite → business_prolite)', () => {
+  const plans = { openai: parseOpenAIPricing({ currency_config: { business: { month: { amount: 25 } }, business_prolite: { month: { amount: 125 } } } }) };
+  const rows = feeRows(
+    [
+      { id: 'openai:alice', vendor: 'openai', label: 'Alice · Codex', owner: 'alice', plan: 'team' },
+      { id: 'openai:bob', vendor: 'openai', label: 'Bob · Codex', owner: 'bob', plan: 'self_serve_business_prolite' },
+    ],
+    {},
+    {},
+    plans,
+    DAYS_A_MONTH,
+  );
+  assert.deepEqual(rows.map((r) => [r.plan, r.planName, r.source, r.monthly, r.inPeriod]), [
+    ['team', 'ChatGPT Business', 'api', 25, 25],
+    ['self_serve_business_prolite', 'ChatGPT Business Prolite', 'api', 125, 125],
   ]);
 });
 

@@ -5,9 +5,9 @@ import { isOneDateCron } from '../web/repeat.ts';
 import { clip } from '../web/imagerefs.ts';
 import { type By, activity } from './activity.ts';
 import { nameJobs } from './runner.ts';
-import { nextCron, personZone, timeLabel, zoneOrNull } from './cronzone.ts';
+import { nextCron, timeLabel, zoneForEdit, zoneOrNull } from './cronzone.ts';
 import { GATE_MIN_GAP, minGap } from './schedgate.ts';
-import { getTask, updateTask } from './store.ts';
+import { getTask, updateTask, type Task } from './store.ts';
 import { metrics } from './goaltypes.ts';
 
 /** A cron with single spaces between its fields: "0  9 * * *" and "0 9 * * *" are the same job. */
@@ -48,22 +48,26 @@ export type JobArgs = {
   ranNow?: boolean;
 };
 
+/** The task's job with this cron (any spacing) that is not a Bot's goal check: a schedule with the same time never
+ *  takes a goal check over (or resumes it). */
+export function jobWithCron(t: Task | undefined, cron: string) {
+  const goalIds = new Set(metrics(t?.bot).map((g) => g.id));
+  const want = normalizeCron(cron);
+  return t?.workflow?.jobs.find((j) => !goalIds.has(j.id) && normalizeCron(j.cron) === want);
+}
+
 /** Adds (or, for the same cron, replaces) a job of the task using the cron returned by `checkCron`. */
 export function addJob(taskId: string, args: JobArgs) {
   const t = getTask(taskId);
   const { cron } = args;
-  const current = t?.workflow?.jobs ?? [];
-  // A Bot's goal check keeps its own job: a schedule with the same time never takes it over (or resumes it).
-  const goalIds = new Set(metrics(t?.bot).map((g) => g.id));
-  const old = current.find((j) => !goalIds.has(j.id) && normalizeCron(j.cron) === cron);
+  const old = jobWithCron(t, cron);
   // "Every day 9:00" is 9:00 where the person is (#1170): the app's zone, else the existing job's own zone (the same cron keeps it), else the person's current one.
-  const own = zoneOrNull(args.tz) ?? (old ? zoneOrNull(old.tz) : personZone(t?.owner));
-  const tz = own ?? personZone(t?.owner);
-  const jobs = current.filter((j) => goalIds.has(j.id) || normalizeCron(j.cron) !== cron);
+  // A missing or unknown zone in the request is no wish here (only Edit schedule can ask to follow the person).
+  const { tz: own, run: tz } = zoneForEdit(t?.owner, old, zoneOrNull(args.tz) ?? undefined);
+  const jobs = (t?.workflow?.jobs ?? []).filter((j) => j !== old);
   const next = nextCron(cron, Date.now(), tz)!;
   const gate = args.gate?.trim() || undefined;
   const model = args.model?.trim() || undefined;
-  // clip, not slice: half an emoji is invalid text for the phone apps' decoders.
   const title = clip(args.title?.trim() ?? '', 48) || (old?.prompt === args.prompt ? old?.title : undefined);
   const about = clip(args.about?.replace(/\s+/g, ' ').trim() ?? '', 200) || old?.about;
   const fresh = args.fresh !== false;

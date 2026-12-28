@@ -229,7 +229,6 @@ export const DE_MESSENGERS: Record<string, string> = {
   "{n} min ago": "vor {n} Min.",
   "{n} h ago": "vor {n} h",
   "{n} days ago": "vor {n} Tagen",
-  "{n} d ago": "vor {n} T.",
   "Custom endpoint": "Eigener Endpunkt",
   "Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.": "Jedes Modell auf OpenRouter, auch Open-Source-Modelle (Qwen, Kimi, GLM, DeepSeek). Bezahlung pro Token mit einem API-Schlüssel.",
   "The Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.": "Der Codex-Agent: melde dich mit deinem ChatGPT-Abo an oder nutze einen OpenAI-API-Schlüssel.",
@@ -333,7 +332,6 @@ export const DE_MESSENGERS: Record<string, string> = {
   "An incognito chat stays in its box: only agents that have one are listed.": "Ein Inkognito-Chat bleibt in seiner Box: Nur Agenten, die einen haben, stehen hier.",
   "Another provider starts a new chat with a handover of the chat.": "Ein anderer Anbieter startet einen neuen Chat mit einer Übergabe des Chats.",
   "Model: {model}.": "Modell: {model}.",
-  "Model {model} for “{title}”": "Modell {model} für „{title}“",
   "Could not change the model: {error}": "Modell konnte nicht geändert werden: {error}",
 
   // ⌘K and the remind dialog (web/dialogs.tsx)

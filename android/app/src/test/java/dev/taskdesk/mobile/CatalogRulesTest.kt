@@ -120,7 +120,15 @@ class CatalogRulesTest {
         assertFalse(CatalogRules.accountRequired(two.copy(accounts = false)))
         assertEquals("big-client", CatalogRules.accountName(" Big Client "))
         assertEquals("acme-gmbh", CatalogRules.accountName("Acme_GmbH!"))
-        assertEquals("", CatalogRules.accountName("ü"))
+        // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
+        assertEquals("racuni", CatalogRules.accountName("Računi"))
+        assertEquals("dorde", CatalogRules.accountName("Đorđe"))
+        assertEquals("buro-sud", CatalogRules.accountName("Büro Süd"))
+        assertEquals("lodz", CatalogRules.accountName("Łódź"))
+        assertEquals("soren", CatalogRules.accountName("Søren"))
+        assertEquals("ali", CatalogRules.accountName("Əli"))
+        assertEquals("acmetm", CatalogRules.accountName("Acme™"))
+        assertEquals("", CatalogRules.accountName("★"))
         assertEquals("big-client", dev.taskdesk.mobile.api.ConnectRequest(id = "maps", account = "Big Client").body()["account"])
     }
 

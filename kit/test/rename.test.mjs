@@ -1,4 +1,4 @@
-// `taskdesk rename` keeps the sign-in: the gateway's login and the max-age limit go to the new name.
+// `taskdesk rename` keeps the sign-in: the gateway's login, the max-age limit and the kept tool list go to the new name.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -13,8 +13,9 @@ const bin = path.join(root, 'bin')
 fs.mkdirSync(bin)
 fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
 process.env.PATH = `${bin}:${process.env.PATH}`
-const { loadConnectors, renameConnector, saveConnectors } = await import('../lib/connectors.mjs')
+const { loadConnectors, removeConnector, renameConnector, saveConnectors } = await import('../lib/connectors.mjs')
 const { loadLogins, saveLogin } = await import('../lib/gateway.mjs')
+const { readCache, writeCache } = await import('../lib/protected.mjs')
 const { loadSignins, recordSignin, setMaxAge } = await import('../lib/signin.mjs')
 
 const remote = { source: 'url', type: 'http', url: 'https://mcp.example.com/mcp', login: 'login' }
@@ -48,4 +49,25 @@ test('a sealed connector stays sealed and names its old name for Dreamshift to m
   assert.deepEqual(Object.keys(loadConnectors()), ['notes-2'])
   assert.deepEqual(loadConnectors()['notes-2'].sealed, { at: 1 })
   assert.deepEqual(loadConnectors()['notes-2'].was, ['notes'])
+})
+
+test('a sealed connector keeps the tool list chats see under its new name; remove takes it and the limit along', () => {
+  const store = { dir: process.env.TASKDESK_KIT_HOME }
+  const kept = { init: { serverInfo: { name: 'notes' } }, tools: [{ name: 'list_notes' }] }
+  const leftover = { tools: [{ name: 'of_a_removed_account' }] }
+  saveConnectors({ notes: { ...remote, level: 'approval', sealed: { at: 1 } }, other: remote })
+  writeCache(store, 'notes', kept)
+  writeCache(store, 'notes-work', leftover)
+  writeCache(store, 'other-2', leftover)
+  setMaxAge('notes', 7)
+
+  renameConnector('notes', 'notes-work')
+  assert.deepEqual(readCache(store, 'notes-work'), kept)
+  assert.equal(readCache(store, 'notes'), null)
+  renameConnector('other', 'other-2')
+  assert.equal(readCache(store, 'other-2'), null, 'a leftover is not its own')
+
+  removeConnector('notes-work')
+  assert.equal(readCache(store, 'notes-work'), null)
+  assert.equal(loadSignins()['notes-work'], undefined)
 })

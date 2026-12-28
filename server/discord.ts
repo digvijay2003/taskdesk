@@ -18,9 +18,10 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, type Channel } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
+import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel, type InMsg } from './channels.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
+import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's
  *  direct message and the last message handled there. */
@@ -84,7 +85,7 @@ async function call<T = Record<string, unknown>>(token: string, method: string, 
  *  link as "label (url)", `\|` as `|`. `back` gives the inline code set aside before. */
 const cellText = (cell: string, back: (t: string) => string): string =>
   cell
-    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
+    .replace(MD_LINK, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
     .replace(BOLD_ITALIC, '$1$2$3$4')
     .replace(BOLD, '$1')
     .replace(BOLD_UNDER, '$1')
@@ -106,15 +107,9 @@ function tableText(table: string, back: (t: string) => string): string {
  *  `\u0000` goes first, as in `toChatText`: it is the mark a part set aside carries, so a message that holds one of its
  *  own would be read as such a part and come back as another part's text. */
 export function toDiscord(md: string): string {
-  const blocks: string[] = [];
-  const aside = (m: string) => `\u0000${blocks.push(m) - 1}\u0000`;
-  const back = (t: string) => t.replace(/\u0000(\d+)\u0000/g, (m, i: string) => blocks[Number(i)] ?? m);
-  let s = md
-    .replace(/[\r\u0000]/g, '')
-    .replace(/```[\s\S]*?```/g, aside)
-    .replace(/`([^`\n]+)`/g, aside);
-  s = s
-    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, '$1')
+  const { text, back } = setAsideCode(md);
+  const s = text
+    .replace(MD_IMAGE, '$1')
     .replace(/^#{4,6}\s+(.+)$/gm, (_m, h: string) => `**${unbold(h)}**`)
     // A markdown table: Discord draws none, so it goes as a code block (columns stay aligned).
     .replace(/(^\|.*\|[ \t]*\n\|[ \t:|-]+\|[ \t]*\n(?:\|.*\|[ \t]*(?:\n|$))*)/gm, (t) => `\`\`\`\n${tableText(t, back)}\n\`\`\`\n`)
@@ -156,8 +151,13 @@ export function discordStatus(person: string | null): DiscordStatus {
   };
 }
 
-/** Discord's locales for the app's other languages (Spanish has two: Spain and Latin America). */
-const LOCALES = { de: 'de', 'es-ES': 'es', 'es-419': 'es', fr: 'fr' } as const;
+/** The locales Discord knows (discord.com/developers/docs/reference#locales). */
+const DISCORD_LOCALES = ['id', 'da', 'de', 'en-GB', 'en-US', 'es-ES', 'es-419', 'fr', 'hr', 'it', 'lt', 'hu', 'nl', 'no', 'pl', 'pt-BR', 'ro', 'fi', 'sv-SE', 'vi', 'tr', 'cs', 'el', 'bg', 'ru', 'uk', 'hi', 'th', 'zh-CN', 'ja', 'zh-TW', 'ko'];
+/** Discord's locales for the app's other languages (shared/i18n/languages.json): the one of the same code, else each
+ *  of its regions (Spanish has two: Spain and Latin America). */
+const LOCALES = Object.fromEntries(
+  UI_LANGUAGES.filter((l) => l.code !== 'en').flatMap((l) => DISCORD_LOCALES.filter((d) => d === l.code || (!DISCORD_LOCALES.includes(l.code) && d.startsWith(`${l.code}-`))).map((d) => [d, l.code])),
+);
 
 /** The slash commands, for direct messages with the bot (context 1) of a bot added to a server (integration type 0). */
 const COMMANDS = [
@@ -421,7 +421,11 @@ function allowed(person: string | null, user: User | undefined, text: string): '
 }
 
 /** "new", "stop", "help" as a plain message: the core's commands. */
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
+const asCommand = (t: string) => {
+  // "／stop", "ｓｔｏｐ" from a Chinese or Japanese keyboard too (web/textin.ts).
+  const p = plainInput(t).trim();
+  return /^\/?(new|neu|stop|help|start)$/i.test(p) ? `/${p.replace(/^\//, '').toLowerCase()}` : t;
+};
 
 /** An allowed person wrote to the bot in a server: the bot answers only in a DM, so it opens one and says so there. */
 async function pointToDm(person: string | null, token: string, user: User | undefined) {
@@ -434,8 +438,8 @@ async function pointToDm(person: string | null, token: string, user: User | unde
   await call(token, 'POST', `/channels/${dm.id}/messages`, { content: 'I answer only here, in this direct message. Write to me here; /help shows the commands.' });
 }
 
-/** Ids of the messages handled, so one that comes live while `catchUp` fetches it runs once. */
-const handled = new Set<string>();
+/** A message that comes live while `catchUp` fetches it runs once. */
+const fresh = firstSeen();
 
 async function onMessage(person: string | null, token: string, msg: Message) {
   // Direct messages only (server messages are handled before the queue), from people (not bots, not the bot itself), normal messages and replies.
@@ -447,9 +451,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     console.log(`[discord] ${keyOf(person)}: ignored a message from a user not on the allowlist`);
     return;
   }
-  if (handled.has(msg.id)) return;
-  handled.add(msg.id);
-  if (handled.size > 2000) handled.delete(handled.values().next().value!);
+  if (!fresh(msg.id)) return;
   // Before the message runs: after a crash in the middle it does not run a second time.
   keepPlace(person, msg.author.id, msg.channel_id, msg.id);
   if (cfg.chatId !== msg.channel_id || cfg.chatUser !== msg.author.id) files.write(person, { chatId: msg.channel_id, chatUser: msg.author.id });
@@ -457,10 +459,13 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
-  let lost = false;
+  let lost: InMsg['lostFile'] = false;
   for (const a of msg.attachments ?? []) {
+    if (overMaxFile(discordChannel, a.size)) {
+      lost = 'big';
+      continue;
+    }
     try {
-      if ((a.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
       // Attachments are on Discord's CDN only; anything else is not fetched.
       if (!a.url || (!/^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(a.url) && !process.env.TASKDESK_DISCORD_API)) throw new Error("not on Discord's CDN");
       const r = await fetch(a.url);
@@ -470,23 +475,20 @@ async function onMessage(person: string | null, token: string, msg: Message) {
       else got.push(saveFile(buf, a.filename ?? `discord-${a.id}`, 'dc', person));
     } catch (e) {
       console.error(`[discord] ${keyOf(person)}: a file did not load: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
     }
   }
-  if (lost) void say(person, ownWords(person, '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: discordChannel });
   await inbound(person, 'discord', {
     text: asCommand(text),
     audio,
     files: got,
     native: { channel: msg.channel_id, id: msg.id },
+    lostFile: lost,
     ...(msg.referenced_message?.content ? { quoted: fromDiscord(msg.referenced_message.content, cfg.names) } : {}),
   });
 }
 
 // ---------- messages sent while Dreamshift was away ----------
-
-/** A missed message older than this does not run. */
-const MISSED_MAX = 24 * 3_600_000;
 
 /** Keeps the last message handled in an allowed user's DM; never goes back (Discord's ids grow with time). */
 function keepPlace(person: string | null, user: string, channel: string, last: string) {
@@ -508,12 +510,10 @@ async function catchUp(person: string | null, token: string) {
   const told = new Set<string>();
   for (const { user, msg } of missed) {
     keepPlace(person, user, msg.channel_id, msg.id);
-    if (Date.now() - Date.parse(msg.timestamp) <= MISSED_MAX) await onMessage(person, token, msg).catch(fail);
-    else if (msg.author.id === user && !told.has(user)) {
-      told.add(user);
-      const content = ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.');
-      await call(token, 'POST', `/channels/${msg.channel_id}/messages`, { content }).catch(fail);
-    }
+    // Only the user's own messages run or count as too old (the DM holds the bot's answers too).
+    if (msg.author.id !== user) continue;
+    const tell = (content: string) => call(token, 'POST', `/channels/${msg.channel_id}/messages`, { content }).catch(fail);
+    if (await runsLate(person, Date.parse(msg.timestamp), told, user, tell)) await onMessage(person, token, msg).catch(fail);
   }
 }
 
@@ -582,12 +582,16 @@ export const discordChannel: Channel = {
   // Below Discord's 2000: a table becomes a code block (a few characters more).
   maxLen: 1900,
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
     if (!sec || !chat) return;
-    for (const [i, part] of msg.parts.entries()) {
-      const last = i === msg.parts.length - 1;
+    // A table's padding can take a part past Discord's 2000: cut again.
+    const parts = msg.parts.flatMap((p) => (p.length > 2000 ? chunks(p, discordChannel.maxLen) : [p]));
+    for (const [i, part] of parts.entries()) {
+      const last = i === parts.length - 1;
       const body: Record<string, unknown> = { content: part, allowed_mentions: { parse: [] } };
       if (last && msg.choices?.length) body.components = buttons(msg.choices, msg.card);
       const q = msg.quote as { channel: string; id: string } | undefined;

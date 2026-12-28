@@ -68,6 +68,12 @@ export function nextRunOf(t: { workflow?: { jobs: { nextRunAt: number; paused?: 
   return runs.length ? Math.min(...runs) : null;
 }
 
+/** Every scheduled run is paused. Only then ⇧Z and the Bot's button resume them; with one still on they pause them all. */
+export function allRunsPaused(t: { workflow?: { jobs: { paused?: number | null }[] } | null }): boolean {
+  const jobs = t.workflow?.jobs ?? [];
+  return jobs.length > 0 && jobs.every((j) => j.paused);
+}
+
 /** The round mark at the start of a row, so the state reads at a glance: a spinner while it works, "?" when it is the
  * person's turn, a key for a passkey, "!" for an error, a gauge for a limit, a check when done, a clock in Later, the
  * repeat arrows for a workflow between runs, the box when archived, an empty ring else. */

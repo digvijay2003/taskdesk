@@ -4,11 +4,13 @@
 // line: who asks, how long, from which vault. The site comes first, since that is what the person checks; the
 // agent's reason stays on the phone's popup.
 import { execFileSync } from 'node:child_process';
+import { UI_LANGUAGES, type Lang } from '../web/i18n/server.ts';
 
-export type Lang = 'de' | 'es' | 'fr' | 'en';
+export type { Lang };
 
 let lang: Lang | null = null;
-/** The computer's language (macOS: the first of AppleLanguages), German, Spanish, French or English; read once. */
+/** The computer's language (macOS: the first of AppleLanguages) when it is one of the app's (shared/i18n/languages.json),
+ *  else English; read once. */
 export function macLang(): Lang {
   if (lang) return lang;
   let first = '';
@@ -18,7 +20,7 @@ export function macLang(): Lang {
   } catch {
     first = process.env.LANG ?? '';
   }
-  lang = /^de(?:[-_.]|$)/i.test(first) ? 'de' : /^es(?:[-_.]|$)/i.test(first) ? 'es' : /^fr(?:[-_.]|$)/i.test(first) ? 'fr' : 'en';
+  lang = UI_LANGUAGES.find((l) => new RegExp(`^${l.code}(?:[-_.]|$)`, 'i').test(first))?.code ?? 'en';
   return lang;
 }
 export const _setLang = (l: Lang | null) => void (lang = l);

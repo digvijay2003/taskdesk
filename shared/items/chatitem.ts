@@ -15,6 +15,7 @@ import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
 import { infoSummary } from './infosummary.ts';
 import { THINK_MAX } from './thinking.ts';
+import { clip } from '../text/clip.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -62,19 +63,10 @@ function partMap(x: unknown, depth = 0): Record<string, Part> | undefined {
   }
   return Object.keys(out).length ? out : undefined;
 }
-/** Cut a text to `max` UTF-16 units without splitting a surrogate pair. */
-function cutText(s: string, max: number): { text: string; cut: boolean } {
-  if (s.length <= max) return { text: s, cut: false };
-  let end = max;
-  const c = s.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end--;
-  return { text: s.slice(0, end), cut: true };
-}
 const output = (x: unknown, max = ITEM_OUTPUT_MAX): { output?: string; outputCut?: true } => {
   const s = str(x);
   if (s === undefined || s === '') return {};
-  const c = cutText(s, max);
-  return { output: c.text, ...(c.cut ? { outputCut: true } : {}) };
+  return { output: clip(s, max), ...(s.length > max ? { outputCut: true } : {}) };
 };
 const clean = <T extends Record<string, unknown>>(o: T): T => {
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
@@ -168,7 +160,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
       const ms = num(input.ms);
       const text = str(ev.result);
       const thinkMax = o.thinkMax ?? THINK_MAX;
-      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, thinkMax).text, durationMs: ms });
+      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : clip(text, thinkMax), durationMs: ms });
     }
     case 'command': {
       const command = toolArgs({ name, input: ev.input }).command ?? str(ev.cmd) ?? pick('command', 'cmd') ?? t.label;
@@ -188,8 +180,8 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
         change,
         added: num(ev.added),
         removed: num(ev.removed),
-        oldText: oldText === undefined ? undefined : cutText(oldText, diffMax).text,
-        newText: newText === undefined ? undefined : cutText(newText, diffMax).text,
+        oldText: oldText === undefined ? undefined : clip(oldText, diffMax),
+        newText: newText === undefined ? undefined : clip(newText, diffMax),
       });
     }
     case 'search':
@@ -207,7 +199,7 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
         description: pick('description', 'prompt'),
         toolUses: num(sub?.toolUses),
         tokens: num(sub?.tokens),
-        result: str(sub?.summary) ?? (str(ev.result) === undefined ? undefined : cutText(str(ev.result)!, max).text),
+        result: str(sub?.summary) ?? (str(ev.result) === undefined ? undefined : clip(str(ev.result)!, max)),
         // A running subagent stays visible even when its turn folds.
         ...(status === 'running' ? { keep: true as const } : {}),
       });
@@ -413,7 +405,7 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
 function request(ev: ItemEvent, requestKind: 'ask' | 'done' | 'stack', requestStatus: RequestStatus, title: string | undefined, closedReason?: string): ChatItem {
   // A question waits for the person; a done report and a stack are finished work whatever was picked on them.
   const status: ItemStatus = requestStatus === 'closed' ? 'cancelled' : requestKind === 'ask' && requestStatus === 'pending' ? 'pending' : 'completed';
-  return clean({ ...base(ev, 'request', status), requestKind, requestStatus, title: cutText(title ?? '', ITEM_TITLE_MAX).text, closedReason });
+  return clean({ ...base(ev, 'request', status), requestKind, requestStatus, title: clip(title ?? '', ITEM_TITLE_MAX), closedReason });
 }
 
 export type WithItemsOptions = ToItemOptions & {
@@ -429,7 +421,10 @@ export type WithItemsOptions = ToItemOptions & {
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
 const closesCard = (ev: ItemEvent) => ev.kind === 'user' && !ev.hidden && !ev.explain && ev.by === 'person' && !isVoiceEmpty(ev);
-const movesOn = (ev: ItemEvent) =>
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not an
+ *  Explain, not a question the agent only answered (`asks`), not a voice message in which nothing was said. Dreamshift's
+ *  note of a person's act (`handover`: a merge) counts as theirs. */
+export const movesOn = (ev: ItemEvent) =>
   ev.kind === 'user' && !ev.hidden && (ev.by === 'person' || ev.by === 'coordinator' || !!ev.handover) && !ev.explain && !ev.asks && ev.mode !== 'wait' && !isVoiceEmpty(ev);
 
 /** Whether an event (or its item) is a running subagent that stays visible when its turn folds. */
@@ -458,6 +453,31 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
 const doneChosen = (ev: ItemEvent) =>
   num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
 
+/** The open done card: the newest done event that no person message moved on after (`movesOn`), with no next step
+ *  chosen, not closed and not still deciding (report_done while the orchestrator decides). Its index, or -1. One rule
+ *  for the chat items, the web's dock (web/dock.ts openDoneOf) and the messengers (server/channels.ts openDone). */
+export function openDoneAt(list: readonly ItemEvent[]): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i];
+    if (ev.hidden) continue;
+    if (movesOn(ev)) return -1;
+    if (ev.kind === 'done') return !doneChosen(ev) && !str(ev.closed) && ev.deciding !== true ? i : -1;
+  }
+  return -1;
+}
+
+/** The done card whose to-dos count: the newest one that stands. One the orchestrator still decides on (`deciding`) or
+ *  turned back (`turnedBack`, "Not done yet") has none; the card before it keeps them. A card closed otherwise (Back to
+ *  Bots) keeps its to-dos. One rule for Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a
+ *  tick or edit by index (the `todo` action, server/todos.ts) and the web's ticks shown at once (web/App.tsx). */
+export function todoCardOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i] as unknown as ItemEvent;
+    if (ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true) return list[i] as Extract<E, { kind: 'done' }>;
+  }
+  return undefined;
+}
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -476,18 +496,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       break;
     }
   }
-  let openDone = -1;
-  if (!archived) {
-    for (let i = list.length - 1; i >= 0; i--) {
-      const ev = list[i];
-      if (ev.hidden) continue;
-      if (movesOn(ev)) break;
-      if (ev.kind === 'done') {
-        if (!doneChosen(ev) && !str(ev.closed)) openDone = i;
-        break;
-      }
-    }
-  }
+  const openDone = archived ? -1 : openDoneAt(list);
   for (let i = 0; i < list.length; i++) {
     const it = items[i];
     if (!it || it.type !== 'request') continue;

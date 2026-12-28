@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, readable, type ShownMessage } from "./inbox-rules.ts";
+import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, previewText, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -76,6 +76,14 @@ test("a mail reply sends the id of the message To came from, and stays with it w
   assert.equal(answeredMessage([ann, bob])?.id, "b", "no message named: the newest from someone else");
 });
 
+test("previewText: one line, Slack's emoji names as emoji, never half a name at the end", () => {
+  const emoji = { tada: "🎉" };
+  assert.equal(previewText("Shipped :tada:\n thanks &amp; bye", emoji), "Shipped 🎉 thanks & bye");
+  assert.equal(previewText("Mail with :tada:"), "Mail with :tada:", "only Slack writes emoji by name");
+  assert.equal(previewText("Meet at 10:30:45 :nope:", emoji), "Meet at 10:30:45 :nope:");
+  assert.equal(previewText("ab :tada: cd", emoji, 6), "ab 🎉 ");
+});
+
 test("readable: mail text without entities, invisible filler or blank runs", () => {
   assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
   assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
@@ -90,8 +98,11 @@ test("readable: mail text without entities, invisible filler or blank runs", () 
   );
   assert.equal(
     readable("A&NBSP;&AMP;&NBSP;&LT;B&GT;&NBSP;&QUOT;C&QUOT;&NBSP;&APOS;D&APOS;&ZWNJ;&ZWJ;&SHY;&Amp;"),
-    "A & <B> \"C\" 'D'&",
+    "A & <B> \"C\" 'D'&Amp;",
+    "all caps reads as the name; a name in mixed case is no HTML name and stays (kit/lib/mailtext.mjs)",
   );
+  // Every HTML name, as the sync decodes new mail: mail stored before shows arrows and Greek letters too.
+  assert.equal(readable("View your order &rarr; &Delta;&delta;"), "View your order → Δδ");
 });
 
 test("foldThread: the newest and the unanswered messages open, older ones one line, a long run folded", () => {

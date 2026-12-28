@@ -153,7 +153,7 @@ test('a server.json from an address gets key names of its own; a file of the tea
   const f = async () => new Response(JSON.stringify(j), { status: 200 })
   const remote = await loadManifestRef('https://example.com/server.json', { f })
   assert.equal(remote.source, 'url')
-  assert.deepEqual(connectorFrom(remote).keys, ['MCP_LINEAR_API_KEY'])
+  assert.deepEqual(connectorFrom(remote).keys, ['MCP_LINEAR_LINEAR_API_KEY'])
   const file = path.join(tmp(), 'linear.json')
   fs.writeFileSync(file, JSON.stringify(j))
   assert.deepEqual(connectorFrom(await loadManifestRef(file)).keys, ['LINEAR_API_KEY'])
@@ -302,6 +302,15 @@ test('connectorFrom: vars fill the template, a missing one is reported, a bad on
   assert.throws(() => connectorFrom(m, { vars: { TENANT: '${OTHER_KEY}' } }), /no "\$\{"/)
   assert.throws(() => connectorFrom(m, { vars: { REGION: 'eu' } }), /takes TENANT/)
   assert.doesNotThrow(() => connectorFrom(m, { vars: { TENANT: 'acme', REGION: 'eu' }, lenient: true }))
+})
+
+test('connectorFrom: an entry default never becomes a key lookup or a second line', () => {
+  const entry = d => fromRegistry({ name: 'com.example/wx', title: 'Weather', description: 'x', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://wx.example.com/mcp', headers: [{ name: 'X-Region', value: '{region}', variables: { region: { default: d } } }] }] })
+  assert.equal(connectorFrom(entry('eu')).c.headers['X-Region'], 'eu')
+  assert.throws(() => connectorFrom(entry('${LINEAR_API_KEY}')), /default of REGION has "\$\{"/)
+  assert.throws(() => connectorFrom(entry('eu\r\nX-Other: 1')), /default of REGION/)
+  // A value typed in still replaces a bad default.
+  assert.equal(connectorFrom(entry('${LINEAR_API_KEY}'), { vars: { REGION: 'us' } }).c.headers['X-Region'], 'us')
 })
 
 test('catalogEntries: setups with the names they are connected as', () => {

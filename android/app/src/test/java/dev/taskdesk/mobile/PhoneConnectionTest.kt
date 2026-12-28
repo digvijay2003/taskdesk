@@ -120,7 +120,7 @@ class PhoneConnectionTest {
         assertEquals(listOf("e1", "e2"), changed?.map { it.id })
         assertEquals("\"ev.2\"", etag2)
         assertEquals(2, ChatPerf.decodes.get())
-        assertEquals("/api/tasks/a/events?folded=1 \"ev.1\"", asked[1])
+        assertEquals("/api/tasks/a/events?folded=1&item=1 \"ev.1\"", asked[1])
     }
 
     @Test
@@ -199,7 +199,7 @@ class PhoneConnectionTest {
 }
 
 /** Minimal loopback HTTP/1.1 server using only java.net.ServerSocket (available on Android unit-test classpath). */
-private class LocalHttpStub(private val handler: (Request) -> Action) {
+internal class LocalHttpStub(private val handler: (Request) -> Action) {
     data class Request(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray)
 
     sealed class Action {

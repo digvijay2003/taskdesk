@@ -197,7 +197,7 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
  *  ChatGPT sign-in says a clock time in its own zone `tz`: "try again at 3:04 PM" (today) or "try again at Dec 22nd,
  *  2026 1:57 AM"; a time not ahead of `now` is null. */
 export function resetsIn(text: string, tz?: string, now = Date.now()): number | null {
-  const at = text.match(/try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
+  const at = text.match(/[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
   if (at) {
     const [, mon, day, year, h, min, ampm] = at;
     const today = new Date(wallOf(now, tz));

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spellLetters } from './letters.mjs'
+import { asciiFold } from './letters.mjs'
 import dreamshiftPaths from './dreamshift-paths.cjs'
 
 export const HOME = os.homedir()
@@ -55,15 +55,20 @@ export function readJson(file, fallback) {
 }
 
 /** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
-export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
-  // A link (a settings file kept in a dotfiles repo) stays a link: the new text goes to the file it points at.
+/**
+ * Writes a file whole or not at all: its own temp file next to it (parallel writers never share one), then a rename.
+ * A link (a settings file or MEMORY.md kept in a dotfiles repo) stays a link: the new text goes to the file it points
+ * at. `mtimeMs` gives the file a time of its own (an imported note keeps the time it had where it came from).
+ */
+export function writeFileAtomic(file, data, { mode = 0o600, mtimeMs = null } = {}) {
   try {
     file = fs.realpathSync(file)
   } catch {}
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`)
   try {
-    fs.writeFileSync(tmp, `${JSON.stringify(data, null, indent)}\n`, { mode })
+    fs.writeFileSync(tmp, data, { mode })
+    if (mtimeMs) fs.utimesSync(tmp, new Date(mtimeMs), new Date(mtimeMs))
     fs.renameSync(tmp, file)
   } catch (err) {
     try {
@@ -71,6 +76,10 @@ export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
     } catch {}
     throw err
   }
+}
+
+export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
+  writeFileAtomic(file, `${JSON.stringify(data, null, indent)}\n`, { mode })
 }
 
 export function run(cmd, args, opts = {}) {
@@ -93,11 +102,8 @@ export function has(cmd) {
 }
 
 export const slug = s =>
-  spellLetters(s)
+  asciiFold(s)
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
@@ -110,5 +116,8 @@ export function fail(msg, code = 1) {
 export function fill(value, lookup) {
   return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'TASKDESK_KIT_HOME' ? CONFIG_DIR : lookup(n)))
 }
+
+/** A path from a connector's environment with ${HOME} and ${TASKDESK_KIT_HOME} (the config folder `dir`) filled in. */
+export const expandKitPath = (v, dir = CONFIG_DIR) => String(v ?? '').replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', dir)
 
 export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'TASKDESK_KIT_HOME')

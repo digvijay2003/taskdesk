@@ -2324,7 +2324,7 @@ private struct AccountFooter: View {
                 if let n = tasks {
                     if n > 0 {
                         Dot(tone: .ok, size: .sm)
-                        Text(n == 1 ? tr("{n} chat running", ["n": n]) : tr("{n} chats running", ["n": n])).foregroundStyle(Palette.inkMuted)
+                        Text(plural("{n} chat running", "{n} chats running", n)).foregroundStyle(Palette.inkMuted)
                     } else {
                         Text(tr("No chat running")).foregroundStyle(Palette.inkFaint)
                     }
@@ -2374,9 +2374,9 @@ private struct UsageBar: View {
 func resetText(_ ms: Double) -> String {
     let d = Date(timeIntervalSince1970: ms / 1000)
     let cal = Calendar.current
-    if cal.isDateInToday(d) { return d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)) }
-    if d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.shared.locale)) }
-    return d.formatted(.dateTime.day().month(.abbreviated).locale(L10n.shared.locale))
+    if cal.isDateInToday(d) { return DateText.time(d) }
+    if d.timeIntervalSinceNow < 6 * 86400 { return "\(DateText.weekday(d)) \(DateText.time(d))" }
+    return DateText.day(d)
 }
 
 /// Loading card matching `UsageCard` / `ProviderUsageCard` (logo + name + badge, subtitle, usage bar inside `.raisedCard()`).

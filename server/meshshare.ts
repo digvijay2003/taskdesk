@@ -95,7 +95,7 @@ function load(): MeshShare[] {
     );
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE(), e);
+    setAside(FILE(), e);
     cache = [];
   }
   return cache;
@@ -385,12 +385,37 @@ export function sendShareNotFound(req: http.IncomingMessage, res: http.ServerRes
   res.writeHead(404, { ...base, 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
 }
 
+/**
+ * The open proxied connections of each share (an event stream, a long download, a WebSocket) with the person each
+ * is for: deleting or pausing a share, or removing a person from the server, ends them too. The checks run when a
+ * request starts, so without this an open stream would keep flowing.
+ */
+const live = new Map<string, Set<{ person: string | null; end: () => void }>>();
+function track(id: string, person: string | null, end: () => void): () => void {
+  let set = live.get(id);
+  if (!set) live.set(id, (set = new Set()));
+  const c = { person, end };
+  set.add(c);
+  return () => {
+    set.delete(c);
+    if (!set.size && live.get(id) === set) live.delete(id);
+  };
+}
+/** Ends the open connections of one share (`id`) or of one person on every share (`person`). */
+export function endShareConnections(o: { id?: string; person?: string }) {
+  for (const [id, set] of live) {
+    if (o.id !== undefined && id !== o.id) continue;
+    for (const c of [...set]) if (o.person === undefined || c.person === o.person) c.end();
+  }
+}
+
 export function deleteShare(id: string, person: string | null | undefined, multi: boolean, admin = false): 'deleted' | 'forbidden' | 'not_found' {
   const list = load();
   const found = list.find((s) => s.id === id);
   if (!found) return 'not_found';
   if (!canManageShare(found, person, multi, admin)) return 'forbidden';
   save(list.filter((s) => s.id !== id));
+  endShareConnections({ id });
   return 'deleted';
 }
 
@@ -442,15 +467,30 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
 /**
  * How the proxies reach the shared port: 127.0.0.1 first and `::1` when that refuses, since some local servers (Vite,
  * recent Node) listen only on `::1`. The address list is fixed here, never resolved through DNS or /etc/hosts.
+ * Node would also give up on 127.0.0.1 after 250 ms, which a busy moment of this process is enough for: a refusal comes
+ * at once here, so nothing else needs to end the first try.
  */
-const LOOPBACK: Pick<net.TcpNetConnectOpts, 'host' | 'lookup' | 'autoSelectFamily'> = {
+const LOOPBACK: Pick<net.TcpNetConnectOpts, 'host' | 'lookup' | 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
   host: 'localhost',
   autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: 30_000,
   lookup: (_host, _opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }]),
 };
 
 /** Response headers that act on a whole origin rather than one page; the same-origin fallback drops them. */
 const ORIGIN_WIDE = ['set-cookie', 'clear-site-data', 'strict-transport-security', 'alt-svc'];
+
+/**
+ * A redirect to the shared app's own loopback address, as a path. Some frameworks (FastAPI, Rails) build redirects
+ * from the Host header, which is `127.0.0.1:<port>` here (forwardHeaders); on a visitor's device that is the device itself.
+ * Every other address stays as it is, and so does a path that starts with `//`: alone it would name another host.
+ */
+function shareRedirect(location: string, port: number): string {
+  if (!URL.canParse(location, 'http://share.invalid')) return location;
+  const u = new URL(location, 'http://share.invalid');
+  const own = u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && Number(u.port || 80) === port;
+  return own && !u.pathname.startsWith('//') ? `${u.pathname}${u.search}${u.hash}` : location;
+}
 
 /**
  * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>` (or `[::1]:<share.port>`, see LOOPBACK).
@@ -470,7 +510,7 @@ export function proxyShare(
   share: MeshShare,
   rest: string,
   search = '',
-  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean } = {},
+  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean; person?: string | null } = {},
 ) {
   if (share.paused) {
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-taskdesk-share-error': 'not_listening' }).end(`Nothing is listening on port ${share.port}.`);
@@ -498,12 +538,15 @@ export function proxyShare(
       timeout: 30_000,
     },
     (upRes) => {
+      // The limit is only for the app's first answer: a response that started (an event stream) may stay quiet for longer.
+      up.setTimeout(0);
       const headers: http.OutgoingHttpHeaders = { ...upRes.headers };
       for (const h of HOP_BY_HOP) delete headers[h];
       // The fallback answers on Dreamshift's own origin: nothing the shared app sends may act on that whole origin
       // (its cookies, its stored data and service worker, how browsers reach it), only on the sandboxed page.
       if (opts.sandbox) for (const h of ORIGIN_WIDE) delete headers[h];
       else if (headers['set-cookie']) headers['set-cookie'] = upRes.headers['set-cookie']!.map(hostOnlyCookie);
+      if (typeof headers.location === 'string') headers.location = shareRedirect(headers.location, share.port);
       // Rewrite root-relative redirects back under /s/<id>/ when serving on the prefixed fallback path.
       if (opts.prefix && typeof headers.location === 'string' && headers.location.startsWith('/') && !headers.location.startsWith('//')) {
         headers.location = `${SHARE_PREFIX}${share.id}${headers.location}`;
@@ -523,6 +566,11 @@ export function proxyShare(
       upRes.pipe(res);
     },
   );
+  const untrack = track(share.id, opts.person ?? null, () => {
+    up.destroy();
+    if (!res.destroyed) res.destroy();
+  });
+  res.on('close', untrack);
   req.on('error', () => {
     up.destroy();
     if (!res.destroyed) res.destroy();
@@ -557,7 +605,7 @@ export function proxyShareUpgrade(
   socket: import('node:stream').Duplex,
   head: Buffer,
   share: MeshShare,
-  opts: { multi?: boolean } = {},
+  opts: { multi?: boolean; person?: string | null } = {},
 ) {
   if (share.paused) {
     socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
@@ -589,8 +637,15 @@ export function proxyShareUpgrade(
   up.on('error', () => {
     if (!socket.destroyed) socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
   });
+  const untrack = track(share.id, opts.person ?? null, () => {
+    up.destroy();
+    socket.destroy();
+  });
   socket.on('error', () => up.destroy());
-  socket.on('close', () => up.destroy());
+  socket.on('close', () => {
+    up.destroy();
+    untrack();
+  });
   up.on('close', () => socket.destroy());
 }
 
@@ -611,5 +666,5 @@ export function servePhoneShare(req: http.IncomingMessage, res: http.ServerRespo
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
     return;
   }
-  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi });
+  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi, person });
 }

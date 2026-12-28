@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { attemptKey, endAttempt } from "./sendlater.ts";
-import { composePayload, contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
+import { composePayload, contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, newMailDraft, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 const msg = (o: Partial<InboxThread["messages"][number]>) => ({ id: "m", from: "", at: 1, text: "x", ...o });
@@ -56,6 +56,13 @@ test("contact suggestions replace the whole quoted name, including its commas", 
   assert.equal(recipientsProblem({ to, cc: "", bcc: "" }), null);
 });
 
+test("matchContacts: the typed words fit in any order, so \"Doe, Max\" is found as \"max doe\"", () => {
+  const max = { name: "Doe, Max", email: "m.d@example.com", n: 1, at: 1 };
+  const other = { name: "Max Weber", email: "weber@example.com", n: 9, at: 1 };
+  assert.deepEqual(matchContacts([max, other], "max d"), [max], "every word has to fit");
+  assert.deepEqual(matchContacts([max, other], "Max Doe"), [max]);
+});
+
 test("contact suggestions keep escaped quotes inside the name being typed", () => {
   const max = { name: 'Doe, "Max, Jr."', email: "max@example.com", n: 1, at: 1 };
   const input = String.raw`"Doe, \"Max, J`;
@@ -90,6 +97,17 @@ test("sendingSource: the draft's channel, else the filtered one, else the first 
   assert.equal(sendingSource([s("slack1", "slack")], null, null), null);
   assert.equal(isBlank(emptyDraft("m1")), true);
   assert.equal(isBlank({ ...emptyDraft(), subject: "x" }), false);
+});
+
+test("newMailDraft reads the list's channel when New mail opens; a started draft keeps its channel", () => {
+  const s = (id: string) => ({ id, channel: "email", connector: "g", account: id, level: 1, addedAt: 0, styleState: "none" }) as InboxSource;
+  const sources = [s("personal"), s("work")];
+  let current: string | null = "personal";
+  assert.equal(newMailDraft(null, sources, () => current).source, "personal");
+  current = "work";
+  assert.equal(newMailDraft(null, sources, () => current).source, "work", "the channel chosen since the last render");
+  assert.equal(newMailDraft({ ...emptyDraft("personal"), subject: "Hi" }, sources, () => "work").source, "personal");
+  assert.equal(newMailDraft({ ...emptyDraft(), subject: "Hi" }, sources, () => "work").source, "work", "a blank kept draft gets the current channel");
 });
 
 test("retrying a restored new mail keeps the same reminder and send key", () => {

@@ -730,6 +730,7 @@
   "Other folders": "Otras carpetas",
   "Reference a folder: type to search": "Referenciar una carpeta: escribe para buscar",
   "First run starts now, then it repeats on this schedule.": "La primera ejecución empieza ahora y luego se repite según esta programación.",
+  "A chat that repeats needs written words: wait for the dictated text, or turn Repeat off.": "Un chat que se repite necesita palabras escritas: espera al texto dictado o desactiva Repetir.",
   "Terminal in the chat folder": "Terminal en la carpeta del chat",
   "The agent receives the last lines of output.": "El agente recibe las últimas líneas de salida.",
   "Terminal": "Terminal",
@@ -803,5 +804,8 @@
   "File not found on this server": "Archivo no encontrado en este servidor",
   "Sends when you are back online": "Se envía cuando vuelvas a estar en línea",
   "Puts the text back into the reply box": "Devuelve el texto al cuadro de respuesta",
-  "Sends the message again": "Vuelve a enviar el mensaje"
+  "Sends the message again": "Vuelve a enviar el mensaje",
+  "Message from {name}": "Mensaje de {name}",
+  "Allowed": "Permitido",
+  "Declined": "Rechazado"
 }

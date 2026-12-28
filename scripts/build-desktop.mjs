@@ -82,6 +82,7 @@ if (args.includes('--fingerprint')) {
     'scripts/desktop-mac.mjs',
     'scripts/desktop-service.mjs',
     'electron/entitlements.mac.plist',
+    'shared/i18n/languages.json',
     // The disk image: its window's art and how mac-sign.mjs lays it out.
     'assets/dmg/background.png',
     'assets/dmg/background@2x.png',
@@ -148,13 +149,15 @@ if (build !== null && !/^\d+$/.test(build)) {
 }
 const shown = { version: pkg.version, ...(build !== null ? { build: Number(build) } : {}) };
 
-/** Our app into `app` (Electron's resources/app): every file of electron/ except tests (as in install.sh), the icons, and a package.json that names it. */
+/** Our app into `app` (Electron's resources/app): every file of electron/ except tests (as in install.sh), the UI language
+ *  list next to them (electron/i18n.cjs), the icons, and a package.json that names it. */
 function copyApp(app) {
   fs.mkdirSync(path.join(app, 'electron'), { recursive: true });
   for (const f of fs.readdirSync(path.join(root, 'electron'))) {
     if (/\.test\.cjs$/.test(f) || !/\.(cjs|html)$/.test(f)) continue;
     fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
   }
+  fs.copyFileSync(path.join(root, 'shared', 'i18n', 'languages.json'), path.join(app, 'electron', 'languages.json'));
   fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
   for (const f of ['Taskdesk.ico', 'Taskdesk.png', 'Dreamshift.ico', 'Dreamshift.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
   fs.writeFileSync(

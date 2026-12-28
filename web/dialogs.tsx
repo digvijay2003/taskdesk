@@ -14,10 +14,12 @@ import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty
 import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
 import { record } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
-import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { taskPick } from './defaultModel.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
+import { agoText, resetDay } from './ago.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -30,7 +32,7 @@ import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay } from './typing.ts';
+import { inOverlay, escUsed } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -64,10 +66,10 @@ export function resetText(ms: number | null): string {
     const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
     return t('resets in {time} · {at}', { time: minutesText(mins), at });
   }
-  return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
+  return t('resets {when}', { when: resetDay(ms, Date.now()) });
 }
 
-/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00". */
+/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00" or "resets 1 Jan". */
 export function resetShort(ms: number | null): string {
   if (!ms) return '';
   const mins = Math.round((ms - Date.now()) / 60_000);
@@ -179,11 +181,6 @@ function UsageTime({ at }: { at: number }) {
   return <span className="ubar-reset usage-checked">{tr('checked {when}', { when })}</span>;
 }
 
-const minutesAgo = (at: number) => {
-  const m = Math.round((Date.now() - at) / 60_000);
-  // Hours rounded before the comparison: "2 days ago", never "48 h ago".
-  return m < 1 ? t('just now') : m < 60 ? t('{n} min ago', { n: m }) : Math.round(m / 60) < 48 ? t('{n} h ago', { n: Math.round(m / 60) }) : t('{n} days ago', { n: Math.round(m / 1440) });
-};
 
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
   { kind: 'openrouter', label: 'OpenRouter', hint: 'Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.', key: 'OPENROUTER_API_KEY' }, // i18n-ignore: tr() at render
@@ -668,7 +665,7 @@ export function AccountSwitch({
                 {busy === a.email && <Badge><Shimmer>{tr('Switching…')}</Shimmer></Badge>}
               </>
             }
-            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: minutesAgo(a.usage.at) }) : undefined}
+            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: agoText(a.usage.at, Date.now()) }) : undefined}
             sub={[a.org, a.plan, a.token ? tr('added in the app, for chats only') : ''].filter(Boolean).join(' · ')}
             note={
               a.usage
@@ -711,8 +708,7 @@ export function AccountSwitch({
             onChange={(e) => setNewEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
+                escUsed(e);
                 setNewEmail(null);
               }
             }}
@@ -936,7 +932,7 @@ export function AccountSwitch({
             onChange={(e) => setKeyValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), saveKey());
-              else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              else if (e.key === 'Escape') (escUsed(e), setKeyFor(null));
             }}
             placeholder={tr('Your {name} key ({key})', { name: keyFor.name, key: keyFor.key ?? '' })}
             autoComplete="off"
@@ -1008,14 +1004,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={taskPick(task)}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
-              record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
-              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
+              api.setModel(task.id, m.provider, m.model, taskPick(task)).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
           />
         </div>
@@ -1074,7 +1068,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(listRef.current) || e.isComposing || e.defaultPrevented) return;
+      if (keyAway(listRef.current) || e.defaultPrevented) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
@@ -1179,7 +1173,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const inputRef = useRef<HTMLInputElement>(null);
   const q = custom.trim().toLowerCase();
   // Autocomplete: "2d" → In 2 days; an unclear "2" or "fri 3" lists every reading, each with its time.
-  const typed = useMemo(() => (q ? suggestWhen(q, now) : []), [q, now]);
+  const typed = useMemo(() => (q ? suggestWhen(q, now, 8, tr, uiLocale()) : []), [q, now, tr]);
   type Row = { key: string; label: string; hint: string; run: () => void };
   const rows = useMemo(() => {
     const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: t.label, hint: whenAt(t.at, now), run: () => onPick(t.at) }));
@@ -1208,6 +1202,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
+        escUsed(e);
         if (custom) setCustom('');
         else onClose();
       } else if (e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j')) || (e.key === 'Tab' && !e.shiftKey))

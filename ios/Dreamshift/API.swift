@@ -131,10 +131,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// The picks of the model's options (reasoning, speed, …; ModelOptions), set with the task action `traits`.
     var traits: ModelOptions.Traits?
     struct Route: Codable, Equatable { var pick: String; var mode: String? = nil }
-    /// What the session runs on now, always: "Sonnet 5.5 · Auto", "Opus 5.5", "glm-5.4 · OpenRouter".
+    /// What the session runs on now, always: "Sonnet 5.6 · Auto", "Opus 5.6", "glm-5.4 · OpenRouter".
     var modelText: String? {
         guard let m = model, !m.isEmpty else { return nil }
-        let names = ["opus": "Opus 5.5", "sonnet": "Sonnet 5.5", "claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
+        let names = ["opus": "Opus 5.6", "sonnet": "Sonnet 5.6", "claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
         let name = names[m] ?? ModelNames.name(m) ?? String(m.split(separator: "/").last ?? Substring(m))
         let provNames = ["openrouter": "OpenRouter", "codex": "Codex", "antigravity": "Antigravity"]
         let base = (provider != nil && provider != "claude") ? "\(name) · \(provNames[provider!] ?? provider!)" : name
@@ -230,6 +230,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var placeWait: PlaceWait?
     var contextWindow: Int?
     var channel: String?
+    /// The GitHub pull requests the chat names ("owner/repo#123", lower case, server Task.prs): the chat list's search
+    /// finds the chat by them (SearchMatch.chatHit). Older servers leave it out of the phone's list.
+    var prs: [String]?
     /// A side chat's parent. Projects and the chat list group the tabs under it.
     var sideOf: String?
 
@@ -724,7 +727,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var after: Int?
     var trigger: String?
     /// The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
-    /// slimEvents) for older apps; this one shows Task.plan.
+    /// slimEvents) for older apps; this one shows Task.plan, and the item-only page leaves `args` out (Copy the input
+    /// as JSON loads it, API.toolInput).
     var args: String?
     var result: String?
     /// Tool events: the one item model the server sets (web/toolitem.ts): `act` (above, shared with activity rows),
@@ -849,9 +853,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
         }
     }
 
-    /// The event as a typed item (shared/contracts/chatitem.schema.json, Gen/ChatItem.swift), sent next to the older
-    /// fields. Decoded only for now: the views still read the older fields. A broken or unknown item reads as
-    /// `.unknown` and never fails the chat.
+    /// The event as a typed item (shared/contracts/chatitem.schema.json, Gen/ChatItem.swift). The events page sends each
+    /// field once (`item=1`, server/phoneitems.ts): the fields above that the event leaves out are filled from it when
+    /// it is decoded (ItemFields.swift), and some views read it directly (keep, a thought, an exit code, a file change,
+    /// a notice's action, a message's origin). A broken or unknown item reads as `.unknown` and never fails the chat.
     var item: ChatItem?
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
@@ -1094,6 +1099,7 @@ struct Me: Codable, Equatable {
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     var hub: String? // this server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; nil off a server or from an older one
     var meshSwitch: MeshSwitchFacts? // admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice)
+    var sharedChats: Bool? // a shared server's one-time notice is still open: teammates read your chats, their messages wait for your OK (server/teammatemsg.ts, ServerInfo.sharedChatsNotice)
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
     /// The mic: voice input on, and speech to text somewhere: on this phone (Apple's, the default where it has it) or
@@ -1223,6 +1229,8 @@ struct BotStats: Codable, Identifiable, Equatable {
     static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"] // i18n-ignore (shown through tr in levelText)
     var levelText: String { BotStats.levels.indices.contains(bot.level) ? tr(BotStats.levels[bot.level]) : "" }
     static func money(_ d: Double) -> String { d >= 100 || d == d.rounded() ? "$\(Int(d.rounded()))" : String(format: "$%.2f", d) }
+    /// The budget as the edit field shows it first: empty for none, else the exact amount (`money` rounds $100+, and Save would send that).
+    static func budgetField(_ d: Double) -> String { d == 0 ? "" : d == d.rounded() ? "\(Int(d))" : String(format: "%.2f", d) }
     /// "$12 / $150 a month", "$12 this month", "no budget".
     var spendText: String {
         budget > 0 ? tr("{spent} / {budget} a month", ["spent": BotStats.money(spent), "budget": BotStats.money(budget)]) : spent > 0 ? tr("{spent} this month", ["spent": BotStats.money(spent)]) : tr("no budget")
@@ -1235,21 +1243,9 @@ struct BotStats: Codable, Identifiable, Equatable {
         if let n = nextWake { return tr("Next wake-up {when}", ["when": BotStats.when(n)]) }
         return tr("Idle")
     }
-    /// "09:30" today, "Tue 09:30" within six days (before or after), else the date ("24 Dec 09:30", with the year in
-    /// another year): a monthly job's next run three weeks on is never "Tue 09:30", which reads as this coming
-    /// Tuesday. Same rule as Android's BotRules.whenText.
+    /// DateText.stamp: "09:30" today, "Tue 09:30" within six days (before or after), else the date ("24 Dec 09:30").
     static func when(_ ms: Double) -> String { when(ms, now: Date()) }
-    static func when(_ ms: Double, now: Date) -> String {
-        let d = Date(timeIntervalSince1970: ms / 1000)
-        let cal = Calendar.current
-        let days = abs(cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0)
-        let f = DateFormatter()
-        f.locale = L10n.shared.locale
-        if days == 0 { f.dateFormat = "HH:mm" }
-        else if days < 7 { f.dateFormat = "EEE HH:mm" }
-        else { f.setLocalizedDateFormatFromTemplate(cal.component(.year, from: d) != cal.component(.year, from: now) ? "dMMMyyyyHHmm" : "dMMMHHmm") }
-        return f.string(from: d)
-    }
+    static func when(_ ms: Double, now: Date) -> String { DateText.stamp(Date(timeIntervalSince1970: ms / 1000), now: now) }
 }
 
 /// A ready-made Bot template (GET /api/bots/templates, web/bottemplates.ts).
@@ -1903,30 +1899,35 @@ struct API {
     /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
     /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.
     /// `limit`: only the chat's end, that many events (the server brings its open cards and decision stacks along);
-    /// `older` says how many events are before it (0: the whole chat). A Bot's whole chat was 20 MB at every change.
-    func events(_ id: String, etag: String?, folded: Bool = false, limit: Int? = nil) async throws -> (events: [ChatEvent]?, etag: String?, older: Int) {
-        let r = try await exchange(Self.eventsPath(id, folded: folded, limit: limit), ifNoneMatch: etag)
-        if r.notModified { return (nil, r.etag ?? etag, 0) }
+    /// `older` says how many events are before it (0: the whole chat), `from` where the page's own run starts (the
+    /// `before` of the next older page). `before`: the page before that event (ChatModel.loadEarlier). A Bot's whole
+    /// chat was 20 MB at every change.
+    func events(_ id: String, etag: String?, folded: Bool = false, limit: Int? = nil, before: String? = nil) async throws -> (events: [ChatEvent]?, etag: String?, older: Int, from: String?) {
+        let r = try await exchange(Self.eventsPath(id, folded: folded, limit: limit, before: before), ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag, 0, nil) }
         let page = try Perf.interval("chat decode") { try Self.chatPage(r.data) }
-        return (page.events, r.etag, page.older)
+        return (page.events, r.etag, page.older, page.from)
     }
-    static func eventsPath(_ id: String, folded: Bool, limit: Int?) -> String {
-        let q = [folded ? "folded=1" : nil, limit.map { "limit=\($0)" }].compactMap { $0 }
+    static func eventsPath(_ id: String, folded: Bool, limit: Int?, before: String? = nil) -> String {
+        let b = limit == nil ? nil : before.map { "before=" + API.queryPart($0) }
+        let q = [folded ? "folded=1" : nil, limit.map { "limit=\($0)" }, b, API.itemShape].compactMap { $0 }
         return "/api/tasks/\(id)/events" + (q.isEmpty ? "" : "?" + q.joined(separator: "&"))
     }
-    /// A page (`{events, older}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
-    static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int) {
-        struct Page: Decodable { var events: [ChatEvent]; var older: Int? }
+    /// The app reads each event's item (ItemFields.swift): the server sends every field once (server/phoneitems.ts).
+    static let itemShape = "item=1"
+    /// A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
+    static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?) {
+        struct Page: Decodable { var events: [ChatEvent]; var older: Int?; var from: String? }
         if data.first == UInt8(ascii: "{") {
             let p = try JSONDecoder().decode(Page.self, from: data)
-            return (p.events, p.older ?? 0)
+            return (p.events.map { $0.filledFromItem() }, p.older ?? 0, p.from)
         }
-        return (try JSONDecoder().decode([ChatEvent].self, from: data), 0)
+        return (try JSONDecoder().decode([ChatEvent].self, from: data).map { $0.filledFromItem() }, 0, nil)
     }
     /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
         let q = API.queryPart(fold)
-        return try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events?fold=\(q)"))
+        return try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events?fold=\(q)&\(API.itemShape)")).map { $0.filledFromItem() }
     }
     /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
     func projects() async throws -> ProjectsInfo? {
@@ -2419,6 +2420,8 @@ struct API {
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
     /// The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app.
     func meshSwitchSeen() async throws { _ = try await send("/api/mesh/switch-seen", method: "POST", body: [:]) }
+    /// Closes a shared server's one-time notice on all the person's devices (GET /api/me `sharedChats`).
+    func sharedChatsSeen() async throws { _ = try await send("/api/me/shared-chats-seen", method: "POST", body: [:]) }
     /// "Connect from my phone": an invite for the computer whose QR code held `claim` and its public `key`
     /// (Pairing.addComputer): the server seals it to that key, hands it to the computer and answers only that it went
     /// out. An error is the server's sentence.

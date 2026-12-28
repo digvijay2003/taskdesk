@@ -24,10 +24,25 @@ on that exact commit (only post-merge macOS checks run there). A PR GitHub takes
 (`queue:blocked` with the reason). A PR that changes `.github/workflows/` cannot be handed over by a login without the `workflow` scope (GitHub refuses it); the bot says so once on the PR and waits, and a person or agent whose login has the scope runs `node scripts/merge-queue/merge-queue.mjs enqueue <pr>`. `MERGE_QUEUE_NATIVE=on|off` forces the mode. The rest below describes the bot's own
 merging (rules without the queue rule).
 
+### Batches
+
+GitHub's queue runs the whole CI once per PR. Before the bot hands PRs over, it tests several of them together:
+
+1. A PR that is ready waits for others: until the first of them has waited 10 minutes, or 10 are ready. A PR alone goes to GitHub's queue as before.
+2. The bot puts them on top of `master` in its clone, one commit per PR, and pushes that as `queue-batch/<time>-<n>`. `ci.yml` runs every test on it once. A PR that conflicts with one ahead of it stays out until the next batch.
+3. Green: the bot hands the PRs to GitHub's queue in the same order. `ci.yml` skips the core jobs of a `merge_group` whose files (the git tree) are exactly those of a state in a batch that passed (`batch-covers.sh`). GitHub still does every merge and needs both required checks. When anything differs, for example because a hotfix landed in between, that run is a full one.
+4. Red: up to 4 PRs go to GitHub's queue one by one, where each gets its own full run and the bad one is taken out. A bigger batch is tested in halves first.
+
+Between two PRs of a green batch `master` has, for a moment, a state that was not tested on its own; the state with the whole batch was. When it stops there (a later PR was taken out on the way), the bot runs every test on that state (`queue-batch/verify-<commit>`) and holds normal PRs until it is green. Red is re-run once, then it holds until a hotfix lands. No release is made of a commit between two PRs of a batch: `ci.yml` marks it with the check `Tested only with the PRs behind it`.
+
+`queue:hotfix` never waits for a batch, and a PR that changes `.github/workflows/` goes alone. When the bot cannot build a batch three times in a row, `master` moves under it three times in a row, or no CI run starts for it within 10 minutes, those PRs go one by one. A green batch waits at most 10 minutes for a PR that is not ready any more. `MERGE_QUEUE_BATCHES=off` in the service's environment switches batches off.
+
+GitHub's build concurrency for the queue is 4: with 20 runners for the whole organization, 15 full builds side by side only made each other wait.
+
 ## What the bot does (every 30 s)
 
 - **Order**: `queue:hotfix` first, then by the time the label was added.
-- **Checks that decide**: the required checks, `CI passed` (ci.yml's aggregate of the type check, tests, build, server mode and secret scan) and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native, Mac Cua Driver) never blocks. A pull request runs only the tests its change can affect (`scripts/affected-tests.mjs`, from the import graph, in both the default and server-mode jobs); the merge queue runs every test on the combined state. `CI passed` (ci.yml) collects every blocking job of ci.yml in one check, so a new blocking job needs no branch protection edit.
+- **Checks that decide**: the required checks, `CI passed` (ci.yml's aggregate of the type check, tests, build, server mode and secret scan) and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native, Mac Cua Driver) never blocks. A pull request runs only the tests its change can affect (`scripts/affected-tests.mjs`, from the import graph, in both the default and server-mode jobs; a fork's pull request skips the server-mode tests and the chat e2e); the merge queue runs every test on the combined state. `CI passed` (ci.yml) collects every blocking job of ci.yml in one check, so a new blocking job needs no branch protection edit.
 - **Merge as is when it is safe**: checks green and GitHub sees no conflict. When the PR is behind `master`, it is merged without an update as long as `master` changed none of the files it changes (`CHANGELOG.md` excepted: each PR adds its own lines there). It is a squash merge with `--match-head-commit`, so a push in between is never merged unseen. At most 5 merges per pass, within the remaining capacity for unchecked commits.
 - **Update first when files overlap**: the bot merges `master` into the branch in its own clone and pushes (a normal push, so CI runs again), and a later pass merges it. A conflict only in `CHANGELOG.md` is resolved by keeping both sides.
 - **Refused by the branch rules**: when GitHub refuses the merge by its base branch policy (a long-behind branch can miss a check that became required), the queue merges `master` into the branch once per commit for fresh checks.
@@ -49,11 +64,14 @@ core checks of PRs waiting, so the design audit runs every 3 hours instead (and 
 change), and by hand when someone needs it.
 The Android build (`android.yml`) works the same way: every 2 hours, skipped when the app and what it shares with
 the server did not change since the last run that passed.
-TestFlight (`testflight.yml`) and Android releases (`android-release.yml`) check master once an hour and build
-the newest change when needed. Both can also be started by hand and serialize uploads without replacing waiting
-requests. The TestFlight decision also retries when GitHub drops a run that never got a macOS runner
-(`scripts/testflight-decide.sh`). The iOS simulator workflow (`ios.yml`) checks master hourly and skips hours
-without changes to app inputs.
+The desktop app (`desktop-release.yml`), TestFlight (`testflight.yml`) and the iOS simulator workflow with every
+screenshot (`ios.yml`) build the newest `master` once a night and skip a night without changes. Each has a start time
+every hour from 00 to 06 UTC, because GitHub starts scheduled runs late and drops most of them: the first that starts
+does the night's build (`scripts/ran-tonight.sh`). The Mac app's update check (`mac-update.yml`, 05:17) and the CodeQL
+scan (`codeql.yml`, 04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
+Android releases (`android-release.yml`) check master once an hour. TestFlight and Android releases can also be
+started by hand and serialize uploads without replacing waiting requests. The TestFlight decision also retries the next
+night when GitHub drops a run that never got a macOS runner (`scripts/testflight-decide.sh`).
 
 On a branch, a manual iOS or Android build checks for a newer manual request as soon as its runner starts. If one
 is already queued for the same branch and build scope, the older job returns the runner before checkout and

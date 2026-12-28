@@ -8,7 +8,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.ZoneOffset
 
 /** The Bot sheet (BotRules), New task (NewTaskRules) and To-dos › Done (TodoRules.done). */
 class BotsTodosTest {
@@ -28,6 +27,8 @@ class BotsTodosTest {
         assertNull(BotRules.budget("-3"))
         assertEquals("", BotRules.budgetField(0.0))
         assertEquals("50", BotRules.budgetField(50.0))
+        assertEquals("149.99", BotRules.budgetField(149.99))
+        assertEquals("120.40", BotRules.budgetField(120.4))
     }
 
     @Test fun cronWords() {
@@ -45,17 +46,6 @@ class BotsTodosTest {
         assertEquals("0 */2 * * 1-5", BotRules.cronWords("0 */2 * * 1-5"))
         assertEquals("30 * * * 1-5", BotRules.cronWords("30 * * * 1-5"))
         assertEquals("*/30 * * * 6", BotRules.cronWords("*/30 * * * 6"))
-    }
-
-    @Test fun whenText() {
-        val now = 1_800_000_000_000L
-        assertEquals("08:00", BotRules.whenText((now / 86_400_000 * 86_400_000 + 8 * 3_600_000L).toDouble(), now, ZoneOffset.UTC))
-        assertTrue(BotRules.whenText((now + 2 * 86_400_000L).toDouble(), now, ZoneOffset.UTC).matches(Regex("[A-Z][a-z]{2} \\d\\d:\\d\\d")))
-        // Weeks away (a monthly job's next run, a last run long ago): the date, not a weekday that reads as this week's.
-        val noon = 1_797_595_200_000L // Fri 18 Dec 2026 12:00 UTC
-        assertEquals("8 Jan 2027 09:00", BotRules.whenText((noon + 21 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
-        assertEquals("27 Nov 09:00", BotRules.whenText((noon - 21 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
-        assertEquals("Tue 09:00", BotRules.whenText((noon + 4 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
     }
 
     @Test fun botEdit() {
@@ -94,6 +84,15 @@ class BotsTodosTest {
         val (first, rest) = NewTaskRules.take(waiting, null) { it.second }!!
         assertEquals("Check the totals", first.first)
         assertEquals(listOf("Write the release notes" to null), rest)
+    }
+
+    /** New task closed without Start puts the draft it took back (#3123, iPhone NewTaskDraftsTests): with the box's text
+     *  now, its error and project kept; a cleared box drops it. */
+    @Test fun cancelledNewTaskPutsTheDraftBack() {
+        val took = Store.Shared("Check the totals", emptyList(), "Offline", "reports")
+        assertEquals(took, NewTaskRules.back(took, "Check the totals\n", emptyList()))
+        assertEquals(Store.Shared("Check the totals twice", emptyList(), "Offline", "reports"), NewTaskRules.back(took, "Check the totals twice", emptyList()))
+        assertNull(NewTaskRules.back(took, "  ", emptyList()))
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */

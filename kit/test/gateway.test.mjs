@@ -17,6 +17,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const gw = await import('../lib/gateway.mjs')
+const { readCache } = await import('../lib/protected.mjs')
 
 const TOKEN = 'gw-test-token-0123456789'
 const BOB = 'bob-token-abcdefghijklmn'
@@ -1090,6 +1091,34 @@ test('accessToken: failedToken refreshes once across concurrent and sequential 4
   const renewed = await gw.accessToken(store, 'svc', c, { force: true, failedToken: 'new-tok-1', f })
   assert.equal(renewed, 'new-tok-2')
   assert.equal(tokenCalls, 2)
+})
+
+test('a connector at "Asks you" keeps only a whole tool list (the one it answers from once sealed): a page with more after it is passed on, not kept', async () => {
+  let paged = true
+  let asked = 0
+  const f = async (_url, init = {}) => {
+    const m = JSON.parse(init.body ?? '{}')
+    if (m.method !== 'tools/list') return Response.json({ jsonrpc: '2.0', id: m.id, result: {} })
+    asked++
+    return Response.json({ jsonrpc: '2.0', id: m.id, result: paged ? { tools: [{ name: 'first' }], nextCursor: 'p2' } : { tools: [{ name: 'first' }, { name: 'second' }] } })
+  }
+  const { g, u, store } = await start({ pages: { type: 'http', url: 'https://pages.example.com/mcp', level: 'approval', login: 'open' } }, { f })
+  try {
+    const list = async () => (await post(`${u}/mcp/pages`, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()
+    const first = await list()
+    assert.equal(first.result?.nextCursor, 'p2', JSON.stringify(first))
+    assert.equal(readCache(store, 'pages')?.tools, undefined)
+    // Not kept: the next list is asked again, and the whole one is kept and answered from then on.
+    paged = false
+    assert.equal((await list()).result.tools.length, 2)
+    assert.equal(asked, 2)
+    assert.deepEqual(readCache(store, 'pages').tools.map(t => t.name), ['first', 'second'])
+    // renewKept treats a paged answer the same: the kept list goes rather than staying half.
+    await gw.renewKept(store, 'pages', { call: async () => ({ result: { tools: [{ name: 'first' }], nextCursor: 'p2' } }) })
+    assert.equal(readCache(store, 'pages')?.tools, undefined)
+  } finally {
+    await g.close()
+  }
 })
 
 test('sealedCall: a remote connector runs with the minted access token alone and never refreshes it here', async () => {

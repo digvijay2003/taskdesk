@@ -62,6 +62,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (mode === 'card') setTimeout(() => process.exit(0), 400);
     if (mode === 'bad-message') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: ['Go on'], reason: 'not done' }))), 200);
     if (mode === 'bad-message') setTimeout(() => process.exit(0), 400);
+    if (mode === 'continue') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Run the tests.', reason: 'not verified' }))), 200);
+    if (mode === 'continue') setTimeout(() => process.exit(0), 400);
     if (mode === 'slow') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Go on with the work.', reason: 'not done' }))), 1500);
   }
 }).on('close', () => { if (!judge) process.exit(0); });
@@ -150,22 +152,16 @@ test('an empty Codex retry cannot continue the task from an interrupted judge re
   assert.equal(store.getTask(task.id)!.autoTurns, 0);
 });
 
-test('a Codex judge timeout after turn.completed logs the stage and timings without content', async (t) => {
+test('a Codex judge whose CLI never exits after turn.completed times out: the chat waits for the person', async (t) => {
   const hold = path.join(log, 'hold-exit');
   fs.writeFileSync(hold, '');
   t.after(() => fs.rmSync(hold, { force: true }));
-  const warnings = t.mock.method(console, 'warn', () => {});
-  const task = store.createTask({ prompt: 'private-prompt', cwd: work, model: '', provider: 'codex', owner: 'sam' });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex', owner: 'sam' });
   store.updateTask(task.id, { lastMode: 'continue' });
   assert.equal(await orchestrate(task.id, 'done'), null);
-  const prefix = `[${task.id}] Codex judge timed out `;
-  const lines = warnings.mock.calls.map((c) => String(c.arguments[0])).filter((s) => s.startsWith(prefix));
-  assert.equal(lines.length, 1);
-  assert.doesNotMatch(lines[0], /private-/);
-  const d = JSON.parse(lines[0].slice(prefix.length));
-  assert.equal(d.stage, 'after_turn');
-  assert.equal(d.lastEvent, 'turn.completed');
-  assert.ok(d.firstMessageMs <= d.turnCompletedMs && d.turnCompletedMs <= d.elapsedMs);
+  const note = store.getEvents(task.id).find((e) => e.kind === 'orchestrator');
+  assert.equal(note?.action, 'escalate');
+  assert.match(String(note?.reason), /did not decide within/);
 });
 
 for (const call of ['orchestrator', 'small call'] as const) test(`AI cost counts each model call of a Codex one-shot (${call})`, async (t) => {
@@ -361,3 +357,16 @@ test('A workflow goes on while a card waits: the run sees the card, never answer
   assert.ok(t.workflow!.jobs[0].nextRunAt > Date.now(), 'the next run is planned');
 });
 
+test('A done report the orchestrator sends back leaves no open done card', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'continue');
+  const { dreamshiftTools } = await import('./tools.ts');
+  const { openDoneOf } = await import('../web/dock.ts');
+  const task = newTask();
+  const report = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'report_done')!;
+  const r = (await report.handler({ summary: 'All fixed.', open_todos: ['Sign the lease'] } as never)) as { content: { text: string }[] };
+  assert.match(r.content[0].text, /^Not done yet\. The orchestrator says:\nRun the tests\./);
+  assert.equal(openDoneOf(store.getEvents(task.id) as never), null);
+  // Its to-dos never count: not on the to-do list (Task.openTodos), no issues.
+  const { openTodosOf } = await import('./now.ts');
+  assert.deepEqual(openTodosOf(store.getEvents(task.id)), []);
+});

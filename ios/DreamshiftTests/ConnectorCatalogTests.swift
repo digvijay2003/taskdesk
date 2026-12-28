@@ -148,7 +148,15 @@ final class ConnectorCatalogTests: XCTestCase {
         XCTAssertEqual(CatalogRules.withAccounts(pasted, m.missing).connected, ["docs-a"])
         XCTAssertEqual(CatalogRules.accountName(" Big Client "), "big-client")
         XCTAssertEqual(CatalogRules.accountName("Acme_GmbH!"), "acme-gmbh")
-        XCTAssertEqual(CatalogRules.accountName("ü"), "")
+        // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
+        XCTAssertEqual(CatalogRules.accountName("Računi"), "racuni")
+        XCTAssertEqual(CatalogRules.accountName("Đorđe"), "dorde")
+        XCTAssertEqual(CatalogRules.accountName("Büro Süd"), "buro-sud")
+        XCTAssertEqual(CatalogRules.accountName("Łódź"), "lodz")
+        XCTAssertEqual(CatalogRules.accountName("Søren"), "soren")
+        XCTAssertEqual(CatalogRules.accountName("Əli"), "ali")
+        XCTAssertEqual(CatalogRules.accountName("Acme™"), "acmetm")
+        XCTAssertEqual(CatalogRules.accountName("★"), "")
     }
 
     func testLevelOneTapAndLinks() throws {

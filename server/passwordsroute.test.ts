@@ -78,6 +78,42 @@ test('deleteAfter only touches a file on the computer: an uploaded file has noth
   assert.equal((r.body as { trashed?: boolean }).trashed, undefined);
 });
 
+test('deleteAfter trashes the export only when the import left nothing out (here a Bitwarden passkey)', async () => {
+  const mc = await import('./macchannel.ts');
+  // A paired computer on the channel: it answers the read with the export and counts moves to the Trash.
+  let file = '';
+  let moved = 0;
+  const node = { id: 'nMac', name: 'anns-mac', platform: 'mac' as const };
+  const procs = new Map();
+  const send = (raw: string) => {
+    const m = JSON.parse(raw) as { t: string; id: string; script: string };
+    if (m.t !== 'spawn') return;
+    const trash = m.script.includes('.Trash');
+    if (trash) moved++;
+    setImmediate(() => {
+      if (!trash) procs.get(m.id).stdout.write(file);
+      procs.get(m.id).finish(0, null);
+    });
+  };
+  const conn = { ws: { readyState: 1, OPEN: 1, send }, person: null, node, host: node.name, version: '1', agent: null, ready: true, procs, since: Date.now(), info: { caps: ['spawn'], home: null } };
+  fs.writeFileSync(path.join(dir, 'data', 'mac.json'), JSON.stringify({ multi: true, all: { '': [{ ...node, pairedAt: Date.now() }] }, primary: { '': node.id } }));
+  mc._test.conns.set('', new Map([[node.id, conn as never]]));
+  mc.setMacAuto(null, true);
+  const run = async (id: string, passkeys: object[]) => {
+    file = JSON.stringify({ encrypted: false, folders: [], items: [{ id, type: 1, name: id, login: { username: 'demo', password: 'demo-Pass-1', fido2Credentials: passkeys } }] });
+    const r = await callApi(agent, 'POST', '/api/passwords/import', { slug: 'agents', macPath: '~/bitwarden_export.json', deleteAfter: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body as { added: number; trashed: boolean; warnings: string[] };
+  };
+  const kept = await run('withKey', [{ rpId: 'example.com', keyValue: 'fake-key' }]);
+  assert.deepEqual([kept.added, kept.trashed, moved], [1, false, 0]);
+  assert.match(kept.warnings.join(), /1 item came in without its passkey/);
+  const gone = await run('plain', []);
+  assert.deepEqual([gone.added, gone.trashed, moved, gone.warnings], [1, true, 1, []]);
+  mc._test.conns.delete('');
+  mc.setMacAuto(null, false);
+});
+
 test("an item from the API never gets a name Dreamshift keeps for itself: a connector's sign-in, its own services, the kit's own keys", async () => {
   const { findSecret, allSecrets, CRED_SERVICE } = await import('./secrets.ts');
   const { putItem } = await import('./pwstore.ts');
@@ -202,4 +238,36 @@ test("removing a connected vault never takes a Dreamshift vault of the same name
   assert.equal(r.status, 400, JSON.stringify(r.body));
   const shown = await callApi(LOCAL_CTX, 'POST', '/api/passwords/reveal', { slug: 'agents', id });
   assert.equal(shown.status, 200, JSON.stringify(shown.body));
+});
+
+test('delete-item, restore-item, move and stop-sync broadcast site-logins when they change a vault', async () => {
+  const { onChange } = await import('./store.ts');
+  const seen: string[] = [];
+  const off = onChange((msg) => {
+    if ((msg as { type?: string }).type === 'site-logins') seen.push('hit');
+  });
+  try {
+    const made = await callApi(LOCAL_CTX, 'POST', '/api/passwords/vault', { name: 'Sync target', level: 'free' });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const dst = (made.body as { vault: { slug: string } }).vault.slug;
+    const item = await callApi(LOCAL_CTX, 'POST', '/api/passwords/item', { slug: 'agents', title: 'Moved login', urls: ['https://moved.example.com'], username: 'u', password: 'p-1-q-2-r-3' });
+    assert.equal(item.status, 200, JSON.stringify(item.body));
+    const id = (item.body as { item: { id: string } }).item.id;
+
+    const check = async (label: string, path: string, body: Record<string, unknown>, expectHit = true) => {
+      seen.length = 0;
+      const r = await callApi(LOCAL_CTX, 'POST', path, body);
+      assert.equal(r.status, 200, `${label}: ${JSON.stringify(r.body)}`);
+      assert.equal(seen.length > 0, expectHit, `${label}: expected site-logins broadcast=${expectHit}, got ${seen.length}`);
+    };
+
+    await check('delete-item missing', '/api/passwords/delete-item', { slug: 'agents', id: 'missing-id' }, false);
+    await check('delete-item archive', '/api/passwords/delete-item', { slug: 'agents', id, archive: true });
+    await check('restore-item missing', '/api/passwords/restore-item', { slug: 'agents', id: 'missing-id' }, false);
+    await check('restore-item', '/api/passwords/restore-item', { slug: 'agents', id });
+    await check('move', '/api/passwords/move', { slug: 'agents', id, to: dst });
+    await check('stop-sync', '/api/passwords/stop-sync', { slug: dst });
+  } finally {
+    off();
+  }
 });

@@ -98,7 +98,7 @@ enum ServerInfo {
     static func behindLabel(_ commits: Int?) -> String? {
         let n = commits ?? 0
         if n <= 0 { return nil }
-        return n == 1 ? tr("{n} change behind", ["n": n]) : tr("{n} changes behind", ["n": n])
+        return plural("{n} change behind", "{n} changes behind", n)
     }
 
     /// The Updates row's badge (web/serverinfo.ts updateBadge): the update state, and when the server says it is up to
@@ -150,6 +150,13 @@ enum ServerInfo {
 
     /// The admins' notice at the top of the list about the server's automatic switch to the Dreamshift network
     /// (web/serverinfo.ts meshNotice): why it is still missing, with the command, or once that it switched.
+    /// A shared server's one-time notice (GET /api/me `sharedChats`, web/serverinfo.ts sharedChatsNotice): teammates
+    /// read your chats, and what they send waits for your OK. In the network notice's place, closed once everywhere.
+    static func sharedChatsNotice(_ on: Bool?) -> MeshNotice? {
+        guard on == true else { return nil }
+        return MeshNotice(title: tr("Chats are shared on this server"), text: tr("Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it."), command: nil)
+    }
+
     static func meshNotice(_ s: MeshSwitchFacts?) -> MeshNotice? {
         if s?.state == "switched" {
             return MeshNotice(title: tr("This server now uses the Dreamshift network"), text: tr("Pair your phone and other computers again: Settings › Environments › Add"), command: nil)
@@ -261,6 +268,8 @@ struct ServerSecurity: Decodable, Equatable {
         var kind: String
         var target: String
         var image: String?
+        /// Every name the image runs under, the scanned one first; older servers send only `image`.
+        var images: [String]? = nil
         var pkg: String
         var installed: String?
         var fixed: [String]?
@@ -335,7 +344,7 @@ extension ServerSecurity.Scan {
 }
 
 extension ServerSecurity.Finding {
-    private enum K: String, CodingKey { case id, kind, target, image, pkg, installed, fixed, severity, cves, cveCount, kev, exposed, why, level, ignored }
+    private enum K: String, CodingKey { case id, kind, target, image, images, pkg, installed, fixed, severity, cves, cveCount, kev, exposed, why, level, ignored }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         self.init(
@@ -343,6 +352,7 @@ extension ServerSecurity.Finding {
             kind: try c.decodeIfPresent(String.self, forKey: .kind) ?? "host",
             target: try c.decodeIfPresent(String.self, forKey: .target) ?? "",
             image: try c.decodeIfPresent(String.self, forKey: .image),
+            images: try c.decodeIfPresent([String].self, forKey: .images),
             pkg: try c.decodeIfPresent(String.self, forKey: .pkg) ?? "",
             installed: try c.decodeIfPresent(String.self, forKey: .installed),
             fixed: try c.decodeIfPresent([String].self, forKey: .fixed),
@@ -426,7 +436,7 @@ enum ServerGuard {
         var parts = [checked(scan.at, now: now)]
         let act = scan.counts.act, watch = scan.counts.watch
         if act == 0 && watch == 0 { parts.append(tr("nothing needs action")) }
-        if act > 0 { parts.append(act == 1 ? tr("1 needs action") : tr("{n} need action", ["n": act])) }
+        if act > 0 { parts.append(plural("1 needs action", "{n} need action", act)) }
         if watch > 0 { parts.append(tr("{n} to watch", ["n": watch])) }
         if scan.stale { parts.append(tr("Scan is late")) }
         return parts.joined(separator: " · ")
@@ -451,10 +461,10 @@ enum ServerGuard {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Where it is: the target, and the image when it says more.
+    /// Where it is: the target, and every name of the image that says more.
     static func findingWhere(_ f: ServerSecurity.Finding) -> String {
-        [f.target.isEmpty ? nil : f.target, f.image.flatMap { $0.isEmpty || $0 == f.target ? nil : $0 }]
-            .compactMap { $0 }.joined(separator: " · ")
+        let names = (f.images ?? f.image.map { [$0] } ?? []).filter { !$0.isEmpty && $0 != f.target }.joined(separator: ", ")
+        return [f.target.isEmpty ? nil : f.target, names.isEmpty ? nil : names].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func severity(_ s: String) -> String? {
@@ -472,7 +482,7 @@ enum ServerGuard {
     static func waitingLine(_ u: ServerSecurity.Updates?) -> String? {
         let n = u?.waiting.count ?? 0
         if n == 0 { return nil }
-        return n == 1 ? tr("1 update waits for the safety delay") : tr("{n} updates wait for the safety delay", ["n": n])
+        return plural("1 update waits for the safety delay", "{n} updates wait for the safety delay", n)
     }
 
     /// The first few waiting updates: "openssl until 18.12.26".
@@ -485,7 +495,7 @@ enum ServerGuard {
 
     static func actionState(_ a: ServerSecurity.Action) -> String { a.ok ? tr("Done") : tr("Refused") }
 
-    static func delayLabel(_ days: Int) -> String { days == 1 ? tr("1 day") : tr("{n} days", ["n": days]) }
+    static func delayLabel(_ days: Int) -> String { plural("1 day", "{n} days", days) }
 
     /// "5 minutes ago" in the app's language.
     static func ago(_ ms: Double) -> String {

@@ -19,10 +19,11 @@ import type { ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
 import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from '@openai/codex-sdk';
 import { sessionHookTrust } from './codexhooks.ts';
-import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { type CodexAuth, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { type SessionState, codexSessionEvents } from './sessionstate.ts';
 import { codexFailure } from './turnfailure.ts';
+import { clipEnd } from '../web/imagerefs.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };
@@ -363,7 +364,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
   }
   let stderr = '';
   // The kept tail never starts on the second half of an emoji.
-  child.stderr?.on('data', (d: Buffer | string) => (stderr = (stderr + d).slice(-4000).replace(/^[\uDC00-\uDFFF]/, '')));
+  child.stderr?.on('data', (d: Buffer | string) => (stderr = clipEnd(stderr + d, 4000)));
   stdin.on('error', () => {});
   let spawnError: Error | null = null;
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
@@ -486,7 +487,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       const m = await next(Math.max(1, deadline - Date.now()));
       if (m === 'abort') throw new Error('aborted');
       if (m === 'timeout') throw new AppServerUnavailable(`Codex app-server did not answer ${before} in time`);
-      if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${stderr.trim().slice(-500).replace(/^[\uDC00-\uDFFF]/, '')}`);
+      if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${clipEnd(stderr.trim(), 500)}`);
       if (opts.auth && isTokenRefresh(m)) {
         void tokenRefreshAnswer(m, opts.auth).then(write);
         continue;
@@ -531,8 +532,8 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     write({ method: 'initialized' });
     if (opts.auth) {
       // The owner's current token (renewed first when it is about to expire); a failure is the turn's: the sign-in is gone.
-      const tokens = await opts.auth.tokens(signal);
-      const login = yield* answer(request('account/login/start', loginParams(tokens)), 60_000, 'account/login/start');
+      const params = await codexLoginParams(opts.auth, signal);
+      const login = yield* answer(request('account/login/start', params), 60_000, 'account/login/start');
       if (login.error?.code === -32601) throw new AppServerUnavailable('Codex app-server has no external sign-in');
       if (login.error) throw new Error(`Codex did not take the shared sign-in: ${login.error.message ?? ''}`);
     }

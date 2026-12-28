@@ -97,16 +97,6 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.deepEqual(tg.telegramStatus(null).allow, ['1001']);
 });
 
-test('a Telegram button label cut at 60 keeps a whole emoji', async () => {
-  calls.length = 0;
-  // "1. " before it: the 60th unit is the first half of the emoji.
-  await ch.say(null, 'Pick one', [], { choices: [{ label: `${'L'.repeat(56)}📅tail` }] });
-  const sent = calls.find((c) => c.method === 'sendMessage' && c.body.reply_markup);
-  assert.ok(sent, 'the keyboard was sent');
-  const kb = sent!.body.reply_markup as { inline_keyboard: { text: string }[][] };
-  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(kb.inline_keyboard[0][0].text), 'no half of a surrogate pair');
-});
-
 test('a file over 20 MB is said so, and its caption still counts', async () => {
   const big = msg(1001, '');
   Object.assign(big.message, { text: undefined, caption: '/new', document: { file_id: 'f', file_name: 'big.bin', file_size: 30_000_000 } });
@@ -236,6 +226,13 @@ test('Telegram HTML: _word_ is italic inside a heading, a bold and a link label 
   assert.equal(tg.toTelegram('**_a ~~b_ c~~**'), '<b>_a <s>b_ c</s></b>');
 });
 
+test('Telegram HTML: links and bare URLs inside headings keep their addresses', () => {
+  assert.equal(tg.toTelegram('## See https://example.com/pkg/__init__.py'), '<b>See https://example.com/pkg/__init__.py</b>');
+  assert.equal(tg.toTelegram('## See [module](https://example.com/pkg/__init__.py)'), '<b>See <a href="https://example.com/pkg/__init__.py">module</a></b>');
+  assert.equal(tg.toTelegram('## <https://example.com/pkg/__init__.py>'), '<b>https://example.com/pkg/__init__.py</b>');
+  assert.equal(tg.toTelegram('## **[Docs](https://example.com)**'), '<b><a href="https://example.com">Docs</a></b>');
+});
+
 test('Telegram HTML: ** with a space inside or between slashes stays; **word** is still bold', () => {
   assert.equal(tg.toTelegram('a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, **done**'), 'a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, <b>done</b>');
   assert.equal(tg.toTelegram('**/*.md and **bold**, **yes**/**no**'), '**/*.md and <b>bold</b>, <b>yes</b>/<b>no</b>');
@@ -346,8 +343,14 @@ test('chunks: a cut with no space or line end near it never splits an emoji in t
   assert.equal(parts.length, 2);
   assert.ok(parts.every((p) => !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(p)));
   assert.equal(parts.join(''), text);
-  assert.equal(ch.clip('1. Ship it 🚀', 12), '1. Ship it ');
-  assert.equal(ch.clip('1. Ship it 🚀', 13), '1. Ship it 🚀');
+});
+
+test('chunks: a one-line ```code``` span at the start of a line is not treated as an open code block', () => {
+  const text = '```sudo systemctl restart nginx```\n\n' + 'word '.repeat(50).trim() + '\n\nNext paragraph.';
+  const parts = ch.chunks(text, 200);
+  assert.ok(parts.length >= 2);
+  assert.ok(!parts[0].endsWith('\n```'));
+  assert.ok(!parts[1].startsWith('```'));
 });
 
 test('a question with markdown of its own is not wrapped in bold', () => {

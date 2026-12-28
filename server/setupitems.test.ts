@@ -150,6 +150,14 @@ test('#1282: a new server\'s placeholder name ("Admin") is no name: the setup ag
   assert.match(setupAgentPrompt({ platform: 'server', items: [], name: 'Sina Example' }), /^Setup with Sina:/);
 });
 
+test('setup prompt: the name is saved by the agent on a computer of one person, the person sets it on a shared server', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  assert.match(setupAgentPrompt({ platform: 'server', items: [] }), /save it with `POST \/api\/settings` `\{"name"/);
+  const shared = setupAgentPrompt({ platform: 'server', items: [], shared: true });
+  assert.doesNotMatch(shared, /\{"name"/);
+  assert.match(shared, /set it themselves in Settings › Profile/);
+});
+
 test('a stored desktop sighting survives every action', () => {
   const s: Stored = { skipped: {}, done: {}, desktopAt: 9 };
   assert.equal(applyAction(s, 'desktop', 'skip', 'person').desktopAt, 9);
@@ -278,7 +286,7 @@ test('computer use on a server: about the person\'s computer, back on the list a
   // A yes with Cua Driver not installed yet: an open item the setup agent offers, not gone.
   assert.equal(resolveOne('cua', serverCuaState({ allowed: true, computer: true, cua: false }), empty).state, 'todo');
   // A failed first install on a Windows desktop app: why, and when it tries again by itself.
-  const failed = resolveOne('cua', serverCuaState({ allowed: true, computer: true, cua: false, windows: { rateLimit: true, retryAt: 5 } }), empty);
+  const failed = resolveOne('cua', serverCuaState({ allowed: true, computer: true, cua: false, failed: { rateLimit: true, retryAt: 5 } }), empty);
   assert.deepEqual([failed.state, failed.detail, failed.retryAt], ['todo', "GitHub's rate limit stopped the Cua Driver install on your computer.", 5]);
 });
 

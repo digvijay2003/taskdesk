@@ -15,6 +15,12 @@ test('gh pr merge is found with its target and repo', () => {
   assert.deepEqual(mergeTarget({ tool_name: 'mcp__github-acme__merge_pull_request', tool_input: { owner: 'o', repo: 'r', pullNumber: 5 } }), { target: '5', repo: 'o/r' })
 })
 
+test('a redirection or comment is not the PR', () => {
+  for (const tail of ['2>&1', '2>&1 | tail -3', '> merge.log', '2>/dev/null', '>> "a log.txt"', '# ship it'])
+    assert.deepEqual(mergeTarget(bash(`gh pr merge --squash ${tail}`)), { target: '', repo: null }, tail)
+  assert.deepEqual(mergeTarget(bash('gh pr merge > merge.log 7')), { target: '7', repo: null })
+})
+
 test('other commands are not merges', () => {
   assert.equal(mergeTarget(bash('gh pr view 194')), null)
   assert.equal(mergeTarget(bash('echo "gh pr merge 1"')), null)
@@ -59,6 +65,25 @@ test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', ()
   assert.equal(levelBlock(bash('git push origin my-branch'), '1'), null)
   assert.equal(levelBlock(bash('grep -n deploy docs/bots.md'), '1'), null)
   assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
+})
+
+test('levelBlock: below level 2 a Bot may not merge by GraphQL or hand a PR to the merge queue either', () => {
+  const blocked = [
+    `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }'`,
+    `gh api graphql -F id=PR_x -f query='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { clientMutationId } }'`,
+    'gh api graphql -f query=@enable.graphql # enablePullRequestAutoMerge',
+    'gh pr edit 12 --add-label queue',
+    'gh pr edit 12 --add-label=bug,queue:hotfix',
+    'gh issue edit 12 --add-label "queue"',
+    'gh pr create --fill --label queue',
+    'gh api repos/o/r/issues/12/labels -f "labels[]=queue"',
+    'node scripts/merge-queue/merge-queue.mjs enqueue 12',
+  ]
+  for (const c of blocked) assert.match(levelBlock(bash(c), '1') ?? '', /level 2/, c)
+  assert.match(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { method: 'update', owner: 'o', repo: 'r', issue_number: 12, labels: ['queue'] } }, '0') ?? '', /level 2/)
+  for (const c of [...blocked]) assert.equal(levelBlock(bash(c), '2'), null, c)
+  for (const c of ['gh pr edit 12 --add-label bug', 'gh api graphql -f query="{ viewer { login } }"', 'node scripts/merge-queue/merge-queue.mjs wait 12', 'gh pr list --label queue:blocked --state open']) assert.equal(levelBlock(bash(c), '1'), null, c)
+  assert.equal(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { labels: ['bug'] } }, '1'), null)
 })
 
 const PR = { base: 'master', head: 'fix-x', fork: false, trunk: 'master' }

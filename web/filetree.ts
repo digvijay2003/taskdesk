@@ -90,9 +90,9 @@ function unfit(part: string): boolean {
  * a range of lines ("web/App.tsx:120-135", which opens at its first line) or an absolute path inside `cwd`. Returns the
  * path relative to the folder and the line, or null (a command, a URL, a word, a path outside the folder).
  */
-export function chatPath(text: string, cwd: string): { path: string; line?: number } | null {
+export function chatPath(text: string, cwd: string, opts: { spaces?: boolean } = {}): { path: string; line?: number } | null {
   const s = text.trim();
-  if (!s || s.length > 300 || /\s/.test(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith("~")) return null;
+  if (!s || s.length > 300 || (!opts.spaces && /\s/.test(s)) || /[\0\r\n]/.test(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith("~")) return null;
   const m = /^(.*?)(?::(\d+)(?:-\d+)?)?(?::\d+)?$/.exec(s);
   if (!m) return null;
   let p = m[1];
@@ -112,6 +112,29 @@ export function chatPath(text: string, cwd: string): { path: string; line?: numb
   // "1.5" or "v2.0" alone is a number, not a file.
   if (parts.length === 1 && /^v?\d+(\.\d+)+$/.test(last)) return null;
   return line ? { path: p, line } : { path: p };
+}
+
+/**
+ * The relative file path a `file://` link names inside `cwd`. Unlike an inline code path, a file URL may contain
+ * spaces (decoded from `%20`) and on Windows looks like `/C:/Users/...`; drive letters compare case-insensitively.
+ */
+export function fileUrlPath(url: string, cwd: string): { path: string } | null {
+  let raw: string;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "file:" || (u.host && u.host !== "localhost")) return null;
+    raw = decodeURIComponent(u.pathname);
+  } catch {
+    return null;
+  }
+  if (/^\/[A-Za-z]:\//.test(raw)) raw = raw.slice(1);
+  const slashes = (s: string) => s.replace(/\\/g, "/");
+  const p = slashes(raw).replace(/\/+$/, "");
+  const root = slashes(cwd).replace(/\/+$/, "");
+  if (!root) return null;
+  const fold = (s: string) => (/^[A-Za-z]:\//.test(s) ? s.toLowerCase() : s);
+  if (!fold(p).startsWith(fold(root) + "/")) return null;
+  return chatPath(p.slice(root.length + 1), root, { spaces: true });
 }
 
 /** The chat asks the app to open a file path of the open task in the local browser (md.tsx → App.tsx, web/chatpath.ts).

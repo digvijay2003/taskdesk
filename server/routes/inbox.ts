@@ -42,10 +42,11 @@
 //   POST   /api/inbox/threads/:id/session      { text? } the thread's session (made when missing; with `text` it starts with
 //                                              that message of the person's) → { task }
 //   DELETE /api/inbox/threads/:id
+import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { setTaskModel } from './tasks.ts';
-import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, archiveSession, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, unarchiveSession, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
@@ -87,8 +88,7 @@ async function startSession(person: string | null, title: string, text: string):
  *  once it is there): new messages, drafts and style studies go to the Inbox manager (inboxmanager.ts). */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
   // A session put away with its conversation (Done) comes back with it: same chat, same history.
-  const put = t.task ? getTask(t.task) : undefined;
-  if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
+  unarchiveSession(t);
   const cur = live(t.task);
   if (cur) {
     void send(cur.id, text, 'continue', 'system').catch(() => {});
@@ -103,8 +103,7 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
  *  own message (so it joins their lists); the agent alone reads which conversation it is about. A chat that is there
  *  already (also one put away with its conversation) gets the message as usual. */
 async function chatMessage(person: string | null, t: InboxThread, text: string): Promise<string> {
-  const put = t.task ? getTask(t.task) : undefined;
-  if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
+  unarchiveSession(t);
   const cur = live(t.task);
   if (cur) {
     void send(cur.id, text, 'continue', 'person').catch(() => {});
@@ -128,16 +127,6 @@ export async function mirror(person: string | null, before: MirrorState | undefi
   if (s) await mirrorInCode(person, t, s, mirrorActions(before, t, s.channel));
 }
 const stateOf = (t: InboxThread | undefined): MirrorState | undefined => (t ? { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil } : undefined);
-
-/** The person put a conversation away (Done): its session goes to the archive too, and stops if it still works.
- *  It comes back with the conversation's next message (toThread). */
-export function archiveSession(t: Pick<InboxThread, 'task'>): boolean {
-  const task = live(t.task);
-  if (!task) return false;
-  stop(task.id);
-  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-  return true;
-}
 
 /** "Draft it for me" (the person's click): the conversation's own chat when it has one, else the Inbox manager, now
  *  (also while the manager is off). */
@@ -200,7 +189,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
       d.sources
         .filter((s) => sendsInCode(s))
         .map(async (s) => {
-          const sq = s.channel === 'slack' ? slackQuery(q) : gmailQuery(q);
+          const sq = s.channel === 'slack' ? slackQuery(parsed) : gmailQuery(q);
           if (!sq) return [];
           const r = await searchInCode(person, s, sq);
           if (!r.ok) errors.push({ source: s.id, error: r.error ?? 'failed' });
@@ -382,7 +371,7 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'inbox') return false;
     const person = ctx.person;
-    const by = ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person';
+    const by = byAgent(ctx) ? 'agent' : 'person';
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
@@ -533,12 +522,9 @@ export function register(router: Router) {
           // Mirror to Gmail/Slack in the background so Archive, Later and Read/Unread return at once.
           void mirror(person, was, t).catch(() => {});
           // Also when the thread was Done already (the sync puts a conversation the person answered last there): the click counts.
-          if (by === 'person' && body.state === 'done') archiveSession(t);
+          if (by === 'person' && body.state === 'done') archiveSession(t, true);
           // Back from Done (or its undo): the session comes back too.
-          if (by === 'person' && was?.state === 'done' && t.state !== 'done') {
-            const put = t.task ? getTask(t.task) : undefined;
-            if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
-          }
+          if (by === 'person' && was?.state === 'done' && t.state !== 'done') unarchiveSession(t);
           // Snooze and its session's reminder are one: the session hides until the same time, or comes back with it.
           if (by === 'person' && body.snoozeUntil !== undefined) snoozeSession(t);
           // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.

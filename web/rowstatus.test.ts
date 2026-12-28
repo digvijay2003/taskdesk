@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nextRunOf, rowKind, rowMark, rowWord } from './rowstatus.ts';
+import { allRunsPaused, nextRunOf, rowKind, rowMark, rowWord } from './rowstatus.ts';
 
 const { cases } = JSON.parse(readFileSync(new URL('./rowstatus.cases.json', import.meta.url), 'utf8'));
 
@@ -29,4 +29,13 @@ test('nextRunOf: a paused job is not the next run, as on the phone apps', () => 
   assert.equal(nextRunOf({ workflow: { jobs: [paused] } }), null);
   assert.equal(nextRunOf({ workflow: { jobs: [paused, { nextRunAt: Date.UTC(2026, 11, 19, 9) }] } }), Date.UTC(2026, 11, 19, 9));
   assert.equal(nextRunOf({ workflow: null }), null);
+});
+
+test('allRunsPaused: one run still on means the button pauses, so it must not say Resume all', () => {
+  const on = {};
+  const paused = { paused: 1 };
+  assert.equal(allRunsPaused({ workflow: { jobs: [on, on] } }), false);
+  assert.equal(allRunsPaused({ workflow: { jobs: [on, paused] } }), false);
+  assert.equal(allRunsPaused({ workflow: { jobs: [paused, paused] } }), true);
+  assert.equal(allRunsPaused({ workflow: null }), false);
 });

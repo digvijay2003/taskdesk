@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -173,6 +173,13 @@ test("givenBackText: a send's text back in the reply box keeps what is there now
   assert.equal(givenBackText("", "A newer draft"), "A newer draft");
 });
 
+test("givenBackText: the service's copy of a Slack reply, in Slack's form, is not a newer draft", () => {
+  assert.equal(
+    givenBackText("Sure @Ana, Bo & I take it.", "Sure <@U1>, Bo &amp; I take it.", "Sure <@U1>, Bo &amp; I take it."),
+    "Sure @Ana, Bo & I take it.",
+  );
+});
+
 test("Undo while the send is in flight cancels at once, retries once after the send settled, and fails honestly", async () => {
   const run = async (answers: ("ok" | "no")[], sent: boolean) => {
     let calls = 0;
@@ -214,6 +221,12 @@ test("outbox retention keeps recently finished sends regardless of when they wer
   const ids = pruneItems([recent, cancelled, sending, ...old], now).map((entry) => entry.id);
   assert.equal(ids.length, 501);
   assert.deepEqual(ids.slice(0, 3), ["recent", "sending", "older-1"]);
+});
+
+test("editing a saved forward keeps the attachment selection, including none", () => {
+  const body = { mode: "forward" as const, msg: "original-message", to: "reader@example.com" };
+  assert.deepEqual(replyComposeOf({ ...body, files: [0] }).files, [0]);
+  assert.deepEqual(replyComposeOf({ ...body, files: [] }).files, []);
 });
 
 test("Undo of Send later gives a new mail back without replacing a newer draft", () => {

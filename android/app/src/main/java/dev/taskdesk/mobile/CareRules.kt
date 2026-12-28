@@ -96,7 +96,7 @@ object CareRules {
         if (server && u.auto == false) return Line(tr("Automatic updates are off"), true)
         val b = u.version?.behind
         if (b != null && b.commits > 0) {
-            val gap = if (b.commits == 1) tr("{n} change behind", "n" to b.commits) else tr("{n} changes behind", "n" to b.commits)
+            val gap = plural("{n} change behind", "{n} changes behind", b.commits)
             return Line(if (server) gap else tr("{gap}; this computer updates within 5 minutes", "gap" to gap), b.stale == true)
         }
         if (server && !u.channel.isNullOrEmpty()) return Line(tr("Up to date · automatic · {channel}", "channel" to ServerInfo.channelName(u.channel).lowercase()), false)
@@ -107,9 +107,13 @@ object CareRules {
     fun nightlyLine(n: CareStatus.Nightly, now: Double = System.currentTimeMillis().toDouble()): String {
         if (!n.available) return n.why?.let { tr(it) } ?: tr("Not on this install")
         if (!n.on) return tr("Off")
+        // The words of every "how long ago" on the web (agoText in web/ago.ts): minutes, hours up to two days, then days.
         fun whenOf(t: Double): String {
-            val h = ((now - t) / 3_600_000).roundToInt()
-            return if (h < 1) tr("less than an hour ago") else if (h < 48) tr("{h} h ago", "h" to h) else tr("{n} days ago", "n" to (h / 24.0).roundToInt())
+            val m = ((now - t) / 60_000).roundToInt()
+            if (m < 1) return tr("just now")
+            if (m < 60) return tr("{n} min ago", "n" to m)
+            val h = (m / 60.0).roundToInt()
+            return if (h < 48) tr("{n} h ago", "n" to h) else tr("{n} days ago", "n" to (m / 1440.0).roundToInt())
         }
         if (!n.summary.isNullOrEmpty() && n.summaryAt != null && n.summaryAt != 0.0) return "${whenOf(n.summaryAt)}: ${n.summary}"
         if (n.lastRunAt != null && n.lastRunAt != 0.0) return whenOf(n.lastRunAt) + (n.last?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: "")
@@ -253,7 +257,7 @@ object CareRules {
         if (wasRunning != null && s.running != null && s.running != wasRunning && (s.state == "updated" || s.state == "current")) return UpdateFeed("server", "ready", message = s.message)
         if (s.state == "waiting") {
             val parts = mutableListOf<String>()
-            s.working?.takeIf { it != 0 }?.let { parts += if (it == 1) tr("{n} chat working", "n" to it) else tr("{n} chats working", "n" to it) }
+            s.working?.takeIf { it != 0 }?.let { parts += plural("{n} chat working", "{n} chats working", it) }
             s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong()))) }
             return UpdateFeed("server", "waiting", message = if (parts.isEmpty()) s.message else parts.joinToString(" · "))
         }

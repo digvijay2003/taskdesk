@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
@@ -16,8 +17,12 @@ import { slug as folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { currentPerson, personDir } from './settings.ts';
+import { isMultiplayer } from './people.ts';
 import { serverLabel } from './servername.ts';
-import { writeUnique } from './routes/media.ts';
+import { uploadMayGo, writeUnique } from './routes/media.ts';
+import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
+import { downloadsRoot } from './browserdownloads.ts';
+import { taskVoiceFiles } from './voice.ts';
 import { clip } from '../web/imagerefs.ts';
 
 export type Place = {
@@ -76,7 +81,7 @@ function readFile(file = placesFile()): Place[] {
     return v.filter((p): p is Place => !!p && typeof p.id === 'string' && typeof p.ssh === 'string' && p.id !== 'mac');
   } catch (e) {
     // Only a missing file is empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    setAside(file, e);
     return [];
   }
 }
@@ -151,8 +156,9 @@ export const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 const SSH_OPTS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 
-/** Runs a shell command on the place. `input` goes to its stdin (secrets: never in the command line). */
-export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string): Promise<{ code: number; out: string; err: string }> {
+/** Runs a shell command on the place. `input` goes to its stdin (secrets: never in the command line); a stream is
+ *  piped, so a large file (an upload, a server-browser download) is never held in memory whole. */
+export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string | Buffer | Readable): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -169,7 +175,8 @@ export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: str
       resolve({ code: code ?? 255, out, err });
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(input ?? '');
+    if (input instanceof Readable) input.on('error', () => child.kill('SIGKILL')).pipe(child.stdin);
+    else child.stdin.end(input ?? '');
   });
 }
 
@@ -241,8 +248,9 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
 }
 
 // Environment of a Claude Code process on the place: only what the SDK and Dreamshift set, never the Mac's own
-// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner).
-const FORWARD = /^(CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_ENABLE_TODO_TOOLS|CLAUDE_CODE_SDK_READS_SESSION_STATE|CLAUDE_CODE_MAX_OUTPUT_TOKENS|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_BOT_LEVEL|TZ)$/;
+// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner). The
+// telemetry switches (env.ts TELEMETRY_OFF) go along, so Claude Code there sends no usage data either.
+const FORWARD = /^(CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_ENABLE_TODO_TOOLS|CLAUDE_CODE_SDK_READS_SESSION_STATE|CLAUDE_CODE_MAX_OUTPUT_TOKENS|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_BOT_LEVEL|TZ|DISABLE_TELEMETRY|DISABLE_ERROR_REPORTING|DISABLE_FEEDBACK_COMMAND|DO_NOT_TRACK)$/;
 
 /** Claude Code on the place reads this config folder: a copy of this Mac's ~/.claude (syncMirror), so it works the same. */
 export const MIRROR = '.taskdesk-mirror/claude';
@@ -499,6 +507,76 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
         }),
     ),
   );
+}
+
+/**
+ * The files of this server a message names that go along to the session's machine: uploads the writers may pass on
+ * (uploadMayGo), server-browser downloads of a writer's own profile (every profile on a server of one person) and this
+ * chat's voice recordings. One choice for every way they travel (sendUploadsTo).
+ */
+export function uploadsIn(message: string, taskId: string, writers: readonly (string | null | undefined)[]): string[] {
+  const root = path.join(DATA_DIR, 'uploads') + path.sep;
+  const isFile = (f: string) => {
+    const real = path.resolve(f);
+    return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile() && uploadMayGo(real, writers);
+  };
+  // The downloads chip's "Send to agent" names the file's path: one folder per profile, the person's id in multiplayer.
+  const dlRoot = downloadsRoot() + path.sep;
+  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
+  const isDownload = (f: string) => {
+    const real = fs.realpathSync(f);
+    const profile = downloadProfile(real, dlReal);
+    return !!profile && (!isMultiplayer() || writers.includes(profile)) && fs.statSync(real).isFile();
+  };
+  return [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)];
+}
+
+/** Where copies of a message's files go below a home folder on the session's machine. */
+export const uploadsUnder = (home: string) => path.posix.join(home, 'tmp', 'taskdesk-uploads');
+
+/**
+ * Files dropped into a message for a session that cannot read this server's files (an SSH place, the person's
+ * computer, the owner's Linux user on a shared server): each file `uploadsIn` picks is copied into `folder()` there
+ * and the message points there. Only the transport differs: `copy` runs `script` there with the file on its stdin (or
+ * puts it at `to` its own way) and throws when that failed. A file that cannot be copied keeps its path (the agent
+ * then says it cannot read it).
+ */
+export async function sendUploadsTo(
+  where: string,
+  taskId: string,
+  message: string,
+  writers: readonly (string | null | undefined)[],
+  folder: () => Promise<string | null | undefined>,
+  copy: (script: string, from: string, to: string) => Promise<void>,
+): Promise<string> {
+  const files = uploadsIn(message, taskId, writers);
+  if (!files.length) return message;
+  let out = message;
+  try {
+    const dir = await folder();
+    if (!dir) return message;
+    for (const from of files) {
+      const to = path.posix.join(dir, uploadCopyName(path.resolve(from)));
+      try {
+        // The folder made, the file empty and only the person's before anything is written into it.
+        await copy(`umask 077; mkdir -p ${sq(dir)} && : > ${sq(to)} && chmod 600 ${sq(to)} && cat > ${sq(to)}`, from, to);
+        out = out.split(from).join(to);
+      } catch (e) {
+        console.error(`[${taskId}@${where}] could not copy an upload: ${(e as Error).message}`);
+      }
+    }
+  } catch (e) {
+    console.error(`[${taskId}@${where}] could not copy uploads: ${(e as Error).message}`);
+  }
+  return out;
+}
+
+/** sendUploadsTo an SSH place. */
+export function sendUploads(p: Place, taskId: string, message: string, writers: readonly (string | null | undefined)[]): Promise<string> {
+  return sendUploadsTo(p.id, taskId, message, writers, async () => { const h = await remoteHome(p); return h && uploadsUnder(h); }, async (script, from) => {
+    const r = await sshRun(p, script, 120_000, fs.createReadStream(from));
+    if (r.code !== 0) throw new Error(r.err.trim().slice(0, 200) || `exit ${r.code}`);
+  });
 }
 
 // ---- The same setup as this Mac ----

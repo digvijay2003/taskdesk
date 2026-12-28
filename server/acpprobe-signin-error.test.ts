@@ -1,6 +1,6 @@
 // An agent's own sign-in check (Kiro: `whoami`) that cannot start, is killed or prints past the cap is an error with
 // its own words, not "Not signed in" (acpprobe.ts probeNow). A check that ends by itself with an error code still
-// means "Not signed in", whatever it prints.
+// means "Not signed in", whatever it prints, and so does one that exits 0 with the words its spec names (Devin).
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,4 +33,12 @@ test('a sign-in check that cannot start is an error, not a sign-out', async () =
   assert.equal(r.ok, false);
   assert.ok(!r.signedOut, 'a check that never ran is not "Not signed in"');
   assert.match(r.error ?? '', /not installed/);
+});
+
+test('a sign-in check that exits 0 but says signed out (signedOutText) is a sign-out', async () => {
+  const out = { ...check("console.log('Not logged in.'); console.log('  Credentials path: /x'); process.exit(0)"), signedOutText: /^Not logged in/m };
+  const r = await probe(out, null);
+  assert.equal(r.ok, false);
+  assert.equal(r.signedOut, true);
+  assert.equal(r.error, 'Not logged in.');
 });

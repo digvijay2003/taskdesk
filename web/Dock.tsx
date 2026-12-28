@@ -7,7 +7,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { QuestionThread, questionsFor } from "./CardQA.tsx";
 import { Dot, Badge, Button, Chip, IconButton, Kbd, Shimmer } from "./ui.tsx";
 import { CardFoot, CardTag, FoldRow, useCardLetters } from "./DecisionLook.tsx";
-import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
+import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeFieldDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
 import { isTyping } from "./typing.ts";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -108,7 +108,7 @@ export function OpenCards(p: DockProps) {
   const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
   if (!body) return null;
   return (
-    <section className="dock" aria-label={dock.done ? tr("Done") : tr("Dreamshift suggests")}>
+    <section className="dock" aria-label={dock.done ? tr("Done") : dock.proposal?.proposal?.kind === "teammate" ? tr("Message from {name}", { name: personName(dock.proposal.proposal.from) }) : tr("Dreamshift suggests")}>
       {body}
     </section>
   );
@@ -189,13 +189,14 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     clearCardTarget(task.id, ask.id);
     return n;
   };
-  // While the reply box writes a form field, its text is that field's value, not a note.
+  // While the reply box writes a form field, its text is that field's value, not a note. A message that waited there
+  // before the form came in is neither: it stays in the box.
   const send = (reply: string) => {
     const t = cardTarget(task.id);
     if (t?.card === ask.id && t.field !== undefined) {
-      const v = takeTargetDraft(task.id);
+      const typed = takeFieldDraft(task.id, ask.id);
       clearCardTarget(task.id, ask.id);
-      const all = fieldValues.map((x, k) => (k === t.field && v ? v : x));
+      const all = fieldValues.map((x, k) => (k === typed?.field ? typed.text : x));
       return p.onPick(replyWithFields(ask.fields, all, reply), ask.id, "");
     }
     p.onPick(withFields(reply), ask.id, takeNote());
@@ -411,7 +412,17 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
   const onValuesRef = useRef(onValues);
   onValuesRef.current = onValues;
   const ready = values.some((v) => v.trim());
-  const send = (all = valuesRef.current) => all.some((v) => v.trim()) && can && (clearCardTarget(task, card), onSend(fieldsReply(fields, all)));
+  // A value still in the reply box belongs to the field the box points at: it goes along (never the message that was
+  // there before the form, cardtarget.ts `fieldText`).
+  const send = (given = valuesRef.current) => {
+    const typed = takeFieldDraft(task, card);
+    const all = typed ? given.map((x, k) => (k === typed.field ? typed.text : x)) : given;
+    if (typed) {
+      valuesRef.current = all;
+      onValuesRef.current(all);
+    }
+    return all.some((v) => v.trim()) && can && (clearCardTarget(task, card), onSend(fieldsReply(fields, all)));
+  };
   const at = target?.card === card && target.field !== undefined ? target.field : null;
   const point = (i: number, focus = true) => {
     setCardTarget(
@@ -530,7 +541,7 @@ function CardFieldRow({ task, card, field, index, count, value, on, can, onPoint
                 }
                 return;
               }
-              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              if (e.key !== "Enter") return;
               if (long && !e.metaKey && !e.ctrlKey) return;
               if (e.metaKey || e.ctrlKey) return; // ⌘↵ sends the card (useModEnter)
               e.preventDefault();
@@ -840,7 +851,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
   );
 }
 
-const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug, takeover: I.user, "risky-login": I.warn, "hard-site": I.warn, "site-blocked": I.warn, "security-mode": I.shield };
+const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug, takeover: I.user, teammate: I.user, "risky-login": I.warn, "hard-site": I.warn, "site-blocked": I.warn, "security-mode": I.shield };
 
 /** "Dreamshift suggests", in the decision look: the tag (suggests, warns, a handover), the question and its first
  *  line of context, then every choice as a row with its key 1–9 (proposalButtons in dock.ts), the main one first. */
@@ -879,9 +890,10 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
   const warns = ask.proposal?.kind === "risky-login" || ask.proposal?.kind === "hard-site" || ask.proposal?.kind === "site-blocked";
   // A bug offer, a handover and a warning say what it means in their first line of context; Server Security's three
   // choices (server/securityguard.ts proposeGuardMode) say what each one does, in full.
-  const full = ask.proposal?.kind === "security-mode";
+  // A teammate's held message shows all of what they sent.
+  const full = ask.proposal?.kind === "security-mode" || ask.proposal?.kind === "teammate";
   const why = (ask.proposal?.kind === "bug" || ask.proposal?.kind === "takeover" || warns) && ask.context ? ask.context.split("\n\n")[0] : "";
-  const tag = ask.proposal?.kind === "takeover" ? tr("Handover from {name}", { name: personName(ask.proposal.from) }) : warns ? tr("Dreamshift warns") : tr("Dreamshift suggests");
+  const tag = ask.proposal?.kind === "takeover" ? tr("Handover from {name}", { name: personName(ask.proposal.from) }) : ask.proposal?.kind === "teammate" ? tr("Message from {name}", { name: personName(ask.proposal.from) }) : warns ? tr("Dreamshift warns") : tr("Dreamshift suggests");
   return (
     <div className={`dock-card decision proposal${warns ? " warns" : ""}`} data-card={ask.id}>
       <div className="dock-body">

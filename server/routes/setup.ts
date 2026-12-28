@@ -39,7 +39,8 @@ import { channelStates } from './channels.ts';
 import { vaultsOf } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
+import { getSettings, saveSettings, userName } from '../settings.ts';
+import { saveOwnName } from './settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
@@ -143,8 +144,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     // A Mac reports Cua Driver and its two switches (info.cua); a ready one counts first.
     const cuaMacs = mac.macs.flatMap((m) => (m.online && m.info?.cua ? [m.info.cua] : []));
-    const windows = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
-    out.cua = serverCuaState({ windows, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null, online: mac.online, seen: !!stored.cuaSeenAt });
+    const failed = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
+    out.cua = serverCuaState({ failed, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null, online: mac.online, seen: !!stored.cuaSeenAt });
     // Only an online computer can tell: kept for the time it is away (asleep, its lid closed), cleared once an online one is not ready.
     if (mac.online && out.cua.ok !== !!stored.cuaSeenAt) saveStored(person, { ...loadStored(person), cuaSeenAt: out.cua.ok ? Date.now() : undefined });
   } else {
@@ -200,7 +201,7 @@ const setupStarts = new Map<string, Promise<unknown>>();
 
 /** Starts the "Set up Dreamshift" task with the open, not skipped items (or only `want`); the open one while it works.
  *  One start at a time per person: a second click waits for the first and gets its task. */
-function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task; reused?: true } | { error: string }> {
   const key = ctx.person ?? '';
   const start = (setupStarts.get(key) ?? Promise.resolve()).then(() => startSetupNow(ctx, want));
   const over = start.catch(() => {}).then(() => {
@@ -210,9 +211,10 @@ function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task 
   return start;
 }
 
-async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: Task; reused?: true } | { error: string }> {
   const open = setupTaskOf(ctx.person);
-  if (open && open.status === 'working') return { task: open };
+  // `reused`: no new chat, so Undo in the app has nothing to take back (web/undoapi.ts setupAgent).
+  if (open && open.status === 'working') return { task: open, reused: true };
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
@@ -231,7 +233,7 @@ async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: T
   // The brief lists the most used services once: wait briefly for their popularity (never by stars alone).
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Dreamshift',
     ...origin(ctx),
@@ -257,7 +259,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
   const name = ctxPerson(ctx)?.name ?? userName();
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -288,7 +290,7 @@ const tourView = (person: string | null) => {
   const firstName = cloud && !finished && !t.marks.hello ? cloudFirstName(person) : undefined;
   return view(t, stepsOf(t), finished, cloud, firstName);
 };
-const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
+const whoOf = (ctx: Ctx): Who => (byAgent(ctx) ? 'agent' : 'person');
 class Refused extends Error {
   status: number;
   constructor(message: string, status = 409) {
@@ -306,14 +308,10 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const name = typeof value === 'string' ? clip(value.trim(), 40) : '';
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
-      // On a shared server a name is how people see each other: only the person gives their own, never an agent (it may
-      // mark the step done without a value). A single computer has one person: an outside agent may set it there.
-      if (isMultiplayer() && (ctx.actor.kind === 'agent' || ctx.via)) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
-      // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
-      if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
-        if (!setOwnName(name, ctx.person)) throw new Refused(NAME_RULE, 400);
-        broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
-      }
+      // The same rule and save as POST /api/settings {name} (saveOwnName): on a shared server only the person, never an
+      // agent (it marks the step done without a value instead); on a computer of one person its agent too.
+      const r = saveOwnName(name, ctx);
+      if (r.status !== 200) throw new Refused((r.body as { error: string }).error, r.status);
       return name;
     }
     case 'use': {
@@ -462,7 +460,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 4 || method !== 'GET') return false;
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own.' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own.' });
     const out = canAttachTerminal(ctx, parts[3]) ? terminalOutput(parts[3]) : null;
     if (!out) return json(res, 404, { error: 'No such sign-in.' });
     res.setHeader('cache-control', 'no-store');
@@ -474,7 +472,7 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 3 || method !== 'POST') return false;
     const me = ctxPerson(ctx);
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
@@ -501,7 +499,7 @@ export function register(router: Router) {
     try {
       if (method === 'GET') return json(res, 200, await githubApp(who));
       if (method !== 'POST') return false;
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes the GitHub App, in Settings › Connectors › GitHub (it signs them out of GitHub).' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes the GitHub App, in Settings › Connectors › GitHub (it signs them out of GitHub).' });
       const body = await readBody(req);
       const app = body.reset === true ? null : { slug: String(body.slug ?? '').trim(), clientId: String(body.clientId ?? '').trim() };
       const bad = app && githubAppProblem(app);
@@ -522,7 +520,7 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'logout' || parts.length !== 3 || method !== 'POST') return false;
     const me = ctxPerson(ctx);
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     try {
       const r = await githubLogout(who);
@@ -543,7 +541,7 @@ export function register(router: Router) {
       if (parts.length === 3 && parts[2] === 'agent' && method === 'POST') {
         const body = await readBody(req);
         const r = await startSetupAgent(ctx, Array.isArray(body.ids) ? body.ids.map(String) : null);
-        return 'error' in r ? json(res, 400, { error: r.error }) : json(res, 200, r.task);
+        return 'error' in r ? json(res, 400, { error: r.error }) : json(res, 200, r.reused ? { ...r.task, reused: true } : r.task);
       }
       if (parts.length === 3 && method === 'POST') {
         const id = parts[2];
@@ -551,7 +549,7 @@ export function register(router: Router) {
         const body = await readBody(req);
         const action = String(body.action ?? 'done') as Action;
         if (!(ACTIONS as string[]).includes(action)) return json(res, 400, { error: `action: ${ACTIONS.join(', ')}` });
-        const by = ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person';
+        const by = byAgent(ctx) ? 'agent' : 'person';
         saveStored(ctx.person, applyAction(loadStored(ctx.person), id, action, by, typeof body.note === 'string' ? body.note : undefined));
         broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
         return json(res, 200, await checklist(ctx));

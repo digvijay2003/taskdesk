@@ -53,14 +53,7 @@ test('dueFires: sends what is due once; only the latest of several; a very late 
   assert.deepEqual([r.send.map((f) => f.before), r.skip.map((f) => f.before)], [[0], [60]]);
 });
 
-test('labels and buckets', () => {
-  const now = local(2026, 12, 1, 12);
-  assert.deepEqual(rules.dueLabel('2026-12-01', now), { text: 'Today', tone: 'today' });
-  assert.deepEqual(rules.dueLabel('2026-12-01T10:00', now), { text: 'Today 10:00', tone: 'overdue' });
-  assert.deepEqual(rules.dueLabel('2026-12-02T08:00', now), { text: 'Tomorrow 08:00', tone: 'soon' });
-  assert.deepEqual(rules.dueLabel('2026-11-28', now), { text: '3 days overdue', tone: 'overdue' });
-  assert.equal(rules.dueLabel('2027-01-05', now).text, '5 Jan 2027');
-  assert.equal(rules.bucketOf(null, now), 'No date');
+test('the priority grouping and the list order (due label and heading: web/todos.cases.json)', () => {
   // By priority (the list's other grouping): urgent first, none last; a saved value or the default.
   assert.equal(rules.prioBucketOf(1), 'Urgent');
   assert.equal(rules.prioBucketOf(4), 'Low');
@@ -68,11 +61,6 @@ test('labels and buckets', () => {
   assert.equal(rules.prioBucketOf(undefined), 'No priority');
   assert.equal(rules.cleanGrouping('priority'), 'priority');
   assert.equal(rules.cleanGrouping(null), 'due');
-  assert.equal(rules.bucketOf('2026-12-05', now), 'Next 7 days');
-  assert.equal(rules.bucketOf('2026-12-20', now), 'Later');
-  // By calendar day, like the label: a day is under one heading, whatever its time and the time now.
-  assert.equal(rules.bucketOf('2026-12-07T23:00', now), 'Next 7 days');
-  for (const due of ['2026-12-08T08:00', '2026-12-08T14:00']) assert.equal(rules.bucketOf(due, now), 'Later', due);
   const list = [{ due: null, at: 2 }, { due: '2026-12-05', at: 1 }, { due: '2026-11-30', at: 1 }, { due: null, at: 3 }];
   assert.deepEqual([...list].sort(rules.byDue).map((x) => x.due ?? x.at), ['2026-11-30', '2026-12-05', 3, 2]);
 });
@@ -93,7 +81,7 @@ test('own to-dos and groups: add, find a group by name, edit, remove a group', (
   assert.equal(u.due, undefined);
   assert.equal(u.done, true);
   assert.ok(u.doneAt);
-  todos.removeGroup(null, p.id);
+  todos.removeGroup({ person: null }, p.id);
   assert.equal(todos.listTodos(null).todos.find((x) => x.id === t.id)?.group, undefined);
   todos.resetTodosCache();
   assert.equal(todos.listTodos(null).groups.length, 1, 'saved to the file');
@@ -215,6 +203,17 @@ test('a to-do handed to an agent: marked with its task, the prompt says how to t
   const { openTodosOf } = await import('./now.ts');
   const ev = { id: 'e1', at: 1, kind: 'done', summary: '', links: [], todos: [{ text: 'x', agentTask: 'abcd1234' }, { text: 'y', done: true }] } as unknown as import('./store.ts').ChatEvent;
   assert.deepEqual(openTodosOf([ev]), [{ i: 0, text: 'x', agentTask: 'abcd1234' }]);
+});
+
+test('a to-do imported from GitHub goes to the agent with its link, above the notes', async () => {
+  const { fromGithub } = await import('./issueimport.ts');
+  const { importIssues, listIssues } = await import('./issues.ts');
+  const url = 'https://github.com/acme/webshop/issues/412';
+  importIssues(null, [fromGithub('acme/webshop', { number: 412, title: 'Checkout crashes', body: 'Steps: open /checkout', state: 'open', labels: [], assignees: [], url, created: '2026-12-01T10:00:00Z' }, () => 'me')]);
+  const { id } = listIssues(null).issues.find((i) => i.ext?.url === url)!;
+  const r = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { todo: { id } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(store.getTask((r.body as { id: string }).id)!.prompt.includes(`\nLink: ${url}\nNotes: `));
 });
 
 test('reminder titles have German for every step, also steps the editors do not offer', async () => {

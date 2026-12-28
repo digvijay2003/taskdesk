@@ -20,7 +20,7 @@ import { thisComputerChannel } from '../devices.ts';
 import { versionInfo } from '../serverversion.ts';
 import { nightlyStatus, setNightly } from '../retro.ts';
 import { CARE_REPORTS, careReportsOf, loadCare, patchFailure, summary, withCare, type CareReports, type Failure } from '../care.ts';
-import { buildReport, overLimit, previewOf, reportRepo, reportUrl, sendReport, type Report } from '../bugreport.ts';
+import { buildReport, closeOpenBugOffers, overLimit, previewOf, reportRepo, reportUrl, sendReport, type Report } from '../bugreport.ts';
 import { clip } from '../../web/imagerefs.ts';
 
 /** The masked report of a failure: the task's state, steps and error, as a bug report would hold them. */
@@ -93,6 +93,8 @@ export function register(router: Router) {
         const body = await readBody(req);
         const out = withCare(person, (file) => patchFailure(file, id, body));
         if (typeof out === 'string') return json(res, out.startsWith('No such') ? 404 : 400, { error: out });
+        // Once Care marks a failure fixed, an auto-offered bug-report card from that error is no longer needed.
+        if (out.fixedAt && out.task) closeOpenBugOffers(out.task, 'No longer needed.');
         return json(res, 200, out);
       }
       const f = loadCare(person).failures.find((x) => x.id === id);

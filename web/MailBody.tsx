@@ -9,6 +9,7 @@ import { isProse, isSignoff, linkify, proxyCss, styledHtml, trimText } from "./m
 import { useT } from "./i18n.ts";
 import { useIsDark } from "./theme.ts";
 import { Button } from "./ui.tsx";
+import { contentHref } from "../shared/links/contenthref.ts";
 
 // Containers of quoted earlier mail and signatures that mail apps mark (Gmail, Apple Mail, Outlook, Thunderbird, Yahoo).
 const QUOTES = [
@@ -28,8 +29,9 @@ const FROM_HERE = ["#divRplyFwdMsg", "#appendonsend", "hr#stopSpelling", "div[st
 // SVG animation can set an href without an href attribute (animate, set), so it goes whole.
 // Remote stylesheets go too: loading them would tell the sender the mail was opened.
 const DROP = "script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, meta, link, base, audio, video, noscript, animate, set, animateMotion, animateTransform, foreignObject";
-/** Links keep only these schemes: a click on anything else (taskdesk://, file:, an app's own scheme) would reach the app. */
-const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
+
+/** A remote image address, with its scheme or without (`//cdn…`). */
+const REMOTE = /^(https?:|\/\/)/i;
 
 /** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser).
  *  `images`: the server's proxied path for each remote image address (server/mailimg.ts); an address not in it does
@@ -44,7 +46,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
       continue;
     }
     const src = el.getAttribute("src");
-    if (src && /^https?:/i.test(src.trim())) {
+    if (src && REMOTE.test(src.trim())) {
       const p = via(src);
       if (p) el.setAttribute("src", p);
       else el.removeAttribute("src");
@@ -52,7 +54,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
     if (el.hasAttribute("srcset")) el.removeAttribute("srcset"); // src is enough; each candidate would be one more fetch
     for (const a of ["background", "poster"]) {
       const v = el.getAttribute(a);
-      if (v && /^https?:/i.test(v.trim())) {
+      if (v && REMOTE.test(v.trim())) {
         const p = via(v);
         if (p) el.setAttribute(a, p);
         else el.removeAttribute(a);
@@ -66,7 +68,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
       const n = a.name.toLowerCase();
       const v = a.value.trim().toLowerCase();
       if (n.startsWith("on") || n === "srcdoc" || n === "formaction") el.removeAttribute(a.name);
-      else if ((n === "href" || n === "xlink:href") && !SAFE_LINK.test(a.value.trim())) el.removeAttribute(a.name);
+      else if ((n === "href" || n === "xlink:href") && !contentHref(a.value)) el.removeAttribute(a.name);
       else if ((n === "href" || n === "src" || n === "xlink:href" || n === "action" || n === "background") && /^(javascript|vbscript|data:text)/.test(v.replace(/\s+/g, ""))) el.removeAttribute(a.name);
     }
   }
@@ -80,7 +82,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
     else img.setAttribute("loading", "lazy");
   }
   for (const a of doc.querySelectorAll("a[href]")) {
-    a.setAttribute("target", "_blank"); // only http(s), mailto, tel and # are left (SAFE_LINK)
+    a.setAttribute("target", "_blank"); // only http(s), mailto, tel and # are left (contentHref)
     a.setAttribute("rel", "noopener noreferrer");
   }
   const body = doc.body;

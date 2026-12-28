@@ -31,19 +31,22 @@ object Quotes {
     // `\z`: the end of the text only (JavaScript's `$` without the m flag), never before a last line break.
     private val HEAD = Regex("""^\[Replying to ([^\]\n]{1,80})\]\n((?:>[^\n]*(?:\n|\z))+)\n?""")
     // JavaScript's \s (Unicode spaces too), spelled out: the JVM's \s is ASCII only, and Android's ICU refuses `(?U)`.
-    private const val WS = """\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF"""
+    // For a regex character class (BrowserTools.kt uses it too).
+    const val WS = """\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF"""
     private val SPACES = Regex("[$WS]+")
     private val LAST_WORD = Regex("[$WS]+[^$WS]*\\z")
 
-    // Elements picked in the local browser (web picker.ts PICKED_HEAD): never part of a quote. The old wording ("in the
-    // preview") stays readable: messages sent before the rename carry it.
-    private val PICKED = listOf("\nElements picked in the local browser (", "\nElements picked in the preview (")
+    // Elements picked in the local browser (web picker.ts PICKED_HEADS): never part of a quote, either wording.
+    private val PICKED = listOf(Picks.HEAD, Picks.OLD_HEAD)
 
     /** The person's text without the quote it starts with and without the attached files' list. */
     private fun ownText(text: String): String {
         var body = withoutFiles(text)
-        val p = PICKED.map { body.indexOf(it) }.filter { it >= 0 }.minOrNull()
-        if (p != null) body = body.substring(0, p)
+        for (h in PICKED) {
+            if (body.startsWith(h)) { body = ""; break }
+            val i = body.indexOf("\n$h")
+            if (i >= 0) { body = body.substring(0, i); break }
+        }
         return split(body).second.trim()
     }
 

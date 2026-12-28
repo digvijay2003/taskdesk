@@ -86,7 +86,7 @@ function loadRecords(): WebhookRecord[] {
     if (!Array.isArray(parsed)) throw new Error('not a list');
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(storePath(), e);
+    setAside(storePath(), e);
     return [];
   }
   return parsed
@@ -284,8 +284,9 @@ export function webhookEvent(headers: http.IncomingHttpHeaders): WebhookEvent | 
   return null;
 }
 
-// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, a Linear issue.
-const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.title'];
+// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, error or metric
+// alert (the rule's name first: `description_title` repeats the action, "Critical: …"), a Linear issue.
+const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.error.title', 'data.metric_alert.alert_rule.name', 'data.description_title', 'data.title'];
 
 function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
@@ -303,6 +304,10 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // dropping the rest of `api.github.com`. An account's page is left out too: every delivery names who sent it, so
   // that link would send it into any task that once printed it (taskForLinks).
   const subjectLinks: string[] = [];
+  // Sentry puts what the site's own client sent (`contexts`, `request`) inside `data.event`: only a link directly on
+  // `data` or on the object one level below it (`data.event`, `data.issue`) names the alert.
+  const data = (obj.data ?? {}) as Record<string, unknown>;
+  const own = ev.sender === 'Sentry' ? [data, ...Object.values(data)] : null;
   const linkField = (k: string) => k === 'html_url' || k === 'web_url' || (k === 'url' && ev.sender === 'Linear');
   let text = JSON.stringify(
     obj,
@@ -314,7 +319,7 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
       }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
       if (k === 'html_url' && typeof this.login === 'string') return undefined;
-      if (typeof v === 'string' && linkField(k)) subjectLinks.push(v);
+      if (typeof v === 'string' && linkField(k) && (!own || own.includes(this))) subjectLinks.push(v);
       return v;
     },
     1,
@@ -329,7 +334,6 @@ export function parseWebhookPayload(
   ev: WebhookEvent | null = null,
 ): { ok: true; payload: WebhookPayload } | { ok: false; error: string } {
   const ct = contentType.split(';')[0].trim().toLowerCase();
-  raw = raw.replace(/^\uFEFF/, ''); // a file saved on Windows may start with a byte order mark: JSON.parse refuses it
   if (ct === 'text/plain') {
     const text = raw.trim();
     if (!text) return { ok: false, error: 'Webhook text is required.' };
@@ -337,22 +341,13 @@ export function parseWebhookPayload(
     return { ok: true, payload: { text } };
   }
   let parsed: unknown;
-  if (ct === 'application/x-www-form-urlencoded' && !ev) {
-    // A form (an HTML form, a form service, curl --data-urlencode) sends the same fields as the JSON body; `links`
-    // may come once per link.
-    const form = new URLSearchParams(raw);
-    parsed = { ...Object.fromEntries(form), ...(form.getAll('links').length > 1 ? { links: form.getAll('links') } : {}) };
-  } else {
-    // GitHub's default content type: the JSON comes as the form field `payload`.
-    if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
-    else if (ct && ct !== 'application/json') {
-      return { ok: false, error: 'Content-Type must be application/json, application/x-www-form-urlencoded or text/plain.' };
-    }
-    try {
-      parsed = raw.trim() ? JSON.parse(raw) : {};
-    } catch {
-      return { ok: false, error: 'Invalid JSON body.' };
-    }
+  // GitHub's default content type: the JSON comes as the form field `payload`.
+  if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
+  else if (ct && ct !== 'application/json') return { ok: false, error: 'Content-Type must be application/json or text/plain.' };
+  try {
+    parsed = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    return { ok: false, error: 'Invalid JSON body.' };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, error: 'JSON body must be an object.' };

@@ -2,41 +2,27 @@
 // Call `useT()` in React components so they re-render immediately on language change, or `t(...)` in plain modules.
 // The choice is mirrored in localStorage (instant boot, no flash) and saved per person on the server (/api/settings).
 import { Fragment, createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react';
-import { DE } from './i18n/de.ts';
-import { ES } from './i18n/es.ts';
-import { FR } from './i18n/fr.ts';
-import { serverTextIn } from './i18n/server.ts';
+import { UI_DICTS, UI_LANGUAGES, langOf, serverTextIn, type Lang } from './i18n/server.ts';
+import { languageOf } from '../shared/i18n/languages.ts';
 import { whenText } from './when.ts';
 import { keyText } from './keys.ts';
 
-export type Lang = 'en' | 'de' | 'es' | 'fr';
+export type { Lang };
+export { langOf };
 
-export const LANGUAGES: readonly { code: Lang; name: string; native: string }[] = [
-  { code: 'en', name: 'English', native: 'English' },
-  { code: 'de', name: 'German', native: 'Deutsch' },
-  { code: 'es', name: 'Spanish', native: 'Español' },
-  { code: 'fr', name: 'French', native: 'Français' },
-];
+/** The UI languages, in the pickers' order: shared/i18n/languages.json, the list every app reads. */
+export const LANGUAGES = UI_LANGUAGES;
 
 export const LANG_KEY = 'taskdesk-lang';
 
-export const langOf = (v: unknown): Lang => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
-
-export const DICTS: Record<Lang, Readonly<Record<string, string>>> = {
-  en: {},
-  de: DE,
-  es: ES,
-  fr: FR,
-};
+export const DICTS = UI_DICTS;
 
 function readInitial(): Lang {
   try {
-    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null;
-    if (saved === 'en' || saved === 'de' || saved === 'es' || saved === 'fr') return saved;
+    return langOf(typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null);
   } catch {
-    // storage blocked
+    return 'en'; // storage blocked
   }
-  return 'en';
 }
 
 let current: Lang = readInitial();
@@ -88,7 +74,7 @@ export function subscribeLang(fn: () => void): () => void {
 }
 
 export function langLocale(lang: Lang = current): string {
-  return lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : 'en-GB';
+  return languageOf(lang).locale;
 }
 
 /** The locale for dates and numbers shown in the UI; undefined in English, so English keeps the system's format. */

@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loadConnectors, saveConnectors } from './connectors.mjs'
+import { keptAnswersFile, loadConnectors, saveConnectors } from './connectors.mjs'
 import { readJson, writeJson } from './util.mjs'
 import { GOOGLE_KEYS } from './googleclient.mjs'
 import { emailOf } from './signin.mjs'
@@ -82,7 +82,7 @@ export function grantDir(person, grant) {
 }
 
 /** The tool list saved at the last approval (names, descriptions, schemas, annotations; no data). */
-const cacheFile = (store, name) => path.join(store.dir, 'protected-cache', `${name}.json`)
+const cacheFile = (store, name) => keptAnswersFile(store.dir, name)
 export const readCache = (store, name) => readJson(cacheFile(store, name), null)
 export function writeCache(store, name, cache) {
   fs.mkdirSync(path.dirname(cacheFile(store, name)), { recursive: true, mode: 0o700 })

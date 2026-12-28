@@ -410,8 +410,11 @@ export function regClearProblem(reg: Registry, id: string): boolean {
 
 // ---- Checking an account: a one-token request that reads the unified rate-limit headers ----
 // `claude setup-token` tokens have no profile scope, so the usage endpoint refuses them. Every API response carries
-// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (0..1) and resets (epoch s), and a
+// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (a share) and resets (epoch s), and a
 // refusal says why (organization, token, billing). A probe costs one output token of the smallest model.
+
+/** Claude's share of a window as a percentage. Past the limit it is over 1 (1.01): a full window, not 1 %. */
+export const sharePct = (u: number) => Math.min(100, Math.round(u * 1000) / 10);
 
 /** The usage in a response's anthropic-ratelimit-unified-* headers; null when it has none. */
 export function parseUnified(get: (name: string) => string | null, now = Date.now()): { usage: RegUsage | null; status: string | null; resetsAt: number | null } {
@@ -424,7 +427,7 @@ export function parseUnified(get: (name: string) => string | null, now = Date.no
   const win = (k: '5h' | '7d'): RegWindow | null => {
     const u = num(h(`${k}-utilization`));
     if (u === null) return null;
-    return { pct: Math.round((u <= 1 ? u * 100 : u) * 10) / 10, resetsAt: reset(h(`${k}-reset`)) };
+    return { pct: sharePct(u), resetsAt: reset(h(`${k}-reset`)) };
   };
   const fiveHour = win('5h');
   const sevenDay = win('7d');
@@ -528,7 +531,6 @@ export function checkResult(status: number, get: (name: string) => string | null
   } catch {
     // not JSON
   }
-  // clip, not slice: the provider's words may hold an emoji at the limit, and half a pair is invalid text.
   message = clip(message.replace(/\s+/g, ' ').trim(), 200);
   // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
   const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
@@ -660,7 +662,7 @@ export function loadRegistry(): Registry {
     return cleanRegistry(JSON.parse(fs.readFileSync(registryFile(), 'utf8')));
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(registryFile(), e);
+    setAside(registryFile(), e);
     return { accounts: [] };
   }
 }
@@ -697,7 +699,7 @@ export function writePersonOrder(person: string, order: string[]) {
     s = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
   } catch (e) {
     // Only a missing file is the first setting of this person; a file that does not read is kept aside.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    setAside(file, e);
   }
   s.accountOrder = order;
   fs.mkdirSync(path.dirname(file), { recursive: true });

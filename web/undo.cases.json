@@ -1,0 +1,28 @@
+{
+  "about": "Undo of a chat just made (a new chat, a fork, a hired Bot, a to-do handed to an agent, the agent that frees up the computer, the chat to connect a connector, the setup chat): the chat is deleted only while it has no work in it yet. `chatWentOn` (web/undo.ts, iPhone NewChatUndo.swift, Android NewChatUndo.kt; all three run every case): true once the chat has an answer, a card, a fold or a second message. In a fork only what comes after its first line counts (the status line with labelKey `forkedFrom`, set by the server: shared/items/noteitem.ts forkedFromNote), so any message sent there is new work. Hidden (rewound) events never count. `chat`: the service's copy of the chat (GET /api/tasks/:id/events); `wentOn`: whether Undo keeps the chat and says it has work in it. `clip`: how the toast shortens a to-do's text (web/imagerefs.ts clip: `max` UTF-16 units, never half an emoji).",
+  "clip": [
+    { "name": "short text stays", "text": "Water the plants", "max": 40, "out": "Water the plants" },
+    { "name": "cut at the limit", "text": "abcdefghij", "max": 4, "out": "abcd" },
+    { "name": "never half an emoji", "text": "abc📅def", "max": 4, "out": "abc" },
+    { "name": "a whole emoji fits", "text": "abc📅def", "max": 5, "out": "abc📅" }
+  ],
+  "forkedFrom": "Forked from “{title}” before “{text}”.",
+  "cases": [
+    { "name": "an empty chat", "chat": [], "wentOn": false },
+    { "name": "a new chat with its first message", "chat": [{ "kind": "user" }], "wentOn": false },
+    { "name": "a new chat with a status line", "chat": [{ "kind": "user" }, { "kind": "status" }], "wentOn": false },
+    { "name": "the agent answered", "chat": [{ "kind": "user" }, { "kind": "assistant" }], "wentOn": true },
+    { "name": "a folded turn", "chat": [{ "kind": "user" }, { "kind": "fold" }], "wentOn": true },
+    { "name": "a question card", "chat": [{ "kind": "user" }, { "kind": "ask" }], "wentOn": true },
+    { "name": "a done card", "chat": [{ "kind": "user" }, { "kind": "done" }], "wentOn": true },
+    { "name": "a decision stack", "chat": [{ "kind": "user" }, { "kind": "stack" }], "wentOn": true },
+    { "name": "a second message", "chat": [{ "kind": "user" }, { "kind": "user" }], "wentOn": true },
+    { "name": "a rewound answer does not count", "chat": [{ "kind": "user" }, { "kind": "assistant", "hidden": "rewind" }], "wentOn": false },
+    { "name": "a fresh fork: the copied chat does not count", "chat": [{ "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”." }], "wentOn": false },
+    { "name": "a fork with a message sent in it", "chat": [{ "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”." }, { "kind": "user" }], "wentOn": true },
+    { "name": "a fork that the agent answered", "chat": [{ "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”." }, { "kind": "user" }, { "kind": "assistant" }], "wentOn": true },
+    { "name": "a fork of a fork: only after the last fork line", "chat": [{ "kind": "user" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”." }, { "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”." }], "wentOn": false },
+    { "name": "a rewound fork line is no fork", "chat": [{ "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Forked from “{title}” before “{text}”.", "hidden": "rewind" }], "wentOn": true },
+    { "name": "a status line with other text is no fork", "chat": [{ "kind": "user" }, { "kind": "assistant" }, { "kind": "status", "labelKey": "Rewound the Codex conversation." }], "wentOn": true }
+  ]
+}

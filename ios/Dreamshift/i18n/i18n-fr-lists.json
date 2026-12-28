@@ -326,6 +326,11 @@
   "Voice": "Dictée",
   "Voice input": "Saisie vocale",
   "Voice is off in the demo.": "La voix est désactivée dans la démo.",
+  "A label needs a name.": "Un tag a besoin d'un nom.",
+  "A group needs a name.": "Un groupe a besoin d'un nom.",
+  "There is a group \"{name}\" already.": "Il y a déjà un groupe « {name} ».",
+  "A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).": "Une clé compte 1 à 6 majuscules ou chiffres et commence par une lettre (p. ex. TD).",
+  "The key {key} is taken.": "La clé {key} est déjà prise.",
   "Voice message · {time}": "Message vocal · {time}",
   "Voice off": "Voix désactivée",
   "Waiting for room": "En attente de place",
@@ -834,5 +839,15 @@
   "An agent starts it when {keys} is done": "Un agent la commence dès que {keys} est terminée",
   "Subfolder": "Sous-dossier",
   "e.g. Dreamshift": "ex. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform.",
+  "Started the new chat {title}": "Nouvelle discussion {title} démarrée",
+  "Forked {title}": "Dérivé de {title}",
+  "Hired a Bot": "Bot recruté",
+  "Handed “{text}” to an agent": "« {text} » confiée à un agent",
+  "Started an agent to free up this computer": "Agent démarré pour libérer cet ordinateur",
+  "Started a chat to connect {name}": "Discussion démarrée pour connecter {name}",
+  "Can't undo: {what}. {why}": "Impossible d’annuler : {what}. {why}",
+  "The chat has work in it now. Delete it from its menu.": "Cette discussion contient déjà du travail. Supprimez-la depuis son menu.",
+  "The chat is gone already.": "La discussion n’est déjà plus là.",
+  "Opened a side chat": "Discussion parallèle ouverte"
 }

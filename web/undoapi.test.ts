@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -15,6 +15,8 @@ const raw = {
   setKey: async () => ({}),
   compact: async () => Promise.reject(new Error("busy")),
   issues: async () => [],
+  setModel: async (id: string, provider: string, model: string, _was?: object) => void calls.push(`model ${id} ${provider}/${model}`),
+  setTraits: async (id: string, traits: object) => void calls.push(`traits ${id} ${JSON.stringify(traits)}`),
 };
 const api = withUndo(raw);
 
@@ -39,6 +41,15 @@ test("withUndo: inverses from the arguments and the answer", async () => {
   assert.equal(history.size(), 4);
   for (let i = 0; i < 4; i++) assert.equal((await undoLast()).ok, true);
   assert.deepEqual(calls, ["stop t1", "setup gh done", "awake false m1", "awake true m1", "remove p1", "setup gh undone", "resume t1"]);
+});
+
+test("withUndo: a model change is one step: Z puts back the model and the options it changed (#7738)", async () => {
+  history.clear();
+  calls.length = 0;
+  await api.setModel("t1", "claude", "sonnet", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } });
+  assert.equal(history.size(), 1);
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["model t1 claude/sonnet", "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
 });
 
 test("withUndo: a place updated by id (a rename) records no step here; the click records its own", async () => {
@@ -68,6 +79,42 @@ test("withUndo: archive goes through without a step here (App.tsx records it); a
   assert.equal(history.size(), 0);
 });
 
+test("Z keeps the chat of the computer's fix once it has an answer", async () => {
+  history.clear();
+  calls.length = 0;
+  let evs: { kind: string }[] = [{ kind: "user" }, { kind: "assistant" }];
+  const fixApi = withUndo({
+    ...raw,
+    fixSystem: async () => ({ id: "f1" }),
+    events: async () => evs,
+  });
+  await fixApi.fixSystem();
+  const kept = await undoLast();
+  assert.equal(kept.ok, false);
+  assert.match(kept.text, /The chat has work in it now/);
+  assert.deepEqual(calls, []);
+
+  evs = [{ kind: "user" }];
+  await fixApi.fixSystem();
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["stop f1", "delete f1"]);
+});
+
+test("Z on the setup chat just started deletes it", async () => {
+  history.clear();
+  calls.length = 0;
+  const setupApi = withUndo({ ...raw, setupAgent: async () => ({ id: "s1" }), events: async () => [{ kind: "user" }] });
+  await setupApi.setupAgent();
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["stop s1", "delete s1"]);
+  // The setup chat that was already working (no new one) is never deleted.
+  calls.length = 0;
+  const opened = withUndo({ ...raw, setupAgent: async () => ({ id: "s0", reused: true }), events: async () => [{ kind: "user" }] });
+  await opened.setupAgent();
+  assert.equal((await undoLast()).ok, false);
+  assert.deepEqual(calls, []);
+});
+
 test("withUndo: every entry names a call that exists", async () => {
   const { api: real } = await import("./api.ts").catch(() => ({ api: null }));
   if (!real) return; // api.ts needs a browser-ish global in some runs
@@ -89,4 +136,21 @@ test("every change call the web makes has an undo step", () => {
   const missing = [...used].filter((n) => changes.has(n) && !known.has(n));
   assert.deepEqual(missing, [], `no undo step for: ${missing.join(", ")} (add it to UNDO_TABLE, AT_CLICK or NO_STEP in undoapi.ts)`);
   for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
+});
+
+test("undoing a snippet change tells the Snippets page and picker to reload (#8608)", async () => {
+  history.clear();
+  let reloads = 0;
+  const target = new EventTarget();
+  target.addEventListener(SNIPPETS_CHANGED, () => reloads++);
+  const was = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = target;
+  try {
+    const snipApi = withUndo({ ...raw, deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }), saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }) });
+    await snipApi.deleteSnippet("s1");
+    assert.equal((await undoLast()).ok, true);
+    assert.equal(reloads, 1);
+  } finally {
+    (globalThis as { window?: unknown }).window = was;
+  }
 });

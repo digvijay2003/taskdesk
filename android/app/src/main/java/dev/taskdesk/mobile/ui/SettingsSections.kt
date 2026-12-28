@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,7 @@ import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.api.GithubAppRule
 import dev.taskdesk.mobile.api.GithubAppState
 import dev.taskdesk.mobile.api.GithubDevice
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.delay
@@ -299,8 +301,7 @@ private fun kb(b: Long): String = if (b < 1024) "$b B" else if (b < 10240) Strin
 
 private fun shortDay(ms: Double): String {
     val d = java.time.Instant.ofEpochMilli(ms.toLong()).atZone(java.time.ZoneId.systemDefault())
-    val pattern = if (d.year == java.time.LocalDate.now().year) "d MMM" else "d MMM yyyy" // i18n-ignore: a date pattern
-    return java.time.format.DateTimeFormatter.ofPattern(pattern, I18n.locale).format(d)
+    return dev.taskdesk.mobile.DateText.day(d, d.year != java.time.LocalDate.now().year)
 }
 
 /**
@@ -315,8 +316,8 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var note by remember { mutableStateOf<Note?>(null) }
     var q by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("all") }
-    var open by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf<String?>(null) }
     suspend fun load() { runCatching { call.read<MemoryState>("/api/memory") }.onSuccess { state = it }.onFailure { note = failed(it) } }
@@ -375,7 +376,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
                 busy = true
                 scope.launch {
                     runCatching { call.send<MemoryImport>("/api/memory/import") }
-                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else if (k == 1) tr("{n} note imported from the models' own memories.", "n" to k) else tr("{n} notes imported from the models' own memories.", "n" to k)); load() }
+                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else plural("{n} note imported from the models' own memories.", "{n} notes imported from the models' own memories.", k)); load() }
                         .onFailure { note = failed(it) }
                     busy = false
                 }
@@ -383,7 +384,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
         val l = s.lint
         val issues = listOfNotNull(
-            l.duplicates.size.takeIf { it > 0 }?.let { if (it == 1) tr("{n} pair that looks like duplicates", "n" to 1) else tr("{n} pairs that look like duplicates", "n" to it) },
+            l.duplicates.size.takeIf { it > 0 }?.let { plural("{n} pair that looks like duplicates", "{n} pairs that look like duplicates", it) },
             l.tooLong.size.takeIf { it > 0 }?.let { tr("{n} too long", "n" to it) },
             l.gonePaths.size.takeIf { it > 0 }?.let { tr("{n} with a path that is gone", "n" to it) },
             l.secrets?.size?.takeIf { it > 0 }?.let { tr("{n} with a secret", "n" to it) },
@@ -406,7 +407,7 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
     val p = LocalPalette.current
     var full by remember(n.name) { mutableStateOf<MemoryNote?>(null) }
     var loadingNote by remember(n.name) { mutableStateOf(false) }
-    var editing by remember(n.name) { mutableStateOf(false) }
+    var editing by rememberSaveable(n.name, key = "editing:${n.name}") { mutableStateOf(false) }
     LaunchedEffect(open, n.mtimeMs) {
         if (!open) { editing = false; return@LaunchedEffect }
         loadingNote = true
@@ -446,9 +447,11 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
 @Composable
 private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var type by remember { mutableStateOf(note?.type?.takeIf { it in MEMORY_TYPES } ?: "user") }
-    var description by remember { mutableStateOf(note?.description ?: "") }
-    var body by remember { mutableStateOf(note?.body ?: "") }
+    // Each note under its own key: after a turn the list loads again, and text must not land in another note.
+    val key = "note:${note?.name}"
+    var type by rememberSaveable(key = "$key:type") { mutableStateOf(note?.type?.takeIf { it in MEMORY_TYPES } ?: "user") }
+    var description by rememberSaveable(key = "$key:description") { mutableStateOf(note?.description ?: "") }
+    var body by rememberSaveable(key = "$key:body") { mutableStateOf(note?.body ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
     var similar by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -1043,7 +1046,7 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         else if (failedMoves.size == 1) NoteRow(Note(false, tr("The key {name} could not move into the vaults yet. Dreamshift tries again at its next start; until then it works from where it was.", "name" to failedMoves[0].name)))
         else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
         // As on the iPhone: no filter over an empty list, and one key reads in the singular.
-        if (p.secrets.isNotEmpty()) Field(q, { q = it }, if (p.secrets.size == 1) tr("Filter 1 key") else tr("Filter {n} keys", "n" to p.secrets.size))
+        if (p.secrets.isNotEmpty()) Field(q, { q = it }, plural("Filter 1 key", "Filter {n} keys", p.secrets.size))
         if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
         val rows = sortSecrets(p.secrets.filter { r -> s.isEmpty() || (listOf(r.name, r.title, r.service) + r.usedBy.map { it.label }).any { it.lowercase().contains(s) } })
@@ -1217,6 +1220,10 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
 
 private fun curlExample(url: String) = "curl -X POST '$url' -H 'Content-Type: application/json' -d '{\"title\":\"CI failed\",\"text\":\"Build #42 failed on main\"}'" // i18n-ignore: a command
 
+/** The webhook just created, with its secret URL. In memory only, never in the saved state (the server keeps just its
+ *  hash): turning the phone keeps the page (the manifest's configChanges), leaving it does not bring the URL back. */
+private data class NewWebhook(val name: String, val url: String)
+
 /**
  * Settings › Webhooks (web WebhooksPane): the new URL once (Copy URL, Copy curl), the active webhooks with replies on or
  * off and Revoke, and Create webhook (name, default folder, may reply, the button that makes the secret token).
@@ -1229,11 +1236,11 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
     var items by remember { mutableStateOf<List<WebhookItem>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var privateBase by remember { mutableStateOf(false) }
-    var created by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var cwd by remember { mutableStateOf("") }
-    var allowReply by remember { mutableStateOf(false) }
+    var created by remember { mutableStateOf<NewWebhook?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var cwd by rememberSaveable { mutableStateOf("") }
+    var allowReply by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
@@ -1250,13 +1257,13 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         busy = true; error = null
         scope.launch {
             runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap { put("name", name.trim()); if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }) }
-                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = r.webhook.name to r.url; adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
+                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
                 .onFailure { error = it.message }
             busy = false
         }
     }
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
-        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
+        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI or Sentry on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
         created?.let { (n, url) ->
             Head(tr(W.NEW_URL))
@@ -1276,7 +1283,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             loadError != null -> LabeledRow(loadError!!) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } }
             list!!.isEmpty() -> InfoRow(tr("No incoming webhooks yet"), tr("Off"))
             else -> list.forEach { item ->
-                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${if (item.useCount == 1) tr("1 use") else tr("{n} uses", "n" to item.useCount)}")
+                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${plural("1 use", "{n} uses", item.useCount)}")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         working = item.id
@@ -1300,7 +1307,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             }
         }
         if (!adding) SettingsRow(tr(W.NEW_WEBHOOK), enabled = !offline) { adding = true }
-        SetFoot(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
+        SetFoot(tr("Start a chat from CI, Sentry or any service that posts JSON. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
 
         if (adding) {
             Head(tr(W.CREATE))
@@ -1570,8 +1577,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             val hip = homeIp
             val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
             val residential = if (hip == null || r == null) tr("Loading…") else (
-                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else if (counts["careful"] == 1) tr("On for 1 site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
-                    counts.entries.filter { it.key != "careful" }.map { if (it.value == 1) tr("1 site through {exit}", "exit" to exitName(it.key, true)) else tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else plural("On for 1 site", "On for {n} sites", counts["careful"] ?: 0)) +
+                    counts.entries.filter { it.key != "careful" }.map { plural("1 site through {exit}", "{n} sites through {exit}", it.value, "exit" to exitName(it.key, true)) }
                 ).joinToString(" · ")
             SettingsRow(tr(B.RESIDENTIAL_IP), value = residential, loading = (hip == null || r == null) && error == null) { residentialOpen = true }
             NoteRow(note)

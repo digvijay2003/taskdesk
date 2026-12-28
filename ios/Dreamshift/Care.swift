@@ -96,7 +96,7 @@ enum CareRules {
         if u.state == "failed" { return Line(text: (u.message ?? "").isEmpty ? tr("The last update failed") : tr("The last update failed: {message}", ["message": u.message!]), warn: true) }
         if server && u.auto == false { return Line(text: tr("Automatic updates are off"), warn: true) }
         if let b = u.version?.behind, b.commits > 0 {
-            let gap = b.commits == 1 ? tr("{n} change behind", ["n": b.commits]) : tr("{n} changes behind", ["n": b.commits])
+            let gap = plural("{n} change behind", "{n} changes behind", b.commits)
             return Line(text: server ? gap : tr("{gap}; this computer updates within 5 minutes", ["gap": gap]), warn: b.stale == true)
         }
         if server, let c = u.channel, !c.isEmpty { return Line(text: tr("Up to date · automatic · {channel}", ["channel": ServerInfo.channelName(c).lowercased()]), warn: false) }
@@ -107,9 +107,13 @@ enum CareRules {
     static func nightlyLine(_ n: CareStatus.Nightly, now: Double = Date().timeIntervalSince1970 * 1000) -> String {
         if !n.available { return n.why.map { tr($0) } ?? tr("Not on this install") }
         if !n.on { return tr("Off") }
+        // The words of every "how long ago" on the web (agoText in web/ago.ts): minutes, hours up to two days, then days.
         func when(_ t: Double) -> String {
-            let h = Int(((now - t) / 3_600_000).rounded())
-            return h < 1 ? tr("less than an hour ago") : h < 48 ? tr("{n} h ago", ["n": h]) : tr("{n} days ago", ["n": Int((Double(h) / 24).rounded())])
+            let m = Int(((now - t) / 60_000).rounded())
+            if m < 1 { return tr("just now") }
+            if m < 60 { return tr("{n} min ago", ["n": m]) }
+            let h = Int((Double(m) / 60).rounded())
+            return h < 48 ? tr("{n} h ago", ["n": h]) : tr("{n} days ago", ["n": Int((Double(m) / 1440).rounded())])
         }
         if let s = n.summary, !s.isEmpty, let at = n.summaryAt, at != 0 { return "\(when(at)): \(s)" }
         if let at = n.lastRunAt, at != 0 { return when(at) + ((n.last ?? "").isEmpty ? "" : ": \(n.last!)") }
@@ -322,7 +326,7 @@ extension CareRules {
         if let was = before?.running, let now = s.running, now != was, s.state == "updated" || s.state == "current" { return UpdateFeed(where: "server", phase: "ready", message: s.message) }
         if s.state == "waiting" {
             var parts: [String] = []
-            if let w = s.working, w != 0 { parts.append(w == 1 ? tr("{n} chat working", ["n": w]) : tr("{n} chats working", ["n": w])) }
+            if let w = s.working, w != 0 { parts.append(plural("{n} chat working", "{n} chats working", w)) }
             if let u = s.waitUntil, u != 0 {
                 parts.append(tr("by {time} at the latest", ["time": Date(timeIntervalSince1970: u / 1000).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]))
             }

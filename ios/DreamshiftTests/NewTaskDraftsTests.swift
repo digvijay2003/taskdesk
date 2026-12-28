@@ -23,4 +23,18 @@ final class NewTaskDraftsTests: XCTestCase {
                        WaitingDraft(text: "Check the totals twice", id: "n1", projectId: "reports", error: "Offline"))
         XCTAssertNil(w.back(text: "  ", newId: "n1"))
     }
+
+    /// Undo of a new chat gives its words and files back (Store.undoNewChat keeps the message as it was sent): New
+    /// task puts the files back into its attachments, and closing it without Start keeps them with the words.
+    @MainActor func testUndoneNewChatGivesItsFilesBackAndKeepsThemOnClose() throws {
+        let sent = "Plan the trip\n\n\(Attachments.marker)\n- /u/map.png (image #1)\n- /u/notes.txt"
+        let w = WaitingDraft(text: sent, id: "a1", projectId: nil)
+        let files = AttachmentDraft()
+        XCTAssertEqual(w.open(into: files, api: nil), "Plan the trip")
+        XCTAssertEqual(files.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
+        let again = try XCTUnwrap(w.back(words: "Plan the trip", files: files, newId: "n1"))
+        let next = AttachmentDraft()
+        XCTAssertEqual(again.open(into: next, api: nil), "Plan the trip")
+        XCTAssertEqual(next.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
+    }
 }

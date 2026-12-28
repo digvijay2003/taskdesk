@@ -297,6 +297,12 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
     return { size, mtime: mtime * 1000 };
   }
   const real = realIn(root, rel);
+  // The rename below needs only a writable folder: ask for the file's own permission, as the person's script does.
+  try {
+    fs.accessSync(real, fs.constants.W_OK);
+  } catch {
+    throw new FileError(400, 'Not a file you can open here.');
+  }
   const fd = openRegular(real, fs.constants.O_RDONLY);
   let mode: number;
   try {

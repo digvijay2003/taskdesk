@@ -49,6 +49,15 @@ test("cronText: plain words, a time only for a fixed day time", () => {
   }
 });
 
+test("cronText: hours read in time order, each once, as the minutes and weekdays do", () => {
+  assert.equal(cronText("0 13,8 * * *"), "Every day at 8:00 and 13:00");
+  assert.equal(cronText("0 8,8 * * *"), "Every day at 8:00");
+  assert.equal(cronText("30 18,9,12 * * 1-5"), "Every weekday at 9:30, 12:30 and 18:30");
+  assert.equal(cronText("0 8-10,9 * * *"), "Every day at 8:00, 9:00 and 10:00");
+  assert.equal(cronText("0 17,9 1 * *"), "Monthly on the 1st at 9:00 and 17:00");
+  assert.equal(cronText("0 9 1,1 * *"), "Monthly on the 1st at 9:00");
+});
+
 test("cronText: a step of 1 is every value, never \"Every 1 hours\"", () => {
   assert.equal(cronText("0 */1 * * *"), "Every hour");
   assert.equal(cronText("0 9 1 */1 *"), "Monthly on the 1st at 9:00");

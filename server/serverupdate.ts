@@ -112,8 +112,8 @@ export function restartNotice(s: ServerUpdate = serverUpdate()): RestartNotice {
   return { type: 'server-restart', update: s.state === 'updating' };
 }
 
-/** Every answer of the phone listener says it too (mobile.ts): the Android app has no push stream, it polls, and an
- *  update shows there as well. 'update' while an update installs or the service stops for one, 'restart' while it
+/** Every answer of the phone listener says it too (mobile.ts): a phone whose push stream is down (or an older app
+ *  without one) polls, and an update shows there as well. 'update' while an update installs or the service stops for one, 'restart' while it
  *  stops for another reason, else nothing. */
 export const RESTART_HEADER = 'x-dreamshift-restart';
 let stopping: RestartNotice | null = null;

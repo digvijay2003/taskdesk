@@ -89,7 +89,7 @@ function Verdict({ h, server, computer }: { h: LoadHistory; server: boolean; com
     <div className="lverdict">
       <Badge tone={tone}>{head}</Badge>
       <div>
-        {lines.length ? lines.map((l) => <p key={l}>{l}</p>) : <p>{tr("In the last {n} days {machine} kept up: CPU and memory were rarely at their limit.", { n: h.days, machine })}</p>}
+        {lines.length ? lines.map((l) => <p key={l}>{l}</p>) : <p>{tr(h.days === 1 ? "In the last day {machine} kept up: CPU and memory were rarely at their limit." : "In the last {n} days {machine} kept up: CPU and memory were rarely at their limit.", { n: h.days, machine })}</p>}
         {sizes.length > 0 && <p className="muted">{tr("Next step for {machine}: {sizes}. Measure again after the upgrade.", { machine, sizes: sizes.join(", ") })}</p>}
       </div>
     </div>
@@ -190,7 +190,7 @@ export function LoadPage({ server }: { server: boolean }) {
           <div className="usum">
             <Card size="sm" data-tip={tr("Minutes in which the CPU was 90 % busy or more, or twice as many processes wanted a core as there are cores.")}>
               <b>{pct(s.cpuBusyShare)}</b>
-              <span className="muted">{tr("CPU at its limit · {n} cores", { n: s.cores })}</span>
+              <span className="muted">{s.cores === 1 ? tr("CPU at its limit · 1 core") : tr("CPU at its limit · {n} cores", { n: s.cores })}</span>
             </Card>
             <Card size="sm" data-tip={tr("Minutes in which 90 % of the memory or more was used, or processes stalled waiting for memory.")}>
               <b>{pct(s.memTightShare)}</b>

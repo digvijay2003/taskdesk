@@ -274,7 +274,7 @@ fun ConnectorsScreen(
     // and `failed` finish a connector that was added but did not sign in. The server's error comes back to show.
     suspend fun doItForMe(e: CatalogItem, name: String? = null, failed: String? = null): String? =
         runCatching { api.newTask(api.connectPrompt(e.id, name, failed), "~", null) }
-            .fold({ sheet = null; finish = null; onOpenTask(it.id); null }, { it.message ?: tr("It did not start.") })
+            .fold({ sheet = null; finish = null; onOpenTask(it.id); dev.taskdesk.mobile.NewChatUndo.made(tr("Started a chat to connect {name}", "name" to e.title), it.id); null }, { it.message ?: tr("It did not start.") })
 
     // Remove a connector from the server (after the confirmation).
     fun remove(name: String) = scope.launch {
@@ -641,7 +641,7 @@ private fun toneOf(t: String?): CellTone = when (t) { "bad" -> CellTone.BAD; "ok
 
 /** "17 Dec" in the app's language (an account's sign-in ends on that day). */
 private fun dayOf(iso: String): String = runCatching {
-    java.time.format.DateTimeFormatter.ofPattern(if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE) "d. MMM" else "d MMM", dev.taskdesk.mobile.I18n.locale).format(java.time.OffsetDateTime.parse(iso))
+    dev.taskdesk.mobile.DateText.day(java.time.OffsetDateTime.parse(iso))
 }.getOrElse { iso.take(10) }
 
 /** A Microsoft account's sign-in: the code from the server (a copy line) and Microsoft's page, until it ends. */

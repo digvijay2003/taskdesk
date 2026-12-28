@@ -341,4 +341,21 @@ final class MeshNetTests: XCTestCase {
         let same = try await MeshNet.ensure(a)
         XCTAssertEqual(same, e)
     }
+
+    func testLeavingAnotherServerKeepsCurrentPreviews() {
+        let a = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let b = MeshServer(control: "https://other.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:40002", secret: String(repeating: "s", count: 32), ip: "100.64.0.9")
+        let keep = MeshNet.closePreviews
+        defer { MeshNet.closePreviews = keep; MeshNet.setCurrentForTests(nil) }
+        var closed = 0
+        MeshNet.closePreviews = { closed += 1 }
+        MeshNet.setCurrentForTests(node, server: a, preview: a)
+        MeshNet.leave(b)
+        MeshNet.flushForTests()
+        XCTAssertEqual(closed, 0)
+        MeshNet.leave(a)
+        MeshNet.flushForTests()
+        XCTAssertEqual(closed, 1)
+    }
 }

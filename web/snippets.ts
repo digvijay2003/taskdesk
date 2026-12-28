@@ -4,6 +4,7 @@
 // to the next. The rules here are pure and shared with the server (server/snippets.ts checks with `cleanSnippet`);
 // tested in snippets.test.ts. The picker and the page are web/Snippets.tsx.
 import { fold, score, terms } from "./search.ts";
+import { triggerAt } from "./textin.ts";
 import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
 
 export type Snippet = {
@@ -65,6 +66,9 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
  *  "Mag." (also "Mag.a") count only with the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
 const TITLES =
   /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig|mag)\.(?:(?:ª|º|ra|ssa|a)(?:\.\s*|\s+|$)|\s*))+/iu;
+/** Arabic titles: Dr., Eng. and Prof. as one letter with a dot or slash ("د.", "م/", "أ.د.") or as a word, with or without
+ *  the article ("دكتور", "المهندسة"). "السيد" (Mr.) stays: it is a first name too. */
+const ARABIC_TITLES = /^(?:[أادم]\s*[./]\s*|(?:ال)?(?:دكتور|مهندس|[أا]ستاذ)ة?(?:\s*\/\s*|\s+|$))+/u;
 /** A German diploma title, always with its dots: "Dipl.-Ing.", "Dipl.-Kfm.", "Dipl.-Wirt.-Ing.", "Dipl. Ing.", with the
  *  school after it ("Dipl.-Ing. (FH)"). A subject has at least two letters, so an initial after it stays ("Dipl. J. Smith"). */
 const DIPLOMA = /^dipl\.(?:\s*-?\s*\p{L}{2,}\.)*(?:\s*\((?:fh|ba|th|tu|univ\.?)\))?(?:\s+|$)/iu;
@@ -90,7 +94,7 @@ function stripTitles(part: string): string {
   let s = part.trim();
   let titled = false;
   for (;;) {
-    const m = TITLES.exec(s) ?? DIPLOMA.exec(s);
+    const m = TITLES.exec(s) ?? DIPLOMA.exec(s) ?? ARABIC_TITLES.exec(s);
     if (m) {
       s = s.slice(m[0].length);
       titled = true;
@@ -189,12 +193,11 @@ export function nextField(text: string, from: number, fields: string[], back = f
   return hits.find(([a]) => a >= from) ?? hits[0];
 }
 
-/** ";name" typed right before the cursor, at the start of a word: where it starts and what is typed after the ";". */
-export function triggerAt(text: string, caret: number): { start: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const m = /(^|\s);([\p{L}\p{N}_-]{0,40})$/u.exec(before);
-  if (!m) return null;
-  return { start: caret - m[2].length - 1, query: m[2] };
+/** ";name" typed right before the cursor, at the start of a word (also "；", and after Chinese or Japanese text without a
+ *  space: textin.ts): where it starts and what is typed after the ";". Vowel signs, separate accents and the invisible
+ *  joiners inside a word belong to the name. */
+export function snippetTrigger(text: string, caret: number): { start: number; query: string } | null {
+  return triggerAt(text, caret, ";");
 }
 
 /** How well a snippet fits (0: no match). Shared search ranks name matches first. A single-term

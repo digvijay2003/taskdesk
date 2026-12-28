@@ -1,14 +1,12 @@
 // A Bot's folder (docs/bots.md): one rule for the server (bots.ts botFrom) and the web (Hire a Bot's first message
 // names it), so the agent knows where its folder is from its first turn, not only from a later wake-up note.
-import { spellLetters } from '../kit/lib/letters.mjs';
+import { asciiFold } from '../kit/lib/letters.mjs';
 
 /** Lowercase letters, digits and dashes. Accents are dropped ("Müller Bot" → "muller-bot") and letters NFKD does not
- *  split (ß, ø, ł, ı, ə, …) are spelled in ASCII via spellLetters, as in the folder slug (server/folderpick.ts). */
+ *  split (ß, ø, ł, ı, ə, …) are spelled in ASCII (asciiFold), as in the folder slug (server/folderpick.ts). */
 export const slugOf = (name: string) =>
-  spellLetters(name)
+  asciiFold(name)
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'bot';
@@ -23,6 +21,15 @@ export type BotDataDir = '.dreamshift' | '.taskdesk';
  *  which is right before and after the move (never makes a `~/.dreamshift` that would stop the move). */
 export const botDirOf = (name: string, taskId: string, data: BotDataDir = '.taskdesk') =>
   `~/${data}/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
+
+/** A fixed Bot's default name, face and description (docs/bots.md "Fixed Bots"): the Personal Assistant (`whatsapp`)
+ *  names the messengers linked now (`via`), else the Inbox manager. The one copy: the server shows it under what the
+ *  person changed and never stores it in task.bot (server/bots.ts fixedBotOf), the web until GET /api/bots answers. */
+export function fixedBotDefault(channel: string, via: string[] = []): { name: string; face: string; job: string } {
+  return channel === 'whatsapp'
+    ? { name: 'Personal Assistant', face: 'g:smile', job: `Your personal assistant in ${via.join(', ') || 'WhatsApp'}: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.` } // i18n-ignore: shown through tr (App.tsx)
+    : { name: 'Inbox manager', face: 'g:smile', job: 'Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know.' }; // i18n-ignore: shown through tr (App.tsx)
+}
 
 /** The setup steps after the Bot has its name: bot.md, wake-ups, one look around, one card. */
 const setupSteps = (id: string, dir: string, wake: string, first: number) => [

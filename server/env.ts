@@ -30,7 +30,32 @@ export function serviceNodeDir(execPath = process.execPath): string[] {
   return SERVER_SYSTEM_BINS.includes(dir) ? [] : [dir];
 }
 
+/**
+ * Telemetry off for every tool a session, terminal or command starts. Claude Code: DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING
+ * and DISABLE_FEEDBACK_COMMAND (https://code.claude.com/docs/en/env-vars), one by one and not the umbrella
+ * CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: that one also stops auto-updates, and a person's own install (a computer,
+ * ~/.local/bin) must keep updating itself. The server's shared one is pinned and moves with a deploy (the run-as wrapper
+ * sets its updater off and these switches itself). DO_NOT_TRACK is the cross-tool convention many CLIs honor; the CUA
+ * driver also reads its own switch. `extra` of cleanEnv wins, so one flow can still opt a tool back in.
+ */
+export const TELEMETRY_OFF: Readonly<Record<string, string>> = Object.freeze({
+  DISABLE_TELEMETRY: '1',
+  DISABLE_ERROR_REPORTING: '1',
+  DISABLE_FEEDBACK_COMMAND: '1',
+  DO_NOT_TRACK: '1',
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: '0',
+});
+
+/**
+ * Codex config that turns its telemetry off (https://developers.openai.com/codex/config-reference): `analytics.enabled`
+ * (the built-in Statsig metrics exporter), `feedback.enabled` (/feedback) and `otel.metrics_exporter = none`. Nested, as
+ * the SDK and the app-server take a config; `codexTelemetryArgs` is the same for a command line.
+ */
+export const CODEX_TELEMETRY_OFF = Object.freeze({ analytics: { enabled: false }, feedback: { enabled: false }, otel: { metrics_exporter: 'none' } });
+export const codexTelemetryArgs = (): string[] => ['-c', 'analytics.enabled=false', '-c', 'feedback.enabled=false', '-c', 'otel.metrics_exporter="none"'];
+
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
+  extra = { ...TELEMETRY_OFF, ...extra };
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
   if (process.platform === 'win32') {

@@ -326,6 +326,11 @@
   "Voice": "Diktieren",
   "Voice input": "Spracheingabe",
   "Voice is off in the demo.": "Sprache ist in der Demo aus.",
+  "A label needs a name.": "Ein Tag braucht einen Namen.",
+  "A group needs a name.": "Eine Gruppe braucht einen Namen.",
+  "There is a group \"{name}\" already.": "Es gibt schon eine Gruppe „{name}“.",
+  "A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).": "Ein Kürzel hat 1 bis 6 Großbuchstaben oder Ziffern und beginnt mit einem Buchstaben (z. B. TD).",
+  "The key {key} is taken.": "Das Kürzel {key} ist schon vergeben.",
   "Voice message · {time}": "Sprachnachricht · {time}",
   "Voice off": "Sprache aus",
   "Waiting for room": "Wartet auf Platz",
@@ -827,5 +832,15 @@
   "An agent starts it when {keys} is done": "Ein Agent beginnt, sobald {keys} erledigt ist",
   "Subfolder": "Unterordner",
   "e.g. Dreamshift": "z. B. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform.",
+  "Started the new chat {title}": "Neuer Chat {title} gestartet",
+  "Forked {title}": "{title} abgezweigt",
+  "Hired a Bot": "Bot eingestellt",
+  "Handed “{text}” to an agent": "„{text}“ an einen Agenten übergeben",
+  "Started an agent to free up this computer": "Agent gestartet, der diesen Computer entlastet",
+  "Started a chat to connect {name}": "Chat zum Verbinden von {name} gestartet",
+  "Can't undo: {what}. {why}": "Nicht rückgängig zu machen: {what}. {why}",
+  "The chat has work in it now. Delete it from its menu.": "In diesem Chat steckt schon Arbeit. Lösche ihn über sein Menü.",
+  "The chat is gone already.": "Der Chat ist schon weg.",
+  "Opened a side chat": "Nebenchat geöffnet"
 }

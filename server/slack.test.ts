@@ -121,27 +121,24 @@ test('buttons carry their card; Slack gets form fields, blocks as JSON', async (
   );
 });
 
-test('a section cut at 3000 keeps a whole emoji, never half of one', async () => {
+test("a part that escaping takes past Slack's 3000 is cut again in Markdown: whole escapes and links, the buttons on the last", async () => {
   calls.length = 0;
-  // 2999 characters, then an emoji right where the section's 3000 limit falls, then the rest of a long part.
-  const part = `${'a'.repeat(2999)}😀${'b'.repeat(500)}`;
-  await sl.slackChannel.send(null, { parts: [part], media: [], choices: [{ label: 'Tea' }] } as never);
-  const blocks = JSON.parse(posted().at(-1)!.body.blocks) as { type: string; text: { text: string } }[];
-  assert.equal(blocks[0].type, 'section');
-  const shown = blocks[0].text.text;
-  assert.ok(shown.length <= 3000, "the section stays inside Slack's 3000");
-  assert.ok(!/[\ud800-\udbff]$/.test(shown), 'no section ends in half a pair');
-  assert.ok(shown.endsWith('a'), 'the cut moved back rather than splitting the emoji');
-});
-
-test('long Slack text with buttons splits into whole sections, never inside an escape or a link', async () => {
-  calls.length = 0;
-  const part = `${'x'.repeat(2998)}&amp;${'y'.repeat(2990)}<https://example.com|site> tail`;
-  await sl.slackChannel.send(null, { parts: [part], media: [], choices: [{ label: 'Tea' }] } as never);
-  const blocks = JSON.parse(posted().at(-1)!.body.blocks) as { type: string; text?: { text: string } }[];
-  const sections = blocks.filter((b) => b.type === 'section').map((b) => b.text!.text);
-  assert.deepEqual(sections, ['x'.repeat(2998), `&amp;${'y'.repeat(2990)}`, '<https://example.com|site> tail']);
-  assert.equal(blocks.at(-1)!.type, 'actions');
+  const { say } = await import('./channels.ts');
+  // 2800 characters of Markdown whose & and < turn into &amp; and &lt;: far over 3000 once formatted.
+  const md = Array.from({ length: 200 }, (_, i) => `a & b < c [site${i}](https://example.com/${i})`).join(' ').slice(0, 2800).replace(/ \S*$/, '');
+  await say(null, md, [], { choices: [{ label: 'Tea' }], via: sl.slackChannel, log: false, strict: true });
+  const sent = posted().map((c) => c.body as { text: string; blocks?: string });
+  assert.ok(sent.length > 1, 'cut into more than one message');
+  for (const b of sent) {
+    assert.ok(b.text.length <= 3000, `inside Slack's 3000: ${b.text.length}`);
+    assert.doesNotMatch(b.text, /&(?!amp;|lt;|gt;)/, 'no escape cut in half');
+    assert.equal(b.text.split('<').length, b.text.split('>').length, 'no link cut in half');
+  }
+  const links = sent.flatMap((b) => [...b.text.matchAll(/<https:\/\/example\.com\/(\d+)\|site\1>/g)].map((m) => Number(m[1])));
+  assert.deepEqual(links, [...links.keys()], 'every link once, in order');
+  assert.deepEqual(sent.map((b) => !!b.blocks), [...sent.slice(1).map(() => false), true]);
+  const blocks = JSON.parse(sent.at(-1)!.blocks!) as { type: string; text?: { text: string } }[];
+  assert.deepEqual(blocks.map((b) => b.type), ['section', 'actions']);
 });
 
 test('a slash command from another direct message answers in the direct message with the app', async () => {
@@ -226,6 +223,7 @@ test('mrkdwn out, plain text in', () => {
   assert.equal(sl.toSlack('```js\nif (a < b) {}\n```'), '```if (a &lt; b) {}```');
   assert.equal(sl.fromSlack('see <https://example.com|the site> &amp; <https://example.org> <@U012AB3CD|ada> &lt;3'), 'see the site (https://example.com) & https://example.org @ada <3');
   assert.equal(sl.fromSlack('mail <mailto:alice@example.com> or <mailto:bob@example.com|Bob>'), 'mail alice@example.com or Bob');
+  assert.equal(sl.fromSlack('call <tel:+15550100|555-0100> or <tel:+15550100>'), 'call 555-0100 or +15550100');
   assert.equal(sl.fromSlack('cc <!subteam^S01234|@backend> and <!subteam^S05678|frontend>'), 'cc @backend and @frontend');
   assert.equal(sl.fromSlack('<!here|here> <!channel|channel> <!everyone|everyone> due <!date^1392734382^{date_short}|Feb 18th, 2014>'), '@here @channel @everyone due Feb 18th, 2014');
   assert.equal(sl.reactionName('👍'), '+1');
@@ -375,6 +373,14 @@ test('mrkdwn: bold inside a heading is not doubled', () => {
   assert.equal(sl.toSlack('## **Summary**'), '*Summary*');
   assert.equal(sl.toSlack('### Step 1: **Install** it'), '*Step 1: Install it*');
   assert.equal(sl.toSlack('## Plan'), '*Plan*');
+});
+
+test('mrkdwn: links and bare URLs inside headings stay whole without stray control bytes', () => {
+  assert.equal(sl.toSlack('## Docs: https://example.com'), '*Docs: https://example.com*');
+  assert.equal(sl.toSlack('## See https://example.com/pkg/__init__.py'), '*See https://example.com/pkg/__init__.py*');
+  assert.equal(sl.toSlack('## See [module](https://example.com/pkg/__init__.py)'), '*See <https://example.com/pkg/__init__.py|module>*');
+  assert.equal(sl.toSlack('## <https://example.com/pkg/__init__.py>'), '*https://example.com/pkg/__init__.py*');
+  assert.equal(sl.toSlack('## **[Docs](https://example.com)**'), '*<https://example.com|Docs>*');
 });
 
 test('mrkdwn: a message carrying one of the marks of the conversion keeps its own text', () => {

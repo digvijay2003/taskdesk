@@ -53,9 +53,14 @@ export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
  *  folder), or Codex's thread was archived in Codex or its rollout file is gone. Codex says it only in words: its
  *  -32600 is also the code of any bad request. */
 export const SESSION_LOST = /No conversation found with session ID|\bsession \S+ is archived\b|no rollout found for thread id/i;
+/** Claude's API was busy: a rate limit that is not the account's own ("… not your usage limit"). */
+export const NOT_YOUR_LIMIT = /\bnot your usage limit\b/i;
 /** Errors of the API or the network that pass by themselves. */
-export const TRANSIENT_ERROR =
-  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out|stream disconnected|not your usage limit)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
+export const TRANSIENT_ERROR = new RegExp(
+  String.raw`\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out|stream disconnected)\b|${NOT_YOUR_LIMIT.source}|` +
+    String.raw`\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)|\bNOT_FOUND\s*\(code\s+404\)\s*:\s*Requested entity was not found\b`,
+  'i',
+);
 /** systemd-run's refusal when a unit of that name still exists. */
 export const UNIT_BUSY = /already loaded or has a fragment file/i;
 /** Claude Code's own words for a usage limit. */
@@ -63,7 +68,9 @@ export const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
 /** No more credits or budget: the account has nothing left until it is topped up or its window resets. OpenAI, and the
  *  APIs that copy its errors, say "You exceeded your current quota, please check your plan and billing details" with the
  *  code `insufficient_quota`. */
-const QUOTA_ERROR = /\b402\b|insufficient[ _](credits|balance|quota)|quota exceeded|exceeded your (current )?quota|credit balance|credit.?limit/i;
+const QUOTA_WORDS = /insufficient[ _](credits|balance|quota)|quota exceeded|exceeded your (current )?quota|credit balance|credit.?limit/i;
+// In unstructured errors, a bare 402 may be the only status we have.
+const QUOTA_ERROR = new RegExp(`\\b402\\b|${QUOTA_WORDS.source}`, 'i');
 /** Too many requests for a moment: the API asks to slow down, the quota itself is not gone. */
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 /** Errors of other providers that mean "no more credits or quota" (or "too many requests"): read where an engine
@@ -282,7 +289,7 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
 
 /** An API's error status. A 429 is a pause, never an hour-long quota, unless its body says the credits or the budget are gone. */
 export function httpFailure(status: number, body: string, retryAfter?: number): TurnFailure {
-  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_ERROR.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
+  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_WORDS.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
   const kind: FailureKind =
     status === 401 || status === 403 ? 'auth'
     : status === 402 ? 'quota'

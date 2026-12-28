@@ -78,3 +78,4 @@ test("isQuotable: a question on a card shows in the card, not as a quotable mess
   assert.equal(isQuotable(q, new Set()), false);
   assert.equal(isQuotable({ ...q, queued: true }, new Set()), true);
 });
+

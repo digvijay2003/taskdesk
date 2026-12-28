@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tabForUrl } from './tabpick.ts';
+import { browserTabsReady, tabForUrl } from './tabpick.ts';
 
 const tabs = [
   { id: 'g1', url: 'https://www.google.com/' },
@@ -44,4 +44,12 @@ test('the tab on the asked address wins over the task\'s newer tab on another si
   ];
   assert.deepEqual(tabForUrl(own, 's', 'https://www.reddit.com/settings/profile'), { show: 'reddit' });
   assert.deepEqual(tabForUrl(own, 's', null), { show: 'linkedin' });
+});
+
+test('a link opened during reconnect waits for the new socket’s tab list (#3566)', () => {
+  const previous = { readyState: WebSocket.CLOSED };
+  const current = { readyState: WebSocket.OPEN };
+  assert.equal(browserTabsReady(previous, previous), false);
+  assert.equal(browserTabsReady(current, previous), false);
+  assert.equal(browserTabsReady(current, current), true);
 });

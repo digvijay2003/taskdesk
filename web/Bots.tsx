@@ -6,7 +6,7 @@
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level and people.
 import { expression } from "./botface.ts";
 import { Fragment, useEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 import { t, useT, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { record } from "./undo.ts";
@@ -582,8 +582,7 @@ function useEsc(onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !inOverlay(e)) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         onClose();
       }
     };
@@ -810,7 +809,7 @@ export function BotPermissions({
             <IconButton label={tr("Remove monthly budget")} size="sm" onClick={() => setBudget(undefined)}><I.close /></IconButton>
           </div>
           <span className="bot-money">
-            $<Input id={budgetId} type="number" min={0} max={100000} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
+            $<Input id={budgetId} type="number" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
           </span>
         </div>
       )}

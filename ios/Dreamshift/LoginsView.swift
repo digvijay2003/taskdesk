@@ -571,10 +571,7 @@ struct LoginsView: View {
             return ("clock", tip, .plain)
         case "account":
             guard let e = c.expiresAt, let d = Self.date(e) else { return nil }
-            let f = DateFormatter()
-            f.locale = L10n.shared.locale
-            f.setLocalizedDateFormatFromTemplate("dMMM")
-            return ("calendar", tr("signed in until {date}", ["date": f.string(from: d)]), .plain)
+            return ("calendar", tr("signed in until {date}", ["date": DateText.day(d)]), .plain)
         case "protected": return ("clock", sub(c, page), .plain)
         default: return c.kind == "open" ? ("info.circle", tr("Works without a sign-in · Sign in is optional (menu)"), .plain) : nil
         }
@@ -802,6 +799,7 @@ struct LoginsView: View {
             finish = nil
             store.add(t)
             Push.shared.openTask = t.id
+            store.newChatMade(tr("Started a chat to connect {name}", ["name": title]), t.id)
         } catch {
             note = (false, "\(title): \(error.localizedDescription)")
         }

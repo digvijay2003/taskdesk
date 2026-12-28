@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { firstChar, getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
-import { isTyping, inOverlay } from './typing.ts';
+import { fieldKey, isTyping, inOverlay, escUsed } from './typing.ts';
 import { StepNumber, Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -37,12 +37,13 @@ export function Avatar({ person, size = 18, title, name }: { person: string | nu
   );
 }
 
+/** A page's single-key shortcuts. A key typed into a field never reaches `handler`, only Esc does (`fieldKey`). */
 export function useKeys(handler: (e: KeyboardEvent) => boolean) {
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e) || fieldKey(e)) return;
       if (ref.current(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -332,7 +333,7 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
   cancelRef.current = cancel;
   useEffect(() => {
     if (!dialog) return;
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), e.stopImmediatePropagation(), cancelRef.current());
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (escUsed(e), cancelRef.current());
     window.addEventListener('keydown', esc, true);
     return () => window.removeEventListener('keydown', esc, true);
   }, [dialog]);
@@ -356,7 +357,7 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
             onChange={(e) => setEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), startWithEmail());
-              if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), cancel());
+              if (e.key === 'Escape') (escUsed(e), cancel());
             }}
             className="plain"
             placeholder={tr("Email of the Claude account")}

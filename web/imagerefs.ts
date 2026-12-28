@@ -3,6 +3,8 @@
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
 import { pickedHeadAt, splitPicks } from './picker.ts';
 import { splitQuote } from './quote.ts';
+// clip and clipEnd live in shared/text/clip.ts; this re-export goes once every importer has moved there.
+export { clip, clipEnd } from '../shared/text/clip.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
 // not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
@@ -21,21 +23,6 @@ export function promptFirstLine(text: string): string {
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? ''
   );
-}
-
-/** The first `max` characters of `text`, never through an emoji: half a surrogate pair is invalid JSON for the phone
- *  apps' decoders. One character fewer when `max` would split a pair. Names with a length limit use it. */
-export function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const c = text.charCodeAt(max - 1);
-  return text.slice(0, max > 0 && c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
-}
-
-/** A line cut to `max` characters with "…", never through an emoji (clip). The server's first title (`promptTitle`
- *  in server/firsttitle.ts) uses it too, so both agree. */
-export function cutLine(line: string, max: number): string {
-  if (line.length <= max) return line;
-  return `${clip(line, max - 3)}…`;
 }
 
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
@@ -126,6 +113,9 @@ export function keepMessage(taskId: string, raw: string) {
     // storage blocked
   }
 }
+
+/** The typed text of a message, without the composer's picked-elements and attached-files blocks after it. */
+export const messageBody = (text: string) => splitPicks(splitAttachments(text).body).body;
 
 /** Takes a sent message back into the reply box (Undo / Z): puts its text in front of any stored draft, keeps its quote,
  *  and appends its files to `files:<task>` with image labels numbered after the images already kept. */

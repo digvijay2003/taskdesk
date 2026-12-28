@@ -670,6 +670,7 @@
   "Other folders": "Otras carpetas",
   "Reference a folder: type to search": "Referenciar una carpeta: escribe para buscar",
   "First run starts now, then it repeats on this schedule.": "La primera ejecución empieza ahora y luego se repite según esta programación.",
+  "A chat that repeats needs written words: wait for the dictated text, or turn Repeat off.": "Un chat que se repite necesita palabras escritas: espera al texto dictado o desactiva Repetir.",
   "Terminal in the chat folder": "Terminal en la carpeta del chat",
   "The agent receives the last lines of output.": "El agente recibe las últimas líneas de salida.",
   "Terminal": "Terminal",
@@ -746,5 +747,12 @@
   "Sends when you are back online": "Se envía cuando vuelvas a estar en línea",
   "A message is still going out. Switch when it is sent.": "Aún se está enviando un mensaje. Cambia cuando se haya enviado.",
   "Edit: back into the reply box": "Editar: de vuelta al cuadro de respuesta",
-  "Send it again": "Volver a enviarlo"
+  "Send it again": "Volver a enviarlo",
+  "Message from {name}": "Mensaje de {name}",
+  "Allowed": "Permitido",
+  "Declined": "Rechazado",
+  "Chats are shared on this server": "Los chats se comparten en este servidor",
+  "Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it.": "Tus compañeros pueden leer tus chats y escribir en ellos. Lo que envían espera tu OK: llega a tu agente solo cuando lo permites.",
+  "Not transcribed: {error}": "No transcrito: {error}",
+  "The transcription failed.": "La transcripción ha fallado."
 }

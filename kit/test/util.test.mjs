@@ -11,7 +11,7 @@ import { test } from 'node:test'
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckutil-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
-const { CONFIG_DIR, HOME, fill, placeholders, readJson, slug, writeJson } = await import('../lib/util.mjs')
+const { CONFIG_DIR, HOME, expandKitPath, fill, placeholders, readJson, slug, writeFileAtomic, writeJson } = await import('../lib/util.mjs')
 
 test('HOME and the config folder come from the environment at import time', () => {
   assert.equal(HOME, root)
@@ -56,6 +56,13 @@ test('fill: ${HOME} and ${TASKDESK_KIT_HOME} are paths, other names come from th
   assert.equal(fill('no placeholders here', lookup), 'no placeholders here')
 })
 
+test('expandKitPath: ${HOME} and ${TASKDESK_KIT_HOME} (the config folder, or the one given) filled in, nothing else', () => {
+  assert.equal(expandKitPath('${TASKDESK_KIT_HOME}/ms365/a.json'), path.join(root, 'kit', 'ms365/a.json'))
+  assert.equal(expandKitPath('${HOME}/x/${TASKDESK_KIT_HOME}', '/other'), `${root}/x//other`)
+  assert.equal(expandKitPath('${OTHER}/y'), '${OTHER}/y')
+  assert.equal(expandKitPath(undefined), '')
+})
+
 test('placeholders: the key names a value needs, never HOME or TASKDESK_KIT_HOME', () => {
   assert.deepEqual(placeholders('${HOME}/x ${API_KEY} ${TASKDESK_KIT_HOME} ${OTHER_1}'), ['API_KEY', 'OTHER_1'])
   assert.deepEqual(placeholders('${HOME}'), [])
@@ -94,6 +101,25 @@ test('writeJson: a linked file (dotfiles) stays a link', () => {
   writeJson(link, { a: 1 })
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.deepEqual(readJson(real), { a: 1 })
+})
+
+test('writeFileAtomic: text as it is, the mode and time given, a link stays a link, no temp file left', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'atomic-'))
+  const real = path.join(dir, 'dotfiles', 'MEMORY.md')
+  fs.mkdirSync(path.dirname(real))
+  fs.writeFileSync(real, 'old\n')
+  const link = path.join(dir, 'MEMORY.md')
+  fs.symlinkSync(real, link)
+  writeFileAtomic(link, '- [A](a.md)\n', { mtimeMs: 1e12 })
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+  assert.equal(fs.readFileSync(real, 'utf8'), '- [A](a.md)\n')
+  assert.equal(fs.statSync(real).mtimeMs, 1e12)
+  assert.equal(fs.statSync(real).mode & 0o777, 0o600)
+  assert.deepEqual(fs.readdirSync(path.dirname(real)), ['MEMORY.md'])
+  const plain = path.join(dir, 'new', 'hosts')
+  writeFileAtomic(plain, 'x', { mode: 0o700 })
+  assert.equal(fs.statSync(plain).mode & 0o777, 0o700)
+  assert.deepEqual(fs.readdirSync(path.dirname(plain)), ['hosts'])
 })
 
 test('writeJson: removes its temp file if the rename fails', () => {

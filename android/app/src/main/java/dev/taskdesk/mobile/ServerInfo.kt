@@ -32,7 +32,7 @@ object ServerInfo {
     fun behindLabel(commits: Int?): String? {
         val n = commits ?: 0
         if (n <= 0) return null
-        return if (n == 1) tr("{n} change behind", "n" to n) else tr("{n} changes behind", "n" to n)
+        return plural("{n} change behind", "{n} changes behind", n)
     }
 
     /** The Updates row's badge (web/serverinfo.ts updateBadge): the update state, and when the server says it is up to
@@ -83,6 +83,11 @@ object ServerInfo {
 
     /** The admins' notice at the top of the list about the server's automatic switch to the Dreamshift network
      *  (web/serverinfo.ts meshNotice): why it is still missing, with the command, or once that it switched. */
+    /** A shared server's one-time notice (GET /api/me `sharedChats`, web/serverinfo.ts sharedChatsNotice): teammates
+     *  read your chats, and what they send waits for your OK. In the network notice's place, closed once everywhere. */
+    fun sharedChatsNotice(on: Boolean?): MeshNotice? =
+        if (on != true) null else MeshNotice(tr("Chats are shared on this server"), tr("Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it."), null)
+
     fun meshNotice(s: MeshSwitchFacts?): MeshNotice? {
         if (s?.state == "switched") return MeshNotice(tr("This server now uses the Dreamshift network"), tr("Pair your phone and other computers again: Settings › Environments › Add"), null)
         if (s?.state != "failed") return null

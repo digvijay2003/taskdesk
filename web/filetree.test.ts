@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NO_FILES, chatPath, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, takeFileLine } from "./filetree.ts";
+import { NO_FILES, chatPath, closeFile, fileUrlPath, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, takeFileLine } from "./filetree.ts";
 
 test("readQuery: names by words, ? for text, empty for nothing", () => {
   assert.deepEqual(readQuery("  "), { kind: "none" });
@@ -73,6 +73,15 @@ test("chatPath: route folders and files of Next.js, SvelteKit, Remix and TanStac
   assert.deepEqual(chatPath("app/blog/[...slug]/page.tsx", cwd), { path: "app/blog/[...slug]/page.tsx" });
   // Shell words and calls stay code.
   for (const s of ["$HOME/x.ts", "$(pwd)/a.ts", "fn(a.ts)", "(a.ts)", "app/(a/b.ts", "app/x$.ts", "app/$(pwd)/a.ts", "app/`x`/a.ts", "app/(a;b)/c.ts"]) assert.equal(chatPath(s, cwd), null, s);
+});
+
+test("fileUrlPath: a file:// link in a folder with a space, or on Windows, names its file", () => {
+  assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/report.pdf", "/Users/alice/My Project"), { path: "report.pdf" });
+  assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/out/deck.pptx", "/Users/alice/My Project/"), { path: "out/deck.pptx" });
+  assert.deepEqual(fileUrlPath("file:///C:/Users/alice/My%20Project/report.pdf", "C:\\Users\\alice\\My Project"), { path: "report.pdf" });
+  assert.deepEqual(fileUrlPath("file:///c:/Users/alice/proj/report.pdf", "C:/Users/alice/proj"), { path: "report.pdf" });
+  assert.equal(fileUrlPath("file:///etc/passwd", "/Users/alice/proj"), null);
+  assert.equal(fileUrlPath("https://example.com/report.pdf", "/Users/alice/proj"), null);
 });
 
 test("chatPath: a range of lines opens at its first line", () => {

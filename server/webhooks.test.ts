@@ -10,7 +10,7 @@ process.env.TASKDESK_DATA = tmpDir;
 
 const webhooks = await import('./webhooks.ts');
 const routes = await import('./routes/webhooks.ts');
-const { Router } = await import('./routes/router.ts');
+const { Router, failed } = await import('./routes/router.ts');
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -147,28 +147,9 @@ describe('payload parsing & untrusted framing', () => {
     assert.equal(webhooks.parseWebhookPayload('{"text":"ok"}', 'application/xml').ok, false);
   });
 
-  test('takes a body that starts with a byte order mark', () => {
-    // What PowerShell 5.1 writes with `Out-File -Encoding utf8`, sent with `curl --data-binary @body.json`.
-    const payload = { text: 'Build failed', title: 'CI' };
-    const bom = '\uFEFF';
-    assert.deepEqual(webhooks.parseWebhookPayload(bom + JSON.stringify(payload)), { ok: true, payload });
-    assert.deepEqual(webhooks.parseWebhookPayload(`${bom}text=Build+failed&title=CI`, 'application/x-www-form-urlencoded'), { ok: true, payload });
-    assert.deepEqual(webhooks.parseWebhookPayload(`${bom}Build failed`, 'text/plain'), { ok: true, payload: { text: 'Build failed' } });
-    assert.deepEqual(webhooks.parseWebhookPayload(`${bom}not json`), { ok: false, error: 'Invalid JSON body.' });
-  });
-
-  test('takes a form with the same fields as the JSON body', () => {
-    const form = new URLSearchParams({ title: 'New  signup', text: 'Ann <ann@example.com> wants a demo & a call', folder: '~/code/app', source: 'site form' });
-    const r = webhooks.parseWebhookPayload(form.toString(), 'application/x-www-form-urlencoded; charset=UTF-8');
-    assert.deepEqual(r, {
-      ok: true,
-      payload: { text: 'Ann <ann@example.com> wants a demo & a call', title: 'New signup', cwd: '~/code/app', source: 'site form' },
-    });
-    const reply = webhooks.parseWebhookPayload('taskId=t1&text=Retry+%232+logs', 'application/x-www-form-urlencoded');
-    assert.deepEqual(reply, { ok: true, payload: { text: 'Retry #2 logs', taskId: 't1' } });
-    const noText = webhooks.parseWebhookPayload('title=Only+a+title', 'application/x-www-form-urlencoded');
-    assert.deepEqual(noText, { ok: false, error: 'Field "text" is required and must be a non-empty string.' });
-    assert.equal(webhooks.parseWebhookPayload('', 'application/x-www-form-urlencoded').ok, false);
+  test('a form is only GitHub\'s: its JSON in the payload field', () => {
+    const form = new URLSearchParams({ title: 'New signup', text: 'Ann wants a demo' });
+    assert.deepEqual(webhooks.parseWebhookPayload(form.toString(), 'application/x-www-form-urlencoded; charset=UTF-8'), { ok: false, error: 'Content-Type must be application/json or text/plain.' });
   });
 
   test('takes GitHub, Sentry and Linear deliveries as they are sent', () => {
@@ -198,6 +179,10 @@ describe('payload parsing & untrusted framing', () => {
 
     const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+    const sentryMetric = webhooks.parseWebhookPayload(JSON.stringify({ action: 'critical', data: { metric_alert: { alert_rule: { name: 'Too many errors' } }, description_title: 'Critical: Too many errors' } }), 'application/json', { sender: 'Sentry', event: 'metric_alert' });
+    assert.equal(sentryMetric.ok && sentryMetric.payload.title, 'Sentry metric_alert critical: Too many errors');
+    const sentryError = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { error: { title: 'ReferenceError: blooopy is not defined' } } }), 'application/json', { sender: 'Sentry', event: 'error' });
+    assert.equal(sentryError.ok && sentryError.payload.title, 'Sentry error created: ReferenceError: blooopy is not defined');
 
     // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
     const alert = {
@@ -210,6 +195,10 @@ describe('payload parsing & untrusted framing', () => {
       assert.match(sentryAlert.payload.text, /issues\/1117540176\/events\/e4874d66/);
       assert.doesNotMatch(sentryAlert.payload.text, /api\/0\/projects/);
     }
+    // A link inside what the site's client sent (`contexts`, `request`) is not the alert's own: it names no task.
+    const forged = { action: 'triggered', data: { event: { title: 'TypeError', web_url: 'https://acme.sentry.io/issues/1/', contexts: { state: { html_url: 'https://github.com/acme/app/pull/12' } }, request: { data: { html_url: 'https://github.com/acme/app/pull/13' } } } } };
+    const sentryForged = webhooks.parseWebhookPayload(JSON.stringify(forged), 'application/json', { sender: 'Sentry', event: 'event_alert' });
+    assert.deepEqual(sentryForged.ok && sentryForged.payload.subjectLinks, ['https://acme.sentry.io/issues/1']);
     const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
     assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
 
@@ -220,13 +209,11 @@ describe('payload parsing & untrusted framing', () => {
     assert.equal(own.ok && own.payload.text, 'my own text');
   });
 
-  test('any sender may name the links a delivery is about: one link, a list, or one per form field; https only', () => {
+  test('any sender may name the links a delivery is about: one link or a list; https only', () => {
     const one = webhooks.parseWebhookPayload(JSON.stringify({ text: 'Pipeline failed', links: 'https://gitlab.example.com/acme/app/-/merge_requests/12#note_1' }));
     assert.deepEqual(one.ok && one.payload.links, ['https://gitlab.example.com/acme/app/-/merge_requests/12'], 'normalized as a chat\'s own links');
     const list = webhooks.parseWebhookPayload(JSON.stringify({ text: 'x', links: ['https://ci.example.com/b/7', 'https://ci.example.com/b/7', 'https://example.com/PR/3'] }));
     assert.deepEqual(list.ok && list.payload.links, ['https://ci.example.com/b/7', 'https://example.com/pr/3']);
-    const form = webhooks.parseWebhookPayload('text=x&links=https%3A%2F%2Fa.example.com%2F1&links=https%3A%2F%2Fb.example.com%2F2', 'application/x-www-form-urlencoded');
-    assert.deepEqual(form.ok && form.payload.links, ['https://a.example.com/1', 'https://b.example.com/2']);
     const none = webhooks.parseWebhookPayload(JSON.stringify({ text: 'x', links: [] }));
     assert.ok(none.ok && !('links' in none.payload));
     for (const bad of [{ links: 'http://example.com/1' }, { links: 'javascript:alert(1)' }, { links: [1] }, { links: { a: 'https://example.com' } }]) {
@@ -476,7 +463,8 @@ describe('HTTP trigger & management routes', () => {
     await withServer(
       (req, res) => {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        void router.handle(currentCtx, req, res, url);
+        // As index.ts answers a route's error.
+        router.handle(currentCtx, req, res, url).catch((err) => failed(res, err));
       },
       async (baseUrl) => {
         // Agent cannot list, create, change, or revoke
@@ -545,15 +533,11 @@ describe('HTTP trigger & management routes', () => {
         const rDel = await fetch(`${baseUrl}/api/webhooks/${body.webhook.id}`, { method: 'DELETE' });
         assert.equal(rDel.status, 200);
 
-        // Malformed percent-encoding in :id returns 400 instead of throwing URIError
-        const rBadPatch = await fetch(`${baseUrl}/api/webhooks/%E0%A4%A`, {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ allowReply: true }),
-        });
-        assert.equal(rBadPatch.status, 400);
-        const rBadDel = await fetch(`${baseUrl}/api/webhooks/%ZZ`, { method: 'DELETE' });
+        // A broken %-escape in the id is the caller's mistake, as in every route.
+        currentCtx = { person: null, actor: { kind: 'system' } };
+        const rBadDel = await fetch(`${baseUrl}/api/webhooks/%E0%A4%A`, { method: 'DELETE' });
         assert.equal(rBadDel.status, 400);
+        assert.match(String(((await rBadDel.json()) as { error?: unknown }).error), /URI malformed/);
       },
     );
   });

@@ -13,12 +13,12 @@ enum TourModel {
     /// Who makes each ACP agent (web/vendors.ts `AGENT_VENDOR`); an unknown agent counts as open source.
     static let agentVendor: [String: String] = [
         "kiro": "amazon", "opencode": "open", "cursor": "cursor", "gemini": "google", "github-copilot-cli": "github", // i18n-ignore: ids
-        "pi-acp": "open", "muse-code": "meta", "goose": "open", "qwen-code": "alibaba", "grok-build": "xai", // i18n-ignore: ids
+        "muse-code": "meta", "goose": "open", "qwen-code": "alibaba", "grok-build": "xai", "devin": "cognition", // i18n-ignore: ids
     ]
     /// The vendors in web/vendors.ts `VENDORS` order, with their labels (brand names; "Open source" is translated where shown).
     static let vendors: [(id: String, label: String)] = [
         ("google", "Google"), ("openai", "OpenAI"), ("amazon", "Amazon"), ("meta", "Meta"), ("cursor", "Cursor"), // i18n-ignore: brand names
-        ("github", "GitHub"), ("xai", "xAI"), ("alibaba", "Alibaba"), ("open", "Open source"), // i18n-ignore: brand names
+        ("github", "GitHub"), ("xai", "xAI"), ("alibaba", "Alibaba"), ("cognition", "Cognition"), ("open", "Open source"), // i18n-ignore: brand names
     ]
 
     static func vendorOf(_ agent: String?) -> String { agentVendor[agent ?? ""] ?? "open" }

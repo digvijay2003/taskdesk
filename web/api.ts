@@ -13,7 +13,7 @@ import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
-import { clip } from './imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
 // Client side of the Dreamshift service.
 import type { FeatureSettings } from './features.ts';
@@ -23,7 +23,7 @@ import type { UpdateFeed } from './updateprogress.ts';
 import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { SeenDevice } from './devices.ts';
-import { budget, failureOfAnswer, failureOfError, LostError, plan, SEND_TRY_MS, type Failure } from './connection.ts';
+import { budget, failureOfAnswer, failureOfError, LostError, noteRemoved, plan, removedAnswer, SEND_TRY_MS, type Failure } from './connection.ts';
 import type { Priority } from './priority.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
@@ -372,7 +372,7 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
-export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
+export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; /** Whether the provider trains on chats and where to turn it off. */ training?: { note: string; url: string }; /** What Dreamshift turns off when it starts it (telemetry and the like), one short line. */ turnedOff?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
 /** `existing`: the providers already added, without their live status. */
 export type ProviderCatalog = { entries: CatalogEntry[]; existing: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). */
@@ -432,7 +432,7 @@ export type IssueLabel = { name: string; color: string };
 /** What an import did (server/issueimport.ts): new to-dos, ones that took the status they have there now, the rest. */
 export type IssueImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 /** What a CSV file would bring (the import dialog shows it first). */
-export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
+export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; updates: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
 export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean; blockedBy?: string[]; agentWhenReady?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
@@ -451,8 +451,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** a subagent's step: its progress (web/stepsub.ts) */ sub?: StepSub } & Partial<ToolItem>)
   /** A decision stack (server/stack.ts, web/stack.ts): many prepared decisions, one after the other. */
   | ({ kind: 'stack' } & StackData)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Dreamshift saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'level' | 'bug' | 'takeover' | 'risky-login' | 'hard-site' | 'site-blocked' | 'security-mode'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** a tickbox under the options (a blocked-site card's Report to Dreamshift, server/siteblock.ts) */ tick?: { label: string; on: boolean; hint?: string }; /** a proposal's option the person picked (its index): the fold line shows it */ chosen?: number; /** Dreamshift watches whether the step worked (server/cardwatch.ts): `done` when it saw it work and answered the card */ watch?: { done?: number }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives: no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** Back to Bots without picking a step: the card is no longer open (why) */ closed?: string }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Dreamshift saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'level' | 'bug' | 'takeover' | 'risky-login' | 'hard-site' | 'site-blocked' | 'security-mode' | 'teammate'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts); teammate: the owner who decides, and who wrote it (server/teammatemsg.ts) */ to?: string; from?: string }; /** a tickbox under the options (a blocked-site card's Report to Dreamshift, server/siteblock.ts) */ tick?: { label: string; on: boolean; hint?: string }; /** a proposal's option the person picked (its index): the fold line shows it */ chosen?: number; /** Dreamshift watches whether the step worked (server/cardwatch.ts): `done` when it saw it work and answered the card */ watch?: { done?: number }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives: no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** Back to Bots without picking a step: the card is no longer open (why) */ closed?: string; /** report_done: the orchestrator still decides whether the work is done; not open yet */ deciding?: boolean }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & Partial<StepNote>)
   | ({ kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string } & Partial<StepNote>)
   | ({ kind: 'status'; text: string } & Partial<NoteItem>)
@@ -569,6 +569,11 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
       }
       if (!res.ok) {
         const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+        // Removed from the Dreamshift network on another device: no wait for a restart, the app signs out (noteRemoved).
+        if (removedAnswer(res.status, res.headers.get('x-taskdesk-net-error'))) {
+          noteRemoved();
+          throw new ApiError(res.status, tr('This device was removed from the server.'), payload);
+        }
         if (gatewayDown(res.status, payload)) {
           // The proxy answers for the service while it restarts (an update): a read waits for it a while, its
           // loading state still on, instead of failing with "HTTP 502" (restartnotice.ts).
@@ -618,7 +623,8 @@ export function abortStaleReads() {
 }
 /** Resolves when the live connection is open again, at the latest after 30 s (then the read just tries). */
 function reachableAgain(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
+  // On reconnect, App can dispatch the connected event before the aborted fetch reaches its catch.
+  if (typeof window === 'undefined' || !isViewOnly()) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(t);
@@ -628,6 +634,16 @@ function reachableAgain(): Promise<void> {
     const t = setTimeout(done, 30_000);
     window.addEventListener(CONNECTED_EVENT, done);
   });
+}
+/** The live connection dropped: one quick read tells whether the Dreamshift network's proxy says this device was
+ *  removed (the WebSocket never shows the answer's headers), so the app signs out instead of reconnecting forever. */
+export async function probeRemoved(): Promise<void> {
+  try {
+    const res = await fetch('/api/version', { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (removedAnswer(res.status, res.headers.get('x-taskdesk-net-error'))) noteRemoved();
+  } catch {
+    // no answer: an ordinary lost connection
+  }
 }
 /** One signal for several (AbortSignal.any where the browser has it). */
 function anySignal(signals: AbortSignal[]): AbortSignal {
@@ -700,8 +716,11 @@ async function changeTries(method: string, url: string, body: unknown, timeoutMs
       });
       const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
       const f = failureOfAnswer(res.status, res.headers.get('x-taskdesk-net-error'), typeof payload.error === 'string');
-      // This device left the Dreamshift network: no try gets through again (the desktop app shows its own page).
-      if (f === 'removed') throw new ApiError(res.status, tr('The server is restarting or not answering (HTTP {status}). Try again in a moment.', { status: res.status }), payload);
+      // This device was removed from the Dreamshift network: no try gets through again (the desktop app signs out).
+      if (f === 'removed') {
+        noteRemoved();
+        throw new ApiError(res.status, tr('This device was removed from the server.'), payload);
+      }
       if (!f) {
         if (!res.ok) throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
         return data;
@@ -760,9 +779,8 @@ export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): strin
   let t = text;
   while (t && encodeURIComponent(t).length > max) {
     const n = Math.floor(t.length * 0.8);
-    t = keep === 'end' ? t.slice(t.length - n) : t.slice(0, n);
-    // A cut through an emoji leaves half of it, and encodeURIComponent throws on a half ("URI malformed").
-    t = keep === 'end' ? t.replace(/^[\uDC00-\uDFFF]/, '') : t.replace(/[\uD800-\uDBFF]$/, '');
+    // Never through an emoji: encodeURIComponent throws on half of one ("URI malformed").
+    t = keep === 'end' ? clipEnd(t, n) : clip(t, n);
   }
   return t;
 }
@@ -1113,10 +1131,12 @@ const rawApi = {
   codexLoginCallback: (id: string, flowId: string, url: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/callback`, { url }),
   codexLoginCancel: (id: string, flowId: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/cancel`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
-  setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
+  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`. */
+  setModel: (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
-  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once. */
-  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task }>('POST', `/api/tasks/${id}/side`, p),
+  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
+   *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */
+  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task } | { ok: boolean; held: true; card: string; text: string }>('POST', `/api/tasks/${id}/side`, p),
   /** Read (default) or marked unread for the person (web/unread.ts). */
   setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   /** A card's tickbox (a blocked-site card's Report to Dreamshift): the person's own click. */
@@ -1276,7 +1296,10 @@ const rawApi = {
   saveSnippet: (s: Partial<import('./snippets.ts').Snippet> & { name: string; body: string }) => call<{ snippet: import('./snippets.ts').Snippet; before: import('./snippets.ts').Snippet | null }>('POST', '/api/snippets', s),
   deleteSnippet: (snippetId: string) => call<{ snippet: import('./snippets.ts').Snippet }>('DELETE', `/api/snippets/${encodeURIComponent(snippetId)}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
-  todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
+  todos: async (cards = false) => {
+    const data = await call<{ todos?: unknown; groups?: unknown } | null>('GET', cards ? '/api/todos?cards=1' : '/api/todos');
+    return { todos: asList<OwnTodo>(data?.todos, 'to-dos'), groups: asList<TodoGroup>(data?.groups, 'to-do groups') };
+  },
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),
   deleteTodo: (todoId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/${todoId}`),
@@ -1446,14 +1469,15 @@ const rawApi = {
   onboardingStep: (step: string, action: 'done' | 'skip' | 'reopen', value?: unknown) => call<OnboardingState>('POST', '/api/onboarding', { step, action, ...(value !== undefined ? { value } : {}) }),
   onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
   onboardingSteps: (steps: string[]) => call<OnboardingState>('POST', '/api/onboarding', { action: 'steps', steps }),
-  setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
+  /** `reused`: the setup chat that was already working, no new one. */
+  setupAgent: (ids?: string[]) => call<Task & { reused?: true }>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
   /** Opens "Create my server" in the person's open desktop app (the setup agent's `place` step), optionally with a
    *  provider (hetzner, digitalocean, vultr, linode, hostinger) and size (small, rec, team) picked ahead. 409 when no
    *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
   openCreateServer: (provider?: string, size?: string) => call<{ ok: boolean; preset: { provider?: string; size?: string }; note: string }>('POST', '/api/setup/create-server', { provider, size }),
   settings: () => call<Settings>('GET', '/api/settings'),
   /** The app reports the person's time zone (server/cronzone.ts): their scheduled jobs run on its wall clock. */
-  setTimeZone: (timeZone: string) => call<Settings>('POST', '/api/settings', { timeZone }),
+  setTimeZone: (timeZone: string) => call<{ timeZone: string }>('POST', '/api/settings/time-zone', { timeZone }),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
   githubStar: () => call<{ repo: string; done: 'dismissed' | 'starred' | null; starred: boolean }>('GET', '/api/github-star'),
   githubStarNow: () => call<{ ok: boolean; repo: string }>('POST', '/api/github-star', { action: 'star' }),
@@ -1587,6 +1611,7 @@ const rawApi = {
   /** The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, so it is
    *  gone on every app. */
   meshSwitchSeen: () => call<{ ok: boolean }>('POST', '/api/mesh/switch-seen'),
+  sharedChatsSeen: () => call<{ ok: boolean }>('POST', '/api/me/shared-chats-seen'),
   // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
   peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
   addPerson: (body: { name: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
@@ -1707,7 +1732,7 @@ export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 /** Server Security (server/securityguard.ts guardOverview, docs/server-security.md). */
 export type GuardMode = "off" | "basic" | "full";
-export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
+export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; images?: string[]; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
 /** GET /api/server-security: the hardening (server/serversecurity.ts) and Server Security (`guard`). */
 export type ServerSecurityState = {
   installed: boolean;

@@ -7,11 +7,12 @@
 # when that version is there).
 # Run it from the root-owned deploy checkout, so the pin file it reads is the one root deploys (never a person's clone):
 #   sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh <agent>      e.g. kiro, opencode, cursor, gemini,
-#                                                                        github-copilot-cli, grok-build, pi-acp, goose, qwen-code
+#                                                                        github-copilot-cli, grok-build, goose, qwen-code, devin
 # Layout: /usr/local/lib/taskdesk-agents/<agent> is a link to .store/<agent>-<version>-<stamp>; a new version is built
 # next to it and the link is swapped in one rename (atomic), one install at a time (flock).
-# A newer version: change its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or
-# the npm versions and integrity) once it is out for 3 days, and `checked` to the day you looked; acpagents.test.ts
+# A newer version: its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or the npm
+# versions and integrity) once it is out for 3 days, and `checked` to the day you looked; scripts/acp-pins.mjs does it
+# from the ACP registry (every Monday, .github/workflows/acp-pins.yml opens the pull request); acpagents.test.ts
 # checks the file.
 # ACP_AGENTS_DEST (a folder) installs somewhere else without root (tests); ACP_AGENTS_NOW (YYYY-MM-DD) is "today".
 set -euo pipefail
@@ -136,7 +137,7 @@ while IFS= read -r -d '' l; do
   t=$(readlink -m -- "$l")
   [[ $t == "$newr"/* ]] || { echo "$id: ${l#"$new"/} points out of the install ($(readlink -- "$l"))" >&2; exit 1; }
 done < <(find "$new" -type l -print0)
-# A folder with only the commands that go on the agent's PATH (pi-acp starts `pi`), never all of node_modules/.bin.
+# A folder with only the commands that go on the agent's PATH (an adapter that starts another CLI), never all of node_modules/.bin.
 if [ "${#PATHBINS[@]}" -gt 0 ]; then
   mkdir "$new/path"
   for b in "${PATHBINS[@]}"; do
@@ -145,7 +146,8 @@ if [ "${#PATHBINS[@]}" -gt 0 ]; then
   done
 fi
 echo "$version" >"$new/.version"
-# Settings files for the agent (the table's env names them; Gemini CLI's updater turns off only in a settings file).
+# Settings files for the agent (the table's env names them; Gemini CLI's updater and Kiro's telemetry turn off only in
+# a settings file).
 for s in "${!SETTINGS[@]}"; do
   [ ! -e "$new/$s" ] && [ ! -L "$new/$s" ] || { echo "$id: $s is in what was installed already" >&2; exit 1; }
   printf '%s\n' "${SETTINGS[$s]}" >"$new/$s"

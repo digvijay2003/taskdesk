@@ -17,8 +17,9 @@ import path from 'node:path';
 import { SECURITY_DIR, SECURITY_STATUS, requestSecurity, securityDone, serverSecurity } from './serversecurity.ts';
 import { addEvent, createTask, getEvents, getTask, updateTask, type Task } from './store.ts';
 import type { Bot } from './bots.ts';
-import { getPerson } from './people.ts';
+import { adminOnServer, getPerson } from './people.ts';
 import { botDataDirFor } from './botdatadir.ts';
+import { writeAtomic } from './writeatomic.ts';
 
 export const STATE_DIR = process.env.TASKDESK_SECURITY_STATE ?? path.dirname(SECURITY_STATUS);
 /** The root side of Server Security is installed (install-server.sh puts the broker's path unit there). */
@@ -65,12 +66,8 @@ export function readGuardSettings(dir = SECURITY_DIR, now = Date.now()): GuardSe
   }
 }
 
-function writeAtomic(file: string, text: string, mode: number) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o750 });
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.renameSync(tmp, file);
-}
+/** The guard's own files: its folder made, only the service and the admin group read them. */
+const writeGuardFile = (file: string, text: string) => writeAtomic(file, text, { mode: 0o640, dirMode: 0o750 });
 
 /** A settings change from the app: checked fields only, anything else is an error text. Pure. */
 export function settingsPatch(body: Record<string, unknown>, now = Date.now()): Partial<GuardSettings> | string {
@@ -104,7 +101,7 @@ export function saveGuardSettings(patch: Partial<GuardSettings>, person: string 
   const cur = readGuardSettings(dir, now);
   const next = normalizeSettings({ ...cur, ...patch, ...(patch.mode && patch.mode !== cur.mode ? { chosenAt: now, ...(person ? { chosenBy: person } : {}) } : {}) }, now);
   if (patch.pausedUntil === 0) next.pausedUntil = 0;
-  writeAtomic(settingsFile(dir), `${JSON.stringify(next, null, 1)}\n`, 0o640);
+  writeGuardFile(settingsFile(dir), `${JSON.stringify(next, null, 1)}\n`);
   return next;
 }
 
@@ -180,26 +177,29 @@ export function wantsUpdateOffer(o: { installed: boolean; settings: GuardSetting
 
 /**
  * Put Server Security's card (proposeGuardMode) up once for a server updated from before it (wantsUpdateOffer): in the
- * first admin's setup chat while it is still there, else in a chat of its own. Any answer, "Not now" too, ends it.
- * Returns the chat's id, or null when there is nothing to ask.
+ * first admin's (or, on a server for one person, that person's) setup chat while it is still there, else in a chat of
+ * its own. Any answer, "Not now" too, ends it. Returns the chat's id, or null when there is nothing to ask.
+ * Remove after 2027-06-30 (servers from before Server Security, 2026-12-19).
  */
 export async function offerToUpdatedServer(dir = SECURITY_DIR, now = Date.now()): Promise<string | null> {
   if (fs.existsSync(offeredFile(dir))) return null;
-  const { listPeople } = await import('./people.ts');
+  const { isMultiplayer, listPeople } = await import('./people.ts');
   const { loadStored } = await import('./setupitems.ts');
-  const admin = listPeople().find((p) => p.admin);
+  // A server for one person has no people.json: that person (null) is its admin, as in isAdmin.
+  const people: { id: string | null }[] = isMultiplayer() ? listPeople().filter((p) => p.admin) : [{ id: null }];
+  const admin = people[0];
   if (!admin) return null;
-  const admins = listPeople().filter((p) => p.admin).map((p) => loadStored(p.id));
+  const admins = people.map((p) => loadStored(p.id));
   const setupDone = securityDone(serverSecurity()) || admins.some((s) => !!s.done.security);
   const declined = admins.some((s) => !!s.declined?.security);
   if (!wantsUpdateOffer({ installed: guardInstalled(), settings: readGuardSettings(dir, now), offered: false, setupDone, declined })) return null;
   const own = loadStored(admin.id).task;
   const setup = own ? getTask(own) : undefined;
-  let taskId = setup && setup.status !== 'archived' && setup.owner === admin.id ? setup.id : null;
+  let taskId = setup && setup.status !== 'archived' && (setup.owner ?? null) === admin.id ? setup.id : null;
   // Its agent is at work in it: the card waits for the next tick rather than cutting into the turn.
   if (setup && taskId && (setup.busy || setup.status === 'working')) return null;
   // Noted before the card goes up: a crash in between leaves it unasked rather than asked twice.
-  writeAtomic(offeredFile(dir), `${JSON.stringify({ at: now, person: admin.id })}\n`, 0o640);
+  writeGuardFile(offeredFile(dir), `${JSON.stringify({ at: now, person: admin.id })}\n`);
   if (!taskId) {
     const { draftModel, homeFor } = await import('./inboxmanager.ts');
     const model = await draftModel(admin.id);
@@ -209,7 +209,7 @@ export async function offerToUpdatedServer(dir = SECURITY_DIR, now = Date.now())
       provider: model.provider,
       model: model.model,
       title: OFFER_TITLE,
-      owner: admin.id,
+      ...(admin.id ? { owner: admin.id } : {}),
     });
     taskId = task.id;
   }
@@ -227,6 +227,8 @@ export type Finding = {
   kind: 'host' | 'image' | 'kernel';
   target: string;
   image?: string;
+  /** Every name the image runs under, the scanned one first (scripts/server/scan.mjs). */
+  images?: string[];
   owners?: string[];
   pkg: string;
   installed: string;
@@ -280,6 +282,7 @@ export function parseScan(raw: unknown): Scan | null {
         kind: f.kind as Finding['kind'],
         target: str(f.target, 200),
         ...(typeof f.image === 'string' ? { image: str(f.image, 200) } : {}),
+        ...(Array.isArray(f.images) ? { images: strs(f.images, 20, 200) } : {}),
         ...(Array.isArray(f.owners) ? { owners: strs(f.owners, 20, 64) } : {}),
         pkg: str(f.pkg, 200),
         installed: str(f.installed, 120),
@@ -417,7 +420,7 @@ export function requestAction(r: ActionRequest, by: 'bot' | 'person', person: st
   // Root's log names the Linux user of the person who asked (or whose agent asked).
   const user = person ? getPerson(person)?.linuxUser : undefined;
   const body = { id, action: r.action, args: r.args, reason: r.reason, by, ...(user && /^td-[a-z0-9-]{1,40}$/.test(user) ? { person: user } : {}) };
-  writeAtomic(path.join(dir, 'requests', `${id}.json`), `${JSON.stringify(body)}\n`, 0o640);
+  writeGuardFile(path.join(dir, 'requests', `${id}.json`), `${JSON.stringify(body)}\n`);
   return id;
 }
 
@@ -477,10 +480,12 @@ export function guardOverview(dir = SECURITY_DIR, state = STATE_DIR, now = Date.
 // ---- The bot -----------------------------------------------------------------------------------------------------
 
 const botFile = (dir: string) => path.join(dir, 'bot.json');
+/** The bot's task, or null when there is none that can work: it acts as its owner's agent, so its owner must still be
+ *  an admin of the server (removed or made a member: the bot counts as missing, and the next admin's choice makes one). */
 export function botTaskId(dir = SECURITY_DIR): string | null {
   const r = readJson(botFile(dir)) as { taskId?: unknown } | null;
-  const id = typeof r?.taskId === 'string' ? r.taskId : null;
-  return id && getTask(id) ? id : null;
+  const task = typeof r?.taskId === 'string' ? getTask(r.taskId) : undefined;
+  return task && adminOnServer(task.owner) ? task.id : null;
 }
 
 export const BOT_JOB = 'Keeps this server safe: looks at what the hourly security scan found, judges what really matters here, fixes it through Server Security\'s allowed actions, and tells you only what needs you.';
@@ -528,7 +533,7 @@ export function ensureSecurityBot(person: string | null, cwd: string, model: { p
   const bot: Bot = { name: BOT_NAME, face: BOT_FACE, job: BOT_JOB, budget: 0, level: 2, dir: `~/${botDataDirFor(task)}/bots/server-security-${task.id.slice(0, 6)}`, since: now, metric: null };
   updateTask(task.id, { bot, status: 'input', pending: null });
   makeDir(task, bot.dir, botMd());
-  writeAtomic(botFile(dir), `${JSON.stringify({ taskId: task.id, at: now })}\n`, 0o640);
+  writeGuardFile(botFile(dir), `${JSON.stringify({ taskId: task.id, at: now })}\n`);
   return getTask(task.id) ?? task;
 }
 
@@ -570,7 +575,7 @@ export function wakeText(n: News): string {
   if (n.stale) return '[Server Security] There is no security scan report from the last 3 hours. Look at `GET /api/server-security` and tell the person in one card what is wrong and how to fix it.';
   const lines = ['[Server Security] The scan found something new. Judge each (your bot.md), act through the API or ignore with a reason, then one or two lines here.'];
   for (const f of n.act.slice(0, 15)) {
-    lines.push(`- ${f.kev.length ? 'KNOWN EXPLOITED ' : ''}${f.severity} ${f.pkg} ${f.installed} in ${f.kind === 'image' ? `image ${f.image ?? f.target}` : f.target}${f.fixed.length ? `, fixed in ${f.fixed.join(', ')}` : ', no fix yet'}; ${f.cveCount} CVE${f.cveCount === 1 ? '' : 's'}${f.kev.length ? ` (KEV: ${f.kev.join(', ')})` : ''}; ${f.why} (id ${f.id})`);
+    lines.push(`- ${f.kev.length ? 'KNOWN EXPLOITED ' : ''}${f.severity} ${f.pkg} ${f.installed} in ${f.kind === 'image' ? `image ${f.images?.join(', ') ?? f.image ?? f.target}` : f.target}${f.fixed.length ? `, fixed in ${f.fixed.join(', ')}` : ', no fix yet'}; ${f.cveCount} CVE${f.cveCount === 1 ? '' : 's'}${f.kev.length ? ` (KEV: ${f.kev.join(', ')})` : ''}; ${f.why} (id ${f.id})`);
   }
   if (n.act.length > 15) lines.push(`- and ${n.act.length - 15} more: GET /api/server-security/findings`);
   if (n.ports.length) lines.push(`- Newly open to the internet: ${n.ports.join(', ')}. Is that intended?`);
@@ -592,6 +597,6 @@ export async function guardTick(wake: (taskId: string, text: string) => Promise<
   if (!task || task.status === 'archived' || task.busy || task.status === 'working') return false;
   const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now, s.chosenAt ?? task.bot?.since);
   if (news) await wake(task.id, wakeText(news));
-  writeAtomic(seenFile(dir), `${JSON.stringify(seen)}\n`, 0o640);
+  writeGuardFile(seenFile(dir), `${JSON.stringify(seen)}\n`);
   return !!news;
 }

@@ -22,7 +22,7 @@
 import type http from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
 import { broadcast } from '../store.ts';
@@ -61,7 +61,7 @@ const keyOf = (person: string | null) => person ?? '';
 
 /** The person behind a request, or why not (agents never; several people: a person of this server). */
 function whoOf(ctx: Ctx): { person: string | null } | { status: number; error: string } {
-  if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, error: 'Import from your computer is your own click (Settings › Import from your computer); an agent cannot start it.' };
+  if (byAgent(ctx)) return { status: 403, error: 'Import from your computer is your own click (Settings › Import from your computer); an agent cannot start it.' };
   if (!isMultiplayer()) return { person: null };
   const p = actingPerson(ctx);
   return p ? { person: p.id } : { status: 403, error: 'You are not a person of this server.' };
@@ -232,7 +232,7 @@ async function importPasswords(person: string | null, s: Scanned, pick: unknown)
     const r = parseImport(f.name.slice(0, 200), f.data, undefined);
     const done = importItems(pw, vault.slug, r.items, r.format, false);
     broadcast({ type: 'site-logins', ...(pw ? { person: pw } : {}) });
-    return { id: 'passwords', state: done.added || done.updated ? 'done' : 'skipped', detail: `${file.name} into ${vault.name}: ${done.added} added, ${done.updated} updated${done.failed ? `, ${done.failed} failed` : ''}. Delete the file on your computer now.` };
+    return { id: 'passwords', state: done.added || done.updated ? 'done' : 'skipped', detail: `${file.name} into ${vault.name}: ${done.added} added, ${done.updated} updated${done.failed ? `, ${done.failed} failed` : ''}. ${r.warnings.length ? `Keep the file until what was left out is safe elsewhere: ${r.warnings.join(' ')}` : 'Delete the file on your computer now.'}` };
   } catch (e) {
     return fail((e as Error).message.slice(0, 300));
   }

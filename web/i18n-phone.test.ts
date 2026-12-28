@@ -1,19 +1,47 @@
-// The phone apps' German (ios/Dreamshift/I18n.swift, android/…/I18n.kt): complete, placeholders kept, and the same
-// German as the web for the same English (web/i18n/de.ts), so one word reads the same on every device.
+// The phone apps' languages (ios/Dreamshift/I18n.swift, android/…/I18n.kt): complete, placeholders kept, and the same
+// words as the web for the same English (web/i18n/<lang>.ts), so one word reads the same on every device. And every
+// language of shared/i18n/languages.json in every app, as complete as German.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { DE } from './i18n/de.ts';
-import { ES } from './i18n/es.ts';
-import { FR } from './i18n/fr.ts';
+import { DE_SERVER } from './i18n/de/server.ts';
+import { DICTS, LANGUAGES } from './i18n.ts';
+import { SERVER_TEXTS } from './i18n/server.ts';
 // @ts-ignore: plain .mjs script
 import { scanApp, scanSource, keysUsed, dictFiles, dictOf, engineKeys } from '../scripts/i18n-phone-scan.mjs';
 
 const APPS = ['ios', 'android'] as const;
-const LANGS: readonly { code: 'de' | 'es' | 'fr'; name: string; web: Record<string, string> }[] = [
-  { code: 'de', name: 'German', web: DE },
-  { code: 'es', name: 'Spanish', web: ES },
-  { code: 'fr', name: 'French', web: FR },
-];
+/** Every language of the list but English (the keys). */
+const LANGS = LANGUAGES.filter((l) => l.code !== 'en').map((l) => ({ code: l.code, name: l.name, web: DICTS[l.code] as Record<string, string> }));
+const desktop = createRequire(import.meta.url)('../electron/i18n.cjs') as { DE: Record<string, string>; DICTS: Record<string, Record<string, string> | undefined> };
+
+// A new language is one entry in shared/i18n/languages.json plus its dictionaries (.claude/rules/ui-languages.md):
+// this names every app and dictionary it still lacks, measured against German, the language every other one follows.
+test('every language of shared/i18n/languages.json is in every app, its dictionaries as complete as German', () => {
+  const codes = LANGUAGES.map((l) => l.code);
+  assert.equal(new Set(codes).size, codes.length, 'each language once');
+  assert.ok(codes.includes('en') && codes.includes('de'), 'English (the keys) and German (the reference) are in the list');
+  const reaches = (code: string, seen: string[] = []): boolean => {
+    const l = LANGUAGES.find((x) => x.code === code);
+    return !!l && (l.fallback === null ? code === 'en' : !seen.includes(code) && reaches(l.fallback, [...seen, code]));
+  };
+  const lacking: string[] = [];
+  for (const l of LANGUAGES) {
+    if (!reaches(l.code)) lacking.push(`${l.code}: its fallbacks do not end in English`);
+    if (!l.name || !l.native || !l.switchTo || !l.locale || !l.script) lacking.push(`${l.code}: a field is empty`);
+    if (l.code === 'en') continue;
+    const gap = (where: string, dict: Record<string, string> | undefined, german: Record<string, string>) => {
+      const missing = Object.keys(german).filter((k) => !dict || !Object.hasOwn(dict, k));
+      if (missing.length) lacking.push(`${where} ${l.code}: ${dict ? `${missing.length} texts German has, e.g. "${missing[0]}"` : 'no dictionary'}`);
+    };
+    gap('web (web/i18n.ts)', DICTS[l.code], DE);
+    gap('server texts (web/i18n/server.ts)', SERVER_TEXTS[l.code], DE_SERVER);
+    gap('desktop (electron/i18n.cjs)', desktop.DICTS[l.code], desktop.DE);
+    for (const app of APPS) gap(app, Object.keys(dictFiles(app, l.code)).length ? dictOf(app, l.code) : undefined, dictOf(app, 'de'));
+  }
+  assert.deepEqual(lacking, []);
+});
 const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
 
 for (const app of APPS) {
@@ -76,9 +104,9 @@ test('the scan finds text in a fallback and in a done: argument', () => {
 });
 
 // The iPhone's permission prompts (camera, microphone, Face ID, …) are iOS's own dialogs: their English is
-// INFOPLIST_KEY_NS…UsageDescription in ios/project.yml, their German, Spanish and French each target's
-// <lang>.lproj/InfoPlist.strings, which iOS shows in the phone's language.
-test('ios: every permission prompt has German, Spanish and French', async () => {
+// INFOPLIST_KEY_NS…UsageDescription in ios/project.yml, their translations each target's
+// <lang>.lproj/InfoPlist.strings (one per language of shared/i18n/languages.json), which iOS shows in the phone's language.
+test('ios: every permission prompt has every language of the list', async () => {
   const { readFileSync } = await import('node:fs');
   const yml = readFileSync(new URL('../ios/project.yml', import.meta.url), 'utf8');
   const targets = yml.slice(yml.indexOf('\ntargets:')).split(/\n  (?=\w+:\n)/).slice(1);
@@ -87,12 +115,12 @@ test('ios: every permission prompt has German, Spanish and French', async () => 
     const name = block.slice(0, block.indexOf(':'));
     const keys = [...block.matchAll(/INFOPLIST_KEY_(NS\w+UsageDescription): (.+)/g)].map((m) => m[1]);
     if (!keys.length) continue;
-    for (const lang of ['de', 'es', 'fr']) {
+    for (const { code: lang } of LANGS) {
       const file = new URL(`../ios/${name}/${lang}.lproj/InfoPlist.strings`, import.meta.url);
       const have = Object.fromEntries([...readFileSync(file, 'utf8').matchAll(/^"(\w+)" = "((?:[^"\\]|\\.)+)";$/gm)].map((m) => [m[1], m[2]]));
       assert.deepEqual(Object.keys(have).sort(), [...new Set(keys)].sort(), `${name} ${lang}`);
       seen += keys.length;
     }
   }
-  assert.ok(seen >= 3 * 7, `found the prompts (${seen})`);
+  assert.ok(seen >= LANGS.length * 7, `found the prompts (${seen})`);
 });

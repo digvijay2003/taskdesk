@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { newInNeedsInput } from './notify.ts';
+import { newInNeedsInput, showChat } from './notify.ts';
 
 const t = (id: string) => ({ id }) as Task;
 
@@ -12,6 +12,29 @@ test('only tasks that newly land in Needs input count; the first list is remembe
   assert.deepEqual(newInNeedsInput([t('c')]), []);
   // A task that left and comes back counts again.
   assert.deepEqual(newInNeedsInput([t('c'), t('a')]).map((x) => x.id), ['a']);
+});
+
+test('a notification about a chat opens it on a click (Needs you and a teammate\'s reply alike)', () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = { Notification: g.Notification, window: g.window };
+  let made: { onclick: (() => void) | null } | null = null;
+  g.Notification = class {
+    onclick: (() => void) | null = null;
+    constructor() {
+      made = this;
+    }
+    close() {}
+  };
+  g.window = { focus() {} };
+  try {
+    const opened: string[] = [];
+    showChat('Alice replied on "Plan"', {}, 't1', (id) => opened.push(id));
+    made!.onclick?.();
+    assert.deepEqual(opened, ['t1']);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete g[k];
+    else g[k] = v;
+  }
 });
 
 test('a chat that lands in Needs input because it was stopped is not announced, as server push.ts shouldNotify', () => {

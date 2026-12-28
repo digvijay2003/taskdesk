@@ -5,6 +5,7 @@ import dev.taskdesk.mobile.api.CatalogItem
 import dev.taskdesk.mobile.api.ConnectAnswer
 import dev.taskdesk.mobile.api.ConnectMissing
 import dev.taskdesk.mobile.api.json
+import java.text.Normalizer
 
 /**
  * The rules of Settings › Connectors' catalog (docs/connectors-catalog.md "The Connectors page"; the web's and the
@@ -52,9 +53,20 @@ object CatalogRules {
      *  or a list read before), so its form asks for the name. */
     fun withAccounts(e: CatalogItem, missing: ConnectMissing?): CatalogItem =
         if (missing?.account.isNullOrEmpty()) e else e.copy(accounts = true, connected = missing!!.account)
-    /** The account name as Connect takes it (the server does the same): lower case, other characters as dashes. */
+    /** The account name as Connect takes it (the server does the same): accents off ("Büro" → buro), letters like đ and ł
+     *  spelled out, lower case, other characters as dashes. */
     fun accountName(s: String): String =
-        s.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(40)
+        asciiLower(s.trim()).replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(40)
+    /** Lower case with accents off and letters like ø, ł, ß spelled in ASCII (kit/lib/letters.mjs `asciiFold`, then
+     *  lower case); every other character stays. The account name and a to-do group's key (IssueRules.groupKeyFor). */
+    fun asciiLower(s: String): String =
+        Normalizer.normalize(s, Normalizer.Form.NFKD).replace(MARKS, "").lowercase().map { SPELL[it] ?: it.toString() }.joinToString("")
+    private val MARKS = Regex("\\p{M}+")
+    /** Letters NFKD does not split, as kit/lib/letters.mjs spells them. */
+    private val SPELL = mapOf(
+        'ı' to "i", 'ə' to "a", 'ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to "l", 'đ' to "d", 'ð' to "d", 'þ' to "th",
+        'ß' to "ss", 'ħ' to "h", 'ŧ' to "t",
+    )
 
     /** The level a new connector starts at: one not set up here starts at "Asks you" where that exists (a shared
      *  server), else "Fills at once". */
@@ -145,11 +157,7 @@ object CatalogRules {
         else -> category
     }
 
-    fun toolsText(n: Int?): String? = when {
-        n == null -> null
-        n == 1 -> tr("1 tool")
-        else -> tr("{n} tools", "n" to n)
-    }
+    fun toolsText(n: Int?): String? = n?.let { plural("1 tool", "{n} tools", it) }
 
     /** Who publishes it, for the sheet: "Linear, linear.app", or "Not stated". */
     fun publisherText(e: CatalogItem): String =

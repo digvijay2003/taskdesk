@@ -9,6 +9,7 @@
 // hub files like App.tsx are in almost every change), and edits on the trunk (main, master, the origin's default
 // branch), which many unrelated tasks make. A merge card whose pair no longer meets the rule closes by itself.
 import { activity, refOf } from './activity.ts';
+import { todoCardOf } from '../shared/items/chatitem.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS, type GitPlace, gitOf, isTrunk } from './gitplace.ts';
@@ -17,16 +18,14 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
 import { computerWord } from './macchannel.ts';
 import { standingBot } from './bots.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clipDots } from '../shared/text/clip.ts';
+import { plainLines } from '../web/headline.ts';
 
-/** One line of text (markdown marks and line breaks out; underscores stay, they belong to names and links), at most `max` characters. */
+/** The first line with text, without Markdown marks (`plainLines` of web/headline.ts, as a folded card and a push: a `*`
+ *  or `_` of the text stays, `rm *.tmp` keeps its star), at most `max` characters. */
 export function oneLine(text: string | undefined, max = 160): string {
-  const line = (text ?? '')
-    .split('\n')
-    .map((l) => l.replace(/^[#>*\-\s]+/, '').replace(/[*`]/g, '').trim())
-    .find(Boolean) ?? '';
-  // clip, not slice: the cut never leaves half an emoji before the "…".
-  return line.length > max ? `${clip(line, max - 1)}…` : line;
+  const line = plainLines(text ?? '')[0] ?? '';
+  return clipDots(line, max);
 }
 
 // ---- Where a task works (pure, tested) ----
@@ -319,7 +318,8 @@ export function checkCollisions(now = Date.now()): number {
 export function handover(t: Task, events: ChatEvent[] = getEvents(t.id)): string {
   const lines = [`Goal: ${oneLine(t.brief || t.prompt, 400)}`];
   if (t.brief && oneLine(t.prompt, 400) !== oneLine(t.brief, 400)) lines.push(`Asked for: ${oneLine(t.prompt, 400)}`);
-  const done = [...events].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+  // The done card that stands (`todoCardOf`): not one the orchestrator still decides on or turned back.
+  const done = todoCardOf(events);
   if (done) lines.push(`Done: ${oneLine(done.summary, 500)}`);
   const last = [...events].reverse().find((e) => e.kind === 'assistant' && e.text.trim());
   if (last?.kind === 'assistant' && (!done || last.at > done.at)) lines.push(`Last state: ${oneLine(last.text, 400)}`);

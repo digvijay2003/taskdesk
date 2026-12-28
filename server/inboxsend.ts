@@ -55,7 +55,7 @@ export function readOut(person: string | null): OutData {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<OutData>;
     data = { ...(raw.undoSeconds !== undefined ? { undoSeconds: undoSecondsOf(raw.undoSeconds) } : {}), items: Array.isArray(raw.items) ? raw.items : [], followups: Array.isArray(raw.followups) ? raw.followups : [] };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(fileOf(person), e);
+    setAside(fileOf(person), e);
   }
   cache.set(k, data);
   return data;
@@ -89,7 +89,6 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
-// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
 const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {
@@ -397,9 +396,10 @@ export async function settleFollowUps(person: string | null, now = clock()): Pro
   if (!changed) return 0;
   data.followups = keep;
   save(person, data);
-  for (const f of woke) {
+  // Reopen every due conversation before yielding to sync. A due reminder still in Done looks archived.
+  await Promise.all(woke.map(async (f) => {
     const t = findThread(person, f.thread);
-    if (!t) continue;
+    if (!t) return;
     const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
     try {
       const after = updateThread(person, t.id, { state: t.state === 'done' || t.state === 'fyi' || t.state === 'handled' ? 'needs' : t.state, unread: true, snoozeUntil: null }, 'person');
@@ -407,7 +407,7 @@ export async function settleFollowUps(person: string | null, now = clock()): Pro
     } catch (e) {
       console.error(`[inbox-out] remind ${f.thread}: ${(e as Error).message}`);
     }
-  }
+  }));
   return changed;
 }
 

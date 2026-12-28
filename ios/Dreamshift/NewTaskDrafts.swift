@@ -3,6 +3,8 @@ import Foundation
 /// New tasks that did not start, waiting for New task (web/newdraft.ts). A start can fail long after the next New task
 /// opened: the failed text joins this list and never replaces the text being typed. Pure, tested.
 struct WaitingDraft: Equatable {
+    /// The text for the box. After an Undo of a new chat it ends with the chat's files (Attachments' list, the message
+    /// as it was sent): New task puts them back into its files (AttachmentDraft.restore) and keeps only the words.
     var text: String
     /// The id of the task that did not start: the same text sent again keeps it (and so its Idempotency-Key, #984).
     var id: String
@@ -22,5 +24,14 @@ struct WaitingDraft: Equatable {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return nil }
         return WaitingDraft(text: t, id: t == self.text ? id : newId, projectId: projectId, error: error)
+    }
+
+    /// New task takes this draft: its files (the list at the end of `text`) go back into `files`, the words into the box.
+    @MainActor func open(into files: AttachmentDraft, api: API?) -> String { files.restore(text, api: api) }
+
+    /// New task closed without Start after it took this draft: what waits again, with the words in the box and the
+    /// files uploaded in it (a draft that Undo of a new chat gave back keeps its files).
+    @MainActor func back(words: String, files: AttachmentDraft, newId: String) -> WaitingDraft? {
+        back(text: files.compose(words), newId: newId)
     }
 }

@@ -4,13 +4,13 @@ import { briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle, promptTitle 
 
 test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('  fix the login\nmore text'), 'fix the login');
-  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(77)}…`);
+  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(79)}…`);
   assert.equal(promptTitle('   \n  '), 'New chat');
 });
 
 test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed the phones\' task list)', () => {
-  assert.equal(promptTitle(`${'a'.repeat(76)}😀 and more`), `${'a'.repeat(76)}…`);
-  assert.equal(promptTitle(`${'a'.repeat(75)}😀${'b'.repeat(10)}`), `${'a'.repeat(75)}😀…`);
+  assert.equal(promptTitle(`${'a'.repeat(78)}😀 and more`), `${'a'.repeat(78)}…`);
+  assert.equal(promptTitle(`${'a'.repeat(77)}😀${'b'.repeat(10)}`), `${'a'.repeat(77)}😀…`);
 });
 
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
@@ -59,6 +59,14 @@ test('cleanTitle: refuses empty and too long titles', () => {
   assert.equal(cleanTitle('Title:   '), '');
   assert.equal(cleanTitle('a'.repeat(61)), '');
   assert.equal(cleanTitle('Title: `Explain  task naming`'), 'Explain task naming');
+});
+
+test('cleanTitle: a final full stop goes in any script, a question or exclamation mark stays', () => {
+  assert.equal(cleanTitle('Fix login.'), 'Fix login');
+  assert.equal(cleanTitle('修复登录问题。'), '修复登录问题');
+  assert.equal(cleanTitle('ログインを直す．'), 'ログインを直す');
+  assert.equal(cleanTitle('Why does login fail?'), 'Why does login fail?');
+  assert.equal(cleanTitle('为什么登录失败？'), '为什么登录失败？');
 });
 
 test('cleanTitle: keeps _, # and * that belong to the text, Markdown marks still go', () => {

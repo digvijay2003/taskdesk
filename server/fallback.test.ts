@@ -28,6 +28,8 @@ test("resetsIn reads Codex's clock time in the zone Codex runs in", () => {
   const text = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:04 PM.";
   assert.equal(resetsIn(text, 'America/Los_Angeles', now), Date.UTC(2026, 11, 21, 23, 4) - now);
   assert.equal(resetsIn("You've hit your usage limit. … or try again at Dec 22nd, 2026 1:57 AM.", 'America/Los_Angeles', now), Date.UTC(2026, 11, 22, 9, 57) - now);
+  // Enterprise and Edu plans: a sentence of its own.
+  assert.equal(resetsIn('You’ve hit your usage limit. Try again at 3:04 PM.', 'America/Los_Angeles', now), Date.UTC(2026, 11, 21, 23, 4) - now);
 });
 
 test('resetsIn reads milliseconds and decimal seconds, as OpenAI-compatible APIs word a short rate limit', () => {

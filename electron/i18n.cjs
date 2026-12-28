@@ -40,6 +40,10 @@ const DE = {
   'This computer': 'Dieser Computer',
   'Remove This Server…': 'Diesen Server entfernen …',
   'Remove {name} from this app?': '{name} aus dieser App entfernen?',
+  "Sign out of {name}?": "Von {name} abmelden?",
+  "This computer leaves the server and forgets its sign-in. Your chats keep running on the server. To come back, use a new invite link.": "Dieser Computer verlässt den Server und vergisst die Anmeldung. Deine Chats laufen auf dem Server weiter. Zum Zurückkommen brauchst du einen neuen Einladungslink.",
+  "This computer was removed from {name}": "Dieser Computer wurde von {name} entfernt",
+  "It was removed on another device, so Dreamshift signed it out of this server. To come back, use a new invite link.": "Er wurde auf einem anderen Gerät entfernt, deshalb hat Dreamshift ihn von diesem Server abgemeldet. Zum Zurückkommen brauchst du einen neuen Einladungslink.",
   'Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.':
     'Dreamshift vergisst diesen Server und öffnet den nächsten. Auf dem Server wird nichts gelöscht; du kannst ihn mit einem neuen Einladungslink oder seiner Adresse wieder hinzufügen.',
   'Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.':
@@ -63,7 +67,7 @@ const DE = {
   'Download Dreamshift… ({key})': 'Dreamshift laden … ({key})',
   'Keyboard Shortcuts': 'Tastenkürzel',
   'Write a Reply': 'Antwort schreiben',
-  'Ask a Question': 'Frage stellen',
+  'New Side Chat': 'Neuer Nebenchat',
   'Remind Me…': 'Erinnern …',
   'Remove Reminder': 'Erinnerung entfernen',
   'Archive / Unarchive': 'Archivieren / Zurückholen',
@@ -474,6 +478,10 @@ const ES = {
   "This computer": "Este ordenador",
   "Remove This Server…": "Eliminar este servidor…",
   "Remove {name} from this app?": "¿Eliminar {name} de esta app?",
+  "Sign out of {name}?": "¿Cerrar sesión en {name}?",
+  "This computer leaves the server and forgets its sign-in. Your chats keep running on the server. To come back, use a new invite link.": "Este ordenador deja el servidor y olvida su inicio de sesión. Tus chats siguen funcionando en el servidor. Para volver, usa un nuevo enlace de invitación.",
+  "This computer was removed from {name}": "Este ordenador se eliminó de {name}",
+  "It was removed on another device, so Dreamshift signed it out of this server. To come back, use a new invite link.": "Se eliminó desde otro dispositivo, así que Dreamshift cerró su sesión en este servidor. Para volver, usa un nuevo enlace de invitación.",
   "Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.": "Dreamshift olvida este servidor y abre el siguiente. No se borra nada en el servidor; puedes volver a añadirlo con un nuevo enlace de invitación o con su dirección.",
   "Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.": "Dreamshift olvida este servidor. No se borra nada en el servidor; puedes volver a añadirlo con un nuevo enlace de invitación o con su dirección.",
   "Set Up a New Server…": "Configurar un nuevo servidor…",
@@ -495,7 +503,7 @@ const ES = {
   "Download Dreamshift… ({key})": "Descargar Dreamshift… ({key})",
   "Keyboard Shortcuts": "Atajos de teclado",
   "Write a Reply": "Escribir respuesta",
-  "Ask a Question": "Hacer una pregunta",
+  "New Side Chat": "Nuevo chat secundario",
   "Remind Me…": "Recordarme…",
   "Remove Reminder": "Quitar recordatorio",
   "Archive / Unarchive": "Archivar / Desarchivar",
@@ -858,6 +866,10 @@ const FR = {
   "This computer": "Cet ordinateur",
   "Remove This Server…": "Supprimer ce serveur…",
   "Remove {name} from this app?": "Supprimer {name} de cette application ?",
+  "Sign out of {name}?": "Se déconnecter de {name} ?",
+  "This computer leaves the server and forgets its sign-in. Your chats keep running on the server. To come back, use a new invite link.": "Cet ordinateur quitte le serveur et oublie sa connexion. Vos chats continuent sur le serveur. Pour revenir, utilisez un nouveau lien d’invitation.",
+  "This computer was removed from {name}": "Cet ordinateur a été retiré de {name}",
+  "It was removed on another device, so Dreamshift signed it out of this server. To come back, use a new invite link.": "Il a été retiré depuis un autre appareil, Dreamshift l’a donc déconnecté de ce serveur. Pour revenir, utilisez un nouveau lien d’invitation.",
   "Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.": "Dreamshift oublie ce serveur et ouvre le suivant. Rien n’est supprimé sur le serveur ; vous pouvez l’ajouter à nouveau avec un nouveau lien d’invitation ou son adresse.",
   "Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.": "Dreamshift oublie ce serveur. Rien n’est supprimé sur le serveur ; vous pouvez l’ajouter à nouveau avec un nouveau lien d’invitation ou son adresse.",
   "Set Up a New Server…": "Configurer un nouveau serveur…",
@@ -879,7 +891,7 @@ const FR = {
   "Download Dreamshift… ({key})": "Télécharger Dreamshift… ({key})",
   "Keyboard Shortcuts": "Raccourcis clavier",
   "Write a Reply": "Écrire une réponse",
-  "Ask a Question": "Poser une question",
+  "New Side Chat": "Nouvelle discussion annexe",
   "Remind Me…": "Me le rappeler…",
   "Remove Reminder": "Supprimer le rappel",
   "Archive / Unarchive": "Archiver / Désarchiver",
@@ -951,8 +963,6 @@ const FR = {
   "OK": "OK",
   "Cancel": "Annuler",
   "Not now": "Pas maintenant",
-  "Chrome cannot open this approval page": "Chrome ne peut pas ouvrir cette page d’approbation",
-  "Chrome’s Secure DNS uses a public resolver that does not know tailnet names. In Chrome › Settings › Privacy and security › Use secure DNS, pick “OS default”.": "Le DNS sécurisé de Chrome utilise un résolveur public qui ne connaît pas les noms du tailnet. Dans Chrome › Paramètres › Confidentialité et sécurité › Utiliser le DNS sécurisé, choisissez « Par défaut du système ».",
   "This is not an invite link. It starts with taskdesk://join.": "Ceci n’est pas un lien d’invitation. Il commence par taskdesk://join.",
   "Copy the command": "Copier la commande",
   "The download stopped. It tries again by itself within 5 minutes.": "Le téléchargement s’est arrêté. Il réessaiera automatiquement dans les 5 minutes.",
@@ -1074,7 +1084,7 @@ const FR = {
   "This computer is connecting to your server’s network. This takes a few seconds.": "Cet ordinateur se connecte au réseau de votre serveur. Cela prend quelques secondes.",
   "You are offline": "Vous êtes hors ligne",
   "Dreamshift connects again by itself when your network is back. Your chats keep running on the server.": "Dreamshift se reconnectera automatiquement dès que votre réseau sera de retour. Vos discussions continuent sur le serveur.",
-  "Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your chats keep running on the server.": "Votre réseau est actif, mais le serveur ne répond pas. Vérifiez que Tailscale (ou votre VPN) est connecté. Vos discussions continuent sur le serveur.",
+  "Your network is on, but the server does not answer. Your chats keep running on the server.": "Votre réseau est actif, mais le serveur ne répond pas. Vos discussions continuent sur le serveur.",
   "The Dreamshift server has a problem": "Le serveur Dreamshift rencontre un problème",
   "It answered with an error. It is probably restarting after an update.": "Il a répondu par une erreur. Il est probablement en train de redémarrer après une mise à jour.",
   "The Dreamshift service on this computer is starting. The first start can take up to a minute.": "Le service Dreamshift sur cet ordinateur est en train de démarrer. Le premier démarrage peut prendre jusqu’à une minute.",
@@ -1112,16 +1122,14 @@ const FR = {
   "You are on a network, but it does not reach the internet.": "Vous êtes connecté à un réseau, mais il n’accède pas à Internet.",
   "The internet answers, but names do not resolve. Try another network or DNS server.": "Internet répond, mais les noms ne sont pas résolus. Essayez un autre réseau ou un autre serveur DNS.",
   "Open a web page in your browser to sign in to this network.": "Ouvrez une page web dans votre navigateur pour vous connecter à ce réseau.",
-  "Tailscale is off on this computer": "Tailscale est désactivé sur cet ordinateur",
-  "The server is on your tailnet. Turn Tailscale on and Dreamshift connects by itself.": "Le serveur est sur votre tailnet. Activez Tailscale et Dreamshift se connectera automatiquement.",
   "The server does not answer over the Dreamshift network": "Le serveur ne répond pas via le réseau Dreamshift",
   "The app’s network helper runs, but finds no way to the server. This network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.": "L’assistant réseau de l’application fonctionne, mais ne trouve aucun chemin vers le serveur. Ce réseau le bloque peut-être (pare-feu d’entreprise : activez votre VPN ou essayez un partage de connexion), ou le serveur est arrêté.",
   "This network blocks the server": "Ce réseau bloque le serveur",
   "A firewall on this network ({vendor}) stands between you and the server. The server itself is probably fine: turn on your VPN or use another network (a hotspot).": "Un pare-feu sur ce réseau ({vendor}) se trouve entre vous et le serveur. Le serveur lui-même fonctionne probablement : activez votre VPN ou utilisez un autre réseau (partage de connexion).",
   "The server’s name does not resolve": "Le nom du serveur n’est pas résolu",
-  "Check the server address, or that Tailscale (or your VPN) is connected.": "Vérifiez l’adresse du serveur, ou assurez-vous que Tailscale (ou votre VPN) est connecté.",
+  "Check the server address.": "Vérifiez l’adresse du serveur.",
   "The server does not answer": "Le serveur ne répond pas",
-  "There is no route to it: this network may block it (a company firewall: turn on your VPN or try a hotspot), Tailscale or the VPN is not connected, or the server is down.": "Il n’y a aucune route vers lui : ce réseau le bloque peut-être (pare-feu d’entreprise : activez votre VPN ou essayez un partage de connexion), Tailscale ou le VPN n’est pas connecté, ou le serveur est arrêté.",
+  "There is no route to it: this network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.": "Il n’y a aucune route vers lui : ce réseau le bloque peut-être (pare-feu d’entreprise : activez votre VPN ou essayez un partage de connexion), ou le serveur est arrêté.",
   "The server refuses the connection": "Le serveur refuse la connexion",
   "The machine is up, but Dreamshift is not running on it.": "La machine est allumée, mais Dreamshift ne tourne pas dessus.",
   "Secure connection to the server failed": "Échec de la connexion sécurisée au serveur",
@@ -1213,10 +1221,28 @@ const FR = {
   "Stay": "Rester",
 };
 
-const DICTS = { en: {}, de: DE, es: ES, fr: FR };
+/** The app's languages: shared/i18n/languages.json, the list every app reads. The builds copy it next to this file
+ *  (scripts/build-desktop.mjs copyApp, scripts/install.sh); a checkout reads it where it is. */
+const LANGUAGES = (() => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const here = path.join(__dirname, 'languages.json');
+  return JSON.parse(fs.readFileSync(fs.existsSync(here) ? here : path.join(__dirname, '..', 'shared', 'i18n', 'languages.json'), 'utf8')).languages;
+})();
+
+/** Each language's own words; web/i18n-phone.test.ts fails on a language of the list without them. */
+const OWN = { de: DE, es: ES, fr: FR };
+
+/** A language's words laid over its fallback's (shared/i18n/languages.json `fallback`; English is the keys). */
+function withFallback(code, seen = []) {
+  const fallback = LANGUAGES.find((l) => l.code === code)?.fallback;
+  if (!fallback || fallback === 'en' || seen.includes(fallback)) return OWN[code] ?? {};
+  return { ...withFallback(fallback, [...seen, code]), ...OWN[code] };
+}
+const DICTS = Object.fromEntries(LANGUAGES.map((l) => [l.code, l.code === 'en' ? {} : withFallback(l.code)]));
 
 /** The language codes the app knows; anything else is English. */
-const langOf = (v) => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
+const langOf = (v) => (LANGUAGES.some((l) => l.code === v) ? v : 'en');
 
 /** The text of `key` in `lang` with its {marks} filled from `vars` (a missing mark stays as it is). Pure. */
 function tr(lang, key, vars) {
@@ -1240,4 +1266,4 @@ const t = (key, vars) => tr(current, key, vars);
 /** Text for the start and setup pages' HTML. */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-module.exports = { DE, ES, FR, DICTS, langOf, tr, t, setLang, getLang, esc };
+module.exports = { DE, ES, FR, DICTS, LANGUAGES, langOf, tr, t, setLang, getLang, esc };

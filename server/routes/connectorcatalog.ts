@@ -22,13 +22,14 @@
 import type http from 'node:http';
 import path from 'node:path';
 import type { Router } from './router.ts';
+import { kitFail } from './kitfail.ts';
 import { DEMO, DEMO_CONNECTIONS, json, readBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actingPerson } from '../authz.ts';
 import { isMultiplayer, type Person } from '../people.ts';
 import { DATA_DIR } from '../store.ts';
 import { isServer } from '../mode.ts';
-import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, type KitPerson } from '../kit.ts';
+import { GATEWAY_KEY, KEY_NAME, KitError, addInput, keyValueProblem, kitJson, kitText, type KitPerson } from '../kit.ts';
 import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
 import { popularityData, type PopularityLookup } from '../connectorpopularity.ts';
@@ -43,6 +44,7 @@ import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
+import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
 import { clip } from '../../web/imagerefs.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
@@ -150,12 +152,12 @@ function nameMap(v: unknown, what: string): Record<string, string> {
   return out;
 }
 
-/** A key's value, checked like setKey (kit.ts): not empty, at most 64 KB, no NUL. Never in an error message. */
+/** A key's value, checked by keyValueProblem (kit.ts). Never in an error message. */
 function checkKeyValue(name: string, value: string) {
   if (!KEY_NAME.test(name)) throw new Bad('A key name has upper-case letters, digits and underscores only.');
   if (name === GATEWAY_KEY) throw new Bad(`${GATEWAY_KEY} is your gateway key; Connect never changes it.`);
-  if (!value.trim()) throw new Bad(`${name} is empty.`);
-  if (value.length > 64 * 1024 || value.includes('\0')) throw new Bad(`${name} is not a key.`);
+  const problem = keyValueProblem(value);
+  if (problem) throw new Bad(problem === 'empty' ? `${name} is empty.` : `${name} is not a key.`);
 }
 
 /** `accounts`: every connector of the same service (the kit's madeFrom: recipe, registry entry or address). */
@@ -175,14 +177,9 @@ export function clientSecretKey(connector: string): string {
   return `${/^[A-Z]/.test(base) ? '' : 'MCP_'}${base}_CLIENT_SECRET`.slice(0, 100);
 }
 
-/** A typed account name as the kit takes it: lower case, other characters as dashes (empty stays empty, refused below). */
-export const accountName = (s: string) =>
-  s
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40) || s;
+/** A typed account name as the kit takes it (kit/lib/letters.mjs accountName, the web form's rule too); a name with
+ *  nothing left stays as typed and is refused below. */
+export const accountName = (s: string) => foldAccount(s) || s;
 /** The kit's suffix of a second account's own keys (kit/lib/connectors.mjs: `--account acme` → LINEAR_API_KEY_ACME). */
 const accountSuffix = (account: string) => `_${account.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
 /** A key name the form sent (the service's, LINEAR_API_KEY) as the connector's own: the account's when only that is in the plan. */
@@ -221,7 +218,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   const clientId = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim() : undefined;
   if (clientId !== undefined && (clientId.length > 500 || PRINTABLE_BAD.test(clientId) || /\s/.test(clientId))) throw new Bad('That is not a client id.');
   const clientSecret = typeof body.clientSecret === 'string' && body.clientSecret ? body.clientSecret : undefined;
-  if (clientSecret !== undefined && (!clientSecret.trim() || clientSecret.length > 64 * 1024 || clientSecret.includes('\0'))) throw new Bad('That is not a client secret.');
+  if (clientSecret !== undefined && keyValueProblem(clientSecret)) throw new Bad('That is not a client secret.');
   const level = body.level === undefined || body.level === null || body.level === '' ? undefined : String(body.level);
   if (level !== undefined && !LEVELS.has(level)) throw new Bad('A level is free, approval or never.');
   // "Asks you" seals the sign-in to the person's devices (connseal.ts): only on a shared server, and not without one.
@@ -299,9 +296,9 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   // A connector that signs in: the sign-in now, unless it is signed in already (connected again).
   if (!w.person) return { status: 200, body: { name, next: 'signin', command: kitCommandLine(`login ${name}`) } };
   const p = w.person;
-  const status = await gatewayStatus(p).catch(() => null);
-  if (status?.connectors.find((c) => c.name === name)?.signedIn) return { status: 200, body: { name, next: 'done' } };
+  // Signed in and working (summarize in logins.ts: a login row is ok only with a token and no failed renewal).
   const row = (await refreshLogins(p, { notify: false }).catch(() => null))?.connectors.find((c) => c.name === name);
+  if (row?.state === 'ok') return { status: 200, body: { name, next: 'done' } };
   // A Microsoft account signs in with a code (POST /api/logins/device), GitHub with its own device sign-in.
   if (row?.codeLogin) return { status: 200, body: { name, next: 'signin', device: 'microsoft' } };
   const provider = (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id)?.auth?.provider;
@@ -380,8 +377,18 @@ export function register(router: Router) {
       const failed = sp.get('failed') ? clip(sp.get('failed')!, 500) || undefined : undefined;
       // Connected already: the brief adds another account under a name of its own, never over one that works.
       const others = name ? [] : await workingOf(w, sp.get('id')?.trim() ?? '');
+      // Another service's connector has the plain name: the new one gets the name the kit gives it (linear-2), as with Connect.
+      const taken = !DEMO && !name && !others.length && (await inputsOf(w)).mine.some((c) => c.name === e.id);
+      let free: string | undefined;
+      if (taken) {
+        try {
+          free = planOf(await kitJson(w.kit, ['add', e.add, '--plan'], { env: kitEnv(), timeoutMs: SLOW })).name;
+        } catch (err) {
+          return kitFail(res, err);
+        }
+      }
       res.setHeader('cache-control', 'no-store');
-      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed, name, others }) });
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), computer: !isMultiplayer() && !isServer(), failed, name, others, free }) });
     }
     if (parts[2] === 'catalog') {
       if (method !== 'GET') return false;
@@ -401,7 +408,7 @@ export function register(router: Router) {
       return json(res, r.status, r.body);
     } catch (e) {
       if (e instanceof Bad) return json(res, 400, { error: e.message });
-      return json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
+      return kitFail(res, e);
     }
   });
 }

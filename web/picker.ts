@@ -1,11 +1,13 @@
+import { clipDots } from '../shared/text/clip.ts';
 // Element picker for the preview next to the chat, like the one of the Claude desktop app: the person points at an
 // element of the page, clicks it, and the reply box gets it as an image chip (its screenshot) plus a short description
 // the agent reads (selector, component and source file when the page tells, size, main styles, HTML).
 //
 // `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Dreamshift's
 // own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
-// no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
-// <style>: the overlay is styled through CSSOM and constructed style sheets).
+// no helpers outside its body (its text cuts are local copies, not the shared clipDots import), only DOM APIs that a
+// strict Content-Security-Policy allows (no innerHTML, no inline <style>: the overlay is styled through CSSOM and
+// constructed style sheets).
 //
 // The rest is pure and tested (picker.test.ts): the block in the message, and reading it back for the chat.
 
@@ -230,9 +232,19 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     return out.join(' > ');
   };
 
+  // Self-contained copies of shared/text/clip.ts: pickInPage is serialized with toString() and runs in the page,
+  // where module imports do not exist.
+  const cut = (s: string, max: number) => {
+    if (s.length <= max) return s;
+    if (max <= 0) return '';
+    const c = s.charCodeAt(max - 1);
+    return s.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+  };
+  const cutDots = (s: string, max: number) => (s.length <= max ? s : `${cut(s, max - 1).trimEnd()}…`);
+
   const textOf = (el: Element) => {
     const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+    return cutDots(t, 300);
   };
 
   const htmlOf = (el: Element) => {
@@ -242,7 +254,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const open = full.slice(0, full.indexOf('>') + 1);
     const n = el.children.length;
     const tagName = el.tagName.toLowerCase();
-    return `${open.length > 600 ? `${open.slice(0, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
+    return `${open.length > 600 ? `${cut(open, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
   };
 
   const STYLE_KEYS = [
@@ -262,7 +274,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (k === 'font-family') v = v.split(',')[0].replace(/["']/g, '').trim();
       if (k === 'opacity' && v === '1') continue;
       if (k === 'z-index' && v === 'auto') continue;
-      if (v.length > 120) v = `${v.slice(0, 120)}…`;
+      v = cutDots(v, 120);
       out[k] = v;
     }
     return out;
@@ -664,16 +676,8 @@ export function pickedHeadAt(text: string): { at: number; head: string } | null 
   return best;
 }
 
-/** `t` cut to `max` units, never between the two halves of an emoji: a lone half is not text, and strict model APIs
- *  refuse it (web/quote.ts cuts the same way; the picked block goes into the agent's message). */
-const cutPoint = (t: string, max: number) => {
-  const c = t.charCodeAt(max - 1);
-  return t.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
-};
-const one = (s: string, max: number) => {
-  const t = s.replace(/\s+/g, ' ').trim();
-  return t.length > max ? `${cutPoint(t, max)}…` : t;
-};
+/** `s` on one line, cut at `max` with "…" (never half an emoji: the picked block goes into the agent's message). */
+const one = (s: string, max: number) => clipDots(s.replace(/\s+/g, ' ').trim(), max);
 
 /** "web/Bots.tsx:120:7", the source of a component, or ''. */
 export function sourceOf(c: Component | undefined): string {
@@ -719,7 +723,7 @@ export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
 /** A picked element's short name for a chip: the last step of its selector ("div.card", "button#save"), cut to `max`. */
 export function pickName(selector: string, max = 28): string {
   const last = selector.split('>').pop()!.trim().replace(/:nth-(child|of-type)\(\d+\)/g, '') || selector.trim();
-  return last.length > max ? `${cutPoint(last, max - 1)}…` : last;
+  return clipDots(last, max);
 }
 
 /** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */

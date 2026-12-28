@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,7 +96,8 @@ fun NewTaskScreen(
     /** Developer (Settings › Optional features, PersonalPrefs.developer): off, no Folder, Runs on or Model here; the task
      *  starts with the Automatic folder, the default place and the default model (web NewSession `developer`). */
     developer: Boolean = true,
-    onBack: () -> Unit,
+    /** Back without Start, with the text and files the box holds then (a waiting draft it took waits again with them). */
+    onBack: (text: String, files: List<android.net.Uri>) -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
     /** A voice task that went out after a retry here: open it. */
@@ -118,13 +120,15 @@ fun NewTaskScreen(
     startRepeat: Boolean = false,
     /** Optional API client for `@` folder reference lookup. */
     api: dev.taskdesk.mobile.api.Api? = null,
+    /** Dictations into this box that failed: the error above the box has Try again and × (Store.dictateInto). */
+    failedDictations: dev.taskdesk.mobile.FailedDictations? = null,
 ) {
     val p = LocalPalette.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val outbox by dev.taskdesk.mobile.VoiceOutbox.items.collectAsState()
     val unsentTasks = outbox.filter { it.newTask != null && !it.sent && it.failed != null }
     var prompt by rememberSaveable { mutableStateOf(shared?.text.orEmpty()) }
-    var files by remember { mutableStateOf(shared?.uris.orEmpty()) }
+    var files by rememberSaveable(stateSaver = FilesSaver) { mutableStateOf(shared?.uris.orEmpty()) }
     // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
     var model by rememberSaveable { mutableStateOf("") }
     // The picked model's options (reasoning, speed, …); a new model starts with its defaults.
@@ -133,9 +137,9 @@ fun NewTaskScreen(
     var pickingFolder by rememberSaveable { mutableStateOf(false) }
     var pickingRepeat by rememberSaveable { mutableStateOf(false) }
     var projectMenu by remember { mutableStateOf(false) }
-    var creatingProject by remember { mutableStateOf(false) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
     var pickedProjectId by rememberSaveable(project?.id) { mutableStateOf(project?.id) }
-    var repeatSchedule by remember(startRepeat) { mutableStateOf(if (startRepeat) dev.taskdesk.mobile.RepeatSchedule.WEEKDAY_DEFAULT else dev.taskdesk.mobile.RepeatSchedule.OFF) }
+    var repeatSchedule by rememberSaveable(startRepeat, stateSaver = RepeatSchedule.Saver) { mutableStateOf(if (startRepeat) dev.taskdesk.mobile.RepeatSchedule.WEEKDAY_DEFAULT else dev.taskdesk.mobile.RepeatSchedule.OFF) }
     var folderRef by remember { mutableStateOf(false) }
     var folderRefFromAt by remember { mutableStateOf(false) }
 
@@ -143,6 +147,13 @@ fun NewTaskScreen(
     // New task's recording lives in Recordings, not here: leaving this screen never ends it (the RecordingPill shows it).
     ShowsRecordingBox(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
     val rec = Recordings.of(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
+    // Voice messages sent on a chat that repeats, on their way into the box as words: it says why the chat did not start, and Start waits.
+    var refused by remember { mutableIntStateOf(0) }
+    val waits = refused > 0 && repeatSchedule.needsWords
+    fun toBox(wav: ByteArray, done: () -> Unit = {}) {
+        Recordings.end()
+        onDictate(wav) { t -> done(); if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t }
+    }
     // "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     var cwd by rememberSaveable { mutableStateOf(NewTask.AUTO) }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
@@ -154,6 +165,8 @@ fun NewTaskScreen(
     var incognito by rememberSaveable { mutableStateOf(false) }
     val isIncognito = incognito && incognitoOn
     LaunchedEffect(places) { if (place == null) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
+    val leave = { onBack(prompt, files) }
+    androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }
     Scaffold(
@@ -162,7 +175,7 @@ fun NewTaskScreen(
         topBar = {
             TopAppBar(
                 title = { Text(if (activeProject != null && !isIncognito) tr("New chat in {project}", "project" to activeProject.name) else tr("New chat"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
+                navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 actions = {
                     if (hireApi != null && !incognito && files.isEmpty() && project == null) {
                         androidx.compose.material3.TextButton(enabled = !offline && !sending, onClick = { hire = true }) { Text(tr("Hire a Bot")) }
@@ -186,10 +199,18 @@ fun NewTaskScreen(
                 }
             }
             val r = rec?.recorder
+            val said: (String) -> Unit = { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t }
+            val box = dev.taskdesk.mobile.RecordOwner.NEW_TASK
+            failedDictations?.error(box)?.let { e ->
+                DictationFailedRow(e, onRetry = { failedDictations.retry(box).forEach { onDictate(it, said) } }, onClose = { failedDictations.clear(box) })
+            }
             if (rec != null && r != null) {
                 RecordingBar(r, rec.level, onCancel = Recordings::end,
-                    onText = { wav -> Recordings.end(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> Recordings.end(); onStart(NewTask(prompt, sendCwd, place, sendModel, files, wav, isIncognito, sendTraits, if (isIncognito) null else activeProject?.id)) },
+                    onText = { wav -> toBox(wav) },
+                    onSend = { wav ->
+                        if (repeatSchedule.needsWords) { refused++; toBox(wav) { refused-- } }
+                        else { Recordings.end(); onStart(NewTask(prompt, sendCwd, place, sendModel, files, wav, isIncognito, sendTraits, if (isIncognito) null else activeProject?.id)) }
+                    },
                     live = rec.live, started = rec.started)
             } else {
                 OutlinedTextField(
@@ -213,6 +234,7 @@ fun NewTaskScreen(
                 }
                 FileChips(files, { files = it }, onRemoveImage = { n -> prompt = dev.taskdesk.mobile.Attachments.dropRef(prompt, n) })
             }
+            if (waits) Notice(NoticeTone.danger) { Text(tr("A chat that repeats needs written words: wait for the dictated text, or turn Repeat off.")) }
             if (!isIncognito) {
                 Box(Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -320,7 +342,7 @@ fun NewTaskScreen(
                     val tz = if (cron != null) ZoneId.systemDefault().id else null
                     onStart(NewTask(prompt, sendCwd, place, sendModel, files, null, isIncognito, sendTraits, if (isIncognito) null else activeProject?.id, cron, tz))
                 },
-                enabled = (prompt.isNotBlank() || files.isNotEmpty()) && sendCwd.isNotBlank() && !sending && !offline,
+                enabled = (prompt.isNotBlank() || files.isNotEmpty()) && sendCwd.isNotBlank() && !sending && !offline && !waits,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (sending) tr("Starting…") else tr("Start##verb"), Modifier.busy(sending))
@@ -373,7 +395,7 @@ fun NewTaskScreen(
 }
 
 /** New task's model as a field like the others: "Default", or the provider's logo, the model and its options
- *  ("Opus 5.5 · Medium"). A tap opens the model picker (ModelSheet), the same as a task's. */
+ *  ("Opus 5.6 · Medium"). A tap opens the model picker (ModelSheet), the same as a task's. */
 @Composable
 private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models: List<Model>, providers: List<ProviderUsage>, onClick: () -> Unit) {
     val p = LocalPalette.current

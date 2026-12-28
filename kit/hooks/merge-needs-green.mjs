@@ -13,7 +13,8 @@
 // A check in "pending" with such a passing status no longer blocks; a failed check always blocks, and a new push needs
 // a new Mac build (the status belongs to one commit).
 // Bot levels: a Dreamshift Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
-// every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
+// every PR merge is refused (also by GraphQL or by handing it to a merge queue, mergesOtherwise), below 3 every deploy
+// or publish command (DEPLOY below). The Bot then asks on a card.
 // Merge queue: in a repository with a `queue` label (`gh label list`; any gh error counts as none) a direct merge is
 // refused for same-repo PRs into the default branch: the agent labels the PR `queue` and waits for the queue
 // (dreamshiftdev/dreamshift: scripts/merge-queue). Forks, stacked PRs and emergency commands may still merge by hand.
@@ -65,6 +66,10 @@ export function mergeTarget(call) {
   let repo = null
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
+    // The shell takes these itself: a comment ends the command, a redirection (and its file) is no argument of gh.
+    if (w.startsWith('#')) break
+    const redirect = /^\d*[<>]+(.*)$/.exec(w)
+    if (redirect) { if (!redirect[1]) i++; continue }
     if (w === '-R' || w === '--repo') { repo = words[++i]?.replace(/^['"]|['"]$/g, '') ?? null; continue }
     if (w.startsWith('--repo=')) { repo = w.slice(7).replace(/^['"]|['"]$/g, ''); continue }
     if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) { i++; continue }
@@ -128,12 +133,29 @@ export function queueBlock(t, labels, pr, command = '') {
 /** Commands that ship to production or publish: deploy scripts and the usual deploy CLIs. */
 export const DEPLOY = new RegExp(String.raw`(?:^|[\s;&|("'/])(?:update-server\.sh|public-publish\.sh|wrangler\s+(?:pages\s+)?deploy|vercel\b[^;&|\n]*--prod|fly\s+deploy|kamal\s+deploy|(?:pnpm|npm|yarn)\s+(?:run\s+)?deploy\b|gh\s+workflow\s+run\s+\S*deploy|git\s+push\s+(?:\S+\s+)*(?:heroku|production)\b)`)
 
+/** A merge by another way than `gh pr merge` or the REST call: the GraphQL merge, enqueue or auto-merge mutations, and
+ *  handing a PR to a merge queue (its `queue` label by gh, the REST labels call or a GitHub MCP tool, or the queue's
+ *  own `enqueue` command). Only for the Bot levels: in a repository with a queue, labelling is how a PR merges. */
+export function mergesOtherwise(call) {
+  const name = String(call?.tool_name ?? '')
+  const input = call?.tool_input ?? {}
+  if (/^mcp__/.test(name) && githubTool(name, '\\w+') && Array.isArray(input.labels)) return input.labels.some((l) => /^queue\b/.test(String(l)))
+  if (name !== 'Bash') return false
+  const cmd = String(input.command ?? '')
+  if (/\bgraphql\b/.test(cmd) && /\b(?:mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge)\b/.test(cmd)) return true
+  // --add-label on an edit, --label on a new PR (on `gh pr list` it only filters).
+  if (/--add-label(?:\s+|=)['"]?(?:[^\s'"]*,)?queue\b/.test(cmd)) return true
+  if (/\b(?:pr|issue)\s+create\b[^;&|\n]*--label(?:\s+|=)['"]?(?:[^\s'"]*,)?queue\b/.test(cmd)) return true
+  if (/issues\/\d+\/labels\b[^\n]*\bqueue\b/.test(cmd)) return true
+  return /merge-queue\.mjs['"]?\s+enqueue\b/.test(cmd)
+}
+
 /** Why a Bot at this level may not run this call, or null. level: TASKDESK_BOT_LEVEL ('' = not a Bot). */
 export function levelBlock(call, level) {
   if (level === undefined || level === null || level === '') return null
   const l = Number(level)
   if (!Number.isFinite(l)) return null
-  if (l < 2 && mergeTarget(call)) return `this Bot is at level ${l}: merging needs level 2. Put the ready merge on a card (or ask the person to raise the level in Bot settings).`
+  if (l < 2 && (mergeTarget(call) || mergesOtherwise(call))) return `this Bot is at level ${l}: merging needs level 2. Put the ready merge on a card (or ask the person to raise the level in Bot settings).`
   if (l < 3 && call?.tool_name === 'Bash' && DEPLOY.test(String(call?.tool_input?.command ?? ''))) return `this Bot is at level ${l}: deploying or publishing needs level 3. Put it on a card (or ask the person to raise the level in Bot settings).`
   return null
 }

@@ -22,10 +22,10 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import type { Ctx } from './ctx.ts';
+import { byAgent, type Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
-import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, ownWords, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
+import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
@@ -151,7 +151,7 @@ export function readConfig(person: string | null): WaConfig {
     return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    setAside(file, e);
     return { allow: [] };
   }
 }
@@ -167,7 +167,7 @@ function writeConfig(person: string | null, patch: Partial<WaConfig>) {
 
 /** The person sets who may write to their agent (the route refuses agents). */
 export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
-  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person changes who may write to their agent.');
+  if (byAgent(ctx)) throw new Error('Only the person changes who may write to their agent.');
   const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
   if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
   // The linked number cannot write to itself: a person who adds it has linked their own WhatsApp by mistake.
@@ -194,7 +194,7 @@ export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
  *  and sees the code, so the code alone never says who sends it: it joins only a number the invited person put on
  *  their own allowlist themselves (`whoWrites`). */
 export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code: string; until: number } {
-  if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person invites someone to their WhatsApp number.');
+  if (byAgent(ctx)) throw new Error('Only the person invites someone to their WhatsApp number.');
   if (typeof guest !== 'string' || !/^[a-z0-9_-]+$/i.test(guest) || guest === ctx.person) throw new Error('Name the person to invite.');
   const code = `TD-${randomBytes(4).toString('hex').toUpperCase()}`;
   const until = Date.now() + valid;
@@ -607,9 +607,6 @@ export function quotedText(raw: WAMessage['message']): string | undefined {
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
 
-/** A message that waited longer than this does not run. */
-const MISSED_MAX = 24 * 3_600_000;
-
 /** `told`: the chats that got the line about messages too old to run, once per connection. `resent`: a message the
  *  line's own phone handed over again (a placeholder resend), whose sender only that phone states. */
 async function incoming(person: string | null, sock: Socket, m: WAMessage, told: Set<string>, resent = false) {
@@ -654,19 +651,24 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   const cfg = readConfig(person);
   if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
 
-  if (Date.now() - Number(m.messageTimestamp) * 1000 > MISSED_MAX) {
-    if (told.has(jid)) return;
-    told.add(jid);
-    return say(person, ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'), [], { via: whatsappChannel });
-  }
+  if (!(await runsLate(person, Number(m.messageTimestamp) * 1000, told, jid, (text) => say(person, text, [], { via: whatsappChannel })))) return;
 
   const text = messageText(msg);
   const quoted = quotedText(m.message);
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
-  if (media) {
-    const buf = (await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage })) as Buffer;
+  // A file that does not download (or is over maxFile, left on WhatsApp's servers) never takes the message and its
+  // caption with it.
+  let lost: InMsg['lostFile'] = overMaxFile(whatsappChannel, Number((media as { fileLength?: unknown } | undefined)?.fileLength ?? 0)) ? 'big' : false;
+  const buf =
+    media &&
+    !lost &&
+    ((await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage }).catch((e) => {
+      console.error(`[whatsapp] ${keyOf(person)}: ${(e as Error).message}`);
+      lost = 'failed';
+    })) as Buffer | undefined);
+  if (media && buf) {
     if (msg.audioMessage) audio = buf;
     else {
       const mime = (media as { mimetype?: string | null }).mimetype ?? '';
@@ -674,7 +676,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
       files.push(saveFile(buf, name, 'wa', person));
     }
   }
-  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m });
+  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m, lostFile: lost });
 }
 
 // ---------- outgoing ----------
@@ -708,6 +710,8 @@ export const whatsappChannel: Channel = {
   linked: (person) => linked(readConfig(person).line ?? person),
   format: toWhatsApp,
   maxLen: 3500,
+  // Documents up to 100 MB, like the other messengers (WhatsApp itself sends up to 2 GB; a download is held in memory).
+  maxFile: 100_000_000,
   mediaTypes: MEDIA_TYPES,
   async send(person, msg) {
     const t = target(person);

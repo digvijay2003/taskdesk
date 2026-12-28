@@ -33,7 +33,7 @@ import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedMode
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
-import { inOverlay } from './typing.ts';
+import { inOverlay, escUsed } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
@@ -46,6 +46,7 @@ import { Checkbox } from './components/ui/checkbox.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
 import { ProviderModelsEditor } from './ProviderModelsEditor.tsx';
+import { clipDots } from "../shared/text/clip.ts";
 
 
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
@@ -96,7 +97,7 @@ function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void 
       </Button>
     );
   const head = status.split(':')[0].trim();
-  const text = signedOut ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
+  const text = signedOut ? t('Not signed in') : clipDots(head, 40);
   return (
     <span className="pcard-warn" data-tip={status} aria-label={status}>
       <I.warn />
@@ -245,8 +246,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || keyAway(importDialogRef.current) || inOverlay(e)) return;
       if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         if (!importKeyRef.current?.(e)) setOfferImport(null);
         return;
       }
@@ -597,7 +597,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
-    if (typing()) return false;
     // A adds a provider; N adds an account (Claude, Codex, Antigravity alike, like "Add a Claude account" in ⇧A): both
     // open the wizard, which asks which.
     if (e.key === 'a' || e.key === 'n') return (setAddKind('any'), true);
@@ -828,7 +827,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
               onChange={(e) => setKeyValue(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') (e.preventDefault(), saveKey(p));
-                if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+                if (e.key === 'Escape') (escUsed(e), setKeyFor(null));
               }}
               placeholder={tr('Your {name} key', { name: p.name })}
               autoComplete="off"

@@ -100,8 +100,9 @@ test('the page script is one expression that calls the function with its options
   const s = pickScript({ stop: true });
   assert.ok(s.startsWith('(function pickInPage(') || s.startsWith('(function'));
   assert.ok(s.endsWith('({"stop":true})'));
-  // Self-contained: it parses on its own.
+  // Self-contained: it parses on its own, and its cuts are local helpers rather than module imports.
   assert.doesNotThrow(() => new Function(`return ${s.replace(/\(\{"stop":true\}\)$/, '')}`));
+  assert.doesNotMatch(s, /\bclipDots\b/);
 });
 
 // The same cases the phone apps read back (ios/DreamshiftTests/PicksTests.swift): change them together.

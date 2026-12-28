@@ -15,7 +15,9 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel, type InMsg } from './channels.ts';
+import { clip } from '../web/imagerefs.ts';
+import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
@@ -77,59 +79,34 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  *  (a part set aside) and `\u0001` (bold, until it becomes `*`) go first, as `\u0000` does in `toChatText`: a message
  *  that holds one of its own would be read as such a mark and come back as another part's text or as a stray star. */
 export function toSlack(md: string): string {
-  const blocks: string[] = [];
-  let s = md.replace(/[\r\u0000\u0001]/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push('```' + esc(code.replace(/\n$/, '')) + '```') - 1}\u0000`);
-  s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push('`' + esc(code) + '`') - 1}\u0000`);
-  const aside = (m: string) => `\u0000${blocks.push(m) - 1}\u0000`;
-  s = esc(s)
-    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `\u0001${unbold(h)}\u0001`)
-    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, url: string) => aside(url))
-    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/gi, (_m, label: string, url: string) => `<${aside(url.replace(/\|/g, '%7C'))}|${label}>`);
-  s = asideUrls(s, aside)
-    .replace(BOLD_ITALIC, '\u0001_$1$2$3$4_\u0001')
-    .replace(BOLD, '\u0001$1\u0001')
-    .replace(BOLD_UNDER, '\u0001$1\u0001')
-    .replace(/~~(.+?)~~/g, '~$1~')
-    // A single star marks emphasis only with no space inside next to it, as in Markdown: `*.log and *.tmp` and `5 * 60 * 1000` keep their stars.
-    .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
-    .replace(/\u0001/g, '*')
-    .replace(/\n{3,}/g, '\n\n');
-  return s.replace(/\u0000(\d+)\u0000/g, (m, i: string) => blocks[Number(i)] ?? m).trim();
+  const { text, aside, back } = setAsideCode(
+    md.replace(/\u0001/g, ''),
+    (_m, code) => '```' + esc(code.replace(/\n$/, '')) + '```',
+    (_m, code) => '`' + esc(code) + '`',
+  );
+  const s = esc(text)
+    .replace(MD_IMAGE, (_m, url: string) => aside(url))
+    .replace(MD_WEB_LINK, (_m, label: string, url: string) => `<${aside(url.replace(/\|/g, '%7C'))}|${label}>`);
+  return back(
+    asideUrls(s, aside)
+      .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `\u0001${unbold(h)}\u0001`)
+      .replace(BOLD_ITALIC, '\u0001_$1$2$3$4_\u0001')
+      .replace(BOLD, '\u0001$1\u0001')
+      .replace(BOLD_UNDER, '\u0001$1\u0001')
+      .replace(/~~(.+?)~~/g, '~$1~')
+      .replace(ITALIC_STAR, '$1_$2_')
+      .replace(/\u0001/g, '*')
+      .replace(/\n{3,}/g, '\n\n'),
+  ).trim();
 }
 
-/** Slack's Block Kit section text limit. */
-const SECTION_MAX = 3000;
-
-/** Split formatted mrkdwn into section-sized pieces without clipping or cutting an escape/link/emoji. */
-export function splitSection(text: string): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (rest.length > SECTION_MAX) {
-    let cut = rest.lastIndexOf('\n', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = rest.lastIndexOf(' ', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = pairSafe(rest, SECTION_MAX);
-    // Never split a Slack entity (&amp; etc.) or an angle-bracket link/mention.
-    const amp = rest.lastIndexOf('&', cut - 1);
-    if (amp >= 0 && rest.lastIndexOf(';', cut - 1) < amp) {
-      const end = rest.indexOf(';', amp);
-      if (end >= cut && end - amp <= 8) cut = amp;
-    }
-    const lt = rest.lastIndexOf('<', cut - 1);
-    if (lt > 0 && rest.lastIndexOf('>', cut - 1) < lt && rest.indexOf('>', lt) >= cut) cut = lt;
-    if (cut < 1) cut = pairSafe(rest, SECTION_MAX);
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  if (rest) out.push(rest);
-  return out;
-}
 
 /** A message as Slack sends it, back to plain text: links and mentions readable, &amp; &lt; &gt; decoded. */
 export function fromSlack(t: string): string {
   return t
     .replace(/<(https?:[^|>]+)\|([^>]+)>/g, (_m, url: string, label: string) => (label === url.replace(/^https?:\/\//, '') ? url : `${label} (${url})`))
     .replace(/<(https?:[^>]+)>/g, '$1')
-    .replace(/<mailto:([^|>]+)(?:\|([^>]+))?>/g, (_m, addr: string, label?: string) => label ?? addr)
+    .replace(/<(?:mailto|tel):([^|>]+)(?:\|([^>]+))?>/g, (_m, addr: string, label?: string) => label ?? addr)
     .replace(/<@([UW][A-Z0-9]+)(?:\|([^>]+))?>/g, (_m, id: string, name?: string) => `@${name ?? id}`)
     .replace(/<#C[A-Z0-9]+\|([^>]*)>/g, '#$1')
     .replace(/<!subteam\^[^|>]+\|([^>]+)>/g, (_m, label: string) => (label.startsWith('@') ? label : `@${label}`))
@@ -229,7 +206,6 @@ export function slackUnlink(person: string | null): SlackStatus {
   dropCodes(person, 'slack');
   files.setSecret(person, null);
   files.write(person, { bot: null, botUserId: null, team: null, teamName: null, appId: null, allow: [], names: {}, dms: {}, chatId: null, chatUser: null });
-  seenByPerson.delete(keyOf(person));
   conns.delete(keyOf(person));
   return slackStatus(person);
 }
@@ -259,25 +235,8 @@ type SlackFile = { id: string; name?: string; mimetype?: string; size?: number; 
 type MsgEvent = { type: 'message'; channel: string; channel_type?: string; user?: string; bot_id?: string; subtype?: string; text?: string; ts: string; files?: SlackFile[] };
 type Envelope = { type: string; envelope_id?: string; payload?: Record<string, unknown>; reason?: string };
 
-const SEEN_MAX = 500;
-const seenByPerson = new Map<string, Set<string>>();
-
-function isNewMessage(person: string | null, channel: string, ts: string): boolean {
-  const key = keyOf(person);
-  let seen = seenByPerson.get(key);
-  if (!seen) {
-    seen = new Set();
-    seenByPerson.set(key, seen);
-  }
-  const id = `${channel}:${ts}`;
-  if (seen.has(id)) return false;
-  seen.add(id);
-  if (seen.size > SEEN_MAX) {
-    const oldest = seen.values().next().value;
-    if (oldest !== undefined) seen.delete(oldest);
-  }
-  return true;
-}
+/** Socket Mode redelivers an event it thinks was missed, and a catch-up may fetch one that also came live. */
+const fresh = firstSeen();
 
 function compareTs(a: string, b: string): number {
   const [aSec = '0', aFrac = '0'] = a.split('.');
@@ -394,7 +353,11 @@ async function rememberName(person: string | null, token: string, user: string) 
 }
 
 /** "new", "stop", "help" as a plain message or from /taskdesk: the core's commands. */
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
+const asCommand = (t: string) => {
+  // "／stop", "ｓｔｏｐ" from a Chinese or Japanese keyboard too (web/textin.ts).
+  const p = plainInput(t).trim();
+  return /^\/?(new|neu|stop|help|start)$/i.test(p) ? `/${p.replace(/^\//, '').toLowerCase()}` : t;
+};
 
 type HistoryRes = {
   messages?: Omit<MsgEvent, 'channel' | 'channel_type'>[];
@@ -402,12 +365,10 @@ type HistoryRes = {
   response_metadata?: { next_cursor?: string };
 };
 
-/** A missed message older than this does not run (as on Discord and WhatsApp). */
-const MISSED_MAX = 24 * 3_600_000;
-
 async function catchUp(person: string | null, token: string) {
   const cfg = files.read(person);
   if (!cfg.allow.length) return;
+  const told = new Set<string>();
   for (const user of cfg.allow) {
     let dm = files.read(person).dms?.[user];
     if (!dm?.channel || !dm.lastTs) {
@@ -449,20 +410,10 @@ async function catchUp(person: string | null, token: string) {
     const missed = collected
       .filter((m) => m.type === 'message' && !m.bot_id && (!m.subtype || m.subtype === 'file_share') && m.user === user && compareTs(m.ts, dm!.lastTs!) > 0)
       .sort((a, b) => compareTs(a.ts, b.ts));
-    let told = false;
     for (const m of missed) {
-      if (Date.now() - Number(m.ts.split('.')[0]) * 1000 <= MISSED_MAX) {
-        await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
-      } else {
-        recordDmCursor(person, user, dm.channel, m.ts);
-        if (!told) {
-          told = true;
-          await call(token, 'chat.postMessage', {
-            channel: dm.channel,
-            text: ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'),
-          }).catch(() => {});
-        }
-      }
+      const tell = (text: string) => call(token, 'chat.postMessage', { channel: dm!.channel, text }).catch(() => {});
+      if (await runsLate(person, Number(m.ts.split('.')[0]) * 1000, told, user, tell)) await handleMessageEvent(person, token, { ...m, channel: dm.channel, channel_type: 'im' });
+      else recordDmCursor(person, user, dm.channel, m.ts);
     }
   }
 }
@@ -505,7 +456,7 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
     console.log(`[slack] ${keyOf(person)}: ignored a message from a user not on the allowlist`);
     return;
   }
-  if (ev.ts && !isNewMessage(person, ev.channel, ev.ts)) return;
+  if (ev.ts && !fresh(`${keyOf(person)}:${ev.channel}:${ev.ts}`)) return;
   files.write(person, { chatId: ev.channel, chatUser: ev.user ?? null });
   if (ev.user) recordDmCursor(person, ev.user, ev.channel, ev.ts);
   if (who === 'joined') {
@@ -515,10 +466,13 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
-  let lost = false;
+  let lost: InMsg['lostFile'] = false;
   for (const f of ev.files ?? []) {
+    if (overMaxFile(slackChannel, f.size)) {
+      lost = 'big';
+      continue;
+    }
     try {
-      if ((f.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
       // The bot token goes only to Slack's own file host (an external file may point anywhere).
       if (!f.url_private_download || (!/^https:\/\/files\.slack\.com\//.test(f.url_private_download) && !process.env.TASKDESK_SLACK_API)) throw new Error("not on Slack's file host");
       const r = await fetch(f.url_private_download, { headers: { authorization: `Bearer ${token}` } });
@@ -530,11 +484,10 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
       else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl', person));
     } catch (e) {
       console.error(`[slack] ${keyOf(person)}: a file did not load: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
     }
   }
-  if (lost) void say(person, ownWords(person, '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: slackChannel });
-  await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts } });
+  await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts }, lostFile: lost });
 }
 
 // ---------- the adapter ----------
@@ -549,10 +502,13 @@ export const slackChannel: Channel = {
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
   format: toSlack,
-  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer.
+  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer; a part that grows past it is cut again.
   maxLen: 2800,
+  hardMax: 3000,
   commands: 'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing',
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
@@ -562,7 +518,7 @@ export const slackChannel: Channel = {
       const body: Record<string, unknown> = { channel: chat, text: part, unfurl_links: false, unfurl_media: false };
       if (last && msg.choices?.length) {
         body.blocks = [
-          ...splitSection(part).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } })),
+          { type: 'section', text: { type: 'mrkdwn', text: part } },
           { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }

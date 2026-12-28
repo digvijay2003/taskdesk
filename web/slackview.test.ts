@@ -31,6 +31,7 @@ test("inline: Slack's entities", () => {
   ]);
   assert.deepEqual(inline("<https://x.example/a?b=1&amp;c=2|the *docs*>"), [{ k: "link", href: "https://x.example/a?b=1&c=2", kids: [{ k: "text", text: "the " }, { k: "b", kids: [{ k: "text", text: "docs" }] }] }]);
   assert.deepEqual(inline("<mailto:a@example.com|a@example.com>"), [{ k: "link", href: "mailto:a@example.com", kids: [{ k: "text", text: "a@example.com" }] }]);
+  assert.deepEqual(inline("<tel:+4930123>"), [{ k: "link", href: "tel:+4930123", kids: [{ k: "text", text: "+4930123" }] }]);
   // Never a link with another scheme.
   assert.deepEqual(inline("<javascript:alert(1)|click>"), [{ k: "text", text: "click" }]);
   assert.deepEqual(inline("<!date^1392734382^{date}|Feb 18, 2014>"), [{ k: "text", text: "Feb 18, 2014" }]);
@@ -233,6 +234,23 @@ test("toSlackText: a package scope starting with here, channel or everyone stays
   assert.equal(toSlackText("@everyone, deploy at 5", []), "<!everyone>, deploy at 5");
 });
 
+test("toSlackText: a decomposed accent after here is still part of the word (#7699)", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  assert.equal(toSlackText("@here", []), "<!here>");
+  const nfc = "@heré";
+  const nfd = nfc.normalize("NFD");
+  assert.equal(toSlackText(nfc, []), nfc, "precomposed: unchanged");
+  assert.equal(toSlackText(nfd, []), nfd, "NFD: unchanged");
+  assert.ok(!toSlackText(nfd, []).includes("<!here>"));
+});
+
+test("toSlackText: a mention inside a code span or fenced block stays as typed (#6976)", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U123", name: "alex" }];
+  assert.equal(toSlackText("`npm install @alex/tool` and @alex", people), "`npm install @alex/tool` and <@U123>");
+  assert.equal(toSlackText("```\n@here\n```", []), "```\n@here\n```");
+});
+
 test("compose: a vowel sign belongs to the name", async () => {
   const { insertMention, mentionQuery, toSlackText } = await import("./slackview.ts");
   const people = [{ id: "U1", name: "राम" }, { id: "U2", name: "प्रिया" }];
@@ -240,4 +258,14 @@ test("compose: a vowel sign belongs to the name", async () => {
   assert.equal(toSlackText("@प्रिया hello @राम", people), "<@U2> hello <@U1>");
   assert.deepEqual(mentionQuery("hi @प्रि", 8), { start: 3, q: "प्रि" });
   assert.deepEqual(insertMention("hi @प्रिया ok", 3, 5, "प्रिया"), { text: "hi @प्रिया ok", caret: 11 });
+});
+
+test("fromSlackText: a reply given back in Slack's form reads as typed, and sends the same again", async () => {
+  const { fromSlackText, toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U1", name: "Ana" }, { id: "U2", name: "Ana", full: "Ana Berg" }, { id: "U3", name: "Ana" }];
+  const typed = "Sure @Ana, @Ana Berg & I take it. a < b > c, type &amp; @here";
+  const sent = toSlackText(typed, people);
+  assert.equal(fromSlackText(sent, people), typed);
+  assert.equal(toSlackText(fromSlackText(sent, people), people), sent);
+  assert.equal(fromSlackText("Hi <@U3>", people), "Hi <@U3>");
 });

@@ -335,16 +335,22 @@ struct PwCardValue: Codable, Equatable {
         let n = number.filter(\.isNumber)
         if n.isEmpty { return nil }
         guard (12 ... 19).contains(n.count) else { throw NSError(domain: "pw", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("A card number has 12 to 19 digits.")]) }
-        let parts = exp.split(whereSeparator: { $0 == "/" || $0 == "-" || $0 == " " }).map { String($0.filter(\.isNumber)) }.filter { !$0.isEmpty }
-        var m = parts.first.map { $0.count == 1 ? "0" + $0 : $0 }
-        if let mm = m, mm.count != 2 || !(1 ... 12).contains(Int(mm) ?? 0) { m = nil }
-        var y = parts.count > 1 ? parts[1] : nil
-        if let yy = y, yy.count == 2 { y = "20" + yy }
-        if let yy = y, yy.count != 4 { y = nil }
+        // An expiry it cannot read ("1229", "13/29") is asked for again instead of being dropped (the web's cardProblem).
+        guard let e = expiry(exp) else { throw NSError(domain: "pw", code: 2, userInfo: [NSLocalizedDescriptionKey: tr("Type the expiry as MM/YY too: the card is saved as a whole.")]) }
         let code = String(cvc.filter(\.isNumber).prefix(4))
         let nm = String(name.trimmingCharacters(in: .whitespaces).prefix(100))
         let z = String(zip.trimmingCharacters(in: .whitespaces).prefix(20))
-        return PwCardValue(number: n, name: nm.isEmpty ? nil : nm, expMonth: m, expYear: y, cvc: code.isEmpty ? nil : code, zip: z.isEmpty ? nil : z)
+        return PwCardValue(number: n, name: nm.isEmpty ? nil : nm, expMonth: e.0, expYear: e.1, cvc: code.isEmpty ? nil : code, zip: z.isEmpty ? nil : z)
+    }
+
+    /// A typed expiry as the card keeps it: (MM, YYYY), (nil, nil) when none was typed, nil for one it cannot read
+    /// ("1229", "13/29"). The same rule as web/pwcard.ts cardExp and Android's PwEdit.expiryOf (web/cardexp.cases.json).
+    static func expiry(_ s: String) -> (String?, String?)? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return (nil, nil) }
+        guard let r = t.wholeMatch(of: #/(0?[1-9]|1[0-2])\s*[-\/\s]\s*([0-9]{2}|[0-9]{4})/#) else { return nil }
+        let m = String(r.1), y = String(r.2)
+        return (m.count == 1 ? "0" + m : m, y.count == 2 ? "20" + y : y)
     }
 
     func json() -> String {
@@ -439,7 +445,7 @@ struct PwVaultView: View {
                 if v.level == "free" && !suggestions.isEmpty {
                     Section {
                         Button(tr("Move to a protected vault…")) { splitting = true }
-                    } footer: { Text(suggestions.count == 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", ["n": suggestions.count])) }
+                    } footer: { Text(plural("1 item looks like banking, shopping or cards.", "{n} items look like banking, shopping or cards.", suggestions.count)) }
                 }
                 let inArchive = v.items.filter(\.archived).count
                 if inArchive > 0 || archive {
@@ -649,7 +655,7 @@ struct PwItemEditor: View {
                         } label: { Label(tr("Move to…"), systemImage: "folder") }
                     }
                 }
-                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Dreamshift.") : tr("{n} earlier versions kept in Dreamshift.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
+                if let n = item?.versions, n > 0 { Section { Text(plural("1 earlier version kept in Dreamshift.", "{n} earlier versions kept in Dreamshift.", n)).font(.caption).foregroundStyle(.secondary) } }
             }
             .navigationTitle(item == nil ? tr("Add item") : item!.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -765,7 +771,7 @@ struct PwSplitView: View {
                         Button(all ? tr("Select none") : tr("Select all")) { picked = all ? [] : Set(suggestions.map(\.id)) }
                     }
                     .font(.caption.weight(.semibold))
-                } footer: { Text(suggestions.count == 1 ? tr("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", ["vault": fromName]) : tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", ["n": suggestions.count, "vault": fromName])) }
+                } footer: { Text(plural("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", "These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", suggestions.count, ["vault": fromName])) }
                 Section {
                     Picker(tr("Move into"), selection: $dest) {
                         ForEach(targets) { t in Text("\(t.name) (\(PwLevel.name(t.level)))").tag(t.slug) } // i18n-ignore: names
@@ -784,7 +790,7 @@ struct PwSplitView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Not now")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await move() } } label: { Text(picked.count == 1 ? tr("Move 1 item") : tr("Move {n} items", ["n": picked.count])).shimmer(busy) }
+                    Button { Task { await move() } } label: { Text(plural("Move 1 item", "Move {n} items", picked.count)).shimmer(busy) }
                         .disabled(busy || picked.isEmpty || (dest == "__new__" && newName.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
             }

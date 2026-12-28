@@ -35,6 +35,7 @@ class DreamshiftApp : Application() {
         // The Dreamshift network's node (MeshNode) runs while the app is in front: it starts when the app comes to the
         // front and stops when it goes to the background.
         MeshNode.init(this)
+        PerfStore.init(this)
         // A server setup the phone started (Create my server) goes on: its watch runs again (docs/phone-setup.md).
         dev.taskdesk.mobile.setup.PhoneSetup.init(this)
         // This phone's own settings: notifications, links, Live text.

@@ -1,7 +1,7 @@
 // Automatic model and effort routing: the start pick, moving up to Opus, effort bounds per mode, scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickFromAnswers, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
 
 test('parsePick: Sonnet or Opus and low/medium/high effort from the small model, Opus + Medium when unclear', () => {
   assert.deepEqual(parsePick('{"model":"sonnet","effort":"low","reason":"A copy change."}'), { model: 'sonnet', effort: 'low', reason: 'A copy change.' });
@@ -82,12 +82,12 @@ test('isAuto and the activity rows (with and without effort)', () => {
   assert.ok(isAuto({ provider: 'claude', model: 'auto' }));
   assert.ok(isAuto({ provider: 'auto', model: 'auto' }));
   assert.ok(!isAuto(null));
-  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.5 · A UI tweak.');
-  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak', 'low'), 'Automatic: Claude · Sonnet 5.5 · Low · A UI tweak.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.6 · A UI tweak.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak', 'low'), 'Automatic: Claude · Sonnet 5.6 · Low · A UI tweak.');
   assert.equal(pickText('OpenAI Codex', 'gpt-6.2-astra', 'Hard work', 'high'), 'Automatic: OpenAI Codex · gpt-6.2-astra · High · Hard work.');
   assert.equal(pickText('Google Antigravity', '', 'x', 'medium'), 'Automatic: Google Antigravity · default model · Medium · x.');
-  assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.5 · You asked for Opus.');
-  assert.equal(upText('Claude', 'opus', 'you asked for Opus', 'high'), 'Automatic: moved up to Claude · Opus 5.5 · High · You asked for Opus.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.6 · You asked for Opus.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus', 'high'), 'Automatic: moved up to Claude · Opus 5.6 · High · You asked for Opus.');
 });
 
 test('combinePicks: Sonnet only when both say Sonnet; low/high symmetric and disagreement settles on medium', () => {
@@ -107,6 +107,14 @@ test('combinePicks: Sonnet only when both say Sonnet; low/high symmetric and dis
   assert.equal(combinePicks(sLow, oHigh).effort, 'medium');
   assert.equal(combinePicks(oHigh, sHigh).model, 'opus');
   assert.equal(combinePicks(oHigh, sHigh).effort, 'high');
+});
+
+test('pickFromAnswers: Balanced needs both votes for the fast model', () => {
+  const fast = '{"model":"fast","effort":"low","reason":"Routine."}';
+  for (const answers of [[fast, ''], ['', fast]]) {
+    const { model, effort } = pickFromAnswers('balanced', answers);
+    assert.deepEqual({ model, effort }, { model: 'opus', effort: 'medium' });
+  }
 });
 
 test('route modes: effort windows, clamping, equal splits and fail-safes per mode', async () => {

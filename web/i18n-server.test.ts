@@ -67,6 +67,8 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Moved to server-1'), 'Verschoben nach server-1');
   assert.equal(serverTextIn('de', 'Moved to server-1: your computer went offline'), 'Verschoben nach server-1: dein Computer ist offline gegangen');
   assert.equal(serverTextIn('de', 'Moved to server-1: Alice is closing the computer'), 'Verschoben nach server-1: Alice klappt den Computer zu');
+  assert.equal(serverTextIn('de', 'Stays on server-1: Codex runs only on server-1'), 'Bleibt auf server-1: Codex runs only on server-1');
+  assert.equal(serverTextIn('de', 'Alice takes it over: it moves when this turn ends'), 'Alice übernimmt es: Es wechselt am Ende dieses Durchgangs');
   assert.equal(serverTextIn('de', 'Archived by the agent of'), 'Archiviert – vom Agenten von');
   assert.equal(serverTextIn('de', 'by Alice'), 'von Alice');
   assert.equal(serverTextIn('de', 'Account switched from a@example.com to b@example.com: usage limit'), 'Konto gewechselt von a@example.com zu b@example.com: Nutzungslimit');

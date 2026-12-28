@@ -7,6 +7,8 @@ export type ModelPick = { provider: string; model: string };
 
 /** "Automatic" (server/modelroute.ts): Dreamshift picks a subscription and its strong or fast model per task. */
 export const AUTO_PICK: ModelPick = { provider: 'auto', model: 'auto' };
+/** The model a chat runs on now, as a pick: Automatic while Dreamshift routes it (`route`), else its provider and model. */
+export const taskPick = (t: { route?: unknown; provider?: string; model?: string }): ModelPick => (t.route ? AUTO_PICK : { provider: t.provider || 'claude', model: t.model ?? '' });
 export const isAutoPick = (p: ModelPick | null | undefined): boolean => !!p && (p.provider === 'auto' || (p.model === 'auto' && (!p.provider || p.provider === 'claude')));
 
 /** Tiny localStorage snapshot of the person's last known default model, so cold loads never flash "Automatic". */
@@ -60,7 +62,7 @@ export function serializeSavedDefault(
   };
 }
 
-/** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. Falls back to `saved` before lists load. */
+/** "Opus 5.6", "qwen3-coder · OpenRouter": what a task runs on, short. Falls back to `saved` before lists load. */
 export function formatModelName(
   models: Model[],
   providers: Pick<ProviderStatus, 'id' | 'name' | 'accountIds'>[],

@@ -81,3 +81,15 @@ test('outside pages get only full screen and clipboard writing; the share window
   const share = main.slice(main.indexOf('function openShareWindow'));
   assert.match(share.slice(0, share.indexOf('new BrowserWindow')), /perms\.denyPermissions\(session\.fromPartition\(partition\)\)/);
 });
+
+test('both local browser sessions (claude.ai and any site) get the outside-page rule', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const start = main.indexOf('function setupArtifactSession');
+  const body = main.slice(start, main.indexOf('\n}\n', start));
+  // Each partition's session object is handed to denyPermissions, whatever local name it gets.
+  for (const part of ['ARTIFACT_PARTITION', 'WEB_PARTITION']) {
+    const name = body.match(new RegExp(`const (\\w+) = session\\.fromPartition\\(${part}\\)`))?.[1];
+    const direct = new RegExp(`perms\\.denyPermissions\\(session\\.fromPartition\\(${part}\\)\\)`).test(body);
+    assert.ok(direct || (name && new RegExp(`perms\\.denyPermissions\\(${name}\\)`).test(body)), part);
+  }
+});

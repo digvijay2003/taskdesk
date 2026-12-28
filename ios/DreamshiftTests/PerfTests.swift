@@ -36,6 +36,39 @@ final class PerfTests: XCTestCase {
         XCTAssertNil(PerfDay.mean([]))
     }
 
+    // MARK: Opening the app (PerfOpen)
+
+    func testOpensKeepTwoDaysAndTheirLine() {
+        var r = PerfRecord()
+        for ms in [120.4, 300, 450, 900, 4100] { r.take(listMs: ms, day: "2026-12-27") }
+        r.take(netMs: 9.6, day: "2026-12-27")
+        XCTAssertEqual(r.opens?.first?.list, [120, 300, 450, 900, 4100])
+        XCTAssertEqual(r.opens?.first?.net, [10])
+        XCTAssertEqual(r.opens?.first?.line, "open 2026-12-27: current list p50 450 ms, p90 4100 ms, max 4100 ms (5 opens); network start p50 10 ms, p90 10 ms, max 10 ms (1 starts)")
+        r.take(listMs: 200, day: "2026-12-28")
+        r.take(listMs: 210, day: "2026-12-29")
+        XCTAssertEqual(r.opens?.map(\.day), ["2026-12-28", "2026-12-29"])
+        XCTAssertEqual(r.opens?.last?.line, "open 2026-12-29: current list p50 210 ms, p90 210 ms, max 210 ms (1 opens); network start: none")
+        XCTAssertTrue(r.lines.contains("open 2026-12-29: current list p50 210 ms, p90 210 ms, max 210 ms (1 opens); network start: none"))
+    }
+
+    func testOpensKeepTheNewestSamples() {
+        var r = PerfRecord()
+        for i in 0 ..< PerfOpen.maxSamples + 5 { r.take(listMs: Double(i), day: "2026-12-28") }
+        XCTAssertEqual(r.opens?.first?.list.count, PerfOpen.maxSamples)
+        XCTAssertEqual(r.opens?.first?.list.first, 5)
+        XCTAssertEqual(PerfOpen.percentile([], 0.5), nil)
+        XCTAssertEqual(PerfOpen.percentile(Array(1 ... 100), 0.9), 90)
+    }
+
+    func testAnOlderRecordWithoutOpensStillDecodes() throws {
+        let old = try JSONEncoder().encode(PerfRecord())
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: old) as? [String: Any])
+        json.removeValue(forKey: "opens")
+        let r = try JSONDecoder().decode(PerfRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(r.opens)
+    }
+
     // MARK: The typing meter (TypingMeter, PerfTyping)
 
     func testTypingPercentilesComeFromTheBuckets() {

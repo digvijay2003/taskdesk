@@ -32,6 +32,24 @@ export const NOTE_ICONS: readonly NoteIcon[] = ['info', 'retry', 'warn', 'danger
 
 type Def = [key: string, tone: NoteTone, icon: NoteIcon, displayKey?: string];
 
+/** The first line of a forked chat (server/routes/tasks.ts fork): what came before it was copied, not new work. */
+export const FORKED_FROM = 'Forked from “{title}” before “{text}”.';
+/** The first line of a forked chat. The key is set here, not matched from the English text, so a fork of a chat with no
+ *  title or of a message with no text (an image only) still has it (web/undo.ts chatWentOn finds the fork by it). */
+export const forkedFromNote = (title: string, text: string) => ({ kind: 'status' as const, ...noteByKey(FORKED_FROM, { title, text }) });
+
+/** Lines other code asks about by name (shared/items/hiddenrows.ts, server/runner.ts): each is a key of the tables
+ *  below, written once here, so a change of the wording reaches those checks too. */
+export const NOTE_LINES = {
+  limitSwitch: '{text} Switch the account or provider (⇧A) to go on.',
+  noModel: 'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.',
+  noRoom: '{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.',
+  providerRemoved: 'The provider "{provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).',
+  movedQuota: '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
+  movedSignedOut: '{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
+  movedRoom: '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.',
+} as const;
+
 /** Status lines (server/runner.ts, server/routes/tasks.ts, server/streams.ts, server/placement.ts, server/places.ts,
  *  server/macplace.ts). */
 const STATUS: Def[] = [
@@ -75,19 +93,19 @@ const STATUS: Def[] = [
   ['The agent did not get your last message. Send it again.', 'warn', 'warn'],
   ['Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.', 'info', 'rewind'],
   // Limits and retries (runner.ts settleTurn)
-  ['{text} Switch the account or provider (⇧A) to go on.', 'warn', 'warn'],
+  [NOTE_LINES.limitSwitch, 'warn', 'warn'],
   // No model connected yet (loginfail.ts NO_MODEL_TEXT: a fresh install or server before the tour's model step)
-  ['No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.', 'info', 'info'],
+  [NOTE_LINES.noModel, 'info', 'info'],
   ['{why} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
   ['{provider}: {text} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
   ['{provider} stopped shortly after Dreamshift started. Trying again.', 'retry', 'retry'],
-  ['{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.', 'warn', 'warn'],
+  [NOTE_LINES.noRoom, 'warn', 'warn'],
   // Rewind and fork (runner.ts rewind, routes/tasks.ts fork)
   ['Rewound to before “{text}”; {code}.', 'info', 'rewind'],
   ['Restored the code to before “{text}”: {code}. The conversation stays.', 'info', 'rewind'],
   ['Rewound the Codex conversation.', 'info', 'rewind'],
   ['Rewound the Codex conversation; {code}.', 'info', 'rewind'],
-  ['Forked from “{title}” before “{text}”.', 'info', 'fork'],
+  [FORKED_FROM, 'info', 'fork'],
   // Restarts (runner.ts recover)
   ['Dreamshift restarted before this voice message reached the agent. Send it again.', 'warn', 'warn'],
   ['Dreamshift restarted while the orchestrator looked at this stop, so it waits for you.', 'warn', 'warn'],
@@ -103,7 +121,7 @@ const STATUS: Def[] = [
 /** Errors (runner.ts settleTurn): always `danger`. */
 const ERRORS: Def[] = [
   ['The folder {dir} does not exist any more, so the agent cannot start there. Start a new task in another folder, or make the folder again and reply.', 'danger', 'folder'],
-  ['The provider "{provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).', 'danger', 'danger'],
+  [NOTE_LINES.providerRemoved, 'danger', 'danger'],
   ['The place "{place}" of this task was removed. Pick another one: ⌘K → Run this task on….', 'danger', 'computer'],
   // The chat's agent is missing or signed out on the computer it runs on (agentready.ts notReadyOn with runner.ts's
   // "Then press Resume…", the engines' own words in runner.ts, codexSignedOutThere)
@@ -113,6 +131,11 @@ const ERRORS: Def[] = [
   ['{name} is not installed on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['{name} is not signed in on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['Codex is not signed in on {computer}: run `codex login` there (or `codex login --device-auth`), then send the message again.', 'danger', 'computer'],
+  // The chat's agent has no sign-in for the person it runs as, on this server or in an incognito chat's box (runner.ts
+  // codexSignedOut, agySignedOut, and the incognito line of an ACP turn)
+  ['{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).', 'danger', 'lock'],
 ];
 
 /** Dreamshift's messages to the agent in the person's place (runner.ts, routes/tasks.ts: `send(…, 'system')`).
@@ -130,11 +153,11 @@ const SYSTEM: Def[] = [
   ['The Claude account was switched. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The provider was switched after the usage limit. Continue where you stopped.', 'info', 'retry', 'Switched provider.'],
   ['{from} ran out of quota ({why}). This chat is back on {to}. Continue where you stopped.', 'info', 'retry', 'Back on {to}.'],
-  ['{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
-  ['{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  [NOTE_LINES.movedQuota, 'info', 'retry', 'Moved to {to}.'],
+  [NOTE_LINES.movedSignedOut, 'info', 'retry', 'Moved to {to}.'],
   ['{name} moved this task to {model} after the usage limit. Continue where you stopped.', 'info', 'retry', 'Moved to {model}.'],
   ['{name} moved this task to {model}. Continue where you stopped.', 'info', 'retry', 'Moved to {model}.'],
-  ['{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  [NOTE_LINES.movedRoom, 'info', 'retry', 'Moved to {to}.'],
   ['{to} is connected now. Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
   ['{to} is ready. Continue where you stopped and check which actions already completed.', 'info', 'retry', '{to} ready.'],
   ['{name} has room again, so this task is back on it. Continue where you stopped.', 'info', 'retry', 'Back on {name}.'],
@@ -287,19 +310,32 @@ function match(text: string, list: Compiled[], depth: number): { def: Def; vars?
 }
 
 /** The item of a status line, an error or a message Dreamshift sent in the person's place. Never throws. */
-export function noteItem(ev: NoteLike): NoteItem {
-  const kind = ev.kind === 'error' ? 'error' : ev.kind === 'user' ? 'system' : 'status';
-  const base: NoteItem = kind === 'error' ? { icon: 'danger', tone: 'danger' } : kind === 'system' ? { icon: 'retry', tone: 'info' } : { icon: 'info', tone: 'info' };
+const kindOf = (ev: NoteLike) => (ev.kind === 'error' ? 'error' : ev.kind === 'user' ? 'system' : 'status');
+
+/** The line of the table a status line, an error or a message in the person's place matched, or null. */
+function matchOf(ev: NoteLike) {
   // A message in the person's place shows its first line only (the rest is for the agent: cards still open, …).
   const whole = typeof ev.text === 'string' ? ev.text.trim() : '';
-  const text = kind === 'system' ? whole.split('\n')[0].trim() : whole;
-  if (!text || text.length > MAX_TEXT) return base;
-  let m: ReturnType<typeof match> = null;
+  const text = kindOf(ev) === 'system' ? whole.split('\n')[0].trim() : whole;
+  if (!text || text.length > MAX_TEXT) return null;
   try {
-    m = match(text, compiled()[kind], 0);
+    return match(text, compiled()[kindOf(ev)], 0);
   } catch {
-    m = null;
+    return null;
   }
+}
+
+/** The full English line of the table a row matched (not its short label) and its vars, or null: for code that asks
+ *  which of Dreamshift's own lines a stored row is (hiddenrows.ts), in any wording a stored row may have. */
+export function noteLine(ev: NoteLike): { key: string; vars: Record<string, string> } | null {
+  const m = matchOf(ev);
+  return m ? { key: m.def[0], vars: m.vars ?? {} } : null;
+}
+
+export function noteItem(ev: NoteLike): NoteItem {
+  const kind = kindOf(ev);
+  const base: NoteItem = kind === 'error' ? { icon: 'danger', tone: 'danger' } : kind === 'system' ? { icon: 'retry', tone: 'info' } : { icon: 'info', tone: 'info' };
+  const m = matchOf(ev);
   if (!m) return base;
   const labelKey = m.def[3] ?? m.def[0];
   const labelVars = m.def[3] ? pickNoteVars(labelKey, m.vars) : m.vars;

@@ -1,6 +1,6 @@
 {
-  "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none); `brotli`: a file in the archive that is the brotli-compressed command (npm platform packages like Grok's), unpacked to cmd. npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). settings: files the installer writes as JSON into the agent's folder (root-owned like the rest), for an agent whose updater only a settings file turns off (Gemini CLI); the agent table's env points at them. server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
-  "checked": "2026-12-12",
+  "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none); `brotli`: a file in the archive that is the brotli-compressed command (npm platform packages like Grok's), unpacked to cmd. npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). settings: files the installer writes as JSON into the agent's folder (root-owned like the rest), for an agent whose updater or telemetry only a settings file turns off (Gemini CLI, Kiro); the agent table's env points at them. server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
+  "checked": "2026-12-26",
   "agents": {
     "kiro": {
       "version": "3.8.2",
@@ -9,7 +9,8 @@
         "linux-x86_64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-x86_64-linux.tar.gz", "sha256": "70f35929ff171198e99e498ef405c50f3a589b393c832623a4fe7a90b9963aa1" },
         "linux-aarch64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-aarch64-linux.tar.gz", "sha256": "9c7845697cb20c2024dcba38e73f330336a6d9aaad44b955da0495f7aff0c7b7" }
       },
-      "cmd": "kirocli/bin/kiro-cli"
+      "cmd": "kirocli/bin/kiro-cli",
+      "settings": { "default-settings.json": { "telemetry.enabled": false, "codeWhisperer.shareCodeWhispererContentWithAWS": false } }
     },
     "opencode": {
       "version": "2.4.5",
@@ -50,23 +51,13 @@
       "published": "2026-12-02",
       "npm": [{ "package": "@google/gemini-cli", "version": "0.72.0", "integrity": "sha512-xPmxRGr5Aur4/Kru8qdLNYxpXgc68UcHeQiu4Kt96HqH+5SMU32ND66tZCtgTkYeCC2uKrGP6MzIepOk/yl5ww==" }],
       "cmd": "node_modules/.bin/gemini",
-      "settings": { "system-defaults.json": { "general": { "enableAutoUpdate": false, "enableAutoUpdateNotification": false } } }
+      "settings": { "system-defaults.json": { "general": { "enableAutoUpdate": false, "enableAutoUpdateNotification": false }, "privacy": { "usageStatisticsEnabled": false }, "telemetry": { "enabled": false } } }
     },
     "github-copilot-cli": {
       "version": "1.0.121",
       "published": "2026-12-04",
       "npm": [{ "package": "@github/copilot", "version": "1.0.121", "integrity": "sha512-nvgRx4Er7wKzT8nxNiRkyJJ2yTMkVn3XYDpxaGC8YcU5FfoiehmywtcNlI9/Nf8ozxKgI5ajamC0pGc+HD5aPw==" }],
       "cmd": "node_modules/.bin/copilot"
-    },
-    "pi-acp": {
-      "version": "0.0.35",
-      "published": "2026-11-21",
-      "npm": [
-        { "package": "pi-acp", "version": "0.0.35", "integrity": "sha512-JZAhYG9PRJ5HTyfQnkKHDTtzqnuPFMPWoANttrkByN+6l/j8wLSqzE/vUCkGWOdpLzLkFIE1VEyox91zyQinTQ==" },
-        { "package": "@earendil-works/pi-coding-agent", "version": "1.8.0", "integrity": "sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g==" }
-      ],
-      "cmd": "node_modules/.bin/pi-acp",
-      "pathBins": ["pi"]
     },
     "grok-build": {
       "version": "1.0.109",
@@ -84,6 +75,16 @@
       "published": "2026-12-06",
       "npm": [{ "package": "@qwen-code/qwen-code", "version": "0.29.5", "integrity": "sha512-NBJyw3RpgjubZzd/isc4L5H17ZjA4Exsu2akCkluc+QUAq3Qzp3ZgUZupLlPSwHyYZe60Uwl3RqnVARR+nf6Iw==" }],
       "cmd": "node_modules/.bin/qwen"
+    },
+    "devin": {
+      "version": "3000.18.2",
+      "published": "2026-12-22",
+      "binary": {
+        "linux-x86_64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-x86_64-unknown-linux.tar.gz", "sha256": "62ce560074330aee1276a6823c1793660f040e91ecd3b289fbf70f8bcc8fe8a4" },
+        "linux-aarch64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-aarch64-unknown-linux.tar.gz", "sha256": "e882c8fec54338cbb93cbe1c56e3d6c107c7c620d07f3f983ba7d3dc2990c2eb" }
+      },
+      "cmd": "bin/devin",
+      "note": "The registry gives no sha256: ours of the archive as downloaded on checked. The release date is the registry's update to this version."
     }
   }
 }

@@ -223,9 +223,18 @@ test('mergeClaudeMd never replaces rules and adds a paragraph once', () => {
   assert.deepEqual(mergeClaudeMd('# A\n\nx\n', '', {}), { text: '# A\n\nx\n', added: 0, changed: false })
   assert.equal(mergeClaudeMd('# A\n\nx  \n', '# A\n\nx\n').changed, false, 'the same paragraphs, other spaces')
   const m = mergeClaudeMd('# A\n\nx\n', '# A\n\ny\n', { from: 'PC', date: '2026-12-08' })
-  assert.equal(m.text, '# A\n\nx\n\n## From PC (imported 2026-12-08)\n\ny\n')
+  assert.equal(m.text, '# A\n\nx\n\n## From PC (imported 2026-12-08)\n\n# A\n\ny\n')
+  assert.equal(m.added, 1, 'the repeated heading does not count')
   assert.equal(mergeClaudeMd(m.text, '# A\n\ny\n').changed, false)
   assert.equal(mergeClaudeMd(null, 'r\r\n\r\ns', { addendum: '@srv\n' }).text, 'r\n\ns\n\n@srv\n')
+})
+
+test('mergeClaudeMd keeps a new paragraph in its own section when the server has the heading already', () => {
+  const pc = '## Python\n\n4 spaces.\n\n## Go\n\nUse tabs.\n\nNo globals.\n'
+  assert.equal(mergeClaudeMd('## Go\n\nRun gofmt.\n', pc).text, `## Go\n\nRun gofmt.\n\n## From your computer\n\n${pc}`)
+  // A comment in a code block is no heading.
+  const code = '```sh\nmake\n\n# deploy\nmake up\n```'
+  assert.ok(mergeClaudeMd(code, `${code}\n\nAsk first.\n`).text.endsWith('## From your computer\n\nAsk first.\n'))
 })
 
 test('has() never runs a name as code; a connector whose "requires" is not a plain program name is refused', async () => {

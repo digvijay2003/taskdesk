@@ -61,7 +61,7 @@ test('POST /api/settings/personal refuses anything else', async () => {
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', {})).status, 400);
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { smartOrder: true, bots: true })).status, 400, 'one at a time');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { smartOrder: 'yes' })).status, 400);
-  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { name: 'Kim' })).status, 400, 'only the listed settings');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { keepAwake: true })).status, 400, 'only the listed settings');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { onboarded: true })).status, 400);
 });
 
@@ -130,4 +130,28 @@ test('the phone saves Show done ones (doneWindow) through /personal', async () =
   assert.equal((r.body as View).doneWindow, '7d');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { doneWindow: '3d' })).status, 400);
   await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { doneWindow: '14d' });
+});
+
+test('the phone route and the web route check and save the person\'s own settings the same way', async () => {
+  // Valid values: both save, the phone answers the view, the web the saved settings.
+  for (const [key, value] of [['todoStyle', 'advanced'], ['doneWindow', '14d'], ['memory', 'off'], ['agentTodos', 'auto'], ['fullContext', true]] as const) {
+    const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { [key]: value });
+    assert.equal(phone.status, 200, key);
+    assert.equal((phone.body as Record<string, unknown>)[key], value, key);
+    const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value });
+    assert.equal(web.status, 200, key);
+    assert.equal((web.body as Record<string, unknown>)[key], value, key);
+  }
+  // A wrong value of the right shape: the same 400 and text from both.
+  for (const [key, value] of [['todoStyle', 'fancy'], ['doneWindow', '3d'], ['memory', 'cloud'], ['agentTodos', 'always'], ['features', ['inbox']]] as const) {
+    const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { [key]: value });
+    const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value });
+    assert.equal(phone.status, 400, key);
+    assert.deepEqual(web.body, phone.body, key);
+  }
+  // Features merge into the saved ones on both routes.
+  await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { features: { inbox: true } });
+  await callApi(LOCAL_CTX, 'POST', '/api/settings', { features: { developer: false } });
+  assert.equal(getSettings(null).features.inbox, true);
+  assert.equal(getSettings(null).features.developer, false);
 });

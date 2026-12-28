@@ -19,6 +19,9 @@
 # TASKDESK_MESH_HOST kept in /etc/taskdesk/mesh.conf). Dreamshift's own `tailscale serve --https=443` from before the
 # network (it passes 443 to the service's socket; its address stopped working with TAS-298) is turned off first, and
 # only when every 443 handler of that serve is Dreamshift's; anything else there stays and counts as taken.
+# On a server that has the network already, it keeps Headscale's access rule current instead: the policy of
+# deploy/headscale-policy.hujson goes to /etc/headscale/policy.hujson when it differs, and Headscale reads it again
+# (SIGHUP, no restart: connected devices stay connected). Quiet while the rule is current.
 # The result goes to /var/lib/taskdesk-update/mesh.json, root's, readable by the service (server/meshswitch.ts shows it
 # to the admins): {ok, at, commit, reason, detail}; reason: port443 | noip | firewall | failed. No secrets in it.
 set -euo pipefail
@@ -41,6 +44,9 @@ STATE_DIR="${TASKDESK_UPDATE_STATE:-/var/lib/taskdesk-update}"
 OUT="$STATE_DIR/mesh.json"
 DEPLOYED_FILE="${TASKDESK_DEPLOYED_FILE:-/etc/taskdesk/deployed-commit}"
 MESH_SH="${TASKDESK_MESH_SCRIPT:-$HERE/mesh.sh}"
+HS_ETC="${TASKDESK_HS_ETC:-/etc/headscale}"
+HS_OWNER="${TASKDESK_HS_OWNER:-root:headscale}"
+POLICY_SRC="${TASKDESK_HS_POLICY:-$HERE/../../deploy/headscale-policy.hujson}"
 SYSTEMD_DIR="${TASKDESK_SYSTEMD_DIR:-/run/systemd/system}"
 FIRST_LOGIN="${TASKDESK_FIRST_LOGIN:-/etc/profile.d/taskdesk-first-login.sh}"
 PEOPLE="${TASKDESK_DATA:-/srv/taskdesk/data}/people.json"
@@ -77,9 +83,23 @@ result() {  # result <ok true|false> [reason] [detail]
   mv -f "$tmp" "$OUT"
 }
 
+# The network is there: Headscale's access rule as the repository has it (mesh.sh writes the same file). Only a rule
+# mesh.sh wrote once is kept current (no policy file: Headscale is not this script's to change).
+keep_policy() {
+  [ -f "$HS_ETC/policy.hujson" ] && [ -f "$POLICY_SRC" ] || return 0
+  install_copy "$POLICY_SRC" "$HS_ETC/policy.hujson" 0640 "$HS_OWNER"
+  changed || return 0
+  if systemctl kill -s HUP --kill-whom=main taskdesk-headscale.service >/dev/null 2>&1; then
+    ok "Dreamshift network: access rule updated (devices now start from their saved network map)"
+  else
+    warn "Dreamshift network: access rule updated, but Headscale did not take it yet: sudo systemctl restart taskdesk-headscale"
+  fi
+}
+
 WHY="$(why_not)"
 case "$WHY" in
   "") ;;
+  there) keep_policy; exit 0 ;;
   # The admin turned it off: no notice either.
   off) rm -f "$OUT"; exit 0 ;;
   *) exit 0 ;;

@@ -45,6 +45,15 @@ struct RepeatSchedule: Equatable {
         }
     }
 
+    /// A chat that repeats needs written words: every run starts with its text, so a voice message cannot start it
+    /// (web/NewSession.tsx; the server refuses it too, routes/tasks.ts).
+    var needsWords: Bool { toCron() != nil }
+
+    func changedCron(from original: String) -> String? {
+        guard let cron = toCron(), cron != original, cron != Self.fromCron(original).toCron() else { return nil }
+        return cron
+    }
+
     static func fromCron(_ raw: String) -> RepeatSchedule {
         let c = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -231,10 +240,10 @@ struct RepeatPickerSheet: View {
 
 /// Pure rules for `@` folder references in the composer (matches web/folderrefs.ts).
 enum FolderRefRules {
+    /// An "@" (or "＠") just typed at the end, at the start of a word (TextIn.triggerAt: also right after Chinese or
+    /// Japanese text), the same rule as web/folderrefs.ts atTrigger.
     static func atTrigger(_ text: String) -> Bool {
-        guard text.last == "@" else { return false }
-        let before = text.dropLast()
-        return before.isEmpty || before.last?.isWhitespace == true
+        TextIn.triggerAt(text, caret: (text as NSString).length, sign: "@", max: 0) != nil
     }
 
     static func folderLabel(_ path: String) -> String {
@@ -504,7 +513,7 @@ struct ScheduledSheets: ViewModifier {
         content
             .sheet(item: $editSchedule) { item in
                 RepeatPickerSheet(initial: RepeatSchedule.fromCron(item.cron), edit: true) { picked in
-                    if let cron = picked.toCron(), cron != item.cron {
+                    if let cron = picked.changedCron(from: item.cron) {
                         Task { await store.run(item.taskId, "schedule-time", body: ["jobId": item.jobId, "cron": cron, "tz": TimeZone.current.identifier]) }
                     }
                 }

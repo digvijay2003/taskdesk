@@ -5,19 +5,27 @@ import { getDomain, getDomainWithoutSuffix, getPublicSuffix } from 'tldts';
 import { siteHost } from './browserproxy.ts';
 
 /** Sessions that never leave the Mac by handoff (security rule 8): Google and Apple accounts, email providers. */
-const NEVER = ['google.com', 'gmail.com', 'youtube.com', 'googleusercontent.com', 'apple.com', 'icloud.com', 'live.com', 'outlook.com', 'microsoftonline.com', 'microsoft.com', 'office.com', 'yahoo.com', 'proton.me', 'protonmail.com', 'gmx.de', 'gmx.net', 'web.de', 'fastmail.com'];
-/** Google's own names, blocked under any country suffix too (google.de, accounts.google.co.uk, youtube.com.br). */
-const NEVER_NAMES = ['google', 'gmail', 'youtube'];
+const NEVER = ['google.com', 'gmail.com', 'youtube.com', 'googleusercontent.com', 'apple.com', 'icloud.com', 'live.com', 'outlook.com', 'microsoftonline.com', 'microsoft.com', 'office.com', 'proton.me', 'protonmail.com', 'web.de', 'fastmail.com', 'aol.com', 'mail.ru', 'tuta.com', 'naver.com', 'qq.com', '163.com'];
+/** Providers blocked under any country suffix too (google.de, accounts.google.co.uk, youtube.com.br, yahoo.de, gmx.ch). */
+const NEVER_NAMES = ['google', 'gmail', 'youtube', 'yahoo', 'gmx', 'yandex', 'zoho', 'tutanota'];
 
 /** The host of a cookie domain (".www.example.com" → "www.example.com"), lower case, without a port. The last
  * group of an IPv6 address without brackets is not a port. */
 export const bareHost = (domain: string) => domain.trim().toLowerCase().replace(/^\./, '').replace(/^([^:]*|\[.*\]):\d+$/, '$1').replace(/\.$/, '');
 
-/** The registrable site of a host by the Public Suffix List, private suffixes included: "app.stripe.com" → "stripe.com",
- * "a.b.example.co.uk" → "example.co.uk", "my-app.europe-west1.run.app" stays whole (every app there has its own owner). */
+/** The registrable domain of a host by the Public Suffix List, private suffixes included: "app.stripe.com" → "stripe.com",
+ * "a.b.example.co.uk" → "example.co.uk", "my-app.europe-west1.run.app" stays whole (vercel.app, github.io, run.app are
+ * suffixes, so each tenant is its own site). Null when there is none: an IP address, localhost, a suffix itself. The one
+ * rule for login handoff, login fill, approvals and the mail provider check; callers that want the host back write
+ * `?? host`. */
+export function registrable(host: string): string | null {
+  return getDomain(host.toLowerCase().replace(/\.$/, ''), { allowPrivateDomains: true }) || null;
+}
+
+/** The registrable site of a cookie domain or host (`registrable`), else the bare host itself. */
 export function siteOf(domain: string): string {
   const host = bareHost(domain);
-  return getDomain(host, { allowPrivateDomains: true }) ?? host; // none: an IP, localhost or a suffix itself
+  return registrable(host) ?? host;
 }
 
 /** A site the person may type: "https://Stripe.com/login" → "stripe.com". Null when it is not a usable site. */

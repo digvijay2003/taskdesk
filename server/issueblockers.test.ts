@@ -1,7 +1,7 @@
 // Waits for (docs/todos.md "Waits for"; server/issues.ts `blockedBy`, `checkWaiting`): loops are refused, a to-do its person
 // let an agent do when ready starts once everything it waits for is done (once), not when one is Won't do, only its person
-// may ask for that, and the chat's first message names the finished ones.
-import { test } from 'node:test';
+// may ask for that, the chat's first message names the finished ones, and Undo of a wrong tick or delete starts nothing.
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +29,14 @@ issues.setWaitHooks({
     issues.startedByAgent('ann', i.id, `abcd${String(++chat).padStart(4, '0')}`);
   },
 });
-const settle = () => new Promise((r) => setImmediate(r));
+const tick = () => new Promise((r) => setImmediate(r));
+mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+/** Lets the undo window pass, after which a waiting to-do starts. */
+const settle = async () => {
+  await tick();
+  mock.timers.tick(issues.START_AFTER_MS);
+  await tick();
+};
 
 test('loops and unknown to-dos are refused', () => {
   const a = issues.addIssue(me, { text: 'Ship the build' });
@@ -72,10 +79,31 @@ test('the chat\'s first message names the finished to-dos with what their chat d
   assert.match(p, /What it did: Built 1\.4 and uploaded it\./);
 });
 
+test('a blocker\'s chat id and summary go out only when the person may read that chat', () => {
+  const a = issues.addIssue(me, { text: 'Done with a chat', status: 'done', taskId: 'feed0002' });
+  const w = issues.addIssue(me, { text: 'Next', blockedBy: [a.key] });
+  assert.deepEqual(issues.doneBlockers(w, () => false), [{ key: a.key, text: 'Done with a chat' }]);
+  assert.equal(issues.doneBlockers(w, (id) => id === 'feed0002')[0]?.task, 'feed0002');
+});
+
 test('a to-do whose only blocker is deleted starts, as one whose other blocker is done', async () => {
   const a = issues.addIssue(me, { text: 'Book the venue' });
   const w = issues.addIssue(me, { text: 'Send the invites', blockedBy: [a.key], agentWhenReady: true });
   issues.removeIssue('ann', a.key);
   await settle();
   assert.ok(started.includes(w.key));
+});
+
+test('a tick or a delete taken back within the undo window starts nothing', async () => {
+  const a = issues.addIssue(me, { text: 'Run the release tests' });
+  const w = issues.addIssue(me, { text: 'Deploy to production', blockedBy: [a.key], agentWhenReady: true });
+  issues.updateIssue(me, a.key, { status: 'done' });
+  await tick();
+  issues.updateIssue(me, a.key, { status: 'todo' });
+  await settle();
+  issues.removeIssue('ann', a.key);
+  await tick();
+  issues.restoreIssue('ann', a.id);
+  await settle();
+  assert.ok(!started.includes(w.key));
 });

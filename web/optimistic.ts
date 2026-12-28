@@ -34,6 +34,12 @@ export const patches = {
   delete: (): TaskPatch => ({ deleted: true }),
 };
 
+/** The title a rename sets, or null when there is nothing to do: blank (the service ignores it too) or the same name. */
+export function renameTitle(typed: string, now: string): string | null {
+  const title = typed.trim();
+  return title && title !== now ? title : null;
+}
+
 /** My message as it shows before the service has it. Multiplayer: it carries me as its author (`person`), so the chat
  *  names me from the start; without it the row fell back to the task's owner until the service's copy came. */
 export function localMessage(id: string, text: string, mode: "wait" | "continue", voice: VoiceMeta | undefined, person: string | null): Extract<ChatEvent, { kind: "user" }> {

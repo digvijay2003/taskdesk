@@ -40,7 +40,8 @@ const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Claude's options per model (T3 Code's manifest profiles). Keys are Claude Code's model ids and aliases. */
 const CLAUDE: Record<string, OptionDescriptor[]> = {
-  // 5.6: effort starts at medium; no fast mode on Anthropic's own API yet (Claude Code 2.1.354 keeps fast sessions on 5.5).
+  // 5.6 (also saved picks of the explicit ids): effort starts at medium; no fast mode yet (Claude Code keeps fast
+  // sessions on 5.5).
   'opus-5-6': [reasoning(ALL, 'medium'), ULTRACODE],
   'sonnet-5-6': [reasoning(ALL, 'medium'), ULTRACODE],
   'opus-5-5': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
@@ -57,6 +58,9 @@ const CLAUDE: Record<string, OptionDescriptor[]> = {
   'haiku-5-5': [reasoning(ALL, 'medium'), ULTRACODE],
   'haiku-4-5': [{ id: 'thinking', label: 'Thinking', type: 'boolean' }], // i18n-ignore: translated where shown
 };
+// The aliases run 5.6 on most plans since Claude Code 2.1.354, but stay on 5.5 where an Enterprise admin has not turned
+// 5.6 on, and a session with fast mode on stays on Opus 5.5. So they keep 5.5's options: the same Reasoning levels with
+// Medium recommended (sent explicitly where 5.5's own default differs, right on both), and Fast mode for Opus.
 const ALIAS: Record<string, string> = { opus: 'opus-5-5', sonnet: 'sonnet-5-5', haiku: 'haiku-5-5', fable: 'fable-5-2', '': 'opus-5-5' };
 
 /** Claude's options for a model id as Dreamshift stores it ('opus', 'claude-fable-5-2', 'claude-opus-4-7[1m]', …). */

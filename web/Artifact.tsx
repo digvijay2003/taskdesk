@@ -10,7 +10,7 @@ import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
 import { HeadMenu } from "./HeadMenu.tsx";
 import { foldLevel, useWidth } from "./fold.ts";
-import { addressOrSearch, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
+import { addressOrSearch, looksLikeUrl, matches, recordVisit, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { isServerMode, linkTarget } from "./mode.ts";
@@ -26,7 +26,7 @@ import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
 import { pickScript, type Picked } from "./picker.ts";
 import { quietInPage } from "./quiet.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
 import { localBrowserAddress, localBrowserFailure, restartAsk } from "./localbrowser.ts";
 import { claudeSignInPage, isArtifact } from "./artifacts.ts";
@@ -1097,9 +1097,10 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
   const openAddress = (text: string) => {
     const want = text.trim();
     if (!want) return;
-    // Words (not an address or a file path): a Google search, as in a browser's address bar.
+    // Words (not an address or a file path): searched, as in a browser's address bar (a foreign scheme opens nothing).
     if (!looksLikeUrl(want) && (/\s/.test(want) || !/[./]/.test(want))) {
-      const q = searchUrl(want);
+      const q = addressOrSearch(want);
+      if (!q) return;
       if (framed) openExternal(q);
       else {
         try {
@@ -1127,7 +1128,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
       return;
     }
     const url = addressOrSearch(want);
-    if (!/^https?:\/\//i.test(url)) return;
+    if (!url) return;
     try {
       void ref.current?.loadURL(url).catch(() => {});
     } catch {
@@ -1557,12 +1558,11 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
           aria-label={tr("Comment for the agent")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               send();
             } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
+              escUsed(e);
               onDone(null);
             }
           }}

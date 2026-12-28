@@ -16,6 +16,11 @@ final class BotBoardTests: XCTestCase {
         return try JSONDecoder().decode(BotStats.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
+    func testBudgetFieldKeepsCents() {
+        XCTAssertEqual(BotStats.budgetField(149.99), "149.99")
+        XCTAssertEqual(BotStats.budgetField(120.4), "120.40")
+    }
+
     func testInboxManagerIsFixedAndInPersonal() throws {
         let im = try bot("im", channel: "inbox")
         XCTAssertTrue(im.isInboxManager)

@@ -326,6 +326,11 @@
   "Voice": "Voz",
   "Voice input": "Entrada de voz",
   "Voice is off in the demo.": "La voz está desactivada en la demo.",
+  "A label needs a name.": "Una etiqueta necesita un nombre.",
+  "A group needs a name.": "Un grupo necesita un nombre.",
+  "There is a group \"{name}\" already.": "Ya hay un grupo «{name}».",
+  "A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).": "Una clave tiene de 1 a 6 letras mayúsculas o cifras y empieza por una letra (p. ej. TD).",
+  "The key {key} is taken.": "La clave {key} ya está en uso.",
   "Voice message · {time}": "Mensaje de voz · {time}",
   "Voice off": "Voz desactivada",
   "Waiting for room": "Esperando hueco",
@@ -827,5 +832,15 @@
   "An agent starts it when {keys} is done": "Un agente la empieza cuando {keys} esté hecha",
   "Subfolder": "Subcarpeta",
   "e.g. Dreamshift": "p. ej. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma.",
+  "Started the new chat {title}": "Nuevo chat iniciado: {title}",
+  "Forked {title}": "{title} bifurcado",
+  "Hired a Bot": "Bot contratado",
+  "Handed “{text}” to an agent": "Asignada “{text}” a un agente",
+  "Started an agent to free up this computer": "Agente iniciado para liberar este ordenador",
+  "Started a chat to connect {name}": "Chat iniciado para conectar {name}",
+  "Can't undo: {what}. {why}": "No se puede deshacer: {what}. {why}",
+  "The chat has work in it now. Delete it from its menu.": "El chat ya tiene trabajo. Elimínalo desde su menú.",
+  "The chat is gone already.": "El chat ya no está.",
+  "Opened a side chat": "Chat lateral abierto"
 }

@@ -17,7 +17,7 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
-import { isTyping, inOverlay } from './typing.ts';
+import { isTyping, inOverlay, escUsed } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
 import { StepNumber, Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
@@ -204,12 +204,13 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(boxRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (keyAway(boxRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
         if (inField && step === 'signin') return;
         if (e.target === searchRef.current) return;
+        escUsed(e);
         void back();
       } else if (step === 'signin') return;
       else if (e.key === 'Enter' && !e.shiftKey) void forward();
@@ -548,6 +549,7 @@ function SignInStep({
       } else if (inField) return;
       else if (/^[1-9]$/.test(e.key) && methods[Number(e.key) - 1]) pick(methods[Number(e.key) - 1].id);
       else if ((e.key === 'd' || e.key === 'D') && docs) window.open(docs, '_blank', 'noopener');
+      else if ((e.key === 'p' || e.key === 'P') && entry.training) window.open(entry.training.url, '_blank', 'noopener');
       else if (e.key === 'r' || e.key === 'R') check(true);
       else if ((e.key === 't' || e.key === 'T') && login) setShowTerm((s) => !s);
       else return;
@@ -647,7 +649,6 @@ function SignInStep({
                 <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
                   {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
-                {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>
             )}
             {m.link && m.kind === 'key' && linkHost(m.link) && (
@@ -658,6 +659,13 @@ function SignInStep({
           </>
         )}
         {note && <Notice tone="neutral" inline>{serverText(note)}</Notice>}
+        {entry.turnedOff && <p className="tm-note wiz-off">{serverText(entry.turnedOff)}</p>}
+        {entry.training && (
+          <p className="tm-note wiz-training">
+            {serverText(entry.training.note)}{' '}
+            <a className="wiz-link" href={entry.training.url} target="_blank" rel="noreferrer" data-tip={tr('Open the privacy settings · P')} aria-keyshortcuts={ariaKeys('P')}>{tr('Privacy settings')} <Kbd hint>P</Kbd></a>
+          </p>
+        )}
       </div>
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>

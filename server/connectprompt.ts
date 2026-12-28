@@ -39,23 +39,26 @@ function googleSteps({
  * The prompt of the task that connects one service for the person: a key, an OAuth app of their own or an account
  * (`byAgent`), a failed in-place sign-in, or every Connect on a computer on its own. The agent does every step it
  * can itself (the server browser, the person's saved logins), so the person does as little as possible.
- * `shared`: a shared server (Dreamshift's own sign-in and its redirect), else a computer on its own (the kit's).
+ * `shared`: a shared server (Dreamshift's own sign-in and its redirect), else the kit's.
+ * `computer`: a person's own computer, where no gateway runs and Claude Code keeps the sign-ins of OAuth connectors itself.
  */
 export function connectPrompt(
   e: Pick,
   {
     shared = false,
+    computer = false,
     failed,
     name: existing,
     others = [],
-  }: { shared?: boolean; failed?: string; name?: string; others?: string[] } = {},
+    free = e.id,
+  }: { shared?: boolean; computer?: boolean; failed?: string; name?: string; others?: string[]; free?: string } = {},
 ): string {
   // `existing`: a connector of this service that is there already (a retry after its sign-in failed, slack-2): the
   // brief finishes that one and never adds the service a second time.
   // `others`: working connectors of this service the person has already (linear): this one is another account, added
   // under a name of its own (`--account`, linear-acme with its own key), never over one of them.
   const another = !existing && others.length > 0;
-  const name = existing ?? (another ? `${e.id}-<short name>` : e.id);
+  const name = existing ?? (another ? `${e.id}-<short name>` : free);
   const there = `\`${name}\` is added already (\`taskdesk list\`): never add it again`;
   // How the new connector is named: the service's own name, or a second account's `--account` (the kit names it
   // <service>-<short name> and gives its keys that suffix).
@@ -71,6 +74,10 @@ export function connectPrompt(
     shared
       ? `\`api\` POST /api/logins/login with {"name": "${n}"} gives the link; open it in the server browser and finish it with \`login_fill\`.`
       : kitSignIn(n, "Chrome");
+  // Google and Microsoft accounts are local programs with a token file, no OAuth connectors: the kit's own `taskdesk
+  // login` signs them in. Only Google on a shared server goes through the server (googlesignin.ts).
+  const accountSignIn = (n: string) =>
+    shared && e.id === "google" ? signIn(n) : `put \`taskdesk login ${n}\` on a card for me.`;
   const redirectStep = shared
     ? `the address from \`api\` GET /api/logins/redirect?name=${name}`
     : "`http://localhost:53682/callback`";
@@ -100,20 +107,22 @@ export function connectPrompt(
             ]
           : existing && e.how === "account"
             ? [
-                `${there}. Sign it in: ${signIn(name)} Only a step only I can do goes on a card.`,
+                `${there}. Sign it in: ${accountSignIn(name)} Only a step only I can do goes on a card.`,
               ]
             : e.id === "google"
-              ? googleSteps({ shared, signIn })
+              ? googleSteps({ shared, signIn: accountSignIn })
               : e.how === "account"
                 ? [
                     `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
-                    `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,
+                    `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${accountSignIn("<the connector's name>")} Only a step only I can do goes on a card.`,
                   ]
                 : [
                     existing
                       ? `${there}.`
                       : `\`taskdesk add ${e.add} ${naming}\`.`,
-                    `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+                    computer
+                      ? `Sign it in: put \`taskdesk login ${name}\` on a card for me.`
+                      : `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
                     // Vercel, Intercom and Square register apps only for a return address on this machine (localhost), not
                     // for the server's https one: the kit's own sign-in uses localhost and works from the server browser.
                     ...(shared

@@ -5,14 +5,18 @@ import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
+import { agoShort } from './ago.ts';
 import { appPage } from './links.ts';
-import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
+import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput, textTags } from './mdclean.ts';
 import { SHARE_HREF } from './netlinks.ts';
 import { OPEN_FILE_EVENT, type OpenFileDetail } from './filetree.ts';
 import { chatPathOf } from './chatpath.ts';
 import { splitStreamed } from './streamsplit.ts';
+import { twoTildes } from './strike.ts';
+import { urlEnd } from './mdurl.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
+marked.use(twoTildes, urlEnd, textTags);
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   // A link to a Dreamshift page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
   // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
@@ -291,13 +295,8 @@ export function StreamMd({ text, className }: { text: string; className?: string
   return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e)} dangerouslySetInnerHTML={{ __html: doneHtml + tailHtml }} />;
 }
 
-export function ago(ts: number) {
-  const s = Math.max(0, (Date.now() - ts) / 1000);
-  if (s < 60) return tr('now');
-  if (s < 3600) return tr('{n}m', { n: Math.floor(s / 60) });
-  if (s < 86400) return tr('{n}h', { n: Math.floor(s / 3600) });
-  return tr('{n}d', { n: Math.floor(s / 86400) });
-}
+/** A message's compact age ("5m", "3h", "2w"): agoShort of web/ago.ts. */
+export const ago = (ts: number) => agoShort(ts, Date.now());
 
 export function duration(ms: number) {
   const s = Math.floor(ms / 1000);

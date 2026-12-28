@@ -20,6 +20,7 @@
   "not answered": "nicht beantwortet",
   "ended, nothing used": "beendet, nichts genutzt",
   "ended · {n} calls": "beendet · {n} Aufrufe",
+  "ended · 1 call": "beendet · 1 Aufruf",
   "Remove {name}?": "{name} entfernen?",
   "The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Dreamshift in the account's app permissions.": "Die Anmeldung wird von diesem Handy gelöscht, und Agenten können nicht mehr danach fragen. Um sie auch beim Anbieter zu widerrufen, entferne Dreamshift in den App-Berechtigungen des Kontos.",
   "Cancel": "Abbrechen",
@@ -535,6 +536,8 @@
   "Approved. Your computer makes the change.": "Freigegeben. Dein Computer macht die Änderung.",
   "The change could not be handed to the computer.": "Die Änderung konnte nicht an den Computer übergeben werden.",
   "Approved for {n} hours.": "Für {n} Stunden freigegeben.",
+  "Approved for {n} min.": "Für {n} Min. freigegeben.",
+  "Approved for 1 hour.": "Für 1 Stunde freigegeben.",
   "Approved, but the card could not be read.": "Freigegeben, aber die Karte konnte nicht gelesen werden.",
   "Approved, but no login could be fetched.": "Freigegeben, aber es konnte kein Login abgerufen werden.",
   "The change's {field} does not match what was signed. Nothing was changed.": "Das Feld {field} der Änderung passt nicht zu dem, was signiert wurde. Es wurde nichts geändert.",
@@ -821,6 +824,7 @@
   "{n} items look like banking, shopping or cards.": "{n} Einträge sehen nach Banking, Shopping oder Karten aus.",
   "A passkey for {site}. It was made on your phone and signs in there: the phone app is your phone's passkey provider. Agents never use it.": "Ein Passkey für {site}. Er wurde auf deinem Handy erstellt und meldet dich dort an: Die Handy-App ist der Passkey-Anbieter deines Handys. Agenten nutzen ihn nie.",
   "A card number has 12 to 19 digits.": "Eine Kartennummer hat 12 bis 19 Ziffern.",
+  "Type the expiry as MM/YY too: the card is saved as a whole.": "Tippe auch den Ablauf als MM/JJ: Die Karte wird als Ganzes gespeichert.",
   "Move {name} to {vault}": "{name} nach {vault} verschieben",
   "Move {name} to": "{name} verschieben nach",
   "Update & reload extension": "Erweiterung aktualisieren und neu laden",
@@ -1004,5 +1008,6 @@
   "Rename…": "Umbenennen…",
   "Account name, like work": "Account-Name, z. B. work",
   "Becomes {name}": "Wird zu {name}",
-  "{name} is now {to}.": "{name} heißt jetzt {to}."
+  "{name} is now {to}.": "{name} heißt jetzt {to}.",
+  "The sign-in changed since it was shown. Look at it again.": "Die Anmeldung hat sich geändert, seit sie angezeigt wurde. Sieh sie dir noch einmal an."
 }

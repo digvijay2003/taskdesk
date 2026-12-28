@@ -20,6 +20,7 @@
   "not answered": "sans réponse",
   "ended, nothing used": "terminé, rien utilisé",
   "ended · {n} calls": "terminé · {n} appels",
+  "ended · 1 call": "terminé · 1 appel",
   "Remove {name}?": "Supprimer {name} ?",
   "The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Dreamshift in the account's app permissions.": "La connexion est supprimée de ce téléphone et les agents ne peuvent plus la demander. Pour la révoquer aussi chez le fournisseur, supprimez Dreamshift dans les autorisations d’applications du compte.",
   "Cancel": "Annuler",
@@ -538,6 +539,8 @@
   "Approved. Your computer makes the change.": "Approuvé. Votre ordinateur effectue la modification.",
   "The change could not be handed to the computer.": "La modification n’a pas pu être transmise à l’ordinateur.",
   "Approved for {n} hours.": "Approuvé pour {n} heures.",
+  "Approved for {n} min.": "Approuvé pour {n} min.",
+  "Approved for 1 hour.": "Approuvé pour 1 heure.",
   "Approved, but the card could not be read.": "Approuvé, mais la carte n’a pas pu être lue.",
   "Approved, but no login could be fetched.": "Approuvé, mais aucun identifiant n’a pu être récupéré.",
   "The change's {field} does not match what was signed. Nothing was changed.": "Le champ {field} de la modification ne correspond pas à ce qui a été signé. Rien n’a été modifié.",
@@ -827,6 +830,7 @@
   "{n} items look like banking, shopping or cards.": "{n} éléments ressemblent à de la banque, des achats ou des cartes.",
   "A passkey for {site}. It was made on your phone and signs in there: the phone app is your phone's passkey provider. Agents never use it.": "Une clé d’accès pour {site}. Elle a été créée sur votre téléphone et vous y connecte : l’app téléphone est le fournisseur de clés d’accès de votre téléphone. Les agents ne l’utilisent jamais.",
   "A card number has 12 to 19 digits.": "Un numéro de carte comporte de 12 à 19 chiffres.",
+  "Type the expiry as MM/YY too: the card is saved as a whole.": "Saisissez aussi l’expiration au format MM/AA : la carte est enregistrée dans son ensemble.",
   "Move {name} to {vault}": "Déplacer {name} vers {vault}",
   "Move {name} to": "Déplacer {name} vers",
   "Update & reload extension": "Mettre à jour et recharger l’extension",
@@ -1012,5 +1016,6 @@
   "Rename…": "Renommer…",
   "Account name, like work": "Nom du compte, comme work",
   "Becomes {name}": "Devient {name}",
-  "{name} is now {to}.": "{name} s’appelle maintenant {to}."
+  "{name} is now {to}.": "{name} s’appelle maintenant {to}.",
+  "The sign-in changed since it was shown. Look at it again.": "La connexion a changé depuis son affichage. Regardez-la à nouveau."
 }

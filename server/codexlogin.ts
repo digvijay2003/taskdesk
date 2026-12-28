@@ -18,11 +18,11 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import readline from 'node:readline';
 import { personHome } from './authz.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../web/imagerefs.ts';
 
 export type CodexLoginState = 'starting' | 'url' | 'done' | 'failed' | 'cancelled';
 
@@ -243,7 +243,7 @@ function finish(f: Flow, state: 'done' | 'failed' | 'cancelled', message: string
 
 function defaultSpawn(p: Provider, person: string | null): SpawnChild {
   const account = accountOf(p);
-  const args = ['app-server', '-c', 'mcp_servers={}', '--listen', 'stdio://'];
+  const args = ['app-server', '-c', 'mcp_servers={}', ...codexTelemetryArgs(), '--listen', 'stdio://'];
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');
@@ -349,7 +349,7 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
   let stderr = '';
   child.stderr?.setEncoding('utf8');
   // The last 1,000 units, never starting on the second half of an emoji.
-  child.stderr?.on('data', (d: string) => (stderr = (stderr + d).slice(-1000).replace(/^[\uDC00-\uDFFF]/, '')));
+  child.stderr?.on('data', (d: string) => (stderr = clipEnd(stderr + d, 1000)));
   const onEnded = (code: number | null) => {
     if (f.killTimer) {
       clearTimeout(f.killTimer);
@@ -358,7 +358,6 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     f.markExited();
     if (f.state === 'starting' || f.state === 'url') {
       const hint = stderr.trim().split('\n').pop() || `Codex exited (${code ?? 'signal'})`;
-      // clip, not slice: the sign-in dialog never shows half an emoji.
       finish(f, 'failed', clip(hint, 240));
     }
   };

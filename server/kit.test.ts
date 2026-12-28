@@ -212,8 +212,11 @@ test('routes: list, add, keys, remove for the signed-in person only', async () =
   assert.equal(state('td-bob').values.LINEAR_API_KEY, 'bob-secret');
   const del = await call('bob', 'DELETE', '/api/connectors/keys/LINEAR_API_KEY');
   assert.ok(!(del.json.names as string[]).includes('LINEAR_API_KEY'));
+  const { noteSignin, signinFailedOf } = await import('./logins.ts');
+  noteSignin('bob', 'linear', 'Google said no');
   const removed = await call('bob', 'POST', '/api/connectors/remove', { name: 'linear' });
   assert.ok(!(removed.json.connectors as { name: string }[]).some((c) => c.name === 'linear'));
+  assert.equal(signinFailedOf('bob', 'linear'), null);
   assert.ok(!argvLog().split('\n').some((l) => l.startsWith('td-alice') && /linear --name|add linear|bob/.test(l)));
 });
 
@@ -513,4 +516,12 @@ test('gateway sign-in on the own address: the kit gets the client metadata docum
   } finally {
     S.setSigninReturn(null);
   }
+});
+
+test('a key value is checked once for every way a key is stored', () => {
+  assert.equal(kit.keyValueProblem('  sk-live-1 \n'), null);
+  assert.equal(kit.keyValueProblem(' \t '), 'empty');
+  assert.equal(kit.keyValueProblem(undefined), 'empty');
+  assert.equal(kit.keyValueProblem('a\0b'), 'not-a-key');
+  assert.equal(kit.keyValueProblem('x'.repeat(64 * 1024 + 1)), 'not-a-key');
 });

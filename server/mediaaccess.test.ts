@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mediaaccess-'));
 const people = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mediaaccess-home-'));
@@ -103,4 +104,23 @@ test('mediaSpans extracts media paths and finishes in linear time on 50,000 slas
   const t0 = performance.now();
   assert.deepEqual(mediaSpans(JSON.stringify('/'.repeat(50_000))), []);
   assert.ok(performance.now() - t0 < 50, 'should finish in <50 ms');
+});
+
+test('after a handover, a path the old owner\'s agent named before stays theirs: it does not share the new owner\'s file', async () => {
+  const { takeHandover } = await import('./handover.ts');
+  const f = file('handover.png');
+  fs.mkdirSync(path.join(people, 'td-ann'), { recursive: true });
+  const t = store.createTask({ prompt: 'p', cwd: path.join(people, 'td-ann'), model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } });
+  store.addEvent(t.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  // No look before the handover: the first read of the chat comes after it (as after a restart).
+  store.updateTask(t.id, { ownerOffer: { to: 'bob', from: 'ann', at: Date.now() } });
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  const out = takeHandover(bob, store.getTask(t.id)!);
+  assert.equal('owner' in out && out.owner, 'bob');
+  assert.equal(store.getTask(t.id)?.owner, 'bob');
+  assert.equal(mayView(ann, { file: f }), false);
+  // What Bob's agent shows after the handover is his to share.
+  await until('the clock to pass the handover', () => Date.now() > store.getTask(t.id)!.pastOwners!.at(-1)!.until, 1000, { poll: 1 });
+  store.addEvent(t.id, { kind: 'assistant', text: `Now: ${f}` } as never);
+  assert.equal(mayView(ann, { file: f }), true);
 });

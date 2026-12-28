@@ -307,6 +307,9 @@ data class LoginsPage(
     /** This phone's keep copy of each Dreamshift vault the linked computer has none of yet: sealed to the computer here,
      *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */
     val macKeep: Map<String, Sealed?>? = null,
+    /** The approvals whose opened connector sign-in this phone keeps for a refresh later (server connseal.ts
+     *  mintHolds): MintHolder drops everything else it holds. null from a server before it sent the list. */
+    val hold: List<String>? = null,
     val vaults: List<LoginVaultInfo> = emptyList(),
     val grants: List<LoginGrant> = emptyList(),
     val fills: List<LoginFill>? = null,

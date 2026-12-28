@@ -20,6 +20,7 @@
 // Never Runtime.enable on the page (bot checks see it): Runtime.evaluate works without it.
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
+import { clip } from '../web/imagerefs.ts';
 import type { CdpCaller } from './cdpmux.ts';
 import type { KitPerson } from './kit.ts';
 import { googleLogin } from './kit.ts';
@@ -345,7 +346,7 @@ export function ownAddressEnd(j: Pick<Job, 'state' | 'error' | 'to' | 'app' | 'b
   if (j.app && j.to) return { to: j.to };
   if (j.web && j.back) return { to: `https://${j.web}/?${j.back}` };
   if (j.state === 'ok') return { message: 'You can close this page and go back to Dreamshift.' };
-  const error = (j.error ?? 'The sign-in did not finish.').slice(0, 200);
+  const error = clip(j.error ?? 'The sign-in did not finish.', 200);
   return { message: error.startsWith('Google returned ') ? error : `${error} Start it again in Dreamshift.` };
 }
 

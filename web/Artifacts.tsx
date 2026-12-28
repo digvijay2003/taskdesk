@@ -3,7 +3,7 @@ import type { ChatEvent, Link, Task } from './api.ts';
 import { isArtifact, viewArtifact } from './Artifact.tsx';
 import { collectArtifacts, type ArtifactItem } from './artifacts.ts';
 import { perEvent } from './evcache.ts';
-import { chatPath } from './filetree.ts';
+import { fileUrlPath } from './filetree.ts';
 import { isFilePreview } from './framehost.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
@@ -14,6 +14,7 @@ import { routeLink } from './netlinks.ts';
 import { trimLinkEnd } from './panellinks.ts';
 import { prQuery } from './prs.ts';
 import { Button, Segmented } from './ui.tsx';
+import { urlChar } from './urlfind.ts';
 import { FullView } from './Widget.tsx';
 
 type Output = (
@@ -24,7 +25,8 @@ type Output = (
 
 export type OutputFilter = 'all' | 'links' | 'media' | 'files';
 
-const URL_RE = /\[([^\]]+)\]\(((?:https?:\/\/|taskdesk:\/\/|file:\/\/|\/(?:local-browser|preview|s)\/)(?:\([^()\s]*\)|[^)\s])+)\)|((?:https?:\/\/|taskdesk:\/\/)(?:\([^\s()<>"'\x60\]]*\)|[^\s)<>"'\x60\]])+)/g;
+// A bare address ends at the punctuation of every other script, as in the chat (urlChar in web/urlfind.ts).
+const URL_RE = new RegExp(String.raw`\[([^\]]+)\]\(((?:https?:\/\/|taskdesk:\/\/|file:\/\/|\/(?:local-browser|preview|s)\/)(?:\([^()\s]*\)|[^)\s])+)\)|((?:https?:\/\/|taskdesk:\/\/)(?:\(${urlChar(String.raw`()<>"'\x60\]`)}*\)|${urlChar(String.raw`)<>"'\x60\]`)})+)`, 'gu');
 const PR_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/;
 const LOCAL_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
 const foundIn = perEvent((event: ChatEvent): Link[] => {
@@ -46,15 +48,7 @@ export function collectOutputs(task: Task, events: ChatEvent[], fileAccess: bool
   const addLink = ({ label, url }: Link, at: number, preview = false) => {
     if (url.startsWith('file://')) {
       if (!fileAccess) return;
-      let raw: string;
-      try {
-        const fileURL = new URL(url);
-        if (fileURL.host && fileURL.host !== 'localhost') return;
-        raw = decodeURIComponent(fileURL.pathname);
-      } catch {
-        return;
-      }
-      const file = chatPath(raw, task.cwd);
+      const file = fileUrlPath(url, task.cwd);
       if (file) add({ key: `file:${file.path}`, kind: 'file', path: file.path, label: label || file.path.split('/').pop() || file.path, at });
       return;
     }

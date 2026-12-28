@@ -49,6 +49,9 @@ class ChatCache(ctx: Context) {
         dir.listFiles { f -> f.name.startsWith("chat-") }?.sortedByDescending { it.lastModified() }?.drop(KEEP_CHATS)?.forEach { it.delete() }
     }
 
+    /** Whether a copy of this chat is kept (the prefetch sends its ETag only then). */
+    fun hasEvents(id: String): Boolean = File(dir, name(id)).exists()
+
     fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
     private fun name(id: String) = "chat-" + id.filter { it.isLetterOrDigit() || it == '-' } + ".json"
@@ -63,6 +66,24 @@ class ChatCache(ctx: Context) {
         const val KEEP_CHATS = 30
         const val KEEP_EVENTS = 400
     }
+}
+
+/**
+ * Which chats load ahead after the list changed (`Store.prefetch`), the iPhone's `ChatCache.prefetch` rule: not an
+ * archived task, not one at work (its chat changes with every step: the open chat's own poll loads it) nor the open
+ * chat, each chat at most every [EVERY_MS], only when the task's `updatedAt` changed since its chat was last loaded,
+ * newest first, at most [MAX] per run. Pure, tested in ChatCacheTest.
+ */
+object ChatPrefetch {
+    /** The prefetch asks for one chat at most this often: a chat changes with every event of its task. */
+    const val EVERY_MS = 60_000L
+    const val MAX = 12
+
+    fun pick(tasks: List<TaskItem>, loadedAt: Map<String, Double>, askedAt: Map<String, Long>, now: Long, open: String?): List<TaskItem> =
+        tasks.filter { t ->
+            t.id != open && t.status != "archived" && t.status != "working" && !t.busy && loadedAt[t.id] != t.updatedAt &&
+                askedAt[t.id].let { it == null || now - it >= EVERY_MS }
+        }.sortedByDescending { it.updatedAt }.take(MAX)
 }
 
 /** A chat's first load and load errors (#1417, like iOS ChatLoad #1322): what shows and what goes into the error log. */

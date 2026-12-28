@@ -16,7 +16,7 @@ import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_pro
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { getSettings } from './settings.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
@@ -41,6 +41,7 @@ import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type 
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
+import { isLocalHost } from './localhosts.ts';
 export type { Engine } from './engines.ts';
 export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
@@ -130,8 +131,12 @@ type KindInfo = {
   fixedUrl?: boolean;
 };
 
+/** Claude ids the picker no longer lists but a saved task, favourite or API call may still name: the explicit 5.6 picks
+ *  from before Claude Code 2.1.354 made them the `opus` and `sonnet` aliases. They still run on Claude as they are. */
+export const CLAUDE_PINNED = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+
 export const KINDS: Record<Kind, KindInfo> = {
-  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'claude-opus-5-6', 'claude-sonnet-5-6', 'haiku', 'claude-fable-5-2'], hint: 'Claude Code agent: sign in with your Claude plan (Pro or Max).' },
+  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Claude Code agent: sign in with your Claude plan (Pro or Max).' },
   openrouter: {
     label: 'OpenRouter',
     engine: 'claude',
@@ -166,7 +171,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     keyOptional: true,
     models: [''],
-    hint: 'An agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, Pi, goose, Qwen Code, …), signed in with its own account.',
+    hint: 'An agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, goose, Qwen Code, …), signed in with its own account.',
   },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Dreamshift\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Dreamshift\'s own agent loop without it.' },
@@ -184,7 +189,7 @@ function loadSaved(): Provider[] {
     if (!Array.isArray(list)) throw new Error('not a list');
     return list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent)));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    setAside(FILE, e);
     return [];
   }
 }
@@ -242,7 +247,7 @@ export const engineOf = (p: Provider): Engine => (ownLoop(p) ? 'loop' : KINDS[p.
 /** A model-only task starts on the one provider that offers the model. Ambiguous ids keep the default; an unlisted "vendor/model" id goes to OpenRouter. */
 export function inferProvider(model: unknown, fallback: string, providers: Provider[] = listProviders()): string {
   if (typeof model !== 'string' || !model.trim()) return fallback;
-  const matches = providers.filter((p) => p.models.includes(model.trim()));
+  const matches = providers.filter((p) => p.models.includes(model.trim()) || (p.kind === 'claude' && CLAUDE_PINNED.includes(model.trim())));
   if (matches.length === 1) return matches[0].id;
   // OpenRouter ids are "vendor/model" and any id works there, listed or not: a "vendor/model" id no provider lists goes to the one OpenRouter provider.
   const routers = providers.filter((p) => p.kind === 'openrouter');
@@ -252,25 +257,26 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
-/** A host on this computer or the person's own networks: loopback, private and link-local ranges (IPv4, IPv6 and
- *  IPv4-mapped), the CGNAT range 100.64.0.0/10, and .local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
+/** A host on this computer or the person's own networks: what the server browser keeps local (isLocalHost in
+ *  localhosts.ts: loopback, private ranges, 100.64.0.0/10, localhost, .local), also written IPv4-mapped, and besides
+ *  link-local 169.254.0.0/16, IPv6 unique local and link-local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
  *  the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached). */
 export function nearHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  if (/^(localhost|[a-z0-9.-]+\.(local|lan|internal|home\.arpa|ts\.net))$/.test(h)) return true;
-  const v4 = h.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-  }
-  // The URL parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
-  const mapped = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mapped) {
-    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
-    return nearHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-  }
-  // ::1, unique local fc00::/7, link-local fe80::/10.
-  return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+  const v4 = mappedV4(h) ?? h;
+  if (isLocalHost(v4) || /^[a-z0-9.-]+\.(lan|internal|home\.arpa|ts\.net)$/.test(h) || /^169\.254\.\d{1,3}\.\d{1,3}$/.test(v4)) return true;
+  // Unique local fc00::/7, link-local fe80::/10.
+  return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+}
+
+/** The IPv4 address of an IPv4-mapped IPv6 one: ::ffff:a.b.c.d, or as the URL parser writes it, ::ffff:7f00:1. */
+function mappedV4(h: string): string | null {
+  const dotted = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) return dotted[1];
+  const hex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!hex) return null;
+  const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 }
 /** Is this address on this computer or the person's own networks? Only there a custom endpoint goes without a key by itself. */
 export function nearAddress(url: string): boolean {
@@ -313,7 +319,8 @@ export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].
 function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, keyless = false): { baseUrl: string; key: string } {
   const info = KINDS[kind];
   let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (kind === 'anthropic') url = withoutV1(url);
+  // Ollama's and LM Studio's OpenAI examples end in /v1; the status, model list and Claude Code add their own path.
+  if (kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio') url = withoutV1(url);
   let name = keyless ? '' : (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   // AGENT_… is the agents' own namespace (loginmethods.ts agentStoreKey): no other provider reads or writes a key there.
@@ -426,7 +433,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const list = loadSaved();
   const i = list.findIndex((p) => p.id === id);
   if (i < 0) throw new Error('Unknown provider.');
-  // clip, not slice: a rename never leaves half an emoji (the same limit as addProvider).
+  // The same limit as addProvider.
   const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: clip(String(patch.name).trim(), 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
   if (patch.loop !== undefined) {
     if (patch.loop && !LOOP_KINDS.has(next.kind)) throw new Error(`${next.name} cannot run on Dreamshift's own agent loop.`);
@@ -450,6 +457,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const dup = duplicateProviderError(next, list, id);
   if (dup) throw new Error(dup);
   invalidateProviderStatus(id);
+  if (next.kind === 'anthropic') dropModels(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -503,6 +511,7 @@ export async function removeProvider(id: string) {
   }
   providerShares.forget(id);
   invalidateProviderStatus(id);
+  if (p?.kind === 'anthropic') dropModels(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
   save(loadSaved().filter((p) => p.id !== id));
 }
@@ -972,7 +981,7 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
     let buf = '';
     let child: ChildProcess;
     try {
-      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
+      child = codexSpawn(bin, ['app-server', ...codexTelemetryArgs(), '--listen', 'stdio://'], person, account);
     } catch {
       return resolve(results);
     }
@@ -1260,7 +1269,6 @@ export function antigravityErrorStatus(out: string): string {
   const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length || AGENT_SIGNED_OUT.test(out)) return 'Not signed in: sign in with your Google account';
   const meaningful = lines.find((l) => !/^fetching available models\b/i.test(l)) ?? lines[0];
-  // clip, not slice: the status line never ends in half an emoji.
   return clip(meaningful, 160);
 }
 
@@ -1520,15 +1528,6 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   return { apiKeyHelper: `echo ${p.kind}` };
 }
 
-/** A model the Claude login cannot run (#1600): an Ollama or LM Studio "name:tag", an OpenRouter "vendor/model", or a
- *  model another provider lists. Never the default (empty), an id with "claude" in it or one of Claude's own names.
- *  Claude Code would only start to refuse it. */
-export function claudeCannotRun(model: string | undefined, providers: Provider[] = listProviders()): boolean {
-  const m = model?.trim();
-  if (!m || /claude/i.test(m) || KINDS.claude.models.includes(m)) return false;
-  return m.includes(':') || m.includes('/') || providers.some((p) => p.kind !== 'claude' && p.models.includes(m));
-}
-
 /** The model Claude Code refused, from its error: older versions exit with "[claude-code:unrecognized_model]
  *  {"model":"gemma4:e4b",…}" on stderr, newer ones end the turn with "There's an issue with the selected model
  *  (gemma4:e4b). It may not exist or you may not have access to it." '' when it names none; null for other errors. */
@@ -1544,7 +1543,7 @@ export function refusedModel(error: string | null | undefined): string | null {
 export function dropModelNotice(error: string): string {
   const rest = error.replace(/\[claude-code:unrecognized_model\] (\{[^\n]*\})\s*/g, (line, json: string) => {
     const model = json.match(/"model"\s*:\s*"([^"\\\n]+)"/)?.[1];
-    return model && KINDS.claude.models.includes(model) ? '' : line;
+    return model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model)) ? '' : line;
   });
   return rest === error ? error : rest.replace(/\. stderr:\s*$/, '').trim();
 }
@@ -1640,19 +1639,24 @@ const modelCache = new Map<string, { at: number; models: Model[] }>();
 const MODELS_CACHE_MS = 5 * 60_000;
 const MODELS_EMPTY_MS = 30_000;
 
-async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+async function getJson(url: string, headers: Record<string, string> = {}, redirect: RequestRedirect = 'follow'): Promise<unknown> {
+  const r = await fetch(url, { headers, redirect, signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
 
-const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
-const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
+function chatModelIds(body: unknown): string[] {
+  const { data } = body as { data?: { id?: unknown }[] };
+  return (data ?? []).map((m) => m?.id).filter((id): id is string => typeof id === 'string' && !!id.trim() && !/embed|rerank/i.test(id));
+}
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
+const LABELS: Record<string, string> = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
+
+/** The models a provider offers: its favourites first, then what its API lists.
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
-  const cacheKey = ['acp', 'antigravity', 'codex'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
+  const cacheKey = ['acp', 'antigravity', 'codex', 'anthropic'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
   const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
@@ -1684,9 +1688,12 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       // capabilities keeps all its models, as before.
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
       ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
-    } else if (p.kind === 'lmstudio') {
-      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
-      ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if ((p.kind === 'lmstudio' || p.kind === 'anthropic') && p.baseUrl) {
+      const key = p.kind === 'anthropic' && !p.keyless && p.key ? readSharedKeyFor(p, person).key : null;
+      const headers: Record<string, string> = key ? { 'x-api-key': key, Authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' } : {};
+      // A custom endpoint's key must stay at its own address.
+      const j = await getJson(`${withoutV1(p.baseUrl)}/v1/models`, headers, key ? 'error' : 'follow');
+      ids.push(...chatModelIds(j));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };
       learnNames(j.data ?? []);
@@ -1772,14 +1779,16 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
   return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
-/** Drops a provider's cached model lists (every person's for an ACP agent, Codex or Antigravity). */
+/** Drops a provider's cached model lists for everyone. */
 export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
 
 export function refreshSignInModels(p: Provider, person?: string | null) {
   invalidateProviderStatus(p.id);
-  modelCache.delete(scopedModelKey(p, person));
+  // A custom endpoint's list is asked with the key, which other members may use through a share: theirs go too.
+  if (p.kind === 'anthropic') dropModels(p.id);
+  else modelCache.delete(scopedModelKey(p, person));
   agyCatalogs.delete(scopedModelKey(p, person));
   tierCache.delete(`${person ?? ''}\0${p.id}`);
 }
@@ -1819,6 +1828,71 @@ export async function allModels(person?: string | null): Promise<Model[]> {
   const lists = await Promise.all(shownProviders().map((p) => providerModels(p, person)));
   return lists.flat();
 }
+
+/** Training on the person's chats: an account setting at the provider that Dreamshift cannot switch (except OpenRouter in
+ *  Dreamshift's own agent loop, loopTarget in runner.ts). Each text and page is from the provider's own documentation
+ *  (checked 2026-12-26); the wizard shows it on the sign-in step of every app. Local servers keep everything on the computer. */
+export type Training = { note: string; url: string };
+export const KIND_TRAINING: Partial<Record<Kind, Training>> = {
+  claude: {
+    note: 'Claude trains on your chats only if you allowed it. Check “Model Improvement” in your Claude privacy settings.',
+    url: 'https://claude.ai/settings/data-privacy-controls',
+  },
+  codex: {
+    note: 'Personal ChatGPT plans train on your chats unless you turn off “Improve the model for everyone” in ChatGPT › Settings › Data controls. An OpenAI API key is never used for training.',
+    url: 'https://help.openai.com/en/articles/7730893-data-controls-faq',
+  },
+  antigravity: {
+    note: 'Turn off data collection in the Settings panel of Antigravity.',
+    url: 'https://antigravity.google/docs/faq',
+  },
+  openrouter: {
+    note: 'Dreamshift’s own agent loop only uses providers that do not collect your data. For Claude Code on OpenRouter, turn off training in your OpenRouter privacy settings.',
+    url: 'https://openrouter.ai/settings/privacy',
+  },
+};
+
+/** The same for an ACP agent whose training is an account setting (acpagents.ts id → note and page; checked 2026-12-27).
+ *  Its telemetry switches are set at its start (server/telemetry.test.ts `ACP`); an agent without a training note has
+ *  no backend of its own (OpenCode, Pi, goose, Qwen Code: the provider it uses decides) or one Dreamshift switches
+ *  itself (Kiro's sharing setting, Muse's contributor mode). */
+export const AGENT_TRAINING: Record<string, Training> = {
+  cursor: {
+    note: 'With Privacy Mode off, Cursor may use your prompts and code for training. Turn on Privacy Mode in your Cursor settings.',
+    url: 'https://cursor.com/data-use',
+  },
+  'github-copilot-cli': {
+    note: 'Copilot Free, Pro, Pro+ and Max may use your data for training. Set “Allow GitHub to use my data for AI model training” to Disabled in your Copilot settings. Business and Enterprise data is never used.',
+    url: 'https://github.com/settings/copilot',
+  },
+  'grok-build': {
+    note: 'Grok Build keeps and trains on your coding data only if you opt in. Check “Coding data, retention, and training” in its settings (/privacy).',
+    url: 'https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/05-configuration.md',
+  },
+  devin: {
+    note: 'Devin may use your data for training by default. On a paid plan, turn off “Allow training” under Settings › General › Data controls & privacy.',
+    url: 'https://app.devin.ai/settings/general',
+  },
+};
+
+/** What Dreamshift turns off when it starts the tool (.claude/rules/telemetry.md), one short line the wizard shows on the
+ *  sign-in step of every app instead of the raw command. Only what is really set: Claude Code's umbrella switch
+ *  (server/env.ts `TELEMETRY_OFF`), Codex's config (`CODEX_TELEMETRY_OFF`), each ACP agent's audited switches
+ *  (server/telemetry.test.ts `ACP`; agents without a switch Dreamshift can set have no line). */
+export const KIND_TURNED_OFF: Partial<Record<Kind, string>> = {
+  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and feedback.',
+  codex: 'Dreamshift turns off Codex’s usage data and feedback.',
+};
+export const AGENT_TURNED_OFF: Record<string, string> = {
+  kiro: 'Dreamshift turns off Kiro’s telemetry and the sharing of your content with AWS.',
+  opencode: 'Dreamshift hides OpenCode’s free models, which may use what you send them for training.',
+  gemini: 'Dreamshift turns off Gemini CLI’s usage statistics and telemetry.',
+  'github-copilot-cli': 'Dreamshift turns off GitHub Copilot’s telemetry.',
+  'grok-build': 'Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.',
+  'muse-code': 'Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.',
+  goose: 'Dreamshift turns off goose’s telemetry.',
+  'qwen-code': 'Dreamshift turns off Qwen Code’s usage statistics.',
+};
 
 /** The docs of each kind (the wizard's "Open docs"); an ACP agent has its own (acpagents.ts `docs`). */
 const KIND_DOCS: Partial<Record<Kind, string>> = {
@@ -2172,26 +2246,26 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const out = checked.result.ok ? '' : checked.result.out;
     return { ...base, ready: false, status: antigravityErrorStatus(out), loginCommand: login };
   }
-  // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
+  if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+  // A local server needs to be up and have a model before a task can start.
   try {
     // A local server's list must be the live one, not the picker's cached list with the favourites.
     if (p.kind === 'ollama' || p.kind === 'lmstudio') modelCache.delete(p.id);
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     if (!models) return { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
-    return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
+    return { ...base, ready: false, status: `Not running at ${url}` };
   } finally {
     // The list above was without the favourite models: it must not stay in the cache for the model picker (also on failure).
     modelCache.delete(p.id);
   }
 }
 
-/** A model's name alone: "Opus 5.5", "Kimi K3.1 Pro" (OpenRouter's own name, modelnames.ts), else the id's short form. */
+/** A model's name alone: "Opus 5.6", "Kimi K3.1 Pro" (OpenRouter's own name, modelnames.ts), else the id's short form. */
 export const modelName = (model: string) => LABELS[model] ?? displayName(model) ?? (model ? short(model) : 'Default model');
 export const label = (p: Provider, model: string) => `${modelName(model)}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;
 
@@ -2209,6 +2283,10 @@ export type CatalogEntry = {
   short?: string;
   vendor?: string;
   docs?: string;
+  /** Whether the provider trains on the person's chats and where they turn it off (KIND_TRAINING, AGENT_TRAINING). */
+  training?: Training;
+  /** What Dreamshift turns off when it starts it (KIND_TURNED_OFF, AGENT_TURNED_OFF), shown on the sign-in step. */
+  turnedOff?: string;
   /** An agent that is on this machine or that Dreamshift can install (a pinned version with its release day); the
    *  welcome tour lists only these. */
   installable?: boolean;
@@ -2263,6 +2341,8 @@ export function providerCatalog(): CatalogEntry[] {
       hint: info.hint,
       short: kind === 'ollama' || kind === 'lmstudio' ? localShort(server) : KIND_SHORT[kind],
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
+      ...(KIND_TRAINING[kind] ? { training: KIND_TRAINING[kind] } : {}),
+      ...(KIND_TURNED_OFF[kind] ? { turnedOff: KIND_TURNED_OFF[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
       // Both Codex (CODEX_HOME) and Antigravity (per-account HOME/GEMINI_HOME + forced file token storage) support multiple accounts everywhere.
@@ -2277,7 +2357,7 @@ export function providerCatalog(): CatalogEntry[] {
     const installed = DEMO ? !demoMissing.has(a.id) : !!acpBin(a);
     if (server && !DEMO && !installed && !pins.has(a.id)) return [];
     // Only an agent with a pin that has its release day (out 3 days) installs: install-acp-agent.sh refuses the rest.
-    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, short: a.short, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, installable: installed || pins.has(a.id), ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
+    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, short: a.short, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), ...(AGENT_TRAINING[a.id] ? { training: AGENT_TRAINING[a.id] } : {}), ...(AGENT_TURNED_OFF[a.id] ? { turnedOff: AGENT_TURNED_OFF[a.id] } : {}), installed, installable: installed || pins.has(a.id), ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
   });
   return [...kinds, ...agents];
 }

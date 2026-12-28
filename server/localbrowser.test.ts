@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -48,7 +49,7 @@ test('a file gets an address under its folder; the same folder keeps its token',
   const b = pv.localBrowserUrlFor(task, path.join(work, 'site/notes.md'));
   assert.match(a, /^\/local-browser\/[\w-]{22}\/index\.html$/);
   assert.equal(a.split('/')[2], b.split('/')[2]);
-  assert.match(pv.localBrowserUrlFor(task, `file://${work}/site`), /^\/local-browser\/[\w-]{22}\/$/);
+  assert.match(pv.localBrowserUrlFor(task, path.join(work, 'site')), /^\/local-browser\/[\w-]{22}\/$/);
   // Another task: a token of its own.
   assert.notEqual(pv.localBrowserUrlFor({ id: 't2', cwd: work }, 'site/index.html').split('/')[2], a.split('/')[2]);
   assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'local-browser.json'), 'utf8')).length >= 2);
@@ -187,6 +188,26 @@ test('a video or a sound opens in a player that does not start by itself and can
   assert.match(song.body, /<audio controls[^>]*src="song\.mp3\?raw=1"/);
 });
 
+test('a video or sound opened alone from a home folder loads its media from ?raw=1', async () => {
+  fs.writeFileSync(path.join(work, 'lone-clip.mp4'), 'solo video');
+  fs.writeFileSync(path.join(work, 'lone-song.mp3'), 'solo audio');
+  for (const [file, tag, type, content] of [
+    ['lone-clip.mp4', 'video', 'video/mp4', 'solo video'],
+    ['lone-song.mp3', 'audio', 'audio/mpeg', 'solo audio'],
+  ] as const) {
+    const url = pv.localBrowserUrlFor(task, file, [work]);
+    const page = await get(url, { 'sec-fetch-dest': 'iframe' });
+    assert.equal(page.status, 200);
+    const src = new RegExp(`<${tag}[^>]*src="([^"]+)"`).exec(page.body)?.[1];
+    assert.equal(src, '?raw=1');
+    const resolved = new URL(src!, `http://x${url}`);
+    const media = await get(resolved.pathname + resolved.search, { 'sec-fetch-dest': tag });
+    assert.equal(media.status, 200);
+    assert.equal(media.h.get('content-type'), type);
+    assert.equal(media.body, content);
+  }
+});
+
 test('secret names', () => {
   for (const n of ['.git/config', 'a/.ssh/id_rsa', 'id_ed25519', 'x.key', 'prod.env', 'credentials.json', 'node_modules/x/index.js', 'secrets.yaml', 'db.sqlite'])
     assert.ok(pv.secretName(n), n);
@@ -271,6 +292,13 @@ test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows Power
   assert.match(body, /<pre>Grüße aus Köln\r?\n/);
 });
 
+test('a text or Markdown file from an old Windows editor (Windows-1252) shows its umlauts and € (web/csvtext.ts)', async () => {
+  fs.writeFileSync(path.join(work, 'site/ansi.txt'), Buffer.from([0x4b, 0xf6, 0x6c, 0x6e, 0x20, 0x80, 0x35, 0x0d, 0x0a])); // "Köln €5"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.txt'))).body, /<pre>Köln €5\r?\n/);
+  fs.writeFileSync(path.join(work, 'site/ansi.md'), Buffer.from([0x23, 0x20, 0x47, 0x72, 0xfc, 0xdf, 0x65, 0x0a])); // "# Grüße"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.md'))).body, /<h1[^>]*>Grüße<\/h1>/);
+});
+
 test('unreadable parent folders or files report a permission error instead of "does not exist"', (t) => {
   if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
     t.skip('chmod 000 does not trigger EACCES on Windows or as root');
@@ -291,4 +319,71 @@ test('unreadable parent folders or files report a permission error instead of "d
     fs.chmodSync(privDir, 0o700);
     fs.chmodSync(unreadableFile, 0o644);
   }
+});
+
+test('a named pipe (FIFO) is refused at once and never holds up the service', { skip: process.platform === 'win32' ? 'no named pipes' : false }, async () => {
+  const fifo = path.join(work, 'site/pipe.txt');
+  execFileSync('mkfifo', [fifo]);
+  // Without O_NONBLOCK the open waits for a writer, and the whole service with it: this writer comes after 3 s and
+  // ends the wait, so the test measures it instead of hanging.
+  const writer = spawn('sh', ['-c', 'sleep 3; : > "$0"', fifo], { stdio: 'ignore' });
+  try {
+    const t0 = Date.now();
+    const r = await get(pv.localBrowserUrlFor(task, 'site/pipe.txt'));
+    assert.equal(r.status, 404);
+    assert.ok(Date.now() - t0 < 2_000, `took ${Date.now() - t0} ms`);
+  } finally {
+    writer.kill('SIGKILL');
+    fs.rmSync(fifo, { force: true });
+  }
+});
+
+test('Markdown marked cannot handle in time (deep nesting, a huge paragraph in a list) shows as text; the service stays up', async () => {
+  const timed = (md: string) => {
+    const t0 = Date.now();
+    const out = pv.markdownPage('deep.md', md, '');
+    return { out, ms: Date.now() - t0 };
+  };
+  // Thousands of nested quotes overflowed marked's stack (a RangeError that ended the service).
+  const quotes = timed('>'.repeat(5000) + ' deep');
+  assert.match(quotes.out, /<pre>&gt;&gt;&gt;/);
+  // 1,000 nested list items stalled it for most of a minute; one list paragraph of many lines for seconds.
+  const nested = timed(Array.from({ length: 1000 }, (_, i) => `${' '.repeat(2 * i)}- item`).join('\n'));
+  assert.match(nested.out, /<pre>- item/);
+  assert.ok(nested.ms < 1_000, `nested list took ${nested.ms} ms`);
+  const long = timed('- item\n' + '  more text\n'.repeat(20_000));
+  assert.match(long.out, /<pre>- item/);
+  assert.ok(long.ms < 1_000, `long list paragraph took ${long.ms} ms`);
+  // Over HTTP too: the page answers as text, and the next request is served.
+  fs.writeFileSync(path.join(work, 'site/deep.md'), '>'.repeat(5000) + ' deep\n');
+  const r = await get(pv.localBrowserUrlFor(task, 'site/deep.md'));
+  assert.equal(r.status, 200);
+  assert.match(r.body, /<pre>&gt;/);
+  assert.equal((await get(pv.localBrowserUrlFor(task, 'site/notes.md'))).status, 200);
+});
+
+test('ordinary Markdown is not held back by the guard: nested lists, quotes, long lists, Windows line ends', () => {
+  const doc = [
+    '# Plan',
+    '',
+    '- one',
+    '  - two',
+    '    - three',
+    '      1. four',
+    '         paragraph in four',
+    '',
+    '> quoted',
+    '> > twice',
+    '',
+    '```ts',
+    `${' '.repeat(60)}const deep = 1;`,
+    '```',
+  ].join('\n');
+  assert.equal(pv.markdownTooHeavy(doc), false);
+  assert.match(pv.markdownPage('plan.md', doc, ''), /<li>three/);
+  assert.equal(pv.markdownTooHeavy('- item\r\n  more\r\n\r\n'.repeat(50_000)), false);
+  assert.equal(pv.markdownTooHeavy('- an item of a long list\n'.repeat(80_000)), false);
+  assert.equal(pv.markdownTooHeavy('A long paragraph line.\n'.repeat(80_000)), false);
+  assert.equal(pv.markdownTooHeavy(`${'  '.repeat(40)}- x`), true);
+  assert.equal(pv.markdownTooHeavy(`${'  '.repeat(30)}- x`), false);
 });

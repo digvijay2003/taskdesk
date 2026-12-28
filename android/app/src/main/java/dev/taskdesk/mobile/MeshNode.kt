@@ -33,8 +33,9 @@ import java.security.MessageDigest
  * requests. The node opens a proxy on 127.0.0.1:<port> to the server's phone listener; every request there carries
  * the per-start secret in `X-Taskdesk-Net` (`Api`).
  *
- * The node runs while the app is in front (`foreground`, from the process lifecycle in DreamshiftApp) and stops in the
- * background, but not under a request on its way ([began]/[ended]: a send the person made right before leaving the
+ * The node runs while the app is in front (`foreground`, from the process lifecycle in DreamshiftApp) and stops
+ * [WARM_MS] after it went to the background (a quick look at another app comes back to a running node), but not under
+ * a request on its way ([began]/[ended]: a send the person made right before leaving the
  * app finishes first). A call from the background (a notification's action, the push token) starts it for that call;
  * it stops again after [IDLE_MS] without a call. Every request that waits for the node waits for the same start
  * ([ensure]; one start, never one per request). Its keys live in the app's no-backup files, one folder per server;
@@ -55,6 +56,12 @@ object MeshNode {
 
     const val HEADER = "X-Taskdesk-Net"
     const val IDLE_MS = 30_000L
+    /** How long the node keeps running after the app left the front (iOS `WarmNetwork.keep`, 20 s): a quick look at
+     *  another app comes back to a running node. A node started again within ~7 s of its stop loses its first WireGuard
+     *  handshake to the stale path and waits 5 s for the retry. */
+    const val WARM_MS = 20_000L
+    /** [WARM_MS], shorter in tests. */
+    @Volatile internal var warmMs = WARM_MS
 
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
@@ -203,6 +210,7 @@ object MeshNode {
         // current one, else a node started after a network change in the background binds to the interface that is
         // gone and never reaches its server ("tsnet.Up: context deadline exceeded").
         if (lastNetwork != null) runCatching { engine.networkChanged(lastIf, lastGateway) }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val text = try {
             engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
         } catch (e: Exception) {
@@ -212,7 +220,11 @@ object MeshNode {
             // gomobile turns a Go error into an Exception; its text names no secret.
             throw StartException(tr("Cannot connect to the Dreamshift network: {error}", "error" to joinProblem(e.message)))
         }
-        parseAnswer(text).also { running = it; runningFor = link; failingSince = 0L }
+        parseAnswer(text).also {
+            running = it; runningFor = link; failingSince = 0L
+            // How long the start took, for the bug report's Performance lines (PerfOpen).
+            PerfStore.record(netMs = android.os.SystemClock.elapsedRealtime() - startedAt)
+        }
     }
 
     /** Requests on their way through the node ([began]/[ended], Api). */
@@ -232,20 +244,36 @@ object MeshNode {
      * The app came to the front or went to the background. In front: the node of the paired server starts (the
      * shared start), and a node that kept running (a quick switch to another app) is told to look at the phone's
      * network again, as after a network change: its sockets may have gone stale while the app slept. In the
-     * background: it stops, once the requests on their way are done.
+     * background: it keeps running for [WARM_MS] (back in front before then, it simply stays), then stops if the app
+     * is still away, once the requests on their way are done ([afterWarm]).
      */
     fun setForeground(on: Boolean, link: MeshLink?) {
         foreground = on
         idleStop?.cancel()
+        stopWhenIdle = false
         if (on) {
-            stopWhenIdle = false
             if (running != null && lastNetwork != null) scope.launch { runCatching { engine.networkChanged(lastIf, lastGateway) } }
             if (link != null) scope.launch { runCatching { ensure(link, null) } }
-        } else if (inFlight.get() > 0) {
-            stopWhenIdle = true
         } else {
-            scope.launch { stopIfIdle() }
+            idleStop = scope.launch {
+                delay(warmMs)
+                when (afterWarm(foreground, inFlight.get())) {
+                    AfterWarm.KEEP -> {}
+                    AfterWarm.STOP -> if (!stopIfIdle() && !foreground) stopWhenIdle = true
+                    AfterWarm.WHEN_IDLE -> { stopWhenIdle = true; if (inFlight.get() == 0) stopIfIdle() }
+                }
+            }
         }
+    }
+
+    enum class AfterWarm { KEEP, STOP, WHEN_IDLE }
+
+    /** What the background stop does once [WARM_MS] are over (pure, tested): nothing when the app is in front again,
+     *  stop now when no request is on its way, else stop when the last one ends ([ended]). */
+    fun afterWarm(inFront: Boolean, inFlight: Int): AfterWarm = when {
+        inFront -> AfterWarm.KEEP
+        inFlight > 0 -> AfterWarm.WHEN_IDLE
+        else -> AfterWarm.STOP
     }
 
     suspend fun stop() = lock.withLock { withContext(Dispatchers.IO) { stopLocked() } }
@@ -350,7 +378,7 @@ object MeshNode {
     /** Tests: forget the last network, the last start-again and the last change. */
     internal fun resetWatchForTest() {
         lastNetwork = null; lastIf = ""; lastGateway = ""; lastRestart = 0L; lastChange = 0L; failingSince = 0L
-        inFlight.set(0); stopWhenIdle = false; foreground = false
+        inFlight.set(0); stopWhenIdle = false; foreground = false; warmMs = WARM_MS
     }
 
     private fun watchNetwork(ctx: Context) {

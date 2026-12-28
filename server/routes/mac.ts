@@ -2,6 +2,7 @@
 // log (server mode, macchannel.ts); on the Mac the state of its end (macagent.ts). POST /api/mac/update-channel
 // {channel, mac?}: a paired computer's own update channel (the person only). POST /api/mac/update {mac?}: Update now on
 // a paired computer's own install (the person only; computerupdate.ts).
+import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
@@ -41,7 +42,7 @@ export function register(router: Router) {
     try {
       // Trusting a computer and letting agents run on it without asking are the person's own clicks, never an agent's
       // (an agent could otherwise pair a machine it controls as "your computer").
-      const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+      const agent = byAgent(ctx);
       if (agent && ((parts[2] === 'pairing' && body.allow === true) || (parts[2] === 'auto' && body.on === true))) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
       // Turning the guard off and forgetting the phone weaken it: an agent never even asks the computer for them (the
       // computer's Touch ID would still decide, but a dialog an agent raised must not be what the person confirms).
@@ -79,12 +80,14 @@ export function register(router: Router) {
       // Forget the paired iPhone on the Mac (Touch ID there): the server's copy of that pairing goes too.
       if (parts[2] === 'guard' && parts[3] === 'forget') {
         const r = await forgetMacPhone(ctx.person);
-        if (r.ok && isServer() && ctx.person) {
-          // That computer only (the default one, where the phone was forgotten).
+        if (r.ok && isServer()) {
+          // That computer only (the default one, where the phone was forgotten). Single-user server mode keeps the
+          // server's records under '' (like the phone's unpair route, mobile.ts).
+          const who = ctx.person ?? '';
           const d = resolveMac(ctx.person);
           const node = d.ok ? d.id : null;
-          removeMacKey(ctx.person, { pairing: true, node });
-          dismissAllOnMac(ctx.person, node);
+          removeMacKey(who, { pairing: true, node });
+          dismissAllOnMac(who, node);
         }
         return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
       }

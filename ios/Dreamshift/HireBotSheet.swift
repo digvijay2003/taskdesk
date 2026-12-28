@@ -107,6 +107,7 @@ struct HireBotSheet: View {
                 await store.refresh()
                 dismiss()
                 onCreated(task.id)
+                store.newChatMade(tr("Hired a Bot"), task.id)
             } catch {
                 self.error = error.localizedDescription
             }

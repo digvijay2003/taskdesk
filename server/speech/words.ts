@@ -1,5 +1,6 @@
 // Text fixes after speech to text, without a model: filler words and the person's own words (dictionary).
 // MIT License, Copyright (c) 2026 T3 Tools Inc.
+import { UNSPACED_SCRIPTS } from "../../web/textin.ts";
 
 export type SpeechWord = { term: string; aliases: string[]; learned?: boolean };
 
@@ -61,8 +62,7 @@ export function removeSpeechFillerWords(
 }
 
 
-// These scripts are written without spaces, so a neighbor in one of them still ends a word.
-const UNSPACED_SCRIPTS = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}";
+// These scripts are written without spaces (web/textin.ts), so a neighbor in one of them still ends a word.
 const LETTER = `[[\\p{L}\\p{M}\\p{N}]--[${UNSPACED_SCRIPTS}]]`;
 const WORD_CHARACTER = `[[\\p{L}\\p{M}\\p{N}\\p{Pc}]--[${UNSPACED_SCRIPTS}]]`;
 const TOKEN = new RegExp(`${LETTER}(?:[^\\s${UNSPACED_SCRIPTS}]*${LETTER})?`, "gv");
@@ -158,6 +158,8 @@ export function makeSpeechTextCorrector(
 
   const possessive = /['’]s$/iu;
   const innerPossessives = (value: string) => value.match(/['’]s(?=\s)/giu)?.length ?? 0;
+  // Any other ending: "'ll", or the "to", "in" and "from" Turkish writes on a name ("Vercel'e": to Vercel).
+  const otherEnding = /['’]\p{L}+$/u;
   type Match = { readonly word: string; readonly score: number; readonly suffix: string };
   const bestMatch = (phrase: string, keys: readonly CustomWordKey[]) => {
     const key = matchKey(phrase);
@@ -165,6 +167,8 @@ export function makeSpeechTextCorrector(
     const stem = suffix ? key.slice(0, -1) : key;
     if (!isAsciiKey(stem) || stem.length > 50) return undefined;
     const inner = innerPossessives(phrase);
+    const ending = suffix ? "" : (phrase.match(otherEnding)?.[0] ?? "");
+    const bare = matchKey(phrase.slice(0, phrase.length - ending.length));
     let best: Match | undefined;
     for (const custom of keys) {
       if (inner > 0 && inner > innerPossessives(custom.word)) continue;
@@ -179,8 +183,14 @@ export function makeSpeechTextCorrector(
       const phonetic = /^[a-z]+$/i.test(candidate) && /^[a-z]+$/i.test(custom.key);
       const score =
         phonetic && soundex(candidate) === soundex(custom.key) ? distance * 0.3 : distance;
-      if (score < MATCH_THRESHOLD && (!best || score < best.score))
-        best = { word: custom.word, score, suffix: keepSuffix ? suffix : "" };
+      if (score < MATCH_THRESHOLD && (!best || score < best.score)) {
+        // The ending stays when the word is closer to the name without it.
+        // If not, its letters can be the name's own ("Kawa'i" for Kauai).
+        const keepEnding =
+          !/['’]/u.test(custom.word) &&
+          editDistance(bare, custom.key) < editDistance(candidate, custom.key);
+        best = { word: custom.word, score, suffix: keepSuffix ? suffix : keepEnding ? ending : "" };
+      }
     }
     return best;
   };

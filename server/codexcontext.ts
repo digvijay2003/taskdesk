@@ -1,6 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { endProcess } from './capout.ts';
+import { type CodexLogin, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { commandText } from '../web/slash.ts';
 
 export type ContextUsage = { used: number; capacity: number };
 
@@ -16,7 +18,7 @@ export function codexUsage(params: Record<string, unknown> | undefined, threadId
 /** A manual compaction the person asked for: `/compact`, alone or with instructions after it (what to keep). null: a
  *  plain message ("/compacting is slow" is not a command). */
 export function compactRequest(message: string): { instructions: string } | null {
-  const m = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
+  const m = commandText(message).trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   return m ? { instructions: (m[1] ?? '').trim() } : null;
 }
 
@@ -41,8 +43,8 @@ export async function readCodexContext(child: ChildProcess, threadId: string) {
   return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
 }
 
-/** `auth`: a teammate's shared sign-in (codextokens.ts); compacting is a model call. */
-export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexAuth) {
+/** `auth`: a teammate's shared sign-in (codextokens.ts) or the provider's API key; compacting is a model call. */
+export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexLogin) {
   return threadOperation(child, threadId, { kind: 'compact', signal }, auth);
 }
 
@@ -60,7 +62,7 @@ export async function revertCodexThread(child: ChildProcess, threadId: string, b
   return !!await threadOperation(child, threadId, { kind: 'revert', beforeTurnId });
 }
 
-async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexAuth): Promise<Result | undefined> {
+async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexLogin): Promise<Result | undefined> {
   const compact = operation.kind === 'compact' ? operation.signal : undefined;
   const { stdin, stdout, stderr } = child;
   if (!stdin || !stdout) {
@@ -95,14 +97,14 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     lines.on('line', (line) => {
       try {
         const m = JSON.parse(line);
-        if (auth && isTokenRefresh(m)) {
+        if (auth && 'refresh' in auth && isTokenRefresh(m)) {
           void tokenRefreshAnswer(m, auth).then((a) => !finished && send(a));
         } else if (auth && m.method === 'account/login/completed' && m.params?.success === false) {
           finish();
         } else if (m.id === 1 && m.result && auth) {
-          // A shared sign-in: Codex takes the owner's token first (account/login/start), then the operation goes on.
+          // A login (the owner's token or the key): Codex takes it first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
-          auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
+          codexLoginParams(auth, compact).then((params) => !finished && send({ id: 9, method: 'account/login/start', params }), () => finish());
         } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
           if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {
@@ -145,25 +147,10 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     });
     compact?.addEventListener('abort', abort, { once: true });
     if (compact?.aborted) return finish();
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth ? { experimentalApi: true } : null } });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth && 'refresh' in auth ? { experimentalApi: true } : null } });
   });
 }
 
-/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then.
- *  One that ignores the stop is killed hard after `graceMs`; a process that never started, or a wrapper that never says
- *  it ended, lets go after one second more, so a helper never holds up the turn for long. */
-export function stopAppServer(child: ChildProcess, graceMs = 2000): Promise<void> {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(hard);
-      clearTimeout(cap);
-      child.off('exit', done);
-      resolve();
-    };
-    const hard = setTimeout(() => child.kill('SIGKILL'), graceMs);
-    const cap = setTimeout(done, graceMs + 1000);
-    child.once('exit', done);
-    child.kill();
-  });
-}
+/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then
+ *  (endProcess: killed hard after `graceMs`, no longer than one second more). One that never started is no wait. */
+export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }));

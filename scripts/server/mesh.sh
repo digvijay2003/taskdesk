@@ -221,16 +221,7 @@ hs_config
 CONF_CHANGED=$CHANGED
 
 step "3. Access rule: each device reaches only this server"
-write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
-// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Dreamshift server only (tag:taskdesk), never
-// one another. Tags come only from keys Dreamshift makes.
-{
-  "tagOwners": { "tag:taskdesk": [] },
-  "acls": [
-    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:taskdesk:*"] }
-  ]
-}
-EOF
+install_copy "$ROOT/deploy/headscale-policy.hujson" "$HS_ETC/policy.hujson" 0640 root:headscale
 [ "$CHANGED" = 1 ] && CONF_CHANGED=1
 install_copy "$ROOT/deploy/taskdesk-headscale.service" /etc/systemd/system/taskdesk-headscale.service
 if systemd_up; then

@@ -351,6 +351,8 @@ APP_FILES=()
 for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
+# The UI language list (shared/i18n/languages.json), next to electron/i18n.cjs in the app.
+APP_FILES+=(shared/i18n/languages.json)
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Dreamshift network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go mesh/cmd/taskdesk-net/build-tags)
@@ -362,7 +364,7 @@ HAS_GO=0
 # The app's version is Dreamshift's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
 # rebuilds the app once and it never shows an old number.
 APP_VERSION="$(node -p "require('./package.json').version")"
-APP_STAMP="recipe 6 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 7 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns assets/Taskdesk.png assets/Dreamshift.png node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -400,6 +402,8 @@ else
   # .lproj's InfoPlist.strings (localizedNames), which LSHasLocalizedDisplayName makes Finder, the Dock and the menu use.
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleAlternateNames" "$P" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :CFBundleAlternateNames array" -c "Add :CFBundleAlternateNames:0 string Dreamshift" "$P"
   /usr/libexec/PlistBuddy -c "Add :LSHasLocalizedDisplayName bool true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSHasLocalizedDisplayName true" "$P"
   NAMES="$(node --input-type=module -e 'import { localizedNames } from "./scripts/desktop-mac.mjs"; process.stdout.write(localizedNames())')"
   for L in "$STAGE"/Contents/Resources/*.lproj; do [ -d "$L" ] && printf '%s\n' "$NAMES" > "$L/InfoPlist.strings"; done

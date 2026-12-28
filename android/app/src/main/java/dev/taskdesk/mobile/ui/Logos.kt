@@ -17,11 +17,11 @@ object Logos {
         "cursor" to R.drawable.logo_cursor,
         "gemini" to R.drawable.logo_gemini,
         "github-copilot-cli" to R.drawable.logo_github_copilot_cli,
-        "pi-acp" to R.drawable.logo_pi_acp,
         "muse-code" to R.drawable.logo_muse_code,
         "goose" to R.drawable.logo_goose,
         "qwen-code" to R.drawable.logo_qwen_code,
         "grok-build" to R.drawable.logo_grok_build,
+        "devin" to R.drawable.logo_devin,
         "anthropic" to R.drawable.logo_anthropic,
     )
     val tints: Map<String, Long> = mapOf("claude" to 0xFFD97757, "openrouter" to 0xFF8B8EF5, "antigravity" to 0xFF4285F4)

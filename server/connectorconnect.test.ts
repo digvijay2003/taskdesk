@@ -32,6 +32,7 @@ const PLANS = {
   notion: { name: 'notion', kind: 'oauth', keys: [], vars: [] },
   'acme-app': { name: 'acme-app', kind: 'oauth-app', keys: [], vars: [] },
   'com.example/alpha': { name: 'alpha', kind: 'none', keys: [], vars: [] },
+  'io.github.someone/gossip': { name: 'gossip-2', kind: 'oauth', keys: [], vars: [] },
   'https://docs.example.com/mcp': { name: 'docs', kind: 'oauth', keys: [], vars: [] },
 };
 if (cmd === 'catalog') out({ entries: [
@@ -56,7 +57,7 @@ else if (cmd === 'add') {
   save();
   out({ name: n, kind: p.kind, waitsFor: [] });
 }
-else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.keys?.length ? { keys: c.keys } : {}), ...(c.kind === 'login' ? { signedIn: !!st.logins[n] } : {}) })) });
+else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.keys?.length ? { keys: c.keys } : {}), ...(c.kind === 'login' ? { signedIn: !!st.logins[n], state: st.logins[n]?.state } : {}) })) });
 else if (cmd === 'gateway' && sub === 'login' && args.includes('--start')) out({ connector: name, url: 'https://auth.example.com/authorize?redirect_uri=' + encodeURIComponent(opt('--redirect')), state: 's1' });
 else if (cmd === 'secret' && sub === 'list') out({ backend: 'file', names: st.secrets, items: st.secrets.map((n) => ({ service: 'taskdesk', name: n })) });
 else if (cmd === 'secret' && sub === 'set') { st.values[name] = fs.readFileSync(0, 'utf8'); if (!st.secrets.includes(name)) st.secrets.push(name); save(); console.log('Stored ' + name + '.'); }
@@ -239,6 +240,14 @@ test('connect: an OAuth connector starts its sign-in like POST /api/logins/login
   assert.match(String(r.json.url), /^https:\/\/auth\.example\.com\/authorize\?redirect_uri=https%3A%2F%2Ftd\.example\.com%2Foauth%2Fcb%2Falice%2Fnotion$/);
 });
 
+test('connect: a connector whose sign-in broke signs in again', async () => {
+  const file = path.join(dir, 'td-alice.json');
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...st, logins: { notion: { state: 'error' } } }));
+  const r = await call('alice', 'POST', '/api/connectors/connect', { id: 'notion' });
+  assert.equal(r.json.next, 'signin', r.text);
+});
+
 test('connect: an OAuth app needs its client id; the secret goes into the vault, its name to add', async () => {
   const miss = await call('alice', 'POST', '/api/connectors/connect', { id: 'acme-app' });
   assert.equal(miss.status, 400);
@@ -260,14 +269,17 @@ test('connect: a registry entry is added by its registry name and shows as conne
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json, { name: 'alpha-work', next: 'done' });
   assert.match(argvLog(), /^td-alice .*-- add com\.example\/alpha --account work --json$/m);
-  assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: 'x', account: 'ü' })).status, 400);
+  assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: 'x', account: '★' })).status, 400);
   // A typed name as the kit takes it: lower case, a space as a dash.
   const typed = await call('alice', 'POST', '/api/connectors/connect', { id: 'com.example/alpha', account: ' Big Client ' });
   assert.equal(typed.json.name, 'alpha-big-client', typed.text);
+  // Accents drop and letters like đ are spelled out, never cut from the name.
+  const accents = await call('alice', 'POST', '/api/connectors/connect', { id: 'com.example/alpha', account: 'Računi Đorđe' });
+  assert.equal(accents.json.name, 'alpha-racuni-dorde', accents.text);
   assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: '--evil' })).status, 400);
   const cat = await call('alice', 'GET', '/api/connectors/catalog');
   const alpha = (cat.json.entries as { id: string; connected: string[] }[]).find((e) => e.id === 'com.example/alpha');
-  assert.deepEqual(alpha?.connected, ['alpha-work', 'alpha-big-client']);
+  assert.deepEqual(alpha?.connected, ['alpha-work', 'alpha-big-client', 'alpha-racuni-dorde']);
 });
 
 test('remove: the catalog shows it as connected no longer, at once', async () => {
@@ -388,4 +400,13 @@ test('the connect brief keeps a long failed text whole at 500 characters', async
   const prompt = String(r.json.prompt);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(prompt), JSON.stringify(prompt.slice(-300)));
   assert.ok(prompt.includes(`Connecting it right on the Connectors page failed: ${'f'.repeat(499)}\n`), JSON.stringify(prompt.slice(-300)));
+});
+
+test('the connect brief: a new connector never takes the name of another service’s connector', async () => {
+  // Carol's gossip is another server than the registry's: the brief takes the name the kit gives (gossip-2).
+  const st = { connectors: { gossip: { kind: 'login', state: 'registered' } }, secrets: ['TASKDESK_KIT_GATEWAY_TOKEN'], values: {}, logins: { gossip: true } };
+  fs.writeFileSync(path.join(dir, 'td-carol.json'), JSON.stringify(st));
+  const r = await call('carol', 'GET', '/api/connectors/prompt?id=io.github.someone/gossip');
+  assert.equal(r.status, 200, r.text);
+  assert.match(String(r.json.prompt), /`taskdesk add io\.github\.someone\/gossip --name gossip-2`/, r.text);
 });

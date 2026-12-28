@@ -247,6 +247,56 @@
       "card": null
     },
     {
+      "name": "a page on IPv6 loopback without a label shows its host",
+      "event": {
+        "kind": "activity",
+        "act": "page",
+        "url": "http://[::1]:5173/"
+      },
+      "card": {
+        "kind": "page",
+        "title": {
+          "en": "[::1]:5173",
+          "de": "[::1]:5173"
+        },
+        "sub": {
+          "en": "[::1]:5173, opened in the preview",
+          "de": "[::1]:5173, in der Vorschau geöffnet"
+        },
+        "url": "http://[::1]:5173/"
+      }
+    },
+    {
+      "name": "a visual on an IPv6 address keeps its address",
+      "event": {
+        "kind": "activity",
+        "act": "widget",
+        "title": "Dashboard",
+        "url": "https://[2001:DB8::1]:8443/app"
+      },
+      "card": {
+        "kind": "widget",
+        "title": {
+          "en": "Dashboard",
+          "de": "Dashboard"
+        },
+        "sub": {
+          "en": "Visual made by the agent",
+          "de": "Grafik des Agenten"
+        },
+        "url": "https://[2001:DB8::1]:8443/app"
+      }
+    },
+    {
+      "name": "a page with an unclosed IPv6 host: no card",
+      "event": {
+        "kind": "activity",
+        "act": "page",
+        "url": "http://[::1:5173/"
+      },
+      "card": null
+    },
+    {
       "name": "nothing",
       "event": null,
       "card": null

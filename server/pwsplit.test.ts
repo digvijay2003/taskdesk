@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createECDH } from 'node:crypto';
 import { classifyItem, suggestProtected } from './pwsplit.ts';
-import { aadFor, open } from './sealed.ts';
+import { aadFor, open, seal } from './sealed.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pwsplit-'));
 process.env.TASKDESK_DATA = dir;
@@ -48,11 +48,11 @@ test('classifyItem and suggestProtected: cards, banking, and shopping only; ordi
   assert.equal(classifyItem({ id: '12', kind: 'login', title: 'Research', hosts: ['saturn.example.org'] }), null);
   assert.equal(classifyItem({ id: '13', kind: 'login', title: 'Smile', hosts: ['smile.amazon.de'] }), 'shopping');
   assert.equal(classifyItem({ id: '14', kind: 'login', title: 'UK Store', hosts: ['www.amazon.co.uk'] }), 'shopping');
-  // "depot" is a securities account in German: a known shop's address decides before a word of the title.
+  // German banks by their domain, also a regional member of a banking group; German title words decide nothing.
   assert.equal(classifyItem({ id: '15', kind: 'login', title: 'Home Depot', hosts: ['www.homedepot.com'] }), 'shopping');
-  assert.equal(classifyItem({ id: '16', kind: 'login', title: 'Office Depot', hosts: ['www.officedepot.com'] }), 'shopping');
-  assert.equal(classifyItem({ id: '17', kind: 'login', title: 'Comdirect Depot', hosts: ['www.comdirect.de'] }), 'banking');
-  assert.equal(classifyItem({ id: '18', kind: 'login', title: 'Depot', hosts: ['broker.example.com'] }), 'banking');
+  assert.equal(classifyItem({ id: '16', kind: 'login', title: 'Konto', hosts: ['www.sparkasse-hannover.de'] }), 'banking');
+  assert.equal(classifyItem({ id: '17', kind: 'login', title: 'Online-Banking', hosts: ['www.volksbank-mittelhessen.de'] }), 'banking');
+  assert.equal(classifyItem({ id: '18', kind: 'login', title: 'Steuer Depot Versicherung', hosts: ['portal.example.de'] }), null);
 
   const s = suggestProtected([
     { id: 's1', kind: 'login', title: 'Amazon', hosts: ['amazon.com'] },
@@ -208,4 +208,76 @@ test('move-many with newVault never deletes the destination vault after source i
   assert.equal(res.status, 200, 'move-many must succeed once both vaults are durably written even if derived index publish fails');
   assert.equal(inDst, true, 'moved credential must be preserved in the new destination vault');
   assert.equal(stillInSrc, false, 'moved credential was removed from source vault');
+});
+
+test('moveItem removes the source item completely when moving, and keeps it when copying', () => {
+  const free = pw.createVault(P, { name: 'Move Free', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Move Protected', level: 'approval' });
+  const moved = pw.putItem(P, free.slug, {
+    title: 'Bank',
+    urls: ['https://bank.example'],
+    username: 'alice',
+    password: ['bank', 'pw'].join('-'),
+  });
+  const copied = pw.putItem(P, free.slug, {
+    title: 'Keep',
+    urls: ['https://keep.example'],
+    username: 'alice',
+    password: ['keep', 'pw'].join('-'),
+  });
+
+  pw.moveItem(P, free.slug, moved.id, prot.slug);
+  const freeAfterMove = pw.storedVaults(P).find((v) => v.slug === free.slug)!;
+  assert.equal(freeAfterMove.items.some((i) => i.id === moved.id), false);
+  assert.throws(() => pw.revealItem(P, free.slug, moved.id), /No such item/);
+  assert.equal(pw.itemsOf(P, prot.slug).some((i) => i.title === 'Bank'), true);
+
+  pw.moveItem(P, free.slug, copied.id, prot.slug, true);
+  const freeAfterCopy = pw.storedVaults(P).find((v) => v.slug === free.slug)!;
+  assert.equal(freeAfterCopy.items.some((i) => i.id === copied.id), true);
+  assert.equal(pw.revealItem(P, free.slug, copied.id).password, 'keep-pw');
+});
+
+test('a vault that only a replaced phone opened takes nothing more: a move keeps the original', () => {
+  const key = () => {
+    const e = createECDH('prime256v1');
+    e.generateKeys();
+    return e.getPublicKey().toString('base64');
+  };
+  const Q = 'gus';
+  const login = { title: 'Bank', urls: ['https://bank.example'], username: 'gus', password: ['only', 'copy'].join('-') };
+  sl.setPhoneKey(Q, key(), undefined);
+  const old = pw.createVault(Q, { name: 'Old', level: 'approval' });
+  const free = pw.createVault(Q, { name: 'Main', level: 'free' });
+  const before = pw.putItem(Q, old.slug, { title: 'Before', urls: ['https://shop.example'], password: 'old' });
+  sl.setPhoneKey(Q, key(), undefined, true);
+  pw.resealForPhone(Q);
+  const it = pw.putItem(Q, free.slug, login);
+  const refused = /None of your devices opens Old/;
+  assert.throws(() => pw.moveItem(Q, free.slug, it.id, old.slug), refused);
+  assert.throws(() => pw.moveItems(Q, free.slug, [it.id], old.slug), refused);
+  assert.throws(() => pw.putItem(Q, old.slug, login), refused);
+  assert.throws(() => pw.putSealedItem(Q, old.slug, { title: 'From the phone' }), refused);
+  // A new value for an item already there, sealed on the phone, is refused too; its title still changes.
+  assert.throws(() => pw.putSealedItem(Q, old.slug, { id: before.id, fields: { password: seal(old.publicKey, 'new', Buffer.from('x')) } }), refused);
+  assert.equal(pw.putSealedItem(Q, old.slug, { id: before.id, title: 'Renamed' }).title, 'Renamed');
+  assert.throws(() => pw.importItems(Q, old.slug, [{ kind: 'login', title: 'Bank', urls: [], password: 'x' }], 'csv'), refused);
+  assert.equal(pw.revealItem(Q, free.slug, it.id).password, 'only-copy');
+  assert.deepEqual(pw.itemsOf(Q, old.slug).map((i) => i.id), [before.id]);
+  // A vault made now opens on the new phone.
+  pw.moveItem(Q, free.slug, it.id, pw.createVault(Q, { name: 'New', level: 'approval' }).slug);
+  assert.equal(pw.itemsOf(Q, free.slug).length, 0);
+});
+
+test('moveItem keeps a moved login out of the vault it left when the same export is imported again', () => {
+  const free = pw.createVault(P, { name: 'Reimport Free', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Reimport Protected', level: 'approval' });
+  const exported = [{ kind: 'login' as const, title: 'Bank', urls: ['https://bank.example'], username: 'alice', password: ['bank', 'pw'].join('-') }];
+  pw.importItems(P, free.slug, exported, 'csv');
+  const bank = pw.itemsOf(P, free.slug).find((i) => i.title === 'Bank')!;
+  pw.moveItem(P, free.slug, bank.id, prot.slug);
+  const again = pw.importItems(P, free.slug, exported, 'csv');
+  assert.equal(again.added, 0);
+  assert.equal(pw.itemsOf(P, free.slug).some((i) => i.title === 'Bank'), false);
+  assert.equal(pw.itemsOf(P, prot.slug).filter((i) => i.title === 'Bank').length, 1);
 });

@@ -99,7 +99,7 @@
   "Errors and limits": "Errores y límites",
   "Errors and logs": "Errores y registros",
   "Performance": "Rendimiento",
-  "Measured by this phone, at most once a day. Goes along with Errors and logs.": "Medido por este móvil, como máximo una vez al día. Se envía junto con Errores y registros.",
+  "Measured by this phone. Goes along with Errors and logs.": "Medido por este móvil. Se envía junto con Errores y registros.",
   "Every change as it is merged, for the people who build Dreamshift": "Cada cambio en cuanto se fusiona, para quienes desarrollan Dreamshift",
   "Everyone of the server can update it now.": "Todo el mundo en el servidor ya puede actualizarlo.",
   "{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys": "Solicitudes de {biometry}: cuentas protegidas, tu ordenador, inicios de sesión, tarjetas, códigos SMS, passkeys",
@@ -142,7 +142,6 @@
   "Last check": "Última comprobación",
   "Last nightly run": "Última ejecución nocturna",
   "Last update failed": "La última actualización falló",
-  "less than an hour ago": "hace menos de una hora",
   "Let agents go on": "Dejar que los agentes sigan",
   "Let them go on": "Dejarles seguir",
   "Limited": "Limitada",
@@ -542,5 +541,9 @@
   "Moves to {channel}…": "Cambia a {channel}…",
   "Too old to switch from here: update it there once": "Demasiado antiguo para cambiarlo desde aquí: actualízalo allí una vez",
   "the invite link has expired. Make a new one on a device that is already connected": "el enlace de invitación ha caducado. Crea uno nuevo en un dispositivo que ya esté conectado",
-  "the invite link was used already. Make a new one on a device that is already connected": "el enlace de invitación ya se ha usado. Crea uno nuevo en un dispositivo que ya esté conectado"
+  "the invite link was used already. Make a new one on a device that is already connected": "el enlace de invitación ya se ha usado. Crea uno nuevo en un dispositivo que ya esté conectado",
+  "Chats are shared on this server": "Los chats se comparten en este servidor",
+  "Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it.": "Tus compañeros pueden leer tus chats y escribir en ellos. Lo que envían espera tu OK: llega a tu agente solo cuando lo permites.",
+  "just now": "justo ahora",
+  "{n} min ago": "hace {n} min"
 }

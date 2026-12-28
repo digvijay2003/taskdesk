@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -58,6 +58,9 @@ test('the catalog offers an agent to the tour only when it is here or Dreamshift
 test('a model-only task uses the one provider that offers the model', () => {
   assert.equal(inferProvider('moonshotai/kimi-k3.1-pro', 'claude', providers), 'openrouter');
   assert.equal(inferProvider(' opus ', 'openrouter', providers), 'claude');
+  // The explicit 5.6 ids left the picker (the aliases are 5.6 now) but saved picks still run on Claude.
+  assert.equal(inferProvider('claude-opus-5-6', 'openrouter', providers), 'claude');
+  assert.equal(inferProvider('claude-sonnet-5-6', 'openrouter', providers), 'claude');
 });
 
 test('an unlisted vendor/model id goes to the one OpenRouter provider', () => {
@@ -163,6 +166,18 @@ test('custom endpoints: the default key name comes from the host, so another hos
   assert.notEqual(long, defaultKeyName(`https://${'very-long-name.'.repeat(6)}example.org`));
 });
 
+test('a local model address saved with /v1 at its end loses it', async () => {
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  for (const [kind, port] of [['ollama', 11434], ['lmstudio', 1234]] as const) {
+    const p = addProvider({ kind, baseUrl: `http://127.0.0.1:${port}/v1` });
+    try {
+      assert.equal(p.baseUrl, `http://127.0.0.1:${port}`);
+    } finally {
+      await removeProvider(p.id);
+    }
+  }
+});
+
 test('custom endpoints at read time: a key name unless nearby or "No key", /v1 taken off', () => {
   const remote: Provider = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: [] };
   assert.equal(withCustomKey(remote).key, 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');
@@ -213,13 +228,6 @@ test('accountOf: every Codex or Antigravity provider but the first is an account
   assert.equal(accountOf({ id: 'openrouter-2', kind: 'openrouter' }), undefined);
   assert.equal(accountOf({ id: 'kiro-2', kind: 'acp' }), undefined);
   assert.equal(accountOf({ id: 'codex-fb', kind: 'codex' }), undefined, 'an id the add call does not make keeps the own sign-in');
-});
-
-test('a model the Claude login cannot run: other providers\' ids, never Claude\'s own names (#1600)', () => {
-  const withGemma = [...providers, { ...local, id: 'ollama-2', models: ['gemma4:e4b', 'qwen-coder'] }];
-  for (const m of ['gemma4:e4b', 'moonshotai/kimi-k3.1-pro', 'qwen-coder']) assert.equal(claudeCannotRun(m, withGemma), true, m);
-  for (const m of [undefined, '', '  ', 'opus', 'sonnet', 'claude-opus-5-5', 'claude-fable-5-2[1m]', 'us.anthropic.claude-sonnet-5-5', 'opus[1m]', 'some-new-name'])
-    assert.equal(claudeCannotRun(m, withGemma), false, String(m));
 });
 
 test('the model Claude Code refused, from either form of its error (#1600)', () => {

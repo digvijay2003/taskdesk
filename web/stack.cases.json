@@ -848,6 +848,43 @@
       "want": null
     },
     {
+      "name": "next: a card with an open question comes after every ready one, also a ready one before it",
+      "fn": "nextAfter",
+      "stack": {
+        "title": "Three",
+        "cards": [
+          {
+            "id": "a",
+            "question": "Q a",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "open"
+          },
+          {
+            "id": "b",
+            "question": "Q b",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "decided",
+            "decision": { "option": 0, "label": "Go", "at": 1 }
+          },
+          {
+            "id": "c",
+            "question": "Q c",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "open",
+            "qa": [{ "id": "q-1", "q": "Why?", "at": 1 }]
+          }
+        ]
+      },
+      "from": "b",
+      "want": "a"
+    },
+    {
       "name": "pending pick overlay: asking card still gets visited instead of falsely ending the stack",
       "fn": "nextAfterPending",
       "stack": {
@@ -1279,6 +1316,41 @@
       "name": "filterCountsOf: counts all, open, active, done excluding withdrawn",
       "fn": "filterCountsOf",
       "want": { "all": 5, "open": 3, "active": 1, "done": 1 }
+    },
+    {
+      "name": "shownReset: another card on screen starts clean",
+      "fn": "shownReset",
+      "seen": { "id": "b", "rev": 1 },
+      "shown": { "id": "d", "rev": 1 },
+      "want": "all"
+    },
+    {
+      "name": "shownReset: the first card after none starts clean",
+      "fn": "shownReset",
+      "seen": { "id": null, "rev": 0 },
+      "shown": { "id": "b", "rev": 1 },
+      "want": "all"
+    },
+    {
+      "name": "shownReset: the monitor view after a card clears it",
+      "fn": "shownReset",
+      "seen": { "id": "b", "rev": 1 },
+      "shown": { "id": null, "rev": 0 },
+      "want": "all"
+    },
+    {
+      "name": "shownReset: a failed pick back on its own card is a retry",
+      "fn": "shownReset",
+      "seen": { "id": "b", "rev": 1 },
+      "shown": { "id": "b", "rev": 1 },
+      "want": "none"
+    },
+    {
+      "name": "shownReset: a newer revision of the same card ticks every item again",
+      "fn": "shownReset",
+      "seen": { "id": "b", "rev": 1 },
+      "shown": { "id": "b", "rev": 2 },
+      "want": "items"
     }
   ]
 }

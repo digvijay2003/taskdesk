@@ -77,6 +77,8 @@ android {
     sourceSets["test"].resources.srcDir("../../shared/contracts")
     // When a token refresh is tried again (shared/oauth/tokenretry.cases.json) for ConnMintTest.
     sourceSets["test"].resources.srcDir("../../shared/oauth")
+    // The UI languages (shared/i18n/languages.json) for I18n.kt's tests; the app has them as an asset (demoAssets below).
+    sourceSets["test"].resources.srcDir("../../shared/i18n")
     // Shared chat canary scenario catalog (scripts/chat-canary.scenarios.json) for ChatScenarioUiTest.
     sourceSets["test"].resources.srcDir("../../scripts")
     // The 1Password SDK for website logins (scripts/onepassword-sdk-android.sh fetches and checks it; not in git).
@@ -86,12 +88,14 @@ android {
 }
 
 /**
- * The demo tasks and the phone element picker, copied into generated assets
- * (the rest of web/ stays out of the APK). Unit tests read it from the test resources (web/ above).
+ * The demo tasks, the phone element picker and the UI language list (shared/i18n/languages.json, I18n.kt), copied
+ * into generated assets (the rest of web/ and shared/ stays out of the APK). Unit tests read them from the test
+ * resources (web/ and shared/i18n above).
  */
 abstract class DemoAssets : DefaultTask() {
     @get:InputFile abstract val picker: RegularFileProperty
     @get:InputFile abstract val source: RegularFileProperty
+    @get:InputFile abstract val languages: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @TaskAction fun copy() {
         val out = outputDir.get().asFile
@@ -99,11 +103,13 @@ abstract class DemoAssets : DefaultTask() {
         out.mkdirs()
         source.get().asFile.copyTo(out.resolve("demo.json"), overwrite = true)
         picker.get().asFile.copyTo(out.resolve("mobile-pick.js"), overwrite = true)
+        languages.get().asFile.copyTo(out.resolve("languages.json"), overwrite = true)
     }
 }
 val demoAssets = tasks.register<DemoAssets>("demoAssets") {
     source.set(layout.projectDirectory.file("../../web/demo.json"))
     picker.set(layout.projectDirectory.file("../../web/mobile-pick.js"))
+    languages.set(layout.projectDirectory.file("../../shared/i18n/languages.json"))
 }
 androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(demoAssets, DemoAssets::outputDir) }

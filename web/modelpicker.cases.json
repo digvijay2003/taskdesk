@@ -8,13 +8,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -173,7 +173,7 @@
      "kind": "model",
      "provider": "claude",
      "id": "sonnet",
-     "label": "Sonnet 5.5"
+     "label": "Sonnet 5.6"
     },
     {
      "kind": "model",
@@ -192,7 +192,7 @@
      "kind": "model",
      "provider": "claude",
      "id": "opus",
-     "label": "Opus 5.5",
+     "label": "Opus 5.6",
      "isDefault": true
     },
     {
@@ -211,13 +211,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -362,7 +362,7 @@
      "kind": "model",
      "provider": "claude",
      "id": "opus",
-     "label": "Opus 5.5",
+     "label": "Opus 5.6",
      "isDefault": true
     },
     {
@@ -382,13 +382,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -539,7 +539,7 @@
      "kind": "model",
      "provider": "claude",
      "id": "opus",
-     "label": "Opus 5.5",
+     "label": "Opus 5.6",
      "isDefault": true
     },
     {
@@ -589,13 +589,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -749,13 +749,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -944,13 +944,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -1165,13 +1165,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -1384,13 +1384,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -1532,13 +1532,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -1751,13 +1751,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -1900,13 +1900,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",
@@ -2041,13 +2041,13 @@
      {
       "provider": "claude",
       "id": "opus",
-      "label": "Opus 5.5",
+      "label": "Opus 5.6",
       "isDefault": true
      },
      {
       "provider": "claude",
       "id": "sonnet",
-      "label": "Sonnet 5.5"
+      "label": "Sonnet 5.6"
      },
      {
       "provider": "claude",

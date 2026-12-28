@@ -23,10 +23,11 @@ process.env.TASKDESK_SECURITY_STATE = state;
 const UNIT = path.join(dir, 'broker.path');
 process.env.TASKDESK_SECURITY_BROKER_UNIT = UNIT;
 const person = (id: string, admin: boolean) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false)] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false), person('cid', true)] }));
 
 const g = await import('./securityguard.ts');
 const store = await import('./store.ts');
+const { setAdmin } = await import('./people.ts');
 const { callApi } = await import('./tools.ts');
 // The root side's own rules, to check both sides agree (plain JS modules, no types).
 const rootSettings = (await import(new URL('../scripts/server/securitysettings.mjs', import.meta.url).href)) as { normalize: (raw: unknown, now: number) => unknown };
@@ -95,6 +96,12 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
   const stale = g.newsOf(s2, two.seen, late);
   assert.equal(stale.news?.stale, true);
   assert.equal(g.newsOf(s2, stale.seen, late + 600_000).news, null, 'once per stale stretch');
+});
+
+test('an image finding keeps every name the image runs under, for the apps and the bot', () => {
+  const s = scanOf(NOW, [finding('i', { kind: 'image', target: 'nginx:1 (debian 12)', image: 'nginx:1', images: ['nginx:1', 'web:prod'] })]);
+  assert.deepEqual(s?.findings[0].images, ['nginx:1', 'web:prod']);
+  assert.match(g.wakeText(g.newsOf(s, null, NOW).news!), /in image nginx:1, web:prod/);
 });
 
 test('newsOf wakes the bot once if no scan has run since enabling it', () => {
@@ -226,4 +233,19 @@ test('offerToUpdatedServer: the card goes into the admin\'s setup chat once, els
   fs.mkdirSync(sec4, { recursive: true });
   fs.writeFileSync(path.join(sec4, 'settings.json'), JSON.stringify({ mode: 'basic', chosenAt: Date.now() }));
   assert.equal(await g.offerToUpdatedServer(sec4), null);
+});
+
+test('the bot of someone who is no admin any more counts as missing: its news waits for the next admin\'s bot', async () => {
+  const woken: string[] = [];
+  const wake = async (id: string) => void woken.push(id);
+  await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  setAdmin('ann', false);
+  fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: Date.now(), ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('y')] }));
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [], 'it could not act');
+  await callApi(ctx('cid'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  const bot = g.botTaskId()!;
+  assert.equal(store.getTask(bot)!.owner, 'cid');
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [bot]);
 });

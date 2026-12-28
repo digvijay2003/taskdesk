@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { patches, pendingAdded, withLocal } from "./optimistic.ts";
+import { patches, pendingAdded, renameTitle, withLocal } from "./optimistic.ts";
 import type { PendingMsg } from "./unsent.ts";
 
 test("pendingAdded holds optimistic tasks until the server lists them (#1366)", () => {
@@ -41,6 +41,12 @@ test("optimistic messages carry their send state; Sending… shows late and in t
 test("a rename cut at 90 never keeps half an emoji, like the server's", () => {
   assert.equal(patches.rename(`${"a".repeat(89)}😀 more`).title, "a".repeat(89));
   assert.equal(patches.rename(`${"a".repeat(88)}😀 more`).title, `${"a".repeat(88)}😀`);
+});
+
+test("a rename to blank or to the same name changes nothing (#7595)", () => {
+  assert.equal(renameTitle("   ", "Trip"), null);
+  assert.equal(renameTitle(" Trip ", "Trip"), null);
+  assert.equal(renameTitle("  Trip to Rome ", "Trip"), "Trip to Rome");
 });
 
 test("the outbox keeps a message whose request went out without an answer, and brings it back as Not sent", async () => {

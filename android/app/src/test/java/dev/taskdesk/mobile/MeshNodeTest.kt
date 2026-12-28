@@ -60,6 +60,8 @@ class MeshNodeTest {
         MeshNode.engine = fake
         runBlocking { MeshNode.stop() }
         MeshNode.resetWatchForTest()
+        // The background stop's grace (WARM_MS) is tested on its own below; the other tests stop at once.
+        MeshNode.warmMs = 0
         fake.stops = 0
     }
 
@@ -330,6 +332,62 @@ class MeshNodeTest {
         MeshNode.ended()
         delay(150)
         assertNotNull("the second send is still on its way", MeshNode.secretFor(a))
+        MeshNode.ended()
+        withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
+        assertEquals(1, fake.stops)
+    }
+
+    /** What the background stop does once its grace is over (iOS WarmNetwork): the same rule as the timer below. */
+    @Test
+    fun afterTheGraceTheNodeStopsOnlyWhenStillAway() {
+        assertEquals(MeshNode.AfterWarm.KEEP, MeshNode.afterWarm(inFront = true, inFlight = 0))
+        assertEquals(MeshNode.AfterWarm.KEEP, MeshNode.afterWarm(inFront = true, inFlight = 2))
+        assertEquals(MeshNode.AfterWarm.STOP, MeshNode.afterWarm(inFront = false, inFlight = 0))
+        assertEquals(MeshNode.AfterWarm.WHEN_IDLE, MeshNode.afterWarm(inFront = false, inFlight = 1))
+        assertEquals(20_000L, MeshNode.WARM_MS)
+    }
+
+    /** Leaving the app keeps the node running for the grace: back in front before it ends, the node never stopped. */
+    @Test
+    fun aQuickLookAtAnotherAppKeepsTheNode() = runBlocking {
+        MeshNode.warmMs = 300
+        MeshNode.ensure(a, "k")
+        MeshNode.setForeground(false, null)
+        delay(100)
+        assertNotNull("still within the grace", MeshNode.secretFor(a))
+        MeshNode.setForeground(true, null)
+        delay(400)
+        assertNotNull("back in front: the grace's stop is cancelled", MeshNode.secretFor(a))
+        assertEquals(0, fake.stops)
+        assertEquals(1, fake.starts.size)
+    }
+
+    /** Still away when the grace ends: the node stops then, not before. */
+    @Test
+    fun theNodeStopsWhenTheGraceEnds() = runBlocking {
+        MeshNode.warmMs = 300
+        MeshNode.ensure(a, "k")
+        MeshNode.setForeground(false, null)
+        delay(150)
+        assertNotNull("within the grace", MeshNode.secretFor(a))
+        withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
+        assertEquals(1, fake.stops)
+    }
+
+    /** A request that ends within the grace does not stop the node early; one still on its way when the grace ends
+     *  keeps it until it is done. */
+    @Test
+    fun theGraceWaitsForRequestsOnTheirWay() = runBlocking {
+        MeshNode.warmMs = 300
+        MeshNode.ensure(a, "k")
+        MeshNode.began()
+        MeshNode.setForeground(false, null)
+        MeshNode.ended()
+        delay(100)
+        assertNotNull("a request that ended within the grace does not stop it", MeshNode.secretFor(a))
+        MeshNode.began()
+        delay(400)
+        assertNotNull("a request is on its way when the grace ends", MeshNode.secretFor(a))
         MeshNode.ended()
         withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
         assertEquals(1, fake.stops)
