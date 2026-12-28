@@ -4,6 +4,7 @@
 // of a repo in `dir` (`(file, roots) => text | null`), or null to read nothing.
 import fs from 'node:fs';
 import path from 'node:path';
+import { commands, gitCall } from './shellcmd.mjs';
 
 // A heavy command: a word of its own (start, after a separator, `npx`/`pnpm exec`, a path) and not only asking for
 // help or a version. Package scripts by their usual names count too (`pnpm typecheck`, `npm run lint`, `yarn test`).
@@ -16,16 +17,14 @@ const LIGHT = /(?:^|\s)(?:--version|-v|--help|-h|--init|--showConfig|--watch|wat
  *  pipe or a `cat` before `;` does not make `pnpm typecheck 2>&1 | grep -v x` or `cat a; pnpm build` light. */
 export function isHeavy(command) {
   if (/(?:^|[\s/])heavy-slot\b/.test(command)) return false;
-  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
-  return cmd
-    .split(/[;&|\n]+/)
-    .some((part) => HEAVY.test(part) && !/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(part) && !LIGHT.test(part));
+  return commands(command).some(
+    ({ plain }) => HEAVY.test(plain) && !/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(plain) && !LIGHT.test(plain),
+  );
 }
 
 // `git commit` and `git push` run the repo's pre-commit / pre-push hook, and those often run the type check and the
 // tests (husky). The commit message or branch name says nothing about that, so the hook file decides: a commit or push
 // counts as heavy when its hook runs a heavy command. `--no-verify` (and `commit -n`) skip the hooks.
-const GIT_HOOKED = /(?:^|[\s;&|(])git((?:\s+-C\s+\S+|\s+-c\s+\S+)*)\s+(commit|push)\b([^;&|\n]*)/g;
 
 // The service never runs git in a person's repo for this (on a shared server the repo is theirs, and its config can
 // make git run commands: core.fsmonitor and the like). It reads the repo itself: the `.git` folder or gitfile above
@@ -115,16 +114,13 @@ function hookText(dir, hook, readerFor) {
 /** Does this command run a git commit or push whose hook runs a heavy command (in `cwd`, or after its own `cd`)? */
 export function heavyGitHook(command, cwd, readerFor) {
   if (!cwd) return false;
-  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
-  for (const m of cmd.matchAll(GIT_HOOKED)) {
-    const [, opts, verb, rest] = m;
-    if (/(?:^|\s)--no-verify\b/.test(rest) || (verb === 'commit' && /(?:^|\s)-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)/.test(rest))) continue;
-    // The folder: the last `cd` before it, then `git -C`.
-    // `~` and `$VAR` are skipped: whose home it is, the service does not know (heavy slots run on a shared server).
-    let dir = cwd;
-    for (const c of cmd.slice(0, m.index).matchAll(/(?:^|[\s;&|(])cd\s+([^\s;&|)]+)/g)) dir = dir && /^[~$]/.test(c[1]) ? null : dir && path.resolve(dir, c[1]);
-    for (const c of opts.matchAll(/-C\s+(\S+)/g)) dir = dir && /^[~$]/.test(c[1]) ? null : dir && path.resolve(dir, c[1]);
-    if (!dir) continue;
+  // `~` is not followed: whose home it is, the service does not know (heavy slots run on a shared server).
+  const opts = { cwd, home: null };
+  for (const c of commands(command, opts)) {
+    if (c.run[0] !== 'git') continue;
+    const { verb, args, dir } = gitCall(c, opts);
+    if (!dir || (verb !== 'commit' && verb !== 'push')) continue;
+    if (args.includes('--no-verify') || (verb === 'commit' && args.some((a) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a)))) continue;
     const text = hookText(dir, verb === 'commit' ? 'pre-commit' : 'pre-push', readerFor)
       .split('\n')
       .filter((l) => !/^\s*#/.test(l))

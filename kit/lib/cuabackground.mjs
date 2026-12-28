@@ -8,6 +8,7 @@
 // - keyboard actions on the desktop scope: they go to whatever app is in front, the person's app
 // - `bring_to_front` (activates an app and leaves it in front) and `set_window_frame` (moves the person's windows)
 // - the same inside `run_steps` and `run_script`
+import { commands } from './shellcmd.mjs'
 
 /** Pointer actions whose desktop scope moves the real pointer (reads such as get_desktop_state stay allowed). */
 const POINTER = new Set(['click', 'double_click', 'right_click', 'move_cursor', 'drag', 'scroll'])
@@ -52,8 +53,6 @@ export function realPointerUse(tool, args) {
 
 /** Browsers by name or bundle id, for `open -a`/`-b`. */
 const BROWSER = /\b(google chrome|chrome|chromium|microsoft edge|brave browser|arc|safari|firefox|vivaldi|opera)\b|\bcom\.(google\.chrome|apple\.safari|microsoft\.edgemac|brave\.browser|vivaldi\.vivaldi|operasoftware\.opera)|\bcompany\.thebrowser\.browser|\borg\.(chromium\.chromium|mozilla\.firefox)/i
-/** One `open` call of a shell command: its arguments up to the next ; & | ) or line end. */
-const OPEN = /(?:^|[;&|(\n`]|\$\()\s*(?:sudo\s+)?(?:command\s+)?(?:\/usr\/bin\/)?open\s+([^;&|\n`)]*)/g
 
 /**
  * Why this shell command on the Mac (run_on_mac) would bring an app to the front while the person works; null when it
@@ -63,9 +62,10 @@ const OPEN = /(?:^|[;&|(\n`]|\$\()\s*(?:sudo\s+)?(?:command\s+)?(?:\/usr\/bin\/)
  */
 export function frontingCommand(command) {
   const s = String(command ?? '')
-  for (const m of s.matchAll(OPEN)) {
-    const a = m[1]
-    if (/(^|\s)["']?[a-z][a-z0-9+.-]*:(\/\/|[^\s"']*@)/i.test(a)) return '`open` with an address (macOS brings the browser or app to the front, also with -g)'
+  for (const { run } of commands(s)) {
+    if (run[0] !== 'open') continue
+    const a = run.slice(1).join(' ')
+    if (/(^|\s)[a-z][a-z0-9+.-]*:(\/\/|[^\s"']*@)/i.test(a)) return '`open` with an address (macOS brings the browser or app to the front, also with -g)'
     if (BROWSER.test(a)) return '`open` of a browser (it comes to the front, also with -g)'
   }
   if (/\bosascript\b/.test(s) && /\bactivate\b/.test(s)) return 'osascript with `activate` (it brings the app to the front)'

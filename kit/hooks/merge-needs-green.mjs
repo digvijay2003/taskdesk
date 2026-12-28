@@ -20,7 +20,7 @@
 // (dreamshiftdev/dreamshift: scripts/merge-queue). Forks, stacked PRs and emergency commands may still merge by hand.
 // Cancelled runs: `gh run cancel`, the REST cancel and force-cancel calls (`gh api`/`curl` …/actions/runs/<id>/cancel)
 // and the GitHub MCP `cancel_workflow_run` (or `actions_run_trigger` with a cancel method) are refused everywhere: builds and deploys run to the end. Only in an
-// emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (CANCEL below).
+// emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (isEmergency below).
 // GitHub quota: `gh run watch` and `gh pr checks --watch` need `--interval 60` or more (watchBlock): every session of
 // a gh login shares one REST quota.
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
@@ -28,59 +28,61 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-// A shell value: "…", '…', $(…) and `…` may hold spaces.
-const VALUE = String.raw`(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*'|\$\([^)\n]*\)|\`[^\`\n]*\`|\\.|[^\s"'\`\\$]|\$(?!\())*`
-/** What may stand before a command on its line: shell words, sudo or env with options, VAR=value. */
-export const BEFORE = String.raw`(?:(?:if|elif|while|until|time|!|\{|(?:sudo|env)(?:[ \t]+-\w*u[ \t]+\w\S*|[ \t]+-(?!\w*u\s)\S+)*|command|exec|nohup|timeout\s+\S+|\w+=${VALUE})[ \t]+)*`
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z|da)?sh\s+-\w*c\s+['"])\s*${BEFORE}`
-// gh also by a full path or with a leading backslash (`/usr/bin/gh`, `\\gh`), and with -R/--repo between pr and merge.
-const GH = String.raw`(?:\\|[^\s;&|()'"]*/)?gh`
-const MERGE = new RegExp(AT + GH + String.raw`\s+pr\s+((?:(?:-R|--repo)(?:\s+|=)\S+\s+)*)merge\b([^;&|\n]*)`)
-/** The REST merge call (`gh api …/pulls/<n>/merge`, `curl …/pulls/<n>/merge`): repos/<owner>/<repo>/pulls/<n>/merge. */
-const MERGE_API = new RegExp(AT + String.raw`(?:` + GH + String.raw`\s+api|(?:\\|[^\s;&|()'"]*/)?curl)\b[^;&|\n]*?repos/([^/\s'"]+/[^/\s'"]+)/pulls/(\d+)/merge\b`)
+import { commands } from '../lib/shellcmd.mjs'
 
 /** A GitHub MCP tool by its name: a server of its own (`mcp__github__…`, `mcp__github-acme__…`), the GitHub plugin's
  *  (Claude Code names a plugin's tools `mcp__plugin_<plugin>_<server>__…`: `mcp__plugin_github_github__…`) or the
  *  claude.ai connector (`mcp__claude_ai_GitHub__…`). */
 export const githubTool = (name, tool) => new RegExp(String.raw`^mcp__(?:plugin_[^_]+_|claude_ai_)?github[^_]*__${tool}$`, 'i').test(name)
 
-/** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
-export function mergeTarget(call) {
-  const name = String(call?.tool_name ?? '')
-  const input = call?.tool_input ?? {}
-  if (githubTool(name, 'merge_pull_request')) {
-    if (!input.owner || !input.repo || !input.pullNumber) return null
-    return { target: String(input.pullNumber), repo: `${input.owner}/${input.repo}` }
+/** The PR a command merges (`gh pr merge`, or the REST merge call by `gh api` or curl): { target, repo }, or null. */
+function mergeOf({ run }) {
+  if (run[0] === 'curl' || (run[0] === 'gh' && run[1] === 'api')) {
+    // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
+    const put = run.some((w, i) => /^(?:-X|--method=|--request=)PUT$/i.test(w) || (/^(?:-X|--method|--request)$/.test(w) && /^PUT$/i.test(run[i + 1] ?? '')))
+    const m = put && run.map((w) => /repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\b/.exec(w)).find(Boolean)
+    return m ? { target: m[2], repo: m[1] } : null
   }
-  if (name !== 'Bash') return null
-  const cmd = String(input.command ?? '')
-  const api = MERGE_API.exec(cmd)
-  const m = MERGE.exec(cmd)
-  // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
-  const put = api && /(?:-X|--method|--request)(?:\s+|=)?['"]?PUT\b/i.test(api[0] + cmd.slice(api.index + api[0].length).split(/[;&|\n]/)[0])
-  if (!m) return put ? { target: api[2], repo: api[1] } : null
-  // Without the ) of (cd x && gh pr merge 5).
-  const words = (`${m[1]} ${m[2]}`.match(/"[^"]*"|'[^']*'|[^\s)]+/g) ?? [])
-  let target = ''
+  if (run[0] !== 'gh' || run[1] !== 'pr') return null
+  const plain = []
   let repo = null
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]
-    // The shell takes these itself: a comment ends the command, a redirection (and its file) is no argument of gh.
-    if (w.startsWith('#')) break
-    const redirect = /^\d*[<>]+(.*)$/.exec(w)
-    if (redirect) { if (!redirect[1]) i++; continue }
-    if (w === '-R' || w === '--repo') { repo = words[++i]?.replace(/^['"]|['"]$/g, '') ?? null; continue }
-    if (w.startsWith('--repo=')) { repo = w.slice(7).replace(/^['"]|['"]$/g, ''); continue }
-    if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) { i++; continue }
-    if (w.startsWith('-')) continue
-    if (!target) target = w.replace(/^['"]|['"]$/g, '')
+  for (let i = 2; i < run.length; i++) {
+    const w = run[i]
+    if (w === '-R' || w === '--repo') repo = run[++i] ?? null
+    else if (w.startsWith('--repo=')) repo = w.slice(7)
+    else if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) i++
+    else if (!w.startsWith('-')) plain.push(w)
   }
-  return { target, repo }
+  return plain[0] === 'merge' ? { target: plain[1] ?? '', repo } : null
 }
 
-/** Commands that cancel a workflow run (also behind xargs or inside a quoted `bash -c '…'`). */
-export const CANCEL = new RegExp(AT + String.raw`(?:gh\s+run\s+cancel\b|(?:gh\s+api|curl)\b[^;&|\n]*actions/runs/[^\s/]+/(?:force-)?cancel\b)`)
+/** The merge a tool call does, with the folder it runs in: { target, repo, dir }, or null. */
+function mergeIn(call) {
+  const name = String(call?.tool_name ?? '')
+  const input = call?.tool_input ?? {}
+  const cwd = call?.cwd || process.cwd()
+  if (githubTool(name, 'merge_pull_request')) {
+    if (!input.owner || !input.repo || !input.pullNumber) return null
+    return { target: String(input.pullNumber), repo: `${input.owner}/${input.repo}`, dir: cwd }
+  }
+  if (name !== 'Bash') return null
+  for (const c of commands(input.command, { cwd })) {
+    const m = mergeOf(c)
+    if (m) return { ...m, dir: c.dir ?? cwd }
+  }
+  return null
+}
+
+/** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
+export function mergeTarget(call) {
+  const m = mergeIn(call)
+  return m && { target: m.target, repo: m.repo }
+}
+
+/** Whether a command cancels a workflow run (`gh run cancel`, or the REST call by `gh api` or curl). */
+const cancels = ({ run }) =>
+  (run[0] === 'gh' && run[1] === 'run' && run[2] === 'cancel') ||
+  ((run[0] === 'curl' || (run[0] === 'gh' && run[1] === 'api')) && run.some((w) => /actions\/runs\/[^/]+\/(?:force-)?cancel\b/.test(w)))
 
 /** An emergency command: it starts with TASKDESK_EMERGENCY=1 and names its reason in a trailing `# comment`. */
 export const isEmergency = (cmd) => /^\s*TASKDESK_EMERGENCY=1\s/.test(cmd) && /\s#\s*\S[^\n]*$/.test(cmd)
@@ -94,21 +96,22 @@ export function cancelBlock(call) {
   if (githubTool(name, 'actions_run_trigger') && /cancel/.test(String(input.method ?? ''))) return `no cancelling of workflow runs. ${how}`
   if (name !== 'Bash') return null
   const cmd = String(input.command ?? '')
-  if (!CANCEL.test(cmd) || isEmergency(cmd)) return null
+  if (isEmergency(cmd) || !commands(cmd).some(cancels)) return null
   return `no cancelling of workflow runs. ${how}`
 }
 
 /** Watching a run or a PR's checks: `gh run watch` (polls every 3 s by default), `gh pr checks --watch` (10 s). */
-const WATCH = new RegExp(AT + String.raw`gh\s+(?:run\s+watch\b|pr\s+checks\b(?=[^;&|\n]*\s--watch\b))([^;&|\n]*)`)
+const watches = ({ run }) => run[0] === 'gh' && ((run[1] === 'run' && run[2] === 'watch') || (run[1] === 'pr' && run[2] === 'checks' && run.includes('--watch')))
 export const MIN_INTERVAL = 60
 
 /** Why this call may not watch at that pace, or null: every session of a gh login shares one REST quota (5000/h). */
 export function watchBlock(call) {
   if (call?.tool_name !== 'Bash') return null
-  const m = WATCH.exec(String(call?.tool_input?.command ?? ''))
-  if (!m) return null
-  const i = /(?:^|\s)(?:-i|--interval)(?:\s+|=)(\d+)\b/.exec(m[1])
-  if (i && Number(i[1]) >= MIN_INTERVAL) return null
+  const slow = commands(call?.tool_input?.command).filter(watches).some(({ run }) => {
+    const i = /(?:^|\s)(?:-i|--interval)[ =](\d+)\b/.exec(run.join(' '))
+    return !i || Number(i[1]) < MIN_INTERVAL
+  })
+  if (!slow) return null
   return `watching GitHub that often uses up the REST quota every session of this gh login shares (5000 calls an hour). Add \`--interval ${MIN_INTERVAL}\` (or more), or in a repository with a merge queue wait with its \`wait\` command.`
 }
 
@@ -187,15 +190,15 @@ if (isMain) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${cancel}\n`)
     process.exit(2)
   }
-  const t = mergeTarget(call)
+  const t = mergeIn(call)
   if (!t) process.exit(0)
   const repo = repoOf(t)
-  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 })
+  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: t.dir, encoding: 'utf8', timeout: 10_000 })
   let labels = []
   try { labels = (JSON.parse(lr.stdout || '[]') || []).map((l) => l.name) } catch {}
   let pr = null
   if (labels.includes('queue')) {
-    const opt = { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 }
+    const opt = { cwd: t.dir, encoding: 'utf8', timeout: 10_000 }
     const rr = repo ? ['--repo', repo] : []
     try {
       const p = JSON.parse(spawnSync('gh', ['pr', 'view', ...(t.target ? [t.target] : []), ...rr, '--json', 'baseRefName,headRefName,isCrossRepository'], opt).stdout)
@@ -210,7 +213,7 @@ if (isMain) {
   }
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
   const ask = (extra) => {
-    const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
+    const r = spawnSync('gh', [...args, ...extra], { cwd: t.dir, encoding: 'utf8', timeout: 25_000 })
     try { const v = JSON.parse(r.stdout || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
   }
   // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),

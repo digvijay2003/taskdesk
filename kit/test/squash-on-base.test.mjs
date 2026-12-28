@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { check, segments } from '../hooks/squash-on-base.mjs'
+import { check } from '../hooks/squash-on-base.mjs'
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'squash-on-base.mjs')
 
@@ -37,14 +37,6 @@ function repo() {
 }
 
 const bash = (command, cwd) => ({ tool_name: 'Bash', tool_input: { command }, cwd })
-
-test('splits commands at shell operators, not inside quotes', () => {
-  assert.deepEqual(segments('cd /x && git reset -q --soft origin/master && git commit -qm "a; b && c"'), [
-    ['cd', '/x'],
-    ['git', 'reset', '-q', '--soft', 'origin/master'],
-    ['git', 'commit', '-qm', 'a; b && c'],
-  ])
-})
 
 test('refuses a squash onto a ref that moved past the branch base (the incident)', () => {
   const r = repo()

@@ -11,6 +11,7 @@
 // that are pure, tested in closing.test.ts.
 import path from 'node:path';
 import { sq } from './places.ts';
+import { commands, folder, gitCall } from '../kit/lib/shellcmd.mjs';
 
 /** How long a working agent gets to finish its step and push. */
 export const CLOSE_WAIT_MS = Number(process.env.TASKDESK_CLOSE_WAIT_MS || 60_000);
@@ -113,30 +114,16 @@ export type Touched = { dirs: Map<string, string[]> };
  *  before it in the same command. Plain words only: a path made by a variable or a subshell is not followed. */
 export function worktreeAdds(command: string, cwd: string): string[] {
   const out: string[] = [];
-  let here = cwd;
-  const words = (part: string) => [...part.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
-  const at = (p: string, from = here) => path.posix.resolve(from, p.replace(/^~(?=\/|$)/, homeOf(cwd)));
-  for (const part of command.split(/&&|\|\||;|\n|\|/)) {
-    const w = words(part.trim());
-    if (w[0] === 'cd' && w[1] && !/[$`]/.test(w[1])) {
-      here = at(w[1]);
-      continue;
-    }
-    if (w[0] !== 'git') continue;
-    let i = 1;
-    let base = here;
-    while (i < w.length && w[i].startsWith('-')) {
-      if (w[i] === '-C' && w[i + 1]) {
-        base = at(w[i + 1], base);
-        i += 2;
-      } else if (w[i] === '-c') i += 2;
-      else i++;
-    }
-    if (w[i] !== 'worktree' || w[i + 1] !== 'add') continue;
-    for (i += 2; i < w.length; i++) {
-      if (['-b', '-B', '--reason'].includes(w[i])) i++;
-      else if (!w[i].startsWith('-')) {
-        if (!/[$`]/.test(w[i])) out.push(path.posix.resolve(base, w[i].replace(/^~(?=\/|$)/, homeOf(cwd))));
+  const opts = { cwd, home: homeOf(cwd), path: path.posix };
+  for (const c of commands(command, opts)) {
+    if (c.run[0] !== 'git') continue;
+    const { verb, args, dir } = gitCall(c, opts);
+    if (verb !== 'worktree' || args[0] !== 'add') continue;
+    for (let i = 1; i < args.length; i++) {
+      if (['-b', '-B', '--reason'].includes(args[i])) i++;
+      else if (!args[i].startsWith('-')) {
+        const at = folder(dir, args[i], opts);
+        if (at) out.push(at);
         break;
       }
     }

@@ -26,38 +26,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BEFORE } from './merge-needs-green.mjs'
+import { commands } from '../lib/shellcmd.mjs'
 
 export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 
-// Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
-const AT = String.raw`(?<=(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*${BEFORE})`
-
-/** The words after a matched command up to the next shell separator (the & of a redirection, 2>&1 or &>, is none). */
-function argsAfter(cmd, index) {
-  const rest = cmd.slice(index)
-  const end = rest.search(/[;|\n)]|(?<!>)&(?!>)/)
-  return (end < 0 ? rest : rest.slice(0, end)).trim().split(/\s+/).filter(Boolean)
-}
 const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '--cache', '--python', '-p', '--from', '--with', '--index-url', '-i', '--extra-index-url', '--package'])
-// A redirection (2>&1, >/dev/null, > log, &>> log, < in): the operator and its target, attached or the next word.
-const REDIRECT = /^(?:\d+|&)?(?:>>|>&|<&|<<<|<<|<>|>|<)(.*)$/
-/** The package words (not options, not values of options, not redirections) of an install command. */
+/** The package words (not options, not values of options) of an install command. */
 function packages(words) {
   const out = []
   for (let i = 0; i < words.length; i++) {
-    const redirect = REDIRECT.exec(words[i])
-    if (redirect) {
-      if (!redirect[1]) i++
-      continue
-    }
-    const w = words[i].replace(/^['"]|['"]$/g, '')
-    if (PKG_OPTS_WITH_VALUE.has(w)) {
-      i++
-      continue
-    }
-    if (w.startsWith('-')) continue
-    out.push(w)
+    if (PKG_OPTS_WITH_VALUE.has(words[i])) i++
+    else if (!words[i].startsWith('-')) out.push(words[i])
   }
   return out
 }
@@ -92,7 +71,7 @@ export function npxInstalled(name, cwd = process.cwd(), env = process.env) {
 function optionValues(words, names, commas = false) {
   const out = []
   for (let i = 0; i < words.length; i++) {
-    const w = words[i].replace(/^['"]|['"]$/g, '')
+    const w = words[i]
     let v = null
     if (names.includes(w)) v = words[++i]
     else {
@@ -100,7 +79,6 @@ function optionValues(words, names, commas = false) {
       if (n) v = w.slice(n.length + 1)
     }
     if (v == null) continue
-    v = v.replace(/^['"]|['"]$/g, '')
     out.push(...(commas ? v.split(',') : [v]).map(x => x.trim()).filter(Boolean))
   }
   return out
@@ -109,89 +87,70 @@ function optionValues(words, names, commas = false) {
 /** What one tool call would install without a pin, plus the pinned ones whose age to check. */
 export function check(call) {
   if (call?.tool_name !== 'Bash') return { loose: [], pinned: [] }
-  const cmd = String(call?.tool_input?.command ?? '')
   const loose = []
   const pinned = []
-  const npmLike = (label, re, opts = {}) => {
-    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
-      if (opts.needs && !words.some(w => opts.needs.includes(w))) continue
-      for (const p of packages(words)) {
-        if (local(p)) continue
-        const v = npmVersion(p)
-        if (!exact(v)) loose.push(`${label} ${p}`)
-        else pinned.push({ eco: 'npm', name: npmName(p), version: v })
-      }
+  const npm = (label, list) => {
+    for (const p of list) {
+      if (local(p)) continue
+      const v = npmVersion(p)
+      if (exact(v)) pinned.push({ eco: 'npm', name: npmName(p), version: v })
+      else loose.push(`${label} ${p}`)
     }
   }
   // npx: when it may download. -y/--yes or a version asked for always; a bare `npx PKG` too unless PKG is already
   // installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
-  for (const m of cmd.matchAll(new RegExp(AT + String.raw`npx\s+`, 'g'))) {
-    const words = argsAfter(cmd, m.index + m[0].length)
-    const yes = words.some(w => w === '-y' || w === '--yes')
+  const npx = (words, dir) => {
     // -p/--package PKG: npx fetches each named package; the first word after them is then the command, not a package.
-    // Only npx's own: after the command name, -p belongs to the tool (tsc -p tsconfig.json).
+    // Only npx's own options: after the command name, -p belongs to the tool (tsc -p tsconfig.json), and so does --no.
     let cmdAt = 0
-    const bare = i => words[i].replace(/^['"]|['"]$/g, '')
-    while (cmdAt < words.length && bare(cmdAt).startsWith('-')) cmdAt += PKG_OPTS_WITH_VALUE.has(bare(cmdAt)) ? 2 : 1
-    const named = optionValues(words.slice(0, cmdAt), ['-p', '--package'])
-    if (named.length) {
-      for (const p of named) {
-        if (local(p)) continue
-        const v = npmVersion(p)
-        if (exact(v)) pinned.push({ eco: 'npm', name: npmName(p), version: v })
-        else loose.push(`npx --package ${p}`)
-      }
-      continue
-    }
-    const first = packages(words)[0]
-    // --no (before the package; after it the word is the tool's): npx refuses to fetch.
-    const no = words.slice(0, Math.max(0, words.findIndex(w => w.replace(/^['"]|['"]$/g, '') === first))).some(w => w === '--no' || w === '--no-install')
-    if (!first || local(first)) continue
-    const v = npmVersion(first)
-    if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
-    else if (yes || v || (!no && !npxInstalled(first, call?.cwd))) loose.push(`npx ${first}`)
-  }
-  npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
-  npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
-  npmLike('bun add -g', String.raw`bun\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
-  npmLike('yarn global add', String.raw`yarn\s+global\s+add\s+`)
-  // Into a project without pnpm's guard: npm/yarn/bun add with a package name.
-  for (const [label, re] of [['npm install', String.raw`npm\s+(?:i|install|add)\s+`], ['yarn add', String.raw`yarn\s+add\s+`], ['bun add', String.raw`bun\s+add\s+`]]) {
-    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
-      if (words.some(w => w === '-g' || w === '--global')) continue
-      for (const p of packages(words)) {
-        if (local(p)) continue
-        const v = npmVersion(p)
-        if (!exact(v)) loose.push(`${label} ${p}`)
-        else pinned.push({ eco: 'npm', name: npmName(p), version: v })
-      }
-    }
+    while (words[cmdAt]?.startsWith('-')) cmdAt += PKG_OPTS_WITH_VALUE.has(words[cmdAt]) ? 2 : 1
+    const own = words.slice(0, cmdAt)
+    const named = optionValues(own, ['-p', '--package'])
+    if (named.length) return npm('npx --package', named)
+    const first = words[cmdAt]
+    if (!first) return
+    const yes = words.some(w => w === '-y' || w === '--yes')
+    const no = own.some(w => w === '--no' || w === '--no-install') // refuses to fetch
+    if (yes || npmVersion(first) || (!no && !npxInstalled(first, dir))) npm('npx', [first])
   }
   // Python: uvx, uv tool install, pipx install/run, pip install, uv pip install.
-  const py = (label, re, firstOnly) => {
-    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
-      if (words.includes('-r') || words.includes('--requirement') || words.includes('-e') || words.includes('--editable')) continue
-      // --from PKG names the package the command comes from; --with PKG (repeatable, comma lists) adds more.
-      const from = optionValues(words, ['--from'])
-      const list = [...(from.length ? from : firstOnly ? packages(words).slice(0, 1) : packages(words)), ...optionValues(words, ['--with'], true)]
-      for (const p of list) {
-        if (local(p) || p === '.') continue
-        const s = pySplit(p.replace(/^['"]|['"]$/g, ''))
-        if (!s.version) loose.push(`${label} ${p}`)
-        else pinned.push({ eco: 'pypi', name: s.name, version: s.version })
-      }
+  const py = (label, words, firstOnly) => {
+    if (words.some(w => ['-r', '--requirement', '-e', '--editable'].includes(w))) return
+    // --from PKG names the package the command comes from; --with PKG (repeatable, comma lists) adds more.
+    const from = optionValues(words, ['--from'])
+    const list = [...(from.length ? from : firstOnly ? packages(words).slice(0, 1) : packages(words)), ...optionValues(words, ['--with'], true)]
+    for (const p of list) {
+      if (local(p) || p === '.') continue
+      const s = pySplit(p)
+      if (!s.version) loose.push(`${label} ${p}`)
+      else pinned.push({ eco: 'pypi', name: s.name, version: s.version })
     }
   }
-  py('uvx', String.raw`uvx\s+`, true)
-  py('uv tool install', String.raw`uv\s+tool\s+(?:install|run)\s+`, true)
-  py('pipx', String.raw`pipx\s+(?:install|run)\s+`, true)
-  py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
-  py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
-  // Install scripts piped straight into a shell.
-  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b`).test(cmd)) loose.push('curl … | sh')
+  const cwd = call?.cwd ?? process.cwd()
+  for (const c of commands(call?.tool_input?.command, { cwd })) {
+    const [tool, a, b] = c.run
+    const rest = c.run.slice(2)
+    if (tool === 'npx') npx(c.run.slice(1), c.dir ?? cwd)
+    else if (/^(?:npm|pnpm|bun)$/.test(tool) && /^(?:i|install|add)$/.test(a)) {
+      if (rest.includes('-g') || rest.includes('--global')) npm(tool === 'npm' ? 'npm install -g' : `${tool} add -g`, packages(rest))
+      // Into a project without pnpm's guard: npm/yarn/bun add with a package name.
+      else if (tool === 'npm' || (tool === 'bun' && a === 'add')) npm(tool === 'npm' ? 'npm install' : 'bun add', packages(rest))
+    } else if (tool === 'yarn' && a === 'global' && b === 'add') npm('yarn global add', packages(c.run.slice(3)))
+    else if (tool === 'yarn' && a === 'add') npm('yarn add', packages(rest))
+    else if (tool === 'uvx') py('uvx', c.run.slice(1), true)
+    else if (tool === 'uv' && a === 'tool' && /^(?:install|run)$/.test(b)) py('uv tool install', c.run.slice(3), true)
+    else if (tool === 'pipx' && /^(?:install|run)$/.test(a)) py('pipx', rest, true)
+    else if (/^pip3?$/.test(tool) && a === 'install') py('pip install', rest, false)
+    else if (tool === 'uv' && /^pip3?$/.test(a) && b === 'install') py('pip install', c.run.slice(3), false)
+    else if (/^python3?$/.test(tool) && a === '-m' && b === 'pip' && c.run[3] === 'install') py('python -m pip install', c.run.slice(4), false)
+    // Install scripts piped straight into a shell, or into a python that runs them (`python3 -c …` only reads them).
+    const script = c.run.slice(1).find(w => !/^-[^cm]/.test(w))
+    if (/^(?:ba|z|da)?sh$/.test(tool) || (/^python3?$/.test(tool) && (!script || script === '-'))) {
+      let source = c.from
+      while (source && !/^(?:curl|wget)$/.test(source.run[0])) source = source.from
+      if (source) loose.push('curl … | sh')
+    }
+  }
   return { loose, pinned }
 }
 

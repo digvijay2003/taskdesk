@@ -11,58 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG_FILE, HOW_TO_FIX, format, loadConfig, loadDenylist, repoRoot, scanText } from '../lib/privatescan.mjs'
-
-/** Splits a shell command into words and separators (&&, ||, ;, |, newline); quotes and escapes resolved. */
-export function words(cmd) {
-  const out = []
-  let cur = null
-  let i = 0
-  const push = () => {
-    if (cur !== null) out.push(cur)
-    cur = null
-  }
-  while (i < cmd.length) {
-    const c = cmd[i]
-    if (c === "'") {
-      const j = cmd.indexOf("'", i + 1)
-      cur = (cur ?? '') + cmd.slice(i + 1, j < 0 ? cmd.length : j)
-      i = j < 0 ? cmd.length : j + 1
-    } else if (c === '"') {
-      let j = i + 1
-      let s = ''
-      let depth = 0
-      while (j < cmd.length && (cmd[j] !== '"' || depth > 0)) {
-        if (cmd[j] === '\\' && j + 1 < cmd.length && '"\\$`'.includes(cmd[j + 1])) {
-          s += cmd[j + 1]
-          j += 2
-          continue
-        }
-        if (cmd[j] === '$' && cmd[j + 1] === '(') depth++
-        else if (cmd[j] === ')' && depth > 0) depth--
-        s += cmd[j++]
-      }
-      cur = (cur ?? '') + s
-      i = j + 1
-    } else if (c === '\\' && i + 1 < cmd.length) {
-      cur = (cur ?? '') + cmd[i + 1]
-      i += 2
-    } else if (/[\s]/.test(c)) {
-      push()
-      if (c === '\n') out.push({ sep: '\n' })
-      i++
-    } else if ('&|;'.includes(c)) {
-      push()
-      const two = cmd.slice(i, i + 2)
-      out.push({ sep: two === '&&' || two === '||' ? two : c })
-      i += two === '&&' || two === '||' ? 2 : 1
-    } else {
-      cur = (cur ?? '') + c
-      i++
-    }
-  }
-  push()
-  return out
-}
+import { commands, gitCall } from '../lib/shellcmd.mjs'
 
 /** The bodies of the command's heredocs (<<EOF … EOF). */
 export function heredocs(cmd) {
@@ -82,23 +31,13 @@ export function published(cmd, cwd = process.cwd()) {
   const texts = []
   const branches = []
   let dir = cwd
-  const ws = words(cmd)
-  const segs = [[]]
-  for (const w of ws) typeof w === 'string' ? segs.at(-1).push(w) : segs.push([])
   let publishes = false
-  for (let seg of segs) {
-    if (seg[0] === 'cd' && seg[1]) dir = path.resolve(dir, seg[1])
-    let at = cwd
+  for (const c of commands(cmd, { cwd })) {
+    const seg = c.run
+    if (c.dir) dir = c.dir
     if (seg[0] === 'git') {
-      // git -C dir …, git -c k=v …
-      let k = 1
-      while (seg[k]?.startsWith('-')) {
-        if (seg[k] === '-C') at = path.resolve(dir, seg[k + 1] ?? '.')
-        k += seg[k] === '-C' || seg[k] === '-c' ? 2 : 1
-      }
-      if (at !== cwd) dir = at
-      const sub = seg[k]
-      const a = seg.slice(k + 1)
+      const { verb: sub, args: a, dir: at } = gitCall(c)
+      if (at) dir = at
       if (sub === 'commit') {
         publishes = true
         for (let i = 0; i < a.length; i++) {

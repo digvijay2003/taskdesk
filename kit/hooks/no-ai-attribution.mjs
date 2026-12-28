@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commands, gitCall } from '../lib/shellcmd.mjs'
 
 const TEXT = [
   [/co-authored-by:[^\n]*\b(claude|anthropic|copilot|chatgpt|openai)\b/i, 'Co-Authored-By line for an AI'],
@@ -38,11 +39,16 @@ export function check(call) {
     branchy = true
     // git commit -F msg.txt / --file=msg.txt, gh pr create --body-file body.md, gh release create --notes-file notes.md:
     // the text is in the file.
-    for (const m of cmd.matchAll(/(?:\s-F\s*|\s--(?:file|body-file|notes-file)[=\s])['"]?([^\s'"]+)/g)) {
-      const f = path.resolve(call.cwd ?? process.cwd(), m[1])
-      try {
-        text += `\n${fs.readFileSync(f, 'utf8')}`
-      } catch {}
+    const cwd = call.cwd ?? process.cwd()
+    for (const c of commands(cmd, { cwd })) {
+      const dir = (c.run[0] === 'git' ? gitCall(c).dir : c.dir) ?? cwd
+      c.run.forEach((w, i) => {
+        const m = /^(?:-F|--(?:file|body-file|notes-file)(?:=|$))(.*)$/.exec(w)
+        if (!m) return
+        try {
+          text += `\n${fs.readFileSync(path.resolve(dir, m[1] || (c.run[i + 1] ?? '')), 'utf8')}`
+        } catch {}
+      })
     }
   } else if (/^mcp__/.test(name) && /github|slack/i.test(name)) {
     text = JSON.stringify(input)
