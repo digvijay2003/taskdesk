@@ -3,7 +3,7 @@ import type { WorkflowJob } from './store.ts';
 import { nextCron } from './cronzone.ts';
 
 import { chartColors, charts, goalOnTarget, metrics, metricFields, type Goal, type Metrics } from './goaltypes.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 export type { Goal } from './goaltypes.ts';
 
 export function changeMetric(bot: Metrics, jobs: WorkflowJob[], input: unknown, owner: boolean, tz: string) {

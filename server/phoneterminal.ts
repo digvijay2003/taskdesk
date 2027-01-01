@@ -7,14 +7,14 @@ import type { ChatEvent } from './store.ts';
 
 export const shellBlocks = perEvent((event: ChatEvent): string[] => {
   if (event.kind !== 'assistant' || !/\x60{3}|~{3}/.test(event.text)) return [];
-  const commands = [];
-  for (const token of marked.lexer(event.text)) {
-    if (token.type !== 'code' || typeof token.lang !== 'string') continue;
+  const commands: string[] = [];
+  marked.walkTokens(marked.lexer(event.text), (token) => {
+    if (token.type !== 'code' || typeof token.lang !== 'string') return;
     const lang = token.lang.split(/\s/)[0].toLowerCase();
-    if (!SHELL_LANGS.has(lang)) continue;
+    if (!SHELL_LANGS.has(lang)) return;
     const command = commandOf(token.text, lang);
     if (command) commands.push(command);
-  }
+  });
   return commands;
 });
 

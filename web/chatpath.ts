@@ -51,8 +51,8 @@ export function chatPathOf(text: string): ChatPath | null {
   if (parts.length === 1 && !abs && !home) {
     // "1.5" or "v2.0" alone is a number, not a file.
     if (/^v?\d+(\.\d+)+$/.test(last)) return null;
-    // One name alone, without a line: "App.tsx", not "i.e", "task.id" or "example.com".
-    if (!line && (!/^[^.]{2,}.*\.[a-z]{1,5}$/i.test(last) || DOMAIN.test(last))) return null;
+    // One name alone, without a line: "App.tsx" or "demo.mp4", not "i.e", "task.id" or "example.com".
+    if (!line && (!/^[^.]{2,}.*\.[a-z][a-z0-9]{0,4}$/i.test(last) || DOMAIN.test(last))) return null;
   }
   return line ? { path: p, line } : { path: p };
 }

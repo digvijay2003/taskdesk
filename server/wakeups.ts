@@ -7,8 +7,8 @@
 // ladder, which lived only in memory before and started again at 0 after every deploy. Pure, tested in wakeups.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { setAside } from './setaside.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** What a waiting chat wakes up for: `retry` the next try on the crash-retry ladder (settleTurn), `credits` a
  *  provider's short in-flight-credits pause, `reset` its provider's usage limit resets (limitResetsAt), `return` the
@@ -178,10 +178,7 @@ export function stateFile<T>(file: string, empty: () => T): { read: () => T; wri
     },
     write(v) {
       try {
-        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-        const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
-        fs.renameSync(tmp, file);
+        writeFileAtomic(file, JSON.stringify(v), { mode: 0o600, dirMode: 0o700 });
       } catch (e) {
         console.error(`[taskdesk] ${path.basename(file)} could not be written: ${(e as Error).message}`);
       }

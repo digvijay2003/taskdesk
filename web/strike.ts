@@ -1,7 +1,8 @@
 import type { MarkedExtension } from 'marked';
 
 /** Only `~~two tildes~~` cross text out. marked also takes single ones, so "3~5 days, 10~20 dollars" showed the text
- *  between the two ranges crossed out and lost both `~`. */
+ *  between the two ranges crossed out and lost both `~`. Its cases are in web/strike.cases.json, run here
+ *  (strike.test.ts), on the iPhone (Markdown.swift `twoTildes`) and on Android (ui/Markdown.kt); change the three together. */
 export const twoTildes: MarkedExtension = {
   // undefined: no strikethrough here, the `~` is text; false: marked's own rule.
   tokenizer: { del: (src) => (/^~(?!~)/.test(src) ? undefined : false) },

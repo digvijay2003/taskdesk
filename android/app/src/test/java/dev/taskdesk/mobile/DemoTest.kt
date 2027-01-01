@@ -189,8 +189,13 @@ class DemoTest {
         assertEquals("Side quests", renamed.name)
         assertEquals("#123456", renamed.color)
         assertEquals("API2", json.decodeFromString(IssueGroup.serializer(), Demo.handle("/api/issues/groups", "POST", """{"name":"Apis"}""")).key)
+        val inIg2 = issues().issues.filter { it.group == "ig2" }.map { it.id }
         Demo.handle("/api/issues/groups/ig2", "DELETE", null)
         assertTrue(issues().issues.none { it.group == "ig2" })
+        // Undo: the same group back, its to-dos in it.
+        Demo.handle("/api/issues/restore", "POST", """{"group":"ig2"}""")
+        assertEquals(inIg2, issues().issues.filter { it.group == "ig2" }.map { it.id })
+        Demo.handle("/api/issues/groups/ig2", "DELETE", null)
         // Delete, then Undo brings it back.
         Demo.handle("/api/issues/i-CO-12", "DELETE", null)
         assertTrue(issues().issues.none { it.id == "i-CO-12" })

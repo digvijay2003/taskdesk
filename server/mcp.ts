@@ -4,6 +4,7 @@
 // count once approved, in ~/.claude.json or in Claude Code's settings files (mcpjsonApproval).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
@@ -12,10 +13,17 @@ import { isMultiplayer, type Person } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
 import { kitBin } from './kitcmd.ts';
-import { isInside } from './safefile.ts';
+import { isInside, OWN_FILE_MAX, readJsonFile } from './safefile.ts';
 
 const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
+/** A settings file or .mcp.json, an object or null: read without blocking (a named pipe would hang the service), a
+ *  folder's (the repository's) up to REPO_FILE_MAX, the person's own ~/.claude/settings.json up to OWN_FILE_MAX; one
+ *  that is there but not read leaves a line in the log (readJsonFile). */
+const settingsJson = (file: string): Record<string, unknown> | null => {
+  const j = readJsonFile(file, file === USER_SETTINGS ? OWN_FILE_MAX : undefined);
+  return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : null;
+};
 
 type McpjsonApproval = { enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean };
 type ProjectEntry = McpjsonApproval & { mcpServers?: Record<string, McpServerConfig>; hasTrustDialogAccepted?: boolean };
@@ -65,12 +73,8 @@ function mcpjsonApproval(cwd: string, j: ClaudeJson): McpjsonApproval {
   const shared = path.join(cwd, '.claude', 'settings.json');
   const local = path.join(cwd, '.claude', 'settings.local.json');
   for (const f of [USER_SETTINGS, shared, local]) {
-    let s: McpjsonApproval;
-    try {
-      s = JSON.parse(fs.readFileSync(f, 'utf8')) as McpjsonApproval;
-    } catch {
-      continue; // no such settings file, or not JSON
-    }
+    const s = settingsJson(f) as McpjsonApproval | null;
+    if (!s) continue; // no such settings file, or not JSON
     if (Array.isArray(s.disabledMcpjsonServers)) out.disabledMcpjsonServers.push(...s.disabledMcpjsonServers);
     if (f === shared && !trusted(cwd, j)) continue;
     if (f === local && tracked(cwd, f)) continue;
@@ -106,8 +110,8 @@ function folderServers(cwd: string, j: ClaudeJson): Record<string, McpServerConf
   // .mcp.json in the folder or above it; the nearest one wins.
   for (let d = cwd; ; d = path.dirname(d)) {
     try {
-      const file = JSON.parse(fs.readFileSync(path.join(d, '.mcp.json'), 'utf8')) as { mcpServers?: Record<string, McpServerConfig> };
-      for (const [name, s] of Object.entries(file.mcpServers ?? {})) {
+      const file = settingsJson(path.join(d, '.mcp.json')) as { mcpServers?: Record<string, McpServerConfig> } | null;
+      for (const [name, s] of Object.entries(file?.mcpServers ?? {})) {
         const ok = !approved.disabledMcpjsonServers?.includes(name) && (approved.enableAllProjectMcpServers || approved.enabledMcpjsonServers?.includes(name));
         if (ok && !(name in out)) out[name] = s;
       }
@@ -206,11 +210,7 @@ export function renameInRules(r: McpSettings, from: string, to: string): McpSett
 
 export function savePersonRules(person: string, v: unknown): McpSettings {
   const clean = cleanMcp(v);
-  const file = rulesFile(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(clean, null, 2));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(rulesFile(person), JSON.stringify(clean, null, 2));
   return clean;
 }
 

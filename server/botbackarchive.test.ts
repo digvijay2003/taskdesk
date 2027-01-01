@@ -36,7 +36,7 @@ test('Back to Bots twice: the done card closes, one activity row', async () => {
   assert.equal(rows(), 1, 'the second click writes no second row');
 });
 
-test('Undo after Back to Bots: the done card and the side chats are back (web restores, the phones unarchive)', async () => {
+test('Undo after Back to Bots: the done card and the side chats are back (restore; older phone apps send unarchive)', async () => {
   for (const undo of [['restore', { status: 'input', pending: 'done' }], ['unarchive', {}]] as const) {
     const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
     const b = bots.botFrom({ name: 'Credits', job: 'j' }, null, t.id);

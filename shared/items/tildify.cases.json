@@ -1,0 +1,28 @@
+{
+  "about": "A home folder as ~ in a path a person reads (shared/items/toolitem.ts tildify): macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root, only at the start and only as a whole path part. The web (shared/items/tildify.test.ts), the iPhone (ComposerExtrasTests) and Android (ComposerExtrasTest) run every case.",
+  "cases": [
+    { "in": "/Users/alice/Source/app", "out": "~/Source/app" },
+    { "in": "/Users/alice", "out": "~" },
+    { "in": "/Users/alice/", "out": "~/" },
+    { "in": "/home/td-alice/Source/app", "out": "~/Source/app" },
+    { "in": "/home/alex", "out": "~" },
+    { "in": "/root/a", "out": "~/a" },
+    { "in": "/root", "out": "~" },
+    { "in": "/rootless/a", "out": "/rootless/a" },
+    { "in": "/Users/Shared/projects/site", "out": "/Users/Shared/projects/site" },
+    { "in": "/Users/Shared", "out": "/Users/Shared" },
+    { "in": "/Users/Sharedwork/a", "out": "~/a" },
+    { "in": "/home/", "out": "/home/" },
+    { "in": "/srv/app", "out": "/srv/app" },
+    { "in": "/usr/home/alex/a", "out": "/usr/home/alex/a" },
+    { "in": "~/Source/app", "out": "~/Source/app" },
+    { "in": "web/components", "out": "web/components" },
+    {"in": "/Users/a b/x", "out": "/Users/a b/x"},
+    {"in": "/Users/a\u00a0b/x", "out": "/Users/a\u00a0b/x"},
+    {"in": "/root\n", "out": "/root\n"},
+    {"in": "/home/alex\n", "out": "/home/alex\n"},
+    {"in": "/Users/a\ufeffb/x", "out": "/Users/a\ufeffb/x"},
+    {"in": "/home/a\u000bb/x", "out": "/home/a\u000bb/x"},
+    {"in": "/home/a\u0085b/x", "out": "~/x"}
+  ]
+}

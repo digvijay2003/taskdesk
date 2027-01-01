@@ -1,7 +1,7 @@
 // Automatic model and effort routing: the start pick, moving up to Opus, effort bounds per mode, scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickFromAnswers, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parseEarly, parsePick, parsePickIn, pickFromAnswers, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText } from './modelroute.ts';
 
 test('parsePick: Sonnet or Opus and low/medium/high effort from the small model, Opus + Medium when unclear', () => {
   assert.deepEqual(parsePick('{"model":"sonnet","effort":"low","reason":"A copy change."}'), { model: 'sonnet', effort: 'low', reason: 'A copy change.' });
@@ -40,18 +40,19 @@ test('routePrompt and earlyPrompt: a cut never leaves half an emoji', async () =
   }
 });
 
-test('wantsOpus: the person asks for Opus', () => {
-  for (const t of ['use opus', 'Please switch to Opus for this.', 'nimm Opus', 'try claude opus', 'Opus!']) assert.ok(wantsOpus(t), t);
-  for (const t of ['Opus 5.5 is expensive, right?', 'the magnum opus of CSS', 'use sonnet']) assert.ok(!wantsOpus(t), t);
+test('the wish for the strong model comes from the small check, not a word list (#8193)', () => {
+  const said = (asked: boolean, model = 'fast') => parseEarly(JSON.stringify({ model, asked, reason: 'r' }));
+  assert.deepEqual(said(true), { up: true, asked: true, reason: 'r' }, 'asked moves up, also when the check says fast');
+  assert.deepEqual(said(false), { up: false, asked: false, reason: '' }, '"why did you use Opus?" or "usa Opus no" is no wish');
+  assert.equal(said(false, 'strong').asked, false, 'bigger than it looked is not a wish');
 });
 
 test('upgradeReason: only routed Sonnet tasks move up', () => {
   const sonnet = { pick: 'sonnet' as const };
-  assert.equal(upgradeReason(sonnet, { personText: 'use opus' }), 'you asked for Opus');
   assert.equal(upgradeReason(sonnet, { errors: 1 }), null);
   assert.match(upgradeReason(sonnet, { errors: 2 }) ?? '', /2 errors/);
   assert.match(upgradeReason(sonnet, { stuck: true }) ?? '', /stuck/);
-  assert.equal(upgradeReason({ pick: 'opus' }, { personText: 'use opus', stuck: true, errors: 5 }), null);
+  assert.equal(upgradeReason({ pick: 'opus' }, { stuck: true, errors: 5 }), null);
   assert.equal(upgradeReason({ pick: 'pending' }, { stuck: true }), null);
   assert.equal(upgradeReason(null, { stuck: true }), null, 'a model picked by hand stays');
 });
@@ -170,7 +171,7 @@ test('early check: once, after two Sonnet turns; Opus only on a clear answer', a
   assert.equal(m.earlyCheckDue({ pick: 'sonnet', checked: true }, 3), false, 'only once');
   assert.equal(m.earlyCheckDue({ pick: 'opus' }, 2), false);
   assert.equal(m.earlyCheckDue(null, 5), false);
-  assert.deepEqual(m.parseEarly('{"model":"opus","reason":"It touches the billing database."}'), { up: true, reason: 'It touches the billing database.' });
+  assert.deepEqual(m.parseEarly('{"model":"opus","reason":"It touches the billing database."}'), { up: true, asked: false, reason: 'It touches the billing database.' });
   assert.equal(m.parseEarly('{"model":"sonnet"}').up, false);
   assert.equal(m.parseEarly('').up, false, 'no answer keeps Sonnet');
   const p = m.earlyPrompt({ prompt: 'p'.repeat(5000), cwd: '/x' }, 't'.repeat(30000));

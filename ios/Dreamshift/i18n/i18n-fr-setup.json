@@ -443,5 +443,19 @@
   "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Utilisez un forfait que vous payez déjà. Vous pourrez en ajouter d’autres plus tard dans Réglages › Fournisseurs d’IA.",
   "GitHub's rate limit stopped the Cua Driver install on your computer.": "La limite de requêtes de GitHub a interrompu l’installation de Cua Driver sur votre ordinateur.",
   "Cua Driver could not be installed on your computer.": "Cua Driver n’a pas pu être installé sur votre ordinateur.",
-  "Dreamshift tries again on its own: {when}.": "Dreamshift réessaie de lui-même : {when}."
+  "Dreamshift tries again on its own: {when}.": "Dreamshift réessaie de lui-même : {when}.",
+  "Type the code instead": "Saisir le code à la place",
+  "Type the server and the code shown under the QR code on the computer.": "Saisissez le serveur et le code affichés sous le code QR sur l’ordinateur.",
+  "Not a Dreamshift code.": "Ce n’est pas un code Dreamshift.",
+  "Not a server address. Type it as shown next to the QR code, for example 192.0.2.10.": "Ce n’est pas une adresse de serveur. Saisissez-la telle qu’elle apparaît à côté du code QR, par exemple 192.0.2.10.",
+  "The code has 12 letters and digits, like ABCD-EFGH-JKMN.": "Le code comporte 12 lettres et chiffres, comme ABCD-EFGH-JKMN.",
+  "Cannot reach {host}. Check the address and that the phone is online.": "Impossible de joindre {host}. Vérifiez l’adresse et que le téléphone est en ligne.",
+  "This server cannot take typed codes yet. Scan the QR code or paste the link.": "Ce serveur n’accepte pas encore les codes saisis. Scannez le code QR ou collez le lien.",
+  "This code is wrong, used or expired. Make a new one on the computer.": "Ce code est incorrect, déjà utilisé ou expiré. Créez-en un nouveau sur l’ordinateur.",
+  "Too many wrong codes. Wait 10 minutes, then try again.": "Trop de codes incorrects. Attendez 10 minutes, puis réessayez.",
+  "The server sent no Dreamshift code.": "Le serveur n’a envoyé aucun code Dreamshift.",
+  "Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.": "Choisissez un emplacement en Europe (Allemagne ou Finlande) : c’est là que l’offre est la moins chère.",
+  "Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.": "Si possible, choisissez un emplacement en Europe (Allemagne ou Finlande) : la même offre coûte plusieurs fois plus cher aux États-Unis et à Singapour.",
+  "The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.": "La console du navigateur du site bloque souvent le collage. Ouvrez alors le terminal de votre ordinateur et connectez-vous en SSH (ssh root@ et l’adresse IP du serveur), ou laissez Dreamshift le configurer avec une clé d’API.",
+  "Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.": "Le collage ne marche pas dans la console navigateur de certains hébergeurs (celle de Hetzner, par exemple). Ouvrez alors le terminal de votre ordinateur, connectez-vous avec ssh root@ et l’adresse IP du serveur, puis collez-le là. Ou revenez en arrière et laissez Dreamshift créer le serveur pour vous."
 }

@@ -70,17 +70,14 @@ RID=""
 KIND=add
 STEP=""
 status() {
-  local tmp step=""
-  tmp="$(mktemp "$STATE/status.XXXXXX")"
+  local step="" json
   [ "$1" = running ] && step="$STEP"
-  jq -n --arg kind "$KIND" --arg rid "$RID" --arg state "$1" --arg id "$2" --arg name "$3" --arg message "$4" --arg code "${5:-}" --arg step "$step" --argjson at "$(now_ms)" \
+  json="$(jq -n --arg kind "$KIND" --arg rid "$RID" --arg state "$1" --arg id "$2" --arg name "$3" --arg message "$4" --arg code "${5:-}" --arg step "$step" --argjson at "$(now_ms)" \
     '{kind: $kind, rid: $rid, state: $state, id: $id, name: $name, at: $at}
      + (if $step == "" then {} else {step: $step} end)
      + (if $message == "" then {} else {message: $message} end)
-     + (if $code == "" then {} else {code: $code} end)' >"$tmp"
-  chmod 0640 "$tmp"
-  [ -z "$GRP" ] || chgrp "$GRP" "$tmp"
-  mv -f "$tmp" "$STATUS"
+     + (if $code == "" then {} else {code: $code} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS" 0640 "${GRP:+:$GRP}"
 }
 ID="" NAME=""
 fail() {

@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { packageKey, repoKey } from './connectorpopularity.ts';
 import { DATA_DIR } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 // v0.1: the official server.json shape with GitHub's facts in `_meta` (v0, which said `deprecation: true`, sent each
 // README twice).
@@ -189,10 +190,7 @@ export class GithubList {
     this.at = started;
     this.bytes = bytes;
     this.version++;
-    await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.promises.writeFile(tmp, JSON.stringify({ v: 1, at: this.at, bytes, entries: this.list } satisfies Stored));
-    await fs.promises.rename(tmp, this.file);
+    await writeFileAtomicAsync(this.file, JSON.stringify({ v: 1, at: this.at, bytes, entries: this.list } satisfies Stored));
   }
 }
 

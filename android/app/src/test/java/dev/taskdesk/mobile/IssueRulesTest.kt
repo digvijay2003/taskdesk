@@ -28,6 +28,16 @@ class IssueRulesTest {
         Issue(id = key, key = key, text = text, status = status, assignee = assignee, priority = priority, order = order, at = at, due = due,
             doneAt = doneAt, updatedAt = updatedAt, labels = labels, notes = notes, group = group, creator = creator)
 
+    /** web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
+     *  open with the typed title. */
+    @Test fun addThenCloseKeepsThePageWhenAddingFails() {
+        var closed = false
+        assertFalse(IssueRules.addThenClose("503 Service Unavailable") { closed = true })
+        assertFalse("a failed add keeps the page and its title", closed)
+        assertTrue(IssueRules.addThenClose(null) { closed = true })
+        assertTrue(closed)
+    }
+
     @Test fun lanes() {
         // server/issues.test.ts
         assertEquals(IssueRules.Lane.BACKLOG, IssueRules.laneOf("backlog", null))
@@ -173,6 +183,7 @@ class IssueRulesTest {
             val o = r.jsonObject
             i("m$k", status = o["status"].str()!!, assignee = o["assignee"].str(), group = o["group"].str(), doneAt = mgNow - o["doneAgoDays"]!!.jsonPrimitive.double * 86_400_000)
         }
+        for ((id, n) in mg["open"]!!.jsonObject) assertEquals("open in $id", n.jsonPrimitive.int, IssueRules.groupOpenCount(mgRows, id))
         for (c in mg["cases"]!!.jsonArray.map { it.jsonObject }) {
             val window = (c["windowDays"] as? JsonPrimitive)?.doubleOrNull?.let { it * 86_400_000 } ?: Double.POSITIVE_INFINITY
             val made = (c["made"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
@@ -256,6 +267,23 @@ class IssueRulesTest {
         assertFalse("tidy" in IssueRules.newIssueBody("Fix it", "", "todo", 2, null, null, listOf("bug")))
         // To-dos are things people do: "agent" is never sent.
         assertNull(IssueRules.newIssueBody("Fix it", "", "progress", 0, "agent", null, emptyList())["assignee"])
+    }
+
+    @Test fun savingAfterARefreshOnlySendsLocalChanges() {
+        val opened = mapOf("title" to "Meeting", "notes" to "Initial agenda", "status" to "todo")
+        val refreshed = i("1", text = "Meeting", notes = "Updated from desktop", status = "done")
+        assertTrue(IssueRules.changedFields(opened, refreshed, opened).isEmpty())
+        val renamed = opened + ("title" to "Renamed")
+        assertEquals(mapOf("title" to "Renamed"), IssueRules.changedFields(opened, refreshed, renamed))
+    }
+
+    @Test fun handingOffAfterARefreshOnlyAddsANoteTypedHere() {
+        val opened = mapOf("notes" to "Monday")
+        val refreshed = i("1", notes = "Tuesday")
+        assertNull(IssueRules.handOffNote(opened, refreshed, "Monday"))
+        assertNull(IssueRules.handOffNote(opened, refreshed, " Tuesday "))
+        assertNull(IssueRules.handOffNote(opened, refreshed, " "))
+        assertEquals("Use the PDF", IssueRules.handOffNote(opened, refreshed, "Use the PDF"))
     }
 
     @Test fun names() {

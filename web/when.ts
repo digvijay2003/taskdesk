@@ -1,4 +1,5 @@
 import { NUMBERS, NUMBER_WORDS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
+import { plainInput } from './textin.ts';
 import { dateText } from './dayyear.ts';
 
 // Free-text times for Remind (H), like Superhuman: "2 days", "in 3 hours", "tomorrow morning", "fri 3pm",
@@ -111,7 +112,7 @@ const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${NUMBER_WORDS}
  *  label is in the app's language (`tr`, `locale`: web/i18n.ts useT and uiLocale), and the typed words match the
  *  English phrase or that label ("morgen fr" finds "Morgen früh"). Without them the rows are English. */
 export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = plain, locale?: string): Suggestion[] {
-  const s = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const s = plainInput(text).trim().toLowerCase().replace(/\s+/g, ' ');
   if (!s) return [];
   const now = new Date(nowMs);
   const out: Suggestion[] = [];
@@ -182,7 +183,7 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = 
   // "today 4:30" and "tomorrow 3:30" can mean the afternoon too, as "today 4" does.
   if (intent?.kind === 'wall' && intent.maybePm && intent.time) {
     const [h, mm] = intent.time;
-    const typed = new RegExp(`\\b${h}[:.]${String(mm).padStart(2, '0')}\\b(?!\\.)`);
+    const typed = new RegExp(`\\b${h}[:.h]${String(mm).padStart(2, '0')}\\b(?!\\.)`);
     add(cap(s.replace(typed, (t) => clock(h + 12, mm, `${t} PM`))), resolveReminder({ ...intent, time: [h + 12, mm] }, nowMs));
   }
 

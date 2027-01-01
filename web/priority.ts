@@ -15,12 +15,24 @@ export function priorityFor(minutes: unknown, now = Date.now()): Priority {
   return { at: now, until: m ? now + Math.round(m * 60_000) : null };
 }
 
+/** The call that puts back the priority a task had before a change (Z, web/App.tsx): on again with the time it still
+ *  has left, or off (none before, or its time ran out since). */
+export function priorityBack(before: Priority | null | undefined, now = Date.now()): { on: boolean; minutes: number } {
+  if (!before || (before.until != null && before.until <= now)) return { on: false, minutes: 0 };
+  return { on: true, minutes: before.until == null ? 0 : Math.max(1, Math.ceil((before.until - now) / 60_000)) };
+}
+
 /** Priority tasks first, the order otherwise kept (a stable sort). */
 export function priorityFirst<T extends HasPriority>(list: T[], now = Date.now()): T[] {
   return list
     .map((t, i) => ({ t, i, p: isPriority(t, now) ? 0 : 1 }))
     .sort((a, b) => a.p - b.p || a.i - b.i)
     .map((x) => x.t);
+}
+
+/** The pop-up's chat (Peek.tsx): the newest waiting one, but the one being answered (`held`, its key) stays while it waits. */
+export function peekTop<T>(list: T[], key: (t: T) => string, held: string | null): T | null {
+  return list.find((t) => key(t) === held) ?? list[0] ?? null;
 }
 
 /** Smart order (server/rank.ts): tasks with a rank first, by rank; the others keep their order (a stable sort). */

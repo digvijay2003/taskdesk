@@ -81,7 +81,7 @@ const indent = (text, n = 6) =>
  * provider's metadata service, where the user data stays, answers only root on the server (taskdesk-metadata-guard),
  * and the token ends when the first device joins.
  */
-export function userData({ claim, channel = 'stable', owner = null, installUrl = 'https://taskdesk.dev/install.sh' }) {
+export function userData({ claim, channel = 'stable', owner = null, installUrl = 'https://dreamshift.dev/install.sh' }) {
   if (!/^tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}$/.test(String(claim || ''))) throw new Error('userData needs a setup token (tdc1_…)');
   if (!['stable', 'beta', 'edge'].includes(channel)) throw new Error(`unknown channel ${channel}`);
   const env = ['TASKDESK_NETWORK=mesh', `TASKDESK_CLAIM=${claim}`, `TASKDESK_UPDATE_CHANNEL=${channel}`, 'WITH_LIMITS=1'];

@@ -3,7 +3,7 @@
 // Store, so nobody has to copy a link from the computer to the phone. The TestFlight beta is a link below it.
 // Every QR code is drawn by web/QrCode.tsx (sharp, black on white, opens full screen).
 import { useState, type ReactNode } from 'react';
-import { ANDROID_BUILD, APP_STORE, TESTFLIGHT_PUBLIC } from './phoneapp.ts';
+import { APP_STORE, PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC } from './phoneapp.ts';
 import { useT } from './i18n.ts';
 import { Button } from './ui.tsx';
 import { I } from './icons.tsx';
@@ -22,8 +22,8 @@ export function QrTile({ step, text, alt, children }: { step: string; text: stri
   );
 }
 
-/** Step 1: get the app. The iPhone app from the App Store by QR code, the beta on TestFlight as a link; Android is not
- *  on Google Play for everyone yet, so a link to building it yourself (docs/android.md). */
+/** Step 1: get the app. The iPhone app from the App Store by QR code, the beta on TestFlight as a link; Android from
+ *  Google Play, its beta through Play's open testing. */
 export function GetAppTile({ step }: { step?: string }) {
   const tr = useT();
   return (
@@ -35,9 +35,11 @@ export function GetAppTile({ step }: { step?: string }) {
       <a href={TESTFLIGHT_PUBLIC} target="_blank" rel="noreferrer">
         {tr('Or try the beta on TestFlight')}
       </a>
-      <span>{tr('Android: Google Play is coming soon; until then, build it yourself.')}</span>
-      <a href={ANDROID_BUILD} target="_blank" rel="noreferrer">
-        {tr('How to build the Android app')}
+      <a href={PLAY_STORE} target="_blank" rel="noreferrer">
+        {tr('Android: open in Google Play')}
+      </a>
+      <a href={PLAY_OPT_IN} target="_blank" rel="noreferrer">
+        {tr('Or try the Android beta')}
       </a>
     </QrTile>
   );

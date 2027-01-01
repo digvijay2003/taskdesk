@@ -13,6 +13,7 @@ struct LoginApprovalResult: Decodable {
         let state: String
     }
     let grant: Grant
+    // COMPAT-UNTIL 2027-07-12: older servers that return only the login grant
     let connectors: [Connector]? // Older servers only return the login grant.
 
     var used: Bool { grant.state == "ended" && grant.endedBy == "used" }

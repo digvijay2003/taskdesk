@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import type { CdpCaller } from './cdpmux.ts';
 import { blankTab } from '../web/tabpick.ts';
-import { writeAtomicAsync } from './writeatomic.ts';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 export { blankTab };
 
@@ -48,7 +48,7 @@ export function readKept(file: string): KeptTab[] {
 export function savedWhole(file: string): (text: string) => void {
   let written: Promise<void> = Promise.resolve();
   return (text) => {
-    written = written.then(() => writeAtomicAsync(file, text, { mode: 0o600 })).catch(() => {});
+    written = written.then(() => writeFileAtomicAsync(file, text, { mode: 0o600 })).catch(() => {});
   };
 }
 

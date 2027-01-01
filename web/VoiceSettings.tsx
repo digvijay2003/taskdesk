@@ -18,6 +18,7 @@ import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from "./speech.ts";
 import { langCursor, langList, suggestLangs, type LangRow } from "./langsearch.ts";
@@ -84,6 +85,8 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
   useEffect(() => {
     void load();
   }, [load]);
+  // Z of a stopped download starts it again: read the models, so the progress (and its polling) shows.
+  useAfterUndo("voice", load);
   // While a model downloads, look every second.
   const busy = !!s?.models.some((m) => m.state === "downloading" || m.state === "verifying");
   useEffect(() => {
@@ -420,6 +423,7 @@ function LiveTextRow() {
 
 /** Settings › Voice › Microphone: this device's microphones in your order; voice input uses the first
  *  one that is connected (web/mics.ts; the desktop app's dictation gets the same order). */
+// COMPAT-UNTIL 2027-07-12: older servers without cleanupChoices labels
 /** A clean-up model's name: the server's display name, else (older servers) the id. */
 const modelName = (m: string, labels?: Record<string, string>) => labels?.[m] || (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
 

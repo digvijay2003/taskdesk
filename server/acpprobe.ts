@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { cleanEnv } from './env.ts';
 import { STATUS_OUT_CAP, capOutput, endProcess } from './capout.ts';
 import { isServer } from './mode.ts';

@@ -16,6 +16,7 @@ const CTRL_RE = /[\u0000-\u001f\u007f]/;
 
 /**
  * Validates an agent-supplied URL before it is stored, rendered as `<a href>`, or passed to `window.open`.
+ * The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
  * Allows `https:`, `http:`, `mailto:`, `taskdesk:` (and `dreamshift:`), internal `#/...` app routes, and Dreamshift's own `/local-browser/...` (and legacy `/preview/...`) and
  * `/s/...` paths; returns null for everything else (including `javascript:`, `vbscript:`, `data:`, control characters).
  */

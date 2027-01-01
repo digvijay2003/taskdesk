@@ -132,6 +132,7 @@ enum ToolSteps {
             if let sub = e.labelSub { vars["sub"] = t(sub.key, sub.vars ?? [:]) }
             return t(key, vars)
         }
+        // COMPAT-UNTIL 2027-07-12: older servers without the tool item model (labelKey)
         // An older server: a command by its label, an orchestrator note by its action.
         if e.kind == "orchestrator" { return t(orchestratorKey(e.action), [:]) }
         if e.kind == "command" { return e.label ?? e.command ?? "" }

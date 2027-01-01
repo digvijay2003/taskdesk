@@ -123,6 +123,22 @@ test('server.json: every write keeps the list, a migration runs once, switch and
   }
 });
 
+test('server.json: a removed server names the address whose page storage goes, unless another one still opens there', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-servers-'));
+  const file = path.join(dir, 'server.json');
+  try {
+    server.write(file, 'https://a.example.com');
+    server.write(file, 'http://127.0.0.1:41234');
+    server.writeMesh(file, NET);
+    assert.equal(server.removeSaved(file, 'https://a.example.com').origin, 'https://a.example.com');
+    // The network server opens at its proxy address, which the plain entry still has: that storage stays.
+    assert.equal(server.removeSaved(file, 'net:192.0.2.10').origin, null);
+    assert.equal(server.removeSaved(file, 'http://127.0.0.1:41234').origin, 'http://127.0.0.1:41234');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('server.json: a created server keeps its cloud entry only while it is the same server', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-servers-'));
   const file = path.join(dir, 'server.json');

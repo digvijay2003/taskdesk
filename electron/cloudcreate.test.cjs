@@ -466,3 +466,19 @@ test('Vultr: an SSH key already there (an older "taskdesk …" one) is found by 
   assert.equal(await cc.PROVIDERS.vultr.addKey(fresh.http, KEY), 'k-new');
   assert.equal(fresh.calls.find((c) => c.path === '/ssh-keys').body.name, `dreamshift ${KEY.md5.slice(0, 11)}`);
 });
+
+test('a network or 5xx error while uploading the SSH key fails at once without polling or maybeMade', async () => {
+  const calls = [];
+  let sent = false;
+  const http = async (method, p) => {
+    calls.push(`${method} ${p}`);
+    if (p === '/ssh_keys') throw new cc.ProviderError('network', 'down', 0);
+    return { servers: [] };
+  };
+  await assert.rejects(
+    cc.createServer({ provider: 'hetzner', http, region: 'fsn1', size: 'cx33', userData: 'u', key: KEY, requestId: 'ab12cd34ef567890', onSent: () => { sent = true; }, wait: async () => {}, lookupFor: 20_000 }),
+    (e) => e.kind === 'network' && !e.maybeMade,
+  );
+  assert.equal(sent, false);
+  assert.deepEqual(calls, ['POST /ssh_keys']);
+});

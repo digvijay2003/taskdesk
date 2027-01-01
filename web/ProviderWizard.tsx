@@ -4,7 +4,7 @@
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › AI providers (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
-import { ariaKeys } from './keys.ts';
+import { ariaKeys, numberKey } from './keys.ts';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus, type ProviderStub } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
@@ -17,7 +17,7 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
-import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { isTyping, inOverlay, escUsed, ownEnter } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
 import { StepNumber, Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
@@ -204,8 +204,9 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(boxRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway(boxRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
+      const n = numberKey(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
         if (inField && step === 'signin') return;
@@ -217,7 +218,7 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
       else if (inField && !(step === 'provider' && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) return;
       else if (step === 'provider' && e.key === '/') searchRef.current?.focus();
       else if (step === 'provider' && (e.key === 'm' || e.key === 'M') && !query) setMore((m) => !m);
-      else if (step === 'provider' && /^[1-9]$/.test(e.key) && shown[Number(e.key) - 1]) choose(shown[Number(e.key) - 1]);
+      else if (step === 'provider' && n && shown[n - 1]) choose(shown[n - 1]);
       else if (step === 'provider' && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) setActive((i) => Math.min(shown.length - 1, i + 1));
       else if (step === 'provider' && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) setActive((i) => Math.max(0, i - 1));
       else return;
@@ -538,8 +539,9 @@ function SignInStep({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(bodyRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway(bodyRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
+      const n = numberKey(e);
       if (e.key === 'Enter' && !e.shiftKey) {
         if (inField && m?.kind === 'key') void saveKey();
         else if (inField) return;
@@ -547,7 +549,7 @@ function SignInStep({
         else if (m && m.kind !== 'key' && !login && !term && !orUrl) void start();
         else return;
       } else if (inField) return;
-      else if (/^[1-9]$/.test(e.key) && methods[Number(e.key) - 1]) pick(methods[Number(e.key) - 1].id);
+      else if (n && methods[n - 1]) pick(methods[n - 1].id);
       else if ((e.key === 'd' || e.key === 'D') && docs) window.open(docs, '_blank', 'noopener');
       else if ((e.key === 'p' || e.key === 'P') && entry.training) window.open(entry.training.url, '_blank', 'noopener');
       else if (e.key === 'r' || e.key === 'R') check(true);

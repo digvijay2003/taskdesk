@@ -24,7 +24,7 @@ const ready = createRequire(import.meta.url)('../electron/agentsready.cjs') as {
   createAgentsCheck(o?: Record<string, unknown>): Check;
 };
 
-/** What a computer sent (hello, stats), checked; null from an older app. */
+/** What a computer sent (hello, stats), checked; null from an older app. COMPAT-UNTIL 2027-07-06: computers whose app sends no agents list */
 export const agentsThereOf = (v: unknown): AgentsThere | null => ready.agentsThereOf(v);
 /** This computer's checker (the Mac's service, macagent.ts). */
 export const agentsCheck = (): Check => ready.createAgentsCheck();

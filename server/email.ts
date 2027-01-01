@@ -14,7 +14,7 @@ import { getPublicSuffix } from 'tldts';
 import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { isSignoff } from '../web/mailview.ts';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
+import { botTaken, claimCode, codeIn, codeOpen, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -424,7 +424,9 @@ const smtpClient = async (sec: Secret) => {
 
 /** Plain words for a failed sign-in (never the password, never the server's whole answer). */
 function why(e: unknown, what: 'IMAP' | 'SMTP'): Error {
-  const err = e as Error & { authenticationFailed?: boolean; responseCode?: number; code?: string };
+  const err = e as Error & { authenticationFailed?: boolean; serverResponseCode?: string; responseCode?: number; code?: string };
+  // 454: SMTP's temporary sign-in failure (RFC 4954).
+  if (TEMPORARY.includes(err.serverResponseCode ?? '') || err.responseCode === 454) return new Error(`The ${what} server cannot sign in right now. This is not about the password: try again in a few minutes.`);
   if (err.authenticationFailed || err.responseCode === 535 || err.code === 'EAUTH') return new Error(`The mailbox refused the password (${what}). Use an app password: your provider makes one in its security settings.`);
   if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Dreamshift cannot reach the ${what} server (${err.code}). Check its name and port.`);
   if (err.code === 'EINTERNAL') return new Error(`The ${what} server is on this server's own network. Use your provider's mail server.`);
@@ -555,9 +557,13 @@ export function slimSource(headers: Buffer, text: Buffer, html: boolean): Buffer
 
 /** A mail too big to download whole, as its headers and text (`slimSource`), and whether a file in it was over the
  *  channel's limit (else the person's line names no size: the files were left out for the mail's size). */
-async function slimMail(client: ImapFlow, uid: number): Promise<{ source: Buffer; big: boolean } | null> {
+async function slimMail(person: string | null, client: ImapFlow, uid: number): Promise<{ source: Buffer; big: boolean } | null> {
   const m = await client.fetchOne(String(uid), { headers: true, bodyStructure: true }, { uid: true });
   if (!m || !m.headers) return null;
+  // The sender is checked before its text is downloaded: mail from someone off the list costs no download either.
+  // Headers the parser refuses count as unread, so the cursor moves on and the mailbox never sticks on one mail.
+  const head = m.headers.length > MAX_HEAD ? null : await simpleParser(m.headers).catch(() => null);
+  if (!head || senderGate(person, head) === 'no') return unread(person);
   const t = textPartOf(m.bodyStructure, emailChannel.maxFile);
   const d = t ? await client.download(String(uid), t.part, { uid: true, maxBytes: 1_000_000 }) : null;
   const chunks: Buffer[] = [];
@@ -630,7 +636,8 @@ async function connect(person: string | null) {
   conn.state = 'off';
 }
 
-async function fetchNew(person: string | null, client: ImapFlow) {
+/** Reads the mailbox's new mails, oldest first (exported for its test). */
+export async function fetchNew(person: string | null, client: ImapFlow) {
   const cfg = files.read(person);
   if (!client.usable) return;
   const uids: number[] = [];
@@ -644,26 +651,74 @@ async function fetchNew(person: string | null, client: ImapFlow) {
     // Too big to download whole: its headers and text run, without its files, and the person is told.
     // A failed read throws before the cursor moves, so the mail is read again on the next pull.
     if (big.has(uid)) {
-      const slim = await slimMail(client, uid);
+      const slim = await slimMail(person, client, uid);
       files.write(person, { lastUid: uid });
-      if (slim) await onMail(person, await simpleParser(slim.source), slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
+      const mail = slim && (await readMail(person, slim.source));
+      if (mail) await onMail(person, mail, slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
       continue;
     }
     const msg = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true });
     files.write(person, { lastUid: uid });
     if (!msg || !msg.source || (msg.size ?? 0) > MAX_MAIL) continue;
-    const mail = await simpleParser(msg.source);
-    await onMail(person, mail).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
+    const mail = await readMail(person, msg.source);
+    if (mail) await onMail(person, mail).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
   }
+}
+
+/** The header block of a mail's source: up to and with its first empty line (all of it when it has none). */
+export function headOf(source: Buffer): Buffer {
+  // Any line end counts, as for the parser: CRLF, LF, and the two mixed.
+  const m = /\n\r?\n/.exec(source.subarray(0, MAX_HEAD + 4).toString('latin1'));
+  return m ? source.subarray(0, m.index + m[0].length) : source;
+}
+
+/** A header block bigger than this is no person's mail; it is not read. */
+const MAX_HEAD = 256_000;
+/** A mail of a sender not on the list is read whole only while a link code is open (it may hold the code), and, unless
+ *  the code is in its Subject (the link's own way), only up to this size: a code mail is a line of text. */
+const CODE_MAIL_MAX = 256_000;
+
+/** Whether a sender passes every check of its headers alone: exactly one From, not automatic, written to this address
+ *  now (`freshMail`), confirmed by the provider and on the list ('yes'); confirmed but not on the list while a link code
+ *  is open ('code'); else 'no'. Pure but for the config it reads. */
+export function senderGate(person: string | null, head: ParsedMail, now = Date.now()): 'yes' | 'code' | 'no' {
+  if (head.headerLines.filter((l) => l.key === 'from').length !== 1 || head.from?.value.length !== 1) return 'no';
+  const from = lower(head.from.value[0].address ?? '');
+  if (!from || isAutomatic(head, from)) return 'no';
+  const cfg = files.read(person);
+  if (!freshMail(head, cfg.address, cfg.seen ?? [], now) || !confirmed(person, head, from)) return 'no';
+  if (cfg.allow.includes(from)) return 'yes';
+  return codeOpen('email', person, now) ? 'code' : 'no';
+}
+
+/** A mail, read whole only after its headers passed `senderGate`; null when it is left unread. Reading a mail (its HTML
+ *  above all) takes the service time, so nobody off the list can make it read a big one. */
+export async function readMail(person: string | null, source: Buffer, parse: (s: Buffer) => Promise<ParsedMail> = (s) => simpleParser(s)): Promise<ParsedMail | null> {
+  const block = headOf(source);
+  const head = block.length > MAX_HEAD ? null : await parse(block).catch(() => null);
+  const gate = head ? senderGate(person, head) : 'no';
+  if (gate === 'no' || (gate === 'code' && source.length > CODE_MAIL_MAX && !codeIn('email', person, head?.subject ?? ''))) return unread(person);
+  return parse(source);
+}
+
+function unread(person: string | null): null {
+  console.log(`[email] ${keyOf(person)}: left a mail unread: not from a confirmed sender on the allowlist, not written to this address now, or delivered before`);
+  return null;
+}
+
+/** Whether the provider confirmed this sender (Authentication-Results), and it is not the agent's own address. */
+function confirmed(person: string | null, mail: Pick<ParsedMail, 'headers'>, from: string): boolean {
+  const cfg = files.read(person);
+  if (from === cfg.address) return false;
+  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
+  const sec = files.secret(person);
+  return senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []));
 }
 
 /** The person this mail writes as: an allowed, confirmed sender, or one joining now with a code. */
 function allowed(person: string | null, mail: ParsedMail, from: string, text: string): 'yes' | 'joined' | 'no' {
   const cfg = files.read(person);
-  if (from === cfg.address) return 'no';
-  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
-  const sec = files.secret(person);
-  if (!senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []))) return 'no';
+  if (!confirmed(person, mail, from)) return 'no';
   const name = mail.from?.value[0]?.name ?? '';
   if (cfg.allow.includes(from)) {
     if (name && cfg.names?.[from] !== name) files.write(person, { names: { ...cfg.names, [from]: name } });

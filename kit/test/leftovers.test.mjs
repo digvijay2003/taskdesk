@@ -260,6 +260,21 @@ test('offline (hook): no gh and no network, PR states from the cache', () => {
 
 // ---------- dry run vs --clean ----------
 
+test('offline: PR states count for a day from the last answer of gh, also when that answer was the same list', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-leftovers-'))
+  try {
+    const hour = 3600_000
+    const state = (hours, opts = {}) =>
+      repoState(CONFIG.repos[0], { sh: fakeSh(), exists, cacheFile: path.join(dir, 'cache.json'), now: 1e12 + hours * hour, ...opts }).worktrees.find(w => w.branch === 'alice/merged').state
+    assert.equal(state(0), 'merged')
+    assert.equal(state(23), 'merged') // gh gives the same list again
+    assert.equal(state(25, { offline: true }), 'merged')
+    assert.notEqual(state(48, { offline: true }), 'merged')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('dry run: the scan and the report only read', () => {
   const calls = []
   const list = items({ calls })

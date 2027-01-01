@@ -212,10 +212,11 @@ export function readMediaFor(person: string | null, f: string, maxBytes?: number
   }
 }
 
-/** Events from before files had an owner (uploads/<day>, files of the messengers): such a file is shown to whoever
- *  may read a task that named it before this time. A file without an owner named later shows to nobody but admins of
- *  single-user servers (everyone there). */
-const OWNERLESS_UNTIL = Date.parse('2026-12-07T21:00:00Z');
+/** Files got an owner at this time. A file from before (uploads/<day>, files of the messengers) has none: it is shown to
+ *  whoever may read a task that named it before this time. A file without an owner named later shows to nobody but
+ *  admins of single-user servers (everyone there). Saved data (old chats and their files), so read with no end date:
+ *  a cut-off in the past, not a compat path. */
+const OWNERS_SINCE = Date.parse('2026-12-07T21:00:00Z');
 
 /** Whose a file is (its real path), on a shared server: a person's home media folders and uploads folder, a task's
  *  files copied from another place (uploads/places/<task>: the task's owner). undefined: nobody's (from before owners). */
@@ -357,6 +358,6 @@ export function mayView(ctx: Ctx, what: { file: string } | { voice: string }): b
   }
   const owner = fileOwner(what.file);
   if (owner === person) return true;
-  const ok = (refs: Map<string, Mention[]>) => (refs.get(what.file) ?? []).some((m) => (owner ? m.by === owner : m.at < OWNERLESS_UNTIL));
+  const ok = (refs: Map<string, Mention[]>) => (refs.get(what.file) ?? []).some((m) => (owner ? m.by === owner : m.at < OWNERS_SINCE));
   return listTasks().some((t) => can(ctx, t, 'read') && ok(indexOf(t.id)));
 }

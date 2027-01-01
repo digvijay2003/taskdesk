@@ -7,22 +7,23 @@ import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { attachShot, flashNote, shotFile } from './shot.ts';
 import { AreaSelect, type Rect } from './AreaSelect.tsx';
 import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from './Artifact.tsx';
-import type { Picked as PagePick } from './picker.ts';
+import { pagePick, type Picked as PagePick, type PickInfo } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
-import { altGrText } from './keys.ts';
+import { altGrText, numberKey } from './keys.ts';
 import { isTyping, escUsed } from './typing.ts';
 import { recordCant } from './undo.ts';
 import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, uiLocale, useT, plural } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
 import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
 import { clipEnd } from "../shared/text/clip.ts";
+import { sizeText } from './sizetext.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -779,6 +780,7 @@ export function ServerBrowser({
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
+      const n = numberKey(e);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
         e.preventDefault();
@@ -799,10 +801,10 @@ export function ServerBrowser({
           const url = closedTabs.current.shift();
           if (url) send({ t: 'newtab', url, task });
         }
-      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && n) {
         // Like Chrome: ⌘1–⌘8 that tab, ⌘9 the last one.
         const list = shownTabs.current;
-        const tab = e.key === '9' ? list[list.length - 1] : list[Number(e.key) - 1];
+        const tab = n === 9 ? list[list.length - 1] : list[n - 1];
         if (!tab) return;
         e.preventDefault();
         e.stopPropagation();
@@ -863,7 +865,7 @@ export function ServerBrowser({
   const sendDownload = async (d: Download) => {
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
-    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${sizeText(d.received)}).`, 'continue').then(
       () => void recordCant(t('Sent {name} to the agent', { name: d.name }), t('The agent already has it.')),
       (e: Error) => setError(e.message),
     );
@@ -1210,7 +1212,7 @@ export function ServerBrowser({
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${bytes(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
+                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${sizeText(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
@@ -1291,7 +1293,7 @@ export function ServerBrowser({
           {pagePins.length > 0 && !picking && !picked && (
             <div className="bp-pinbar">
               <span className="bp-pinbar-head">
-                {tr(pagePins.length === 1 ? '{n} pin on this page' : '{n} pins on this page', { n: pagePins.length })}
+                {plural('{n} pin on this page', '{n} pins on this page', pagePins.length)}
               </span>
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
@@ -1313,7 +1315,7 @@ export function ServerBrowser({
           {notes.length > 0 && !picked && (
             <div className="bp-notes">
               <span>
-                {tr(notes.length === 1 ? '{n} note for the agent' : '{n} notes for the agent', { n: notes.length })}
+                {plural('{n} note for the agent', '{n} notes for the agent', notes.length)}
               </span>
               <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
@@ -1358,11 +1360,8 @@ function LockIcon({ open }: { open: boolean }) {
 type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
 /** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
-const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
-const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
-function bytes(n: number): string {
-  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+const cookiesText = (n: number) => plural('1 cookie', '{n} cookies', n);
+const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : sizeText(d.received));
 /** A file from the server browser, saved on this device. */
 function saveFile(name: string, data: string) {
   const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -1378,30 +1377,8 @@ function saveFile(name: string, data: string) {
 type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
-type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
 type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number }; sent?: PagePick };
 
-/** A server browser pick as the reply box's element (picker.ts's shape), for its "Elements picked" block. */
-export function pagePick(info: PickInfo): PagePick {
-  const m = /^([a-z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/i.exec(info.name) ?? [];
-  const rect = { x: info.rect.x, y: info.rect.y, width: info.rect.w, height: info.rect.h };
-  return {
-    url: info.url,
-    title: info.title,
-    tag: (m[1] ?? 'element').toLowerCase(),
-    ...(m[2] ? { id: m[2] } : {}),
-    classes: (m[3] ?? '').split('.').filter(Boolean),
-    selector: info.selector,
-    path: info.selector,
-    text: info.text,
-    html: info.html,
-    rect,
-    visible: null,
-    viewport: { width: info.viewport.w, height: info.viewport.h },
-    dpr: 1,
-    styles: {},
-  };
-}
 type PickNote = Picked & { note: string };
 
 /** The message for the agent: per element where it is, what it shows, and what the person wants changed. */
@@ -1591,9 +1568,9 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(r.cookies === 1
-                      ? tr(r.check?.signedOut ? 'Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.' : 'Sent 1 cookie for {site} to the server.', { site: r.site })
-                      : tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
+                    onDone(r.check?.signedOut
+                      ? plural('Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.', 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.', r.cookies, { site: r.site })
+                      : plural('Sent 1 cookie for {site} to the server.', 'Sent {n} cookies for {site} to the server.', r.cookies, { site: r.site }));
                   })
                 }
               >

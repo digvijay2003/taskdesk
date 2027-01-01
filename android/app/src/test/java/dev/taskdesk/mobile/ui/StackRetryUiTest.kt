@@ -63,7 +63,7 @@ class StackRetryUiTest {
             ),
         )
         val actions = StackActions(pick = { _, _, _, _, _, _ -> }, undo = { _, _, done -> done(null, null) }, openUrl = {}, ask = { _, _, _, _, done -> answer = done })
-        val link = ComposerLink(target = { target }, set = { target = it }, takeDraft = { "" }, restoreDraft = {})
+        val link = ComposerLink(target = { target }, set = { target = it }, takeDraft = { "" }, restoreDraft = {}, peek = { "" })
         compose.setContent { DreamshiftTheme { StackDockCard(stack, actions, link) } }
         compose.onNodeWithText("Question or instructions").performClick()
         compose.runOnIdle { target!!.send("Wait for the docs") {} }

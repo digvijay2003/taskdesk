@@ -92,10 +92,10 @@ fun UsageReportScreen(
         try {
             val first = load(selectedDays, selectedMonth, false)
             s = first
-            if (first.plansPending) {
+            if (UsageRules.plansPending(first)) {
                 val complete = load(selectedDays, selectedMonth, true)
                 s = complete
-                if (complete.plansPending) error = tr("Subscription costs are still unavailable.")
+                if (UsageRules.plansPending(complete)) error = tr("Subscription costs are still unavailable.")
             }
         } catch (e: CancellationException) {
             throw e

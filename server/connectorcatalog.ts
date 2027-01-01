@@ -312,6 +312,7 @@ export function catalogRows({ kit, registry, mine = [], github = [], pop = null,
     rows[i].parts = parts;
     rows[i].e.popularity = parts.popularity;
   });
+  rows.sort(byPopularity);
   return { rows, find: (item) => byItem.get(item) };
 }
 
@@ -337,17 +338,20 @@ const count = (rows: Row[], key: (r: Row) => string, keys: readonly string[] = [
   return out;
 };
 
+const titleCollator = new Intl.Collator('en', { sensitivity: 'base' });
+const idCollator = new Intl.Collator();
+
 // Equal popularity (often the same domain's reach): the server that is used more first.
 const byPopularity = (a: Row, b: Row) =>
   b.e.popularity - a.e.popularity ||
   b.parts.usage - a.parts.usage ||
-  a.e.title.localeCompare(b.e.title, 'en', { sensitivity: 'base' }) ||
-  a.e.id.localeCompare(b.e.id);
+  titleCollator.compare(a.e.title, b.e.title) ||
+  idCollator.compare(a.e.id, b.e.id);
 
 /** The `n` most popular entries that can run here, in the catalog's default order without what is connected first:
  *  setups, team and GitHub entries (never registry-only ones, which the default list leaves out too). */
 export function topRows(c: Catalog, n: number): Row[] {
-  return c.rows.filter((r) => r.here && !r.outside).sort(byPopularity).slice(0, n);
+  return c.rows.filter((r) => r.here && !r.outside).slice(0, n);
 }
 
 /** One page of the catalog for a query. */

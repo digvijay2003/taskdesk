@@ -5,7 +5,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const path = require('node:path');
 const cc = require('./cloudcreate.cjs');
 const { memoryList } = require('./createdlist.cjs');
 
@@ -39,10 +38,9 @@ function fileStore(file) {
       }
     },
     write(rec) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      // Loaded here, not at the top: the phone apps run this file without it and keep
+      // their data in memory (scripts/phonesetup-bundle.mjs).
+      require('./writeatomic.cjs').writeFileAtomic(file, JSON.stringify(rec), { mode: 0o600 });
     },
     clear() {
       fs.rmSync(file, { force: true });

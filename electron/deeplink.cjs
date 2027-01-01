@@ -11,6 +11,7 @@ const SCHEMES = ['taskdesk', 'dreamshift'];
  * The scheme of the links Dreamshift makes (server/mesh.ts, meshshare.ts, logins.ts, setupclaim.cjs …): still taskdesk,
  * since apps from before this one know only that. Switch to dreamshift once every app in use opens it.
  */
+// COMPAT-UNTIL 2027-07-05: older apps that only open taskdesk:// links
 const LINK_SCHEME = 'taskdesk';
 
 /** `dreamshift://…` as `taskdesk://…` (the scheme in any case, spaces before it kept); anything else as it is. */

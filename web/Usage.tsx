@@ -11,9 +11,12 @@ import { Avatar } from "./Team.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { I } from "./icons.tsx";
-import { t, uiLocale, useT } from "./i18n.ts";
+import { t, uiLocale, useT, langLocale } from "./i18n.ts";
 import { loc, money } from "./aicost.ts";
+import { decimalSep, shortCount } from "../kit/lib/count.mjs";
 import { agoText } from "./ago.ts";
+import { dayText, weekdayText } from "./dayyear.ts";
+import { plansPending, plansWaiting } from "./usageplans.ts";
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const ago = (at: number) => agoText(at, Date.now());
@@ -25,10 +28,10 @@ const shiftMonth = (m: string, by: number) => {
   return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
 };
 const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString(loc(), { month: "long", year: "numeric", timeZone: "UTC" });
-/** Tokens short: 950, 12K, 3.4M, 1.2B. */
-const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n.toLocaleString(loc(), { notation: "compact", maximumFractionDigits: n < 10_000 || (n >= 1e6 && n < 1e7) || (n >= 1e9 && n < 1e10) ? 1 : 0 }));
-const weekDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { weekday: "short", timeZone: "UTC" });
-const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { day: "numeric", month: "short", timeZone: "UTC" });
+/** Tokens short, the one rule of every count (kit/lib/count.mjs): 950, 12k, 3.4M, 1.2B. */
+const tokens = (n: number) => shortCount(n, { sep: decimalSep(loc()) });
+const weekDay = (d: string) => weekdayText(Date.parse(`${d}T12:00:00Z`), langLocale(), "UTC");
+const dayName = (d: string) => dayText(Date.parse(`${d}T12:00:00Z`), false, langLocale(), "UTC");
 
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
 const VENDOR_OF: Record<string, UsageVendor> = { claude: "claude", codex: "openai", antigravity: "google" };
@@ -325,12 +328,12 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
         if (!live) return;
         setS(first);
         setLoading(false);
-        if (first.plansPending) {
+        if (plansPending(first)) {
           awaitingPlans = true;
           const complete = await api.usage(month ?? days, true);
           if (!live) return;
           setS(complete);
-          if (complete.plansPending) setError(t("Subscription costs are still unavailable."));
+          if (plansPending(complete)) setError(t("Subscription costs are still unavailable."));
         }
       } catch {
         if (live) setError(awaitingPlans ? t("Subscription costs are still unavailable.") : t("Could not load the usage."));
@@ -361,10 +364,9 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
     return () => window.removeEventListener("keydown", on);
   }, [month, thisMonth]);
   const notes = s ? planNotes(s) : [];
-  // The vendors whose plans are still being read: in Actual cost their subscriptions are missing, so their rows, the
-  // totals and everything split by what was paid show as loading until they are in (List price needs no plans).
-  // Older servers only flag the whole lookup. Hide subscription amounts without guessing which providers exist.
-  const waiting = new Set<UsageVendor>(actual ? s?.plansLoading ?? (s?.plansPending ? ["claude", "openai", "google"] : []) : []);
+  // The vendors whose plans are still being read (usageplans.ts): in Actual cost their rows, the totals and everything
+  // split by what was paid show as loading until they are in.
+  const waiting = plansWaiting(s, actual);
   const provisional = waiting.size > 0;
   // They could not be read in time (the error line says so, with Retry): unknown, not loading any more.
   const stalled = provisional && !!error;
@@ -377,6 +379,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
   const workTip = !s?.actual || !actual
     ? tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
     : tr("Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.");
+  // COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson (the old rows)
   // Servers before the per-person days (tokensByPerson) send none: then the old rows.
   const whoWhen = people.length > 0 && !!split?.perDay.some((d) => d.tokensByPerson);
   const read = s ? [...new Set(s.fees.map((f) => f.vendor ?? "claude"))].map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v].source, ago: ago(s.plans[v].fetched!) }) : s.plans[v]?.source ?? "")).filter(Boolean).join(", ") : "";

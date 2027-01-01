@@ -6,12 +6,11 @@
 // A day without a time is due at DAY_TIME that day: its "due" reminder fires then, the others count back from it.
 // `remind`: minutes before the due time; the reminder at the due time itself always fires (0 need not be listed).
 
-import { clip } from './imagerefs.ts';
-import { otherYear } from './dayyear.ts';
+import { clip } from '../shared/text/clip.ts';
+import { calendarDays, dayText, otherYear, weekdayText } from './dayyear.ts';
 
 export const DAY_TIME = '09:00';
 const MIN = 60_000;
-const DAY = 24 * 60 * MIN;
 
 /** Translates a label for the web (web/i18n.ts useT); the default gives the English text, as the server needs it. */
 export type Tr = (key: string, vars?: Record<string, string | number>) => string;
@@ -106,24 +105,17 @@ export function pastFires(due: string, remind: number[], now: number, zone?: Zon
 }
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type Tone = 'overdue' | 'today' | 'soon' | 'later';
 
-/** Calendar days from today to `at`: 0 today, 1 tomorrow, -1 yesterday (rounded, so a day the clocks change counts as one). */
-function daysAway(at: number, now: number): number {
-  const startOf = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-  return Math.round((startOf(at) - startOf(now)) / DAY);
-}
-
-/** "Today 15:00", "Tomorrow", "Fri", "24 Dec", "3 days overdue": a due date for a row, and how urgent it is. */
-export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text: string; tone: Tone } {
+/** "Today 15:00", "Tomorrow", "Fri", "24 Dec", "3 days overdue": a due date for a row, and how urgent it is. The
+ *  weekday and the day are dayyear.ts's in `locale` (the UI language's, langLocale; en-GB for the server's English). */
+export function dueLabel(due: string, now = Date.now(), tr: Tr = plain, locale = 'en-GB'): { text: string; tone: Tone } {
   const at = dueAt(due);
   const d = new Date(at);
   const today = new Date(now);
   const time = hasTime(due) ? ` ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
-  const days = daysAway(at, now);
+  const days = calendarDays(now, at);
   const overdue = hasTime(due) ? at < now : days < 0;
   if (overdue) {
     if (days < 0) return { text: days === -1 ? tr('Yesterday{time}', { time }) : tr('{n} days overdue', { n: -days }), tone: 'overdue' };
@@ -131,9 +123,8 @@ export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text:
   }
   if (sameDay(d, today)) return { text: tr('Today{time}', { time }), tone: 'today' };
   if (days === 1) return { text: tr('Tomorrow{time}', { time }), tone: 'soon' };
-  if (days < 7) return { text: `${tr(WD[d.getDay()])}${time}`, tone: days <= 3 ? 'soon' : 'later' };
-  const year = otherYear(at, now) ? ` ${d.getFullYear()}` : '';
-  return { text: `${tr('{day} {month}', { day: d.getDate(), month: tr(MO[d.getMonth()]) })}${year}${time}`, tone: 'later' };
+  if (days < 7) return { text: `${weekdayText(at, locale)}${time}`, tone: days <= 3 ? 'soon' : 'later' };
+  return { text: `${dayText(at, otherYear(at, now), locale)}${time}`, tone: 'later' };
 }
 
 export type Bucket = 'Overdue' | 'Today' | 'Next 7 days' | 'Later' | 'No date';
@@ -145,7 +136,7 @@ export function bucketOf(due: string | null | undefined, now = Date.now()): Buck
   const { tone } = dueLabel(due, now);
   if (tone === 'overdue') return 'Overdue';
   if (tone === 'today') return 'Today';
-  return daysAway(dueAt(due), now) < 7 ? 'Next 7 days' : 'Later';
+  return calendarDays(now, dueAt(due)) < 7 ? 'Next 7 days' : 'Later';
 }
 
 /** The list's order: by due time (earliest, so overdue, first), then the ones without a date, newest first. */
@@ -154,6 +145,13 @@ export function byDue<T extends { due?: string | null; at: number }>(a: T, b: T)
   if (a.due) return -1;
   if (b.due) return 1;
   return b.at - a.at;
+}
+
+/** What the editor changed since it opened. Only these fields are saved: the others may have a newer value from another
+ *  window, a phone or an agent by then. */
+export function changedFields<T extends object>(opened: T, edited: T): Partial<T> {
+  const keys = (Object.keys(edited) as (keyof T)[]).filter((k) => JSON.stringify(edited[k]) !== JSON.stringify(opened[k]));
+  return Object.fromEntries(keys.map((k) => [k, edited[k]])) as Partial<T>;
 }
 
 /** The group filter after the groups loaded: a group that is gone (removed here or on another device) shows All (#4844). */

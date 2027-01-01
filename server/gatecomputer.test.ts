@@ -22,6 +22,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_ACCOUNT_USAGE = 'off';
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'homes');
 process.env.TASKDESK_MAC_FAILOVER = '0';
+process.env.TASKDESK_MAC_GUARD_FILE = path.join(dir, 'mac-guard.json');
 // The computer runs commands in the person's login shell (`$SHELL -lc`, macagent.ts); this one skips the profile.
 fs.writeFileSync(path.join(dir, 'sh'), '#!/bin/sh\n[ "$1" = "-lc" ] && shift\nexec /bin/sh -c "$@"\n', { mode: 0o755 });
 process.env.SHELL = path.join(dir, 'sh');
@@ -32,6 +33,8 @@ process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
 const agent = await import('./macagent.ts');
 const mc = await import('./macchannel.ts');
 await import('./macplace.ts');
+const { macGrantsOf } = await import('./macguard.ts');
+const mac = await import('./macguardmac.ts');
 const store = await import('./store.ts');
 const { gated } = await import('./runner.ts');
 const { runGate } = await import('./schedgate.ts');
@@ -91,6 +94,23 @@ test('the gate of a chat on the person\'s computer runs there, in the chat\'s fo
   assert.equal(done.here, 0);
   assert.match(done.launched[0], /loss 0\.031/);
   assert.ok(done.launched[0].includes(`job=watch01 in ${there}`), done.launched[0]);
+});
+
+test('while nobody has approved the gate on the Computer guard no run starts and no check counts', async (t) => {
+  // The computer says in its hello that the guard is on.
+  agent.stopMacAgent();
+  mac._setConfirm(async () => true);
+  assert.equal((await mac.setGuardHere(true)).ok, true);
+  mac._setConfirm(null);
+  agent.startMacAgent();
+  await until('the guard is on', () => !!mc.macGuardOf('ann')?.on);
+  const before = store.getTask(taskId)!.workflow!.jobs[0];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = tick();
+  assert.equal(macGrantsOf('ann')[0]?.state, 'pending');
+  t.mock.timers.tick(60_000);
+  const r = await run;
+  assert.deepEqual([r.launched.length, r.here, r.skips, r.checked], [0, 0, before.skips ?? 0, before.lastCheckAt ?? null]);
 });
 
 test('while the computer is offline no run starts and no check counts', async () => {

@@ -286,6 +286,26 @@ test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule
   assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
 });
 
+test('runJobNow: a chat that stopped on an error, was stopped or waits in Later runs on Run now, never by the timer; a limit or a wait for the computer still refuses', () => {
+  const chat = (state: Parameters<typeof store.updateTask>[1]) => {
+    const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+    store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'r1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() - 1000, fresh: true }] }, ...state });
+    return t.id;
+  };
+  for (const state of [{ pending: 'error' }, { pending: 'stopped' }, { remindAt: Date.now() + 3_600_000 }] as const) {
+    const id = chat(state);
+    tick();
+    assert.ok(!store.getTask(id)!.freshRun, `the timer skips it: ${JSON.stringify(state)}`);
+    assert.equal(runJobNow(id, 'r1'), null, JSON.stringify(state));
+    assert.ok(store.getTask(id)!.freshRun, `the run started: ${JSON.stringify(state)}`);
+  }
+  for (const state of [{ busy: true }, { pending: 'limit' }, { macWait: Date.now() }] as const) {
+    const id = chat(state);
+    assert.match(runJobNow(id, 'r1') ?? '', /It is busy now/, JSON.stringify(state));
+    assert.ok(!store.getTask(id)!.freshRun, `nothing started: ${JSON.stringify(state)}`);
+  }
+});
+
 test('botFrom: team, manager and notify; botNote tells the agent its team and manager', () => {
   const b = bots.botFrom({ name: 'T', job: 'j', team: ['Janik', 'janik'], manager: 'janik', notify: 'manager' }, null, 'tteam1');
   if ('error' in b) throw new Error(b.error);

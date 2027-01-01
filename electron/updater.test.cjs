@@ -542,12 +542,6 @@ test('setup (Mac): an Intel app on edge updates from the newest beta; edge first
   assert.equal((await run({ arch: 'x64', edge: edgeOnlyArm, current: '0.6.410' })).state, 'latest');
 });
 
-test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2026-12-20', () => {
-  const { MAC_ZIP, MAC_FEED } = require('./updater.cjs');
-  assert.equal(MAC_ZIP, 'Taskdesk-darwin-universal.zip');
-  assert.equal(MAC_FEED, 'RELEASES.json');
-});
-
 const { channelOf, updateChannel, setUpdateChannel, pointerTag, releaseSource } = require('./updater.cjs');
 
 test('channelOf reads the service channel words, trunk is edge', () => {

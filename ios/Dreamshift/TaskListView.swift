@@ -129,13 +129,13 @@ struct TaskListView: View {
     @State private var headsUp: String?
     /// The priority cards already seen (nil until the first list from the server: what waited then gets no banner;
     /// a push brought it already).
-    @State private var seenCards: Set<CardKey>?
+    @State private var seenCards: Set<PriorityCard>?
+    /// The banner's quick answer has text or focus: a newer priority card waits until it does not.
+    @State private var headsUpTyping = false
 
-    /// One card of a priority task in Needs you: a new card changes its time in the list, its kind or its question.
     /// Only my own tasks (not a teammate's that shows under Everyone).
-    struct CardKey: Hashable { let id: String; let at: Double; let pending: String?; let preview: String? }
-    private var priorityCards: [CardKey] {
-        store.needsInput.filter { $0.isPriority && !store.isTeammates($0) }.map { CardKey(id: $0.id, at: $0.listTime, pending: $0.pending, preview: $0.preview) }
+    private var priorityCards: [PriorityCard] {
+        store.needsInput.filter { $0.isPriority && !store.isTeammates($0) }.map { PriorityCard(id: $0.id, at: $0.listTime, pending: $0.pending, preview: $0.preview) }
     }
 
     struct Beside: Equatable {
@@ -254,6 +254,7 @@ struct TaskListView: View {
                     }
                     .tag(MainTab.bots)
             }
+            // COMPAT-UNTIL 2027-07-12: older servers without issues (plain To-dos list)
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
             // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {
@@ -303,7 +304,7 @@ struct TaskListView: View {
             VStack(spacing: 6) {
             ZStack(alignment: .top) {
             if let id = headsUp, let t = store.task(id) {
-                PriorityHeadsUp(task: t, api: store.api, open: {
+                PriorityHeadsUp(task: t, api: store.api, typing: $headsUpTyping, open: {
                     headsUp = nil
                     showNew = false; showSettings = false
                     section = chipOf(t.view)
@@ -311,15 +312,17 @@ struct TaskListView: View {
                 }, later: { headsUp = nil }, reply: { text, askId in
                     guard let api = store.api else { return tr("Offline") }
                     do {
-                        try await api.reply(t.id, text: text, mode: "continue", askId: askId)
+                        let r = try await api.reply(t.id, text: text, mode: "continue", askId: askId)
                         headsUp = nil
-                        store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark")
+                        // Held for the owner's OK: its text shows from API.exchange instead.
+                        if Held.text(data: r) == nil { store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark") }
                         Task { await store.refresh() }
                         return nil
                     } catch {
                         return error.localizedDescription
                     }
                 })
+                .id(id)
                 .padding(.horizontal, 12).padding(.top, 4)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -332,6 +335,8 @@ struct TaskListView: View {
         }
         .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
         .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
+        // The answer is sent, cleared or put away: a card that came meanwhile shows now.
+        .onChange(of: headsUp != nil && headsUpTyping) { _, on in if !on { noticeCards(priorityCards) } }
         // A priority push while the app is open: load the list now (the banner comes from it), not at the next poll.
         .onChange(of: push.priorityCard) { _, id in
             guard id != nil else { return }
@@ -524,14 +529,15 @@ struct TaskListView: View {
     }
 
     /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
-    private func noticeCards(_ keys: [CardKey]) {
+    private func noticeCards(_ keys: [PriorityCard]) {
         guard store.fetched else { return }
         if let h = headsUp, !keys.contains(where: { $0.id == h }) { headsUp = nil }
         guard let seen = seenCards else { seenCards = Set(keys); return }
-        seenCards = seen.union(keys)
-        // Not for the task I look at right now.
-        guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
+        let next = PriorityCard.next(keys, seen: seen, answering: headsUpTyping ? headsUp : nil, open: tab == .tasks ? selected : nil)
+        seenCards = next.seen
+        guard let card = next.show else { return }
         headsUp = card.id
+        headsUpTyping = false
         Haptics.warning()
     }
 
@@ -1461,6 +1467,8 @@ struct TaskListView: View {
                 }
             }
         }
+        // `-demoWaitingDraft <text>`: a draft waits for New chat (as Undo or a failed start leaves one; NewChatDraftUITests).
+        if let w = d.string(forKey: "demoWaitingDraft") { store.waitingDrafts = [WaitingDraft(text: w, id: "0000d1af", projectId: nil)] }
         if d.bool(forKey: "demoNew") { showNew = true }
         // `-demoProject <id>` (with `-demoProjects 1` on the in-app demo): that project's page once the projects are in.
         if let pid = d.string(forKey: "demoProject") {
@@ -1539,7 +1547,7 @@ struct TaskListView: View {
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.archive(t) } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
@@ -1549,13 +1557,13 @@ struct TaskListView: View {
                 if !own {
                     EmptyView()
                 } else if t.isReminded {
-                    Button(tr("Unremind")) { Haptics.selection(); Task { await store.run(t.id, "unremind") } }.tint(Palette.swipeQuiet)
+                    Button(tr("Unremind")) { Haptics.selection(); Task { await store.unremind(t) } }.tint(Palette.swipeQuiet)
                 } else if t.status != "archived" {
                     Button(tr("Remind 1h")) {
                         Haptics.selection()
                         let until = remindIn(hours: 1)
                         Task { await store.run(t.id, "remind", body: ["until": until]) }
-                        store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
+                        store.showReminder(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), before: t)
                     }.tint(Palette.swipeQuiet)
                 }
             }
@@ -1619,13 +1627,13 @@ struct TaskListView: View {
         if own {
             Button(tr("Rename"), systemImage: "pencil") { renameRow(t) }
             if t.isReminded {
-                Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
+                Button(tr("Unremind"), systemImage: "bell.slash") { Task { await store.unremind(t) } }
             } else if t.status != "archived" {
                 Menu {
                     ForEach(RemindTime.presets(), id: \.label) { pr in
                         Button(pr.label) {
                             Task { await store.run(t.id, "remind", body: ["until": pr.at]) }
-                            store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(pr.at)]), undoTask: t.id)
+                            store.showReminder(tr("Reminder set · back {when}", ["when": RemindTime.text(pr.at)]), before: t)
                         }
                     }
                 } label: {
@@ -1637,7 +1645,7 @@ struct TaskListView: View {
             if t.status == "archived" {
                 Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
             } else {
-                Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+                Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.archive(t) } }
             }
         }
         if own {
@@ -1648,14 +1656,8 @@ struct TaskListView: View {
     /// Priority on (`minutes`: 0 = until turned off) or off (nil), as the open chat's menu sets it (TaskDetailView).
     private func setPriority(_ t: TaskItem, _ minutes: Int?) {
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(t.id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(t.id, minutes) }
     }
 
     private func scheduledRunNow(_ taskId: String, jobId: String) {
@@ -1684,7 +1686,7 @@ struct TaskListView: View {
             .disabled(store.offline)
             .listRowBackground(Palette.surface)
         }
-        let rest = unpinned(store.list(.workflows))
+        let rest = filterMatches(unpinned(store.list(.workflows)))
         if !rest.isEmpty {
             Section {
                 ForEach(rest) { t in
@@ -1783,7 +1785,7 @@ struct TaskRow: View, Equatable {
     let task: TaskItem
     /// A shared server: whose task it is (every row while Everyone is picked, else a teammate's).
     var owner: PersonItem?
-    /// News the person has not seen (web/unread.ts): the title is heavier.
+    /// News the person has not seen (web/unread.ts): a dot at the row's end, like the web's; the title keeps its weight.
     var unread = false
     /// A handover offered to me: who hands it over (web/takeover.ts offeredToMe). The row gets the handover mark and
     /// a second line "From Alice · take it over?".
@@ -1808,6 +1810,7 @@ struct TaskRow: View, Equatable {
         if priority { parts.append(tr("Priority")) }
         parts.append(task.rowTitle)
         parts.append(task.rowText)
+        if unread { parts.append(tr("Unread")) }
         if task.bot != nil { parts.append("Bot") }
         return parts.joined(separator: ", ")
     }
@@ -1831,14 +1834,15 @@ struct TaskRow: View, Equatable {
             }
             if let offerFrom {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(tr("From {name} · take it over?", ["name": offerFrom]))
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).lineLimit(1)
                 }
             } else {
-                Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             }
             Spacer(minLength: 4)
+            if unread { Dot(tone: .info, size: .sm) }
             if task.priority?.until != nil { PriorityLeft(task: task) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
@@ -1993,11 +1997,27 @@ struct ChatMark: View {
     }
 }
 
+/// One card of a priority task in Needs you: a new card changes its time in the list, its kind or its question.
+struct PriorityCard: Hashable {
+    let id: String; let at: Double; let pending: String?; let preview: String?
+
+    /// The new card to show, not for the task on screen (`open`). While the person answers one (`answering`, its task)
+    /// a newer card of another task waits: it stays out of `seen`, so it shows once they are done.
+    static func next(_ cards: [PriorityCard], seen: Set<PriorityCard>, answering: String?, open: String?) -> (seen: Set<PriorityCard>, show: PriorityCard?) {
+        if let answering, cards.contains(where: { $0.id == answering }) {
+            return (seen.union(cards.filter { $0.id == answering }), nil)
+        }
+        return (seen.union(cards), cards.first { !seen.contains($0) && $0.id != open })
+    }
+}
+
 /// The in-app heads-up for a priority task's new card (amber edge, ⚡, title and its question) with Open, Later, and
 /// Quick answer directly on an open question card (web/Peek.tsx); Later only puts the banner away, the task stays in Needs you.
 struct PriorityHeadsUp: View {
     let task: TaskItem
     var api: API? = nil
+    /// The quick answer has text or focus.
+    @Binding var typing: Bool
     let open: () -> Void
     let later: () -> Void
     var reply: ((_ text: String, _ askId: String) async -> String?)? = nil
@@ -2006,6 +2026,7 @@ struct PriorityHeadsUp: View {
     @State private var answer = ""
     @State private var sending = false
     @State private var sendError: String?
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -2027,6 +2048,7 @@ struct PriorityHeadsUp: View {
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Palette.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                        .focused($focused)
                         .disabled(sending)
                         .submitLabel(.send)
                         .onSubmit { sendQuickAnswer(aid) }
@@ -2063,17 +2085,14 @@ struct PriorityHeadsUp: View {
         .frame(maxWidth: 560)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Priority: {title}. {line}", ["title": task.title, "line": line]))
+        .onChange(of: focused || !answer.isEmpty) { _, on in typing = on }
         .task(id: "\(task.id):\(task.viewAt ?? task.updatedAt)") {
             askId = nil; cardQuestion = nil; answer = ""; sendError = nil
             // The chat's end is enough (the server brings the newest question along); the whole chat of a Bot was 100 MB.
             guard let api, let evs = try? await api.events(task.id, limit: ChatModel.tail), !Task.isCancelled else { return }
-            for e in evs.reversed() {
-                if e.kind == "ask", e.answered != true, e.closed == nil {
-                    askId = e.id
-                    cardQuestion = e.question
-                    return
-                }
-                if e.kind == "done" || e.kind == "error" { return }
+            if let e = DockRules.peekAsk(evs) {
+                askId = e.id
+                cardQuestion = e.question
             }
         }
     }
@@ -2550,6 +2569,8 @@ private struct TaskListNoticeAlerts: ViewModifier {
                 Button(tr("Open New chat")) { showNew = true }
                 Button(tr("Later"), role: .cancel) {}
             } message: { Text(store.failure ?? "") }
+            // Undo of a new chat (Store.undoNewChat): New chat opens again with its text.
+            .onChange(of: store.reopenNewChat) { _, _ in showNew = true }
     }
 }
 

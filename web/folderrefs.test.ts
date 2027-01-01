@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atTrigger, folderLabel, homePath, insertFolder, matchFolders } from './folderrefs.ts';
+import { atTrigger, folderLabel, insertFolder, matchFolders } from './folderrefs.ts';
 
 test('atTrigger: only an @ at the start of a word', () => {
   assert.equal(atTrigger('@', 1), 0);
@@ -18,13 +18,9 @@ test('insertFolder: replaces the typed @, adds spaces only where needed', () => 
   assert.deepEqual(insertFolder('', 0, 0, '@web/'), { text: '@web/ ', caret: 6 });
 });
 
-test('folderLabel and homePath', () => {
+test('folderLabel', () => {
   assert.equal(folderLabel('web/components'), '@web/components/');
   assert.equal(folderLabel('~/Source/app/'), '@~/Source/app/');
-  assert.equal(homePath('/home/td-alice/Source/app'), '~/Source/app');
-  assert.equal(homePath('/Users/alice'), '~');
-  assert.equal(homePath('/srv/app'), '/srv/app');
-  assert.equal(homePath('/Users/Shared/projects/site'), '/Users/Shared/projects/site');
 });
 
 test('matchFolders: every word, name starts first, then shallow', () => {

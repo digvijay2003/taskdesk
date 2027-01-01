@@ -77,13 +77,28 @@ struct PerfRecord: Codable, Equatable {
     static let maxHangs = 3
     static let maxFrames = 30
     static let maxLine = 1900
-    /// Today and the day before (a bug report carries at most 6 lines: the day, the typing days, the hangs).
+    /// Today and the day before (a bug report carries at most 8 lines: the day, the typing and opening days, the hangs).
     static let maxTypingDays = 2
 
     var day: PerfDay?
     var hangs: [PerfHang] = []
     /// The typing meter's days (`TypingMeter`), oldest first. Optional: a record of an older build has none.
     var typing: [PerfTyping]? = nil
+    /// How fast the app opened, per day (`PerfOpen`), oldest first. Optional: a record of an older build has none.
+    var opens: [PerfOpen]? = nil
+
+    /// One opening of the app: `listMs`, from coming to the front to the first current list; `netMs`, one start of the
+    /// Dreamshift network. A new day drops the oldest beyond `maxTypingDays`.
+    mutating func take(listMs: Double? = nil, netMs: Double? = nil, day: String) {
+        var list = opens ?? []
+        var i = list.firstIndex { $0.day == day }
+        if i == nil { list.append(PerfOpen(day: day)); i = list.count - 1 }
+        if let ms = listMs { list[i!].list = PerfOpen.adding(ms, to: list[i!].list) }
+        if let ms = netMs { list[i!].net = PerfOpen.adding(ms, to: list[i!].net) }
+        list.sort { $0.day < $1.day }
+        if list.count > Self.maxTypingDays { list.removeFirst(list.count - Self.maxTypingDays) }
+        opens = list
+    }
 
     /// One stretch of typing (a focus of the reply box) goes into its day; a new day drops the oldest beyond `maxTypingDays`.
     mutating func take(_ t: PerfTyping, day: String) {
@@ -124,6 +139,7 @@ struct PerfRecord: Codable, Equatable {
             out.append("day \(f.string(from: d.from)) – \(f.string(from: d.to))\(build): " + parts.joined(separator: ", "))
         }
         for t in typing ?? [] { out.append(Self.line(t)) }
+        for o in opens ?? [] { out.append(o.line) }
         for h in hangs {
             let line = "hang \(f.string(from: h.at)) \(Self.num(h.ms)) ms: " + h.stack.joined(separator: " < ")
             out.append(line.count > Self.maxLine ? String(line.prefix(Self.maxLine)) + "…" : line)
@@ -163,6 +179,49 @@ struct PerfRecord: Codable, Equatable {
             level = frame["subFrames"] as? [[String: Any]] ?? []
         }
         return out
+    }
+}
+
+/// One day of opening the app (Store.start, MeshNet.startNode): how long each opening took to show a current list
+/// (from coming to the front to the first list load or push-stream change that came through: a 200, a 304 or a change),
+/// and how long each start of the Dreamshift network took. Whole ms, at most `maxSamples` each (the newest), so a day
+/// stays a few KB.
+struct PerfOpen: Codable, Equatable {
+    /// The local day, "2026-12-28".
+    var day: String
+    var list: [Int] = []
+    var net: [Int] = []
+
+    static let maxSamples = 200
+
+    /// Keeps one opening's numbers in `perf.json`, off the calling thread.
+    static func record(listMs: Double? = nil, netMs: Double? = nil) {
+        let day = PerfTyping.dayKey(Date())
+        DispatchQueue.global(qos: .utility).async { PerfStore.update { $0.take(listMs: listMs, netMs: netMs, day: day) } }
+    }
+
+    static func adding(_ ms: Double, to s: [Int]) -> [Int] {
+        var s = s
+        s.append(max(0, Int(ms.rounded())))
+        if s.count > maxSamples { s.removeFirst(s.count - maxSamples) }
+        return s
+    }
+
+    /// The value `p` (0…1) of the samples stay within (the sample at rank ⌈p·n⌉); nil: none.
+    static func percentile(_ s: [Int], _ p: Double) -> Int? {
+        guard !s.isEmpty else { return nil }
+        let sorted = s.sorted()
+        let rank = min(sorted.count, max(1, Int((p * Double(sorted.count) - 1e-9).rounded(.up))))
+        return sorted[rank - 1]
+    }
+
+    /// "open 2026-12-28: current list p50 420 ms, p90 1800 ms, max 4100 ms (23 opens); network start p50 300 ms, p90 900 ms, max 4000 ms (12 starts)"
+    var line: String {
+        func part(_ name: String, _ s: [Int], _ unit: String) -> String {
+            guard let p50 = Self.percentile(s, 0.5), let p90 = Self.percentile(s, 0.9), let mx = s.max() else { return "\(name): none" }
+            return "\(name) p50 \(p50) ms, p90 \(p90) ms, max \(mx) ms (\(s.count) \(unit))"
+        }
+        return "open \(day): " + part("current list", list, "opens") + "; " + part("network start", net, "starts")
     }
 }
 

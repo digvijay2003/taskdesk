@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.AccountMenu
+import dev.taskdesk.mobile.MailAddress
 import dev.taskdesk.mobile.ProviderWizard
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.AddAccountFlow
@@ -58,8 +59,6 @@ import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
 
 /**
  * Settings › AI providers › Add: the add-provider wizard (web/ProviderWizard.tsx) for Claude, Codex, Antigravity,
@@ -553,7 +552,7 @@ internal fun AddClaude(
                 Button(onClick = {
                     val value = email.trim()
                     start(if (connectors) mapOf("email" to value, "connectors" to true) else mapOf("email" to value))
-                }, enabled = !busy && EMAIL.matches(email.trim())) { Text(if (busy) tr("Starting…") else tr("Next##step")) }
+                }, enabled = !busy && MailAddress.isEmail(email.trim())) { Text(if (busy) tr("Starting…") else tr("Next##step")) }
                 onCancel?.let { OutlinedButton(onClick = { cancel() }) { Text(tr("Cancel")) } }
             }
             f.state == "starting" || (f.state == "url" && f.url == null) -> Busy(tr("Getting the sign-in link from Claude…"))

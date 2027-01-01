@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, readAnswer, replyArchiveOf, sideQuestion, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget, type Dock } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, readAnswer, replyArchiveOf, sideQuestion, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget, peekEventOf, type Dock } from './dock.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -165,6 +166,8 @@ type DockCases = {
   sideQuestion: { name: string; card: ChatEvent; text: string; side: boolean }[];
   cardAnswers: { name: string; answers: Record<string, { evId: string; picked: number[]; note: string }>; events: ChatEvent[] }[];
   doneAnswers: { name: string; answers: Record<string, { evId: string; note: string }>; events: ChatEvent[] }[];
+  doneReport: { name: string; report: string | null; events: ChatEvent[] }[];
+  peek: { name: string; peek: string | null; events: ChatEvent[] }[];
 };
 const dockCases = JSON.parse(fs.readFileSync(new URL('./dock.cases.json', import.meta.url), 'utf8')) as DockCases;
 /** The one card the dock draws: a question, else a decision stack, else a proposal, else the done card. */
@@ -186,4 +189,10 @@ test('how past cards were answered (dock.cases.json "cardAnswers", "doneAnswers"
     assert.deepEqual(got, c.answers, c.name);
   }
   for (const c of dockCases.doneAnswers) assert.deepEqual(doneAnswers(c.events), c.answers, c.name);
+});
+
+test('the done report (dock.cases.json "doneReport") and what the priority peek shows ("peek")', () => {
+  assert.ok(dockCases.doneReport.length >= 5);
+  for (const c of dockCases.doneReport) assert.equal(doneReportOf(c.events)?.id ?? null, c.report, c.name);
+  for (const c of dockCases.peek) assert.equal(peekEventOf(c.events)?.id ?? null, c.peek, c.name);
 });

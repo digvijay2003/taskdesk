@@ -1,0 +1,93 @@
+{
+  "_": "A chat with a delta applied (`?since=<version>`, server store.ts eventsSince): web/chatload.ts applyDelta and foldChanged, iOS ChatDelta.swift and Android ChatDelta.kt run every case (.claude/rules/chat-load.md; change them together). `list`: the rows the client has (a fold row stands for the steps of a finished turn, from `start` to `end`); `events`: the delta's new and changed events in chat order; `removed`: ids hidden since; `start`: where a chat loaded only in part starts (the time of its run's first row), null for a whole chat. `want`: the rows as id/text, null when the chat must load its page again (a change inside a folded turn).",
+  "cases": [
+    {
+      "name": "changed events stay in their place, new ones go at the end, hidden ones go",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "e2", "text": "a", "at": 2, "kind": "assistant" }, { "id": "e3", "text": "a", "at": 3, "kind": "assistant" }],
+      "events": [{ "id": "e2", "text": "b", "at": 2, "kind": "assistant" }, { "id": "e4", "text": "a", "at": 4, "kind": "assistant" }],
+      "removed": ["e3"],
+      "start": null,
+      "want": ["e1/a", "e2/b", "e4/a"]
+    },
+    {
+      "name": "an empty delta changes nothing",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "e2", "text": "a", "at": 2, "kind": "assistant" }],
+      "events": [],
+      "removed": [],
+      "start": null,
+      "want": ["e1/a", "e2/a"]
+    },
+    {
+      "name": "a streamed message that grows: the same row takes its newer text",
+      "list": [{ "id": "u1", "text": "go", "at": 1, "kind": "assistant" }, { "id": "a1", "text": "Hel", "at": 2, "kind": "assistant" }],
+      "events": [{ "id": "a1", "text": "Hello there", "at": 2, "kind": "assistant" }],
+      "removed": [],
+      "start": null,
+      "want": ["u1/go", "a1/Hello there"]
+    },
+    {
+      "name": "a page: a change of an event before its start that it does not have stays out, a card it carried takes its new state in place",
+      "list": [{ "id": "card", "text": "open", "at": 2, "kind": "ask" }, { "id": "p1", "text": "a", "at": 10, "kind": "assistant" }, { "id": "p2", "text": "a", "at": 11, "kind": "assistant" }],
+      "events": [{ "id": "card", "text": "answered", "at": 2, "kind": "ask" }, { "id": "old", "text": "x", "at": 5, "kind": "assistant" }, { "id": "p3", "text": "a", "at": 12, "kind": "assistant" }],
+      "removed": [],
+      "start": 10,
+      "want": ["card/answered", "p1/a", "p2/a", "p3/a"]
+    },
+    {
+      "name": "a whole chat takes a new event with an older clock at its end",
+      "list": [{ "id": "e1", "text": "a", "at": 10, "kind": "assistant" }, { "id": "e2", "text": "a", "at": 11, "kind": "assistant" }],
+      "events": [{ "id": "e3", "text": "a", "at": 5, "kind": "assistant" }],
+      "removed": [],
+      "start": null,
+      "want": ["e1/a", "e2/a", "e3/a"]
+    },
+    {
+      "name": "a rewind takes a turn the server folded away with its first step",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "fold-f1", "text": "", "at": 3, "kind": "fold", "from": "f1", "start": 3, "end": 5 }, { "id": "e9", "text": "a", "at": 9, "kind": "assistant" }],
+      "events": [],
+      "removed": ["f1", "f2"],
+      "start": null,
+      "want": ["e1/a", "e9/a"]
+    },
+    {
+      "name": "a removed event the chat does not have changes nothing",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "e2", "text": "a", "at": 2, "kind": "assistant" }],
+      "events": [],
+      "removed": ["zz"],
+      "start": null,
+      "want": ["e1/a", "e2/a"]
+    },
+    {
+      "name": "a change of a step inside a folded turn: the chat loads its page again",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "fold-f1", "text": "", "at": 3, "kind": "fold", "from": "f1", "start": 3, "end": 6 }, { "id": "e7", "text": "a", "at": 7, "kind": "assistant" }],
+      "events": [{ "id": "f2", "text": "x", "at": 4, "kind": "assistant" }],
+      "removed": [],
+      "start": null,
+      "want": null
+    },
+    {
+      "name": "new events after the folded turns are no change inside one",
+      "list": [{ "id": "e1", "text": "a", "at": 1, "kind": "assistant" }, { "id": "fold-f1", "text": "", "at": 3, "kind": "fold", "from": "f1", "start": 3, "end": 6 }, { "id": "e7", "text": "a", "at": 7, "kind": "assistant" }],
+      "events": [{ "id": "e7", "text": "b", "at": 7, "kind": "assistant" }, { "id": "e8", "text": "a", "at": 8, "kind": "assistant" }],
+      "removed": [],
+      "start": null,
+      "want": ["e1/a", "fold-f1/", "e7/b", "e8/a"]
+    },
+    {
+      "name": "a row the chat has inside a fold's time (a card carried along) changes in place",
+      "list": [{ "id": "fold-f1", "text": "", "at": 3, "kind": "fold", "from": "f1", "start": 3, "end": 6 }, { "id": "q", "text": "open", "at": 4, "kind": "ask" }, { "id": "e7", "text": "a", "at": 7, "kind": "assistant" }],
+      "events": [{ "id": "q", "text": "answered", "at": 4, "kind": "ask" }],
+      "removed": [],
+      "start": null,
+      "want": ["fold-f1/", "q/answered", "e7/a"]
+    },
+    {
+      "name": "a turn that ends: its steps came unfolded and stay, the done card goes at the end",
+      "list": [{ "id": "u1", "text": "go", "at": 1, "kind": "user" }, { "id": "t1", "text": "", "at": 2, "kind": "tool" }],
+      "events": [{ "id": "t1", "text": "ok", "at": 2, "kind": "tool" }, { "id": "d1", "text": "Done.", "at": 3, "kind": "done" }],
+      "removed": [],
+      "start": null,
+      "want": ["u1/go", "t1/ok", "d1/Done."]
+    }
+  ]
+}

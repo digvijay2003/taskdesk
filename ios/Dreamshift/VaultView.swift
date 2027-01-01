@@ -316,6 +316,7 @@ struct VaultCall: Codable {
     var tool: String
     var status: String
 
+    /// COMPAT-UNTIL 2027-07-12: older servers that send a path and a numeric status
     /// Lenient: an older server sends a path and an HTTP status number; one odd call never breaks the whole screen.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)

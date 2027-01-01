@@ -45,7 +45,8 @@ struct MemoryState: Decodable, Equatable {
     var lint: Lint
     var trash: [Trashed]
 }
-private struct MemorySaved: Decodable { var name: String }
+/// `created`: a new note (false: it went into one that was there).
+struct MemorySaved: Decodable { var name: String; var created: Bool? }
 private struct MemoryImported: Decodable { var imported: [String]; var updated: [String] }
 
 extension API {
@@ -55,11 +56,11 @@ extension API {
     func memory() async throws -> MemoryState { try JSONDecoder().decode(MemoryState.self, from: await send("/api/memory", timeout: 20)) }
     func memoryNote(_ name: String) async throws -> MemoryNote { try JSONDecoder().decode(MemoryNote.self, from: await send(memPath(name), timeout: 20)) }
     /// `new`: save even though a note is nearly the same.
-    func saveMemoryNote(name: String?, type: String, description: String, body: String, new: Bool) async throws -> String {
+    func saveMemoryNote(name: String?, type: String, description: String, body: String, new: Bool) async throws -> MemorySaved {
         var b: [String: Any] = ["type": type, "description": description, "body": body]
         if let name { b["name"] = name }
         if new { b["new"] = true }
-        return try JSONDecoder().decode(MemorySaved.self, from: await send("/api/memory/notes", method: "POST", body: b, timeout: 20)).name
+        return try JSONDecoder().decode(MemorySaved.self, from: await send("/api/memory/notes", method: "POST", body: b, timeout: 20))
     }
     func forgetMemoryNote(_ name: String) async throws { _ = try await send(memPath(name), method: "DELETE", timeout: 20) }
     func restoreMemoryNote(_ name: String) async throws { _ = try await send(memPath(name) + "/restore", method: "POST", body: [:], timeout: 20) }
@@ -130,9 +131,14 @@ struct MemoryView: View {
                 }
                 if adding {
                     Section(tr(M.newNote)) {
-                        MemoryNoteEditor(note: nil, onCancel: { adding = false }) { name in
+                        MemoryNoteEditor(note: nil, onCancel: { adding = false }) { saved in
                             adding = false
-                            store.show(tr("Saved \"{name}\".", ["name": name]), undo: nil, reopen: nil)
+                            // Undo (the web's Z) forgets a new note again; one that went into a note that was there has no old text here.
+                            if saved.created == true, let api = store.api {
+                                store.undoable(tr("Added a memory note")) { try await api.forgetMemoryNote(saved.name); await load() }
+                            } else {
+                                store.show(tr("Saved \"{name}\".", ["name": saved.name]), undo: nil, reopen: nil)
+                            }
                             Task { await load() }
                         }
                     }
@@ -156,7 +162,7 @@ struct MemoryView: View {
                         HStack {
                             Text(tr("Forgot “{name}”.", ["name": gone]))
                             Spacer()
-                            Button(tr("Undo")) { Task { await restore(gone) } }
+                            Button(tr("Undo")) { store.dropUndo("memory:forget:" + gone); Task { await restore(gone, undo: false) } }
                         }
                     }
                     if shown.isEmpty {
@@ -167,6 +173,14 @@ struct MemoryView: View {
                             MemoryNoteView(meta: n, onChange: { Task { await load() } }, onForget: { name in
                                 gone = name
                                 Task { await load() }
+                                // Undo (the web's Z): the note comes back from the trash.
+                                if let api = store.api {
+                                    store.undoable(tr("Forgot a memory note"), topic: "memory:forget:" + name) {
+                                        try await api.restoreMemoryNote(name)
+                                        if gone == name { gone = nil }
+                                        await load()
+                                    }
+                                }
                             })
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -199,7 +213,7 @@ struct MemoryView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(t.name).font(.subheadline)
-                                    Text(Date(timeIntervalSince1970: t.at / 1000).formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                                    Text(DateText.day(Date(timeIntervalSince1970: t.at / 1000), year: Calendar.current.component(.year, from: Date(timeIntervalSince1970: t.at / 1000)) != Calendar.current.component(.year, from: Date()))).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button(tr("Restore")) { Task { await restore(t.name) } }
@@ -264,13 +278,18 @@ struct MemoryView: View {
         }
     }
 
-    private func restore(_ name: String) async {
+    /// `undo`: the toast offers Undo (forget it again), as the web's Z; not for the Undo of a forget itself.
+    private func restore(_ name: String, undo: Bool = true) async {
         guard let api = store.api else { return }
         do {
             try await api.restoreMemoryNote(name)
             if gone == name { gone = nil }
             await load()
-            store.show(tr("\"{name}\" is back.", ["name": name]), undo: nil, reopen: nil)
+            if undo {
+                store.undoable(tr("Restored a memory note")) { try await api.forgetMemoryNote(name); await load() }
+            } else {
+                store.show(tr("\"{name}\" is back.", ["name": name]), undo: nil, reopen: nil)
+            }
         } catch {
             store.show(error.localizedDescription, undo: nil, reopen: nil, icon: "exclamationmark.circle")
         }
@@ -358,7 +377,7 @@ private struct MemoryNoteView: View {
 private struct MemoryNoteEditor: View {
     let note: MemoryNote?
     let onCancel: () -> Void
-    let onSaved: (String) -> Void
+    let onSaved: (MemorySaved) -> Void
     @EnvironmentObject var store: Store
     @State private var type = "user" // i18n-ignore: id
     @State private var description = ""
@@ -406,8 +425,7 @@ private struct MemoryNoteEditor: View {
         defer { saving = false }
         err = nil
         do {
-            let name = try await api.saveMemoryNote(name: note?.name, type: type, description: description, body: text, new: similar)
-            onSaved(name)
+            onSaved(try await api.saveMemoryNote(name: note?.name, type: type, description: description, body: text, new: similar))
         } catch {
             let m = error.localizedDescription
             err = m

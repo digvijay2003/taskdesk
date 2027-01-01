@@ -11,7 +11,7 @@ Talk to your Dreamshift agent from WhatsApp, like to an assistant in a chat. You
 ## Link a number
 
 1. Open Dreamshift › Settings › Messenger apps › WhatsApp (key `⇧H`, or ⌘K › "Add WhatsApp").
-2. **Step 1:** type your own WhatsApp number with its country code (e.g. `+1 555 0100`). It goes on **Who may write to the assistant** and is never linked.
+2. **Step 1:** type your own WhatsApp number with its country code (e.g. `+1 555 0100`; a 0 you dial at home after the country code is fine, "+44 07700…" is kept as "+44 7700…"). It goes on **Who may write to the assistant** and is never linked.
 3. **Step 2:** set up the second WhatsApp (WhatsApp Business with a second number) and tick that you did.
 4. **Step 3:** choose **QR code** (or **Code by phone number** when you cannot scan this screen). In the second WhatsApp: Settings › Linked devices › Link a device. Scan the QR code, or tap "Link with phone number instead" and type the 8-character code.
 5. The page turns to **Linked**, and the WhatsApp row in Settings shows the same state.
@@ -23,7 +23,7 @@ Now write to the Dreamshift number from your own WhatsApp.
 ## In the chat
 
 - Write or speak as in any chat. Voice notes are transcribed; photos and files up to 100 MB reach the agent. When a file or voice note does not load, your text still does, and one line says so.
-- Questions come with numbered choices: answer `2`, or `1, 3` (also `1 and 3`, `1 und 3`, `1 y 3`, `1 et 3`, and full-width digits such as `２` or `１，３`), or in words.
+- Questions come with numbered choices: answer `2`, or `1, 3` (also `1 and 3`, `1 und 3`, `1 y 3`, `1 et 3`, and full-width digits such as `２` or `１，３`), or in words. Several questions on one card: answer one line each.
 - `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists the commands.
 - Messages you send while Dreamshift is off, asleep or offline reach the agent once it is back, in the order you sent them. Messages more than 24 hours old do not run, and one line in the chat says so. Commands and numbers follow the same rule.
 - The agent can set up routines with you (a morning briefing, reminders before appointments). They are ordinary Dreamshift schedules of that chat; you can end them there.

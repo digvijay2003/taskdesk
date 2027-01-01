@@ -44,6 +44,7 @@ object LinkOpening {
         inApp.value = where.value == APP
     }
 
+    // COMPAT-UNTIL 2027-07-05: older app builds that read only the linksInApp Bool
     /** Keeps the old Bool too (true only for In the app), so an older build reads the same choice. */
     fun setWhere(ctx: Context, w: String) {
         where.value = w; inApp.value = w == APP

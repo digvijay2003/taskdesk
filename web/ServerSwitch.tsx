@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Button, Dialog } from "./ui.tsx";
 import { CloseButton } from "./surface.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { STORE_KEY, browserView, forget, mergeStores, normalizeAddress, readStore, serverSwitchIndex, switchHref, takeHandover, handoverTrust, withHere, type ServerItem, type ServerList, type StoredServer } from "./serverswitch.ts";
 import { serverKey } from "./servers.ts";
@@ -176,6 +176,7 @@ export function useServers(name: string): Servers {
   const current = view.current;
   const signOut = useMemo(() => {
     if (!app || !current || current === "local") return null;
+    // COMPAT-UNTIL 2027-07-06: desktop apps before signOut (they only remove the server)
     // An app from before Sign out of its own: Remove of the current server does the same, under its own question.
     return () => void (app.signOut ? app.signOut() : app.removeServer?.(current))?.then(reload, () => {});
   }, [app, current, reload]);
@@ -270,7 +271,7 @@ export function serverCommands(servers: Servers, t: (k: string, v?: Record<strin
       .filter(({ s }) => !s.current)
       .map(({ s, i }) => ({
         id: `server:${s.id}`,
-        label: s.needs ? t(s.needs === 1 ? "Switch to {server} ({n} needs you)" : "Switch to {server} ({n} need you)", { server: s.name, n: s.needs }) : t("Switch to {server}", { server: s.name }),
+        label: s.needs ? plural("Switch to {server} ({n} needs you)", "Switch to {server} ({n} need you)", s.needs, { server: s.name }, t) : t("Switch to {server}", { server: s.name }),
         group: "Servers",
         keys: serverKeyLabel(i + 1) || undefined,
         hint: s.host && s.host !== s.name ? s.host : undefined,

@@ -52,4 +52,17 @@ final class PreviewSeenTests: XCTestCase {
         let t = try JSONDecoder().decode(TaskItem.self, from: Data(json.utf8))
         XCTAssertEqual(t.previews?.first?.path, "/srv/work/site/index.html")
     }
+
+    /// A server before `localBrowserPages` sends the pages as `previews`: they are the task's pages; a newer server's
+    /// `localBrowserPages` win over them.
+    func testOlderServersPreviewsAreTheTasksPages() throws {
+        func task(_ fields: String) throws -> TaskItem {
+            try JSONDecoder().decode(TaskItem.self, from: Data(#"{"id":"t","title":"x","cwd":"/tmp","status":"input","busy":false,"updatedAt":1\#(fields)}"#.utf8))
+        }
+        let old = try task(#","previews":[{"url":"https://a.example.com/","label":"A","at":7}]"#)
+        XCTAssertEqual(old.effectiveLocalBrowserPages.map(\.url), ["https://a.example.com/"])
+        let both = try task(#","localBrowserPages":[{"url":"https://b.example.com/","label":"B","at":8}],"previews":[{"url":"https://a.example.com/","label":"A","at":7}]"#)
+        XCTAssertEqual(both.effectiveLocalBrowserPages.map(\.url), ["https://b.example.com/"])
+        XCTAssertEqual(try task("").effectiveLocalBrowserPages, [])
+    }
 }

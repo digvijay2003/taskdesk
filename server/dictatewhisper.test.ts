@@ -5,8 +5,8 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
+import { randomPort } from './testport.ts';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -21,12 +21,7 @@ delete process.env.TASKDESK_DICTATION;
 delete process.env.TASKDESK_SPEECH_AUTO;
 process.env.TASKDESK_WHISPER_TIMEOUT_MS = '1500';
 
-const port = await new Promise<number>((ok) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = (s.address() as net.AddressInfo).port;
-    s.close(() => ok(p));
-  });
-});
+const port = randomPort();
 process.env.TASKDESK_WHISPER_PORT = String(port);
 
 // whisper.cpp's model where dictate.ts looks for it, and a fake whisper-server: /health is ok, /inference answers at

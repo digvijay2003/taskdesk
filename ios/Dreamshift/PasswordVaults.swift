@@ -489,10 +489,18 @@ struct PwVaultView: View {
                         }
                     }
                 }
-                // The vault itself, as on the web's vault page: Rename and Delete vault.
+                // Keys for programs: this page does not list them, so it says how many there are.
+                let keys = v.secrets ?? 0
+                if keys > 0 {
+                    Section {
+                        Text(plural("1 key or connector sign-in", "{n} keys or connector sign-ins", keys))
+                    } footer: { Text(tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.")) }
+                }
+                // The vault itself, as on the web's vault page: Rename and Delete vault (not while it holds keys: the
+                // server refuses it, pwstore.ts deleteVault).
                 Section {
                     Button(tr("Rename")) { newName = v.name; renaming = true }
-                    Button(tr("Delete vault"), role: .destructive) { confirmDelete = true }
+                    if keys == 0 { Button(tr("Delete vault"), role: .destructive) { confirmDelete = true } }
                 } footer: { Text(tr("Agents and your phone keep using it under its id {id}.", ["id": v.slug])) }
             }
         }
@@ -524,7 +532,21 @@ struct PwVaultView: View {
         .alert(tr("Rename"), isPresented: $renaming) {
             TextField(tr("New vault name"), text: $newName)
             Button(tr("Cancel"), role: .cancel) {}
-            Button(tr("Rename")) { if let v = vault { Task { _ = await s.renameVault(store.api, vault: v, name: newName) } } }
+            Button(tr("Rename")) {
+                if let v = vault {
+                    let n = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task {
+                        // Undo (the web's Z) gives the vault its old name again.
+                        if await s.renameVault(store.api, vault: v, name: n), !n.isEmpty, n != v.name {
+                            var renamed = v
+                            renamed.name = n
+                            store.undoable(tr("Renamed {old} to {title}", ["old": UndoText.quote(v.name), "title": UndoText.quote(n)])) {
+                                guard await s.renameVault(store.api, vault: renamed, name: v.name) else { throw Store.UndoFailed(s.error ?? "") }
+                            }
+                        }
+                    }
+                }
+            }
         }
         .confirmationDialog(tr("Delete {name} and every item in it? This cannot be undone.", ["name": vault?.name ?? ""]), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(tr("Delete vault"), role: .destructive) {

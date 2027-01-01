@@ -28,12 +28,13 @@ export function dropIndex(slots: { x: number; y: number; w: number; h: number }[
 }
 
 /** Room left of a plan in percent (100 minus its fullest window that has not reset; with several model groups like
- *  Antigravity's Gemini vs Claude and GPT, the group with the most room left, matching vendors.ts providerLimit); null when unknown. */
-export function roomOf(windows: { group?: string; pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now()): number | null {
+ *  Antigravity's Gemini vs Claude and GPT, the group with the most room left, matching vendors.ts providerLimit; a meter of
+ *  one model (`oneModel`) does not count); null when unknown. */
+export function roomOf(windows: { group?: string; pct: number; resetsAt?: number | null; oneModel?: boolean }[] | null | undefined, now = Date.now()): number | null {
   if (!windows?.length) return null;
   const byGroup = new Map<string, number>();
   for (const w of windows) {
-    if (typeof w.pct !== 'number') continue;
+    if (w.oneModel || typeof w.pct !== 'number') continue;
     // A window that has reset counts as 0 %: a group whose windows all reset has its full room left.
     const g = w.group ?? '';
     const pct = w.resetsAt && w.resetsAt <= now ? 0 : w.pct;

@@ -11,7 +11,7 @@
 // and the newest beta (or release) give the build numbers; a build above both is on edge.
 import { STAR_REPO } from './githubstar.ts';
 import type { Channel } from './serverupdate.ts';
-import { newestBeta, newestRelease, repoOf } from './serverversion.ts';
+import { betaChannelTag, newestRelease, repoOf } from './serverversion.ts';
 import { APP_STORE as APP_STORE_PAGE, PLAY_OPT_IN, PLAY_PUBLIC, PLAY_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
 
 export type Platform = 'ios' | 'android';
@@ -66,10 +66,10 @@ export function channelBuilds(releases: { tag_name?: string; body?: string | nul
   const stableNotes = notes(newestRelease(tags));
   const stable = buildsOfNotes(stableNotes);
   if (!/^Platforms: server,desktop(?:,|$)/m.test(stableNotes ?? '')) {
-    return { stable, beta: buildsOfNotes(notes(newestBeta(tags))) };
+    return { stable, beta: buildsOfNotes(notes(betaChannelTag(tags))) };
   }
   // The public phone beta may still be live when a desktop stable sorts above its tag.
-  const betaTag = newestBeta(tags.filter((tag) => /-beta\.\d+$/.test(tag)));
+  const betaTag = betaChannelTag(tags.filter((tag) => /-beta\.\d+$/.test(tag)));
   const beta = buildsOfNotes(notes(betaTag));
   for (const phone of ['ios', 'android'] as const) {
     const build = stable[phone];

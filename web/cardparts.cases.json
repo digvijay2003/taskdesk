@@ -13,7 +13,14 @@
     { "name": "two links", "src": "https://a.example https://b.example", "url": null },
     { "name": "bare link with balanced parentheses", "src": "https://en.wikipedia.org/wiki/Mercury_(planet)", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "" },
     { "name": "markdown link with balanced parentheses", "src": "[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "Mercury" },
-    { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null }
+    { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null },
+    { "name": "a Chinese full stop after it", "src": "https://x.example.com/a。", "url": null },
+    { "name": "a fullwidth closing bracket after it", "src": "https://x.example.com/a）", "url": null },
+    { "name": "a Japanese closing quote after it", "src": "https://x.example.com/a」", "url": null },
+    { "name": "plain-text bold's star after it", "src": "https://x.example.com/a*", "url": null },
+    { "name": "a right-to-left mark after it", "src": "https://x.example.com/a\u200f", "url": null },
+    { "name": "a sign-in token may end in an underscore", "src": "https://x.example.com/auth?t=ab_", "url": "https://x.example.com/auth?t=ab_", "label": "" },
+    { "name": "letters and symbols of every script stay", "src": "https://example.com/路/é?x=€", "url": "https://example.com/路/é?x=€", "label": "" }
   ],
   "places": [
     { "url": "https://www.example.com/", "place": "example.com" },
@@ -49,5 +56,39 @@
   "rowUrls": [
     { "name": "bare and markdown links", "text": "Staging page:\nhttps://example.com/a/\n1. [Stripe](https://dashboard.stripe.com/confirm)\nSee https://example.com/inline in text", "urls": ["https://dashboard.stripe.com/confirm", "https://example.com/a"] },
     { "name": "fenced code ignored", "text": "```\nhttps://example.com/code\n```\nhttps://example.com/live", "urls": ["https://example.com/live"] }
+  ],
+  "quoteCopy": [
+    {"name": "a text to send: links as their whole address, marks out, lines kept", "md": "Hi Ana,\n\nplease sign **today**:\nhttps://sign.example.com/c/8f3a2c?token=abc\n[The contract](https://sign.example.com/c/1?t=a_b_) and <https://example.com/x_y_>, see `step_2`.", "copy": "Hi Ana,\n\nplease sign today:\nhttps://sign.example.com/c/8f3a2c?token=abc\nhttps://sign.example.com/c/1?t=a_b_ and https://example.com/x_y_, see step_2."},
+    {"name": "bare addresses as written, a titled link's address, list marks, a code block and an escaped sign kept", "md": "Steps:\n* Open https://ex.com/_files_/a*b*c\n* Sign [here](https://sign.example.com/c \"Sign\")\n1. Then run:\n```\nf(**kwargs) # __init__.py\n```\nCosts 5 \\* 3 EUR", "copy": "Steps:\n- Open https://ex.com/_files_/a*b*c\n- Sign https://sign.example.com/c\n1. Then run:\nf(**kwargs) # __init__.py\nCosts 5 * 3 EUR"},
+    {"name": "bold, italic and starred bare links lose their marks", "md": "Open **https://x.example.com/a** now\n_https://x.example.com/b_ and *https://x.example.com/c*.", "copy": "Open https://x.example.com/a now\nhttps://x.example.com/b and https://x.example.com/c."},
+    {"name": "a bare link ends at punctuation outside ASCII, its bold marks go", "md": "见 **https://x.example.com/a**，然后", "copy": "见 https://x.example.com/a，然后"},
+    {"name": "a lone star and an escaped backtick stay", "md": "5 * 3 = 15\nType a \\` and **go**", "copy": "5 * 3 = 15\nType a ` and go"},
+    {"name": "a tilde fence and a list numbered with a bracket", "md": "1) Run:\n~~~\n  make  all\n~~~\n2) Done", "copy": "1) Run:\n  make  all\n2) Done"},
+    {"name": "an image's address and a heading's text", "md": "## Sign **now**\n![Plan](https://x.example.com/p.png)", "copy": "Sign now\nhttps://x.example.com/p.png"},
+    {"name": "a quote inside the quote reads without its mark", "md": "> inner **b**\nouter", "copy": "inner b\nouter"},
+    {"name": "nested list and code keep their indent", "md": "- a\n  - b\n```\n    x = 1\n```", "copy": "- a\n  - b\n    x = 1"},
+    {"name": "a no-break space after a dash is no list", "md": "-\u00a0not a list\n- a list", "copy": "-\u00a0not a list\n- a list"},
+    {"name": "what is no link in Markdown stays as written, its address is never lost", "md": "[Report](https://a.example/My Report.pdf)\n[Sign here](https://a.example/x \"open)", "copy": "[Report](https://a.example/My Report.pdf)\n[Sign here](https://a.example/x \"open)"},
+    {"name": "a link's address ends at an ASCII space only, a no-break space is part of it", "md": "[a](https://a.example/x\u00a0y) and [b](https://a.example/x \"t\") and [n](https://a.example/x\u00a0y)", "copy": "https://a.example/x\u00a0y and https://a.example/x and https://a.example/x\u00a0y"},
+    {"name": "www, a closing bracket and an apostrophe after the host", "md": "www.example.com/a, (see https://a.example/wiki/A_(b)) and https://example.com's page", "copy": "www.example.com/a, (see https://a.example/wiki/A_(b)) and https://example.com's page"},
+    {"name": "an address in angle brackets and titles in single quotes or brackets", "md": "[c](<https://a.example/a b>) [d](https://a.example/d 'T') [e](https://a.example/e (T))", "copy": "https://a.example/a b https://a.example/d https://a.example/e"},
+    {"name": "a fence under a list item and code at the start keep their lines and indent", "md": "```\n    x = 1\n```\n- a\n  - b\n    ```\n    run __init__.py **x**\n    ```", "copy": "    x = 1\n- a\n  - b\n    run __init__.py **x**"},
+    {"name": "indented code after a paragraph and a code span alone on its line are no fence", "md": "para\n\n    ```\n    indented\n\n**b** [l](https://x.example)\n```inline``` **c**", "copy": "para\n\n\nindented\n\nb https://x.example\ninline c"},
+    {"name": "a title with escaped quotes", "md": "[a](https://x.example/a \"t \\\"q\\\"\") [b](https://x.example/b 'it\\'s')", "copy": "https://x.example/a https://x.example/b"},
+    {"name": "a bare link ends at a direction mark", "md": "See https://x.example.com/a\u200f_b_ ok", "copy": "See https://x.example.com/a\u200fb ok"},
+    {"name": "HTTPS:// and Www. copy whole", "md": "see HTTPS://x.example.com/a*b*c\nWww.example.com/_x_ and <HTTPS://x.example.com/a_b_>", "copy": "see HTTPS://x.example.com/a*b*c\nWww.example.com/_x_ and HTTPS://x.example.com/a_b_"},
+    {"name": "an escaped bracket in a label keeps the link", "md": "[\\[PR\\] Fix login](https://github.com/o/r/pull/1)", "copy": "https://github.com/o/r/pull/1"},
+    {"name": "a letter right after a link stays apart from its address, a sign does not", "md": "[Docs](https://x.example/d)s and [Docs](https://x.example/d).", "copy": "https://x.example/d s and https://x.example/d."},
+    {"name": "an empty link stays as written", "md": "see [x]() here", "copy": "see [x]() here"},
+    {"name": "a link around an image copies the link's address", "md": "[![badge](https://img.example/b.svg)](https://ci.example/run) and [a [b] c](https://x.example/a)", "copy": "https://ci.example/run and https://x.example/a"},
+    {"name": "brackets in an address, three levels deep", "md": "[a](https://x.example/(b(c)))", "copy": "https://x.example/(b(c))"},
+    {"name": "addresses next to each other stay apart", "md": "[a](https://x.example/a)[b](https://y.example/b) <https://x.example/a>s [a](https://x.example/a), [b](https://y.example/b)", "copy": "https://x.example/a https://y.example/b https://x.example/a s https://x.example/a, https://y.example/b"},
+    {"name": "an escaped sign in an address is the sign, a U+0001 of the text stays", "md": "[a](https://x.example/a\\_b) \u00010\u0001 https://x.example", "copy": "https://x.example/a_b \u00010\u0001 https://x.example"},
+    {"name": "a link left open with many brackets stays as written, at once", "md": "Siehe [a](https://x.example/a (0) (1) (2) (3) (4) (5) (6) (7) (8) (9) (10) (11) (12) (13) (14) (15) (16) (17) (18) (19) (20) (21) (22) (23) (24) (25) (26) (27) (28) (29)", "copy": "Siehe [a](https://x.example/a (0) (1) (2) (3) (4) (5) (6) (7) (8) (9) (10) (11) (12) (13) (14) (15) (16) (17) (18) (19) (20) (21) (22) (23) (24) (25) (26) (27) (28) (29)"}
+  ],
+  "quoteSources": [
+    {"name": "indent and code inside a quote stay, a nested quote keeps its inner mark", "md": "> - a\n>   - b\n> ```\n>     x = 1\n> ```\n\ntext\n\n>> nested\n> outer", "sources": ["- a\n  - b\n```\n    x = 1\n```", "> nested\nouter"]},
+    {"name": "one space after the mark goes, no more", "md": ">  two\n> x\n>y", "sources": [" two\nx\ny"]},
+    {"name": "only a tab right after the mark counts to its stop", "md": ">\t- a\n> \t- c\n>\tx", "sources": ["  - a\n\t- c\n  x"]}
   ]
 }

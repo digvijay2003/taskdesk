@@ -28,7 +28,7 @@ parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 case "${1:-}" in
   "") ;;
-  -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--dry-run)" ;;
 esac
 need_root

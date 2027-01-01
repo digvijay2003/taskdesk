@@ -22,6 +22,14 @@ object Priority {
     /** Priority now: set and not past its end. */
     fun isOn(p: TaskItem.PriorityMark?, now: Double): Boolean = p != null && (p.until == null || p.until > now)
 
+    /** What Undo of a priority change calls (web `priorityBack`, every case of web/priority.cases.json): on again with the
+     *  minutes it still has left (rounded up, at least 1; 0: until turned off), or off. */
+    data class Back(val on: Boolean, val minutes: Int)
+    fun back(before: TaskItem.PriorityMark?, now: Double): Back {
+        if (before == null || (before.until != null && before.until <= now)) return Back(false, 0)
+        return Back(true, before.until?.let { maxOf(1, kotlin.math.ceil((it - now) / 60_000.0).toInt()) } ?: 0)
+    }
+
     /** Priority tasks first, the order otherwise kept (`sortedBy` is stable). */
     fun <T> first(list: List<T>, task: (T) -> TaskItem, now: Double = System.currentTimeMillis().toDouble()): List<T> =
         list.sortedBy { if (task(it).isPriority(now)) 0 else 1 }
@@ -56,15 +64,19 @@ object Priority {
     /**
      * The in-app banner: a priority task that entered Needs you since the last read (`before`; null on the first read,
      * which only learns what waits already, its push came before), not the open task, not put off with Later. A banner
-     * already up stays while its task still waits the same way and is not opened.
+     * already up stays while its task still waits the same way and is not opened. While the person answers in it
+     * (`typing`) a newer one waits: it is left out of `keys`, so it shows once they are done.
      */
-    fun headsUp(tasks: List<TaskItem>, before: Set<String>?, current: TaskItem?, open: String?, dismissed: Set<String>, now: Double): HeadsUp {
+    fun headsUp(tasks: List<TaskItem>, before: Set<String>?, current: TaskItem?, open: String?, dismissed: Set<String>, now: Double, typing: Boolean = false): HeadsUp {
         val waiting = tasks.filter { waiting(it, now) }
         val keys = waiting.map(::key).toSet()
         val fresh = if (before == null) null else waiting
             .filter { key(it) !in before && it.id != open && key(it) !in dismissed }
             .maxByOrNull { it.listTime }
         val kept = current?.let { c -> waiting.firstOrNull { it.id == c.id && it.id != open && key(it) !in dismissed } }
+        if (typing && kept != null) {
+            return HeadsUp(waiting.filter { it.id == kept.id || before == null || key(it) in before }.map(::key).toSet(), kept)
+        }
         return HeadsUp(keys, fresh ?: kept)
     }
 }

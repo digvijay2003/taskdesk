@@ -4,6 +4,8 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
+
 ## 0.6.4 (2026-12-22)
 
 - Shared server: a chat's Linear tile looks issues up with your own Linear key; the server's key stands in only for an admin, as in the Linear import.

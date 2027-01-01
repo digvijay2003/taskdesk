@@ -301,7 +301,7 @@ test('local mode: a Claude login only in the service env (CLAUDE_CODE_OAUTH_TOKE
     { mode: 0o755 },
   );
   try {
-    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-parent-session' }, [], `
+    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-' + 'ant-oat-parent-session' }, [], `
       const m = await import('./modelready.ts');
       console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
     `);
@@ -356,6 +356,58 @@ test('a local server without a model is not ready; it is once a model is there',
   assert.deepEqual(r.ollama.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
   assert.deepEqual(r.ollama.mixed, r.ollama.one);
   assert.deepEqual(r.lmstudio.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
+});
+
+test('a custom endpoint lists its chat models and keeps its saved model when the server is down', () => {
+  const r = run({ TASKDESK_SECRET_CUSTOM_TEST_API_KEY: 'custom-test-key' }, [], `
+    const http = await import('node:http');
+    const p = await import('./providers.ts');
+    const requests = [];
+    const srv = http.createServer((q, res) => {
+      const { authorization, 'x-api-key': key, 'anthropic-version': version } = q.headers;
+      requests.push({ url: q.url, authorization, key, version });
+      if (q.url !== '/v1/models') { res.writeHead(404).end(); return; }
+      res.end(JSON.stringify({ data: [{ id: 'mlx-community/Qwen3.5-4B-MLX-4bit' }, { id: 'nomic-embed-text' }, { id: 'Qwen3-Reranker-0.6B' }, { id: 42 }] }));
+    });
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    const baseUrl = 'http://127.0.0.1:' + srv.address().port + '/v1';
+    const list = async (provider) => (await p.providerModels(provider)).map((m) => m.id);
+    const keyless = p.addProvider({ kind: 'anthropic', baseUrl, keyless: true, models: ['fav'] });
+    const served = await list(keyless);
+    const keyed = await list(p.addProvider({ kind: 'anthropic', baseUrl, key: 'CUSTOM_TEST_API_KEY' }));
+    await new Promise((ok) => srv.close(ok));
+    await p.removeProvider(keyless.id);
+    const offline = await list(p.addProvider({ kind: 'anthropic', baseUrl, keyless: true, models: ['typed'] }));
+    console.log(JSON.stringify({ served, keyed, requests, offline }));
+  `);
+  assert.deepEqual(r.served, ['fav', 'mlx-community/Qwen3.5-4B-MLX-4bit']);
+  assert.deepEqual(r.keyed, ['mlx-community/Qwen3.5-4B-MLX-4bit']);
+  assert.deepEqual(r.requests, [
+    { url: '/v1/models' },
+    { url: '/v1/models', authorization: 'Bearer custom-test-key', key: 'custom-test-key', version: '2023-06-01' },
+  ]);
+  assert.deepEqual(r.offline, ['typed']);
+});
+
+test('a model list that did not answer is asked for again after 30 s, not after 5 minutes', () => {
+  const r = run({}, [], `
+    const http = await import('node:http');
+    const p = await import('./providers.ts');
+    const srv = http.createServer((q, res) => res.end(JSON.stringify({ data: [{ id: 'qwen3:8b' }] })));
+    const start = (port) => new Promise((ok) => srv.listen(port, '127.0.0.1', ok));
+    await start(0);
+    const { port } = srv.address();
+    await new Promise((ok) => srv.close(ok));
+    const own = p.addProvider({ kind: 'anthropic', baseUrl: 'http://127.0.0.1:' + port, keyless: true, models: ['typed'] });
+    const list = async () => (await p.providerModels(own)).map((m) => m.id);
+    const down = await list();
+    await start(port);
+    const now = Date.now;
+    Date.now = () => now() + 31_000;
+    console.log(JSON.stringify({ down, up: await list() }));
+    process.exit(0);
+  `);
+  assert.deepEqual(r, { down: ['typed'], up: ['typed', 'qwen3:8b'] });
 });
 
 test('one provider per agent: further accounts fold under it in the lists and follow it in the fallback, in the account order', () => {

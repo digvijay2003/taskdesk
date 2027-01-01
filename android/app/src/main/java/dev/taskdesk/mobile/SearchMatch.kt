@@ -14,35 +14,59 @@ object SearchMatch {
     /** A highlight: [start, end) in the original text. */
     data class Hit(val start: Int, val end: Int)
 
-    /** Letters that do not come apart under NFD, the final sigma, the apostrophes ’ and ʼ, and Lao and Thai letters also typed as two (kit/lib/fold.mjs SPECIAL). */
+    /** Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ and ʼ/ʻ, the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه (kit/lib/fold.mjs SPECIAL). */
     private val SPECIAL = mapOf(
         0xDF to "ss", 0x1E9E to "ss", 0xE6 to "ae", 0xC6 to "ae", 0x153 to "oe", 0x152 to "oe", 0xF8 to "o", 0xD8 to "o",
         0x142 to "l", 0x141 to "l", 0x111 to "d", 0x110 to "d", 0xF0 to "d", 0xD0 to "d", 0xFE to "th", 0xDE to "th",
-        0x131 to "i", 0x130 to "i", 0x3C2 to "σ", 0x2019 to "'", 0x2BC to "'",
+        0x131 to "i", 0x130 to "i", 0x3C2 to "σ", 0x2019 to "'", 0x2018 to "'", 0x2BC to "'", 0x2BB to "'",
+        0x4D9 to "\u0430", 0x4D8 to "\u0430", 0x493 to "\u0433", 0x492 to "\u0433", 0x49B to "\u043A", 0x49A to "\u043A",
+        0x4A3 to "\u043D", 0x4A2 to "\u043D", 0x4E9 to "\u043E", 0x4E8 to "\u043E", 0x4B1 to "\u0443", 0x4B0 to "\u0443",
+        0x4AF to "\u0443", 0x4AE to "\u0443", 0x4BB to "\u0445", 0x4BA to "\u0445", 0x4B3 to "\u0445", 0x4B2 to "\u0445",
         0xEB3 to "\u0ECD\u0EB2", 0xEDC to "\u0EAB\u0E99", 0xEDD to "\u0EAB\u0EA1", 0xE33 to "\u0E4D\u0E32",
+        0x6CC to "\u064A", 0x649 to "\u064A", 0x6A9 to "\u0643", 0x629 to "\u0647",
+        0x6C1 to "\u0647", 0x6C3 to "\u0647",
     )
 
     /** Lao and Thai "am" with a tone mark: the tone goes before the ring (kit/lib/fold.mjs toneFirst). */
     private val RING_TONE = Regex("([\u0E4D\u0ECD])([\u0E48-\u0E4B\u0EC8-\u0ECB])(?=[\u0E32\u0EB2])")
 
-    /** The combining accents NFD splits off Latin, Greek and Cyrillic letters; only these are dropped. */
-    private fun isAccent(u: Int) = u in 0x300..0x36F
+    /** The combining accents NFD splits off Latin, Greek and Cyrillic letters, and the Arabic vowel and hamza marks;
+     *  only these are dropped (kit/lib/fold.mjs isAccent). */
+    private fun isAccent(u: Int) = u in 0x300..0x36F || u in 0x64B..0x65F || u == 0x670
 
-    /** Whitespace, the same list on every platform (Kotlin's isWhitespace leaves out the no-break spaces). */
-    fun isSpace(u: Int): Boolean =
-        u == 0x20 || u in 0x09..0x0D || u == 0x85 || u == 0xA0 || u == 0x1680 || u in 0x2000..0x200A ||
-            u == 0x2028 || u == 0x2029 || u == 0x202F || u == 0x205F || u == 0x3000 || u == 0xFEFF
+    private val MARKS = setOf(Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt())
+
+    /** `piece` and the vowel sign or voicing mark after it as the one letter NFC makes of them (ে + া as ো, カ + ゛ as ガ),
+     *  or null when they stay two; an accent is dropped instead (kit/lib/fold.mjs joined). */
+    private fun joined(piece: String, sign: Int): String? {
+        if (Character.getType(sign) !in MARKS || isAccent(sign)) return null
+        val one = Normalizer.normalize(piece + String(Character.toChars(sign)), Normalizer.Form.NFC)
+        return one.takeIf { it.codePointCount(0, it.length) == 1 }
+    }
+
+    /** Invisible format characters (Cf: zero-width non-joiner and joiner, bidi marks, soft hyphen) and the Arabic
+     *  tatweel, dropped in every script (kit/lib/fold.mjs isInvisible). */
+    private fun isInvisible(u: Int) = u == 0x640 || Character.getType(u) == Character.FORMAT.toInt()
+
+    /** A decimal digit of any script past ASCII as its ASCII digit (۴ → 4), else null (kit/lib/fold.mjs digitValue). */
+    private fun asciiDigit(u: Int): String? =
+        if (u > 0x7F && Character.getType(u) == Character.DECIMAL_DIGIT_NUMBER.toInt()) Character.digit(u, 10).toString() else null
+
+    /** Whitespace for search, the same list on every platform (kit/lib/fold.mjs isSpace): JavaScript's `\s` (JsSpace)
+     *  and the next-line sign U+0085, which fold.mjs folds too. */
+    fun isSpace(u: Int): Boolean = JsSpace.isSpace(u) || u == 0x85
 
     /** Quote marks that make a phrase: " and the ones a phone keyboard types (“ ” „). */
     private fun isQuote(c: Char) = c == '"' || c == '“' || c == '”' || c == '„'
 
-    /** One character (a code point) folded: accents off, special letters spelled out, lower case. */
     /** One character (a code point, or a half-width katakana with its voicing mark) folded (kit/lib/fold.mjs foldChar):
-     *  compatibility forms as their plain letter (NFKD/NFKC), accents off, special letters spelled out, lower case. */
+     *  compatibility forms as their plain letter (NFKD/NFKC), accents off, invisible format characters dropped, digits
+     *  of every script as ASCII digits, special letters spelled out, lower case. */
     private fun foldPiece(one: String): String {
         val cp = one.codePointAt(0)
         if (Character.charCount(cp) == one.length) SPECIAL[cp]?.let { return it }
         if (isSpace(cp)) return " "
+        if (Character.charCount(cp) == one.length && isInvisible(cp)) return ""
         // Hangul compatibility jamo (what a Korean keyboard types alone) stay: NFKC would make them conjoining jamo.
         if (cp in 0x3131..0x318E) return one
         val d = Normalizer.normalize(one, Normalizer.Form.NFKD)
@@ -60,7 +84,7 @@ object SearchMatch {
         k = 0
         while (k < base.length) {
             val c = base.codePointAt(k)
-            out.append(SPECIAL[c] ?: String(Character.toChars(c)).lowercase())
+            out.append(SPECIAL[c] ?: asciiDigit(c) ?: String(Character.toChars(c)).lowercase())
             k += Character.charCount(c)
         }
         return out.toString()
@@ -93,6 +117,12 @@ object SearchMatch {
             if (cp in 0xFF66..0xFF9D && (mark == 0xFF9E || mark == 0xFF9F)) {
                 piece += s[end]
                 end++
+            }
+            // A vowel sign or voicing mark typed as a character of its own, in any script (Sinhala ෝ is up to three).
+            while (end < s.length) {
+                val sign = s.codePointAt(end)
+                piece = joined(piece, sign) ?: break
+                end += Character.charCount(sign)
             }
             val out = foldPiece(piece)
             if (out.isEmpty()) {

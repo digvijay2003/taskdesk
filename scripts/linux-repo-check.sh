@@ -63,7 +63,8 @@ in_() { docker exec "$1" bash -c "set -euo pipefail; $2"; }
 
 # What every check asks of an installed package: the version, and the repository files it carries, as in deploy/linux.
 # The package is dreamshift (taskdesk until 0.6.2, scripts/desktop-linux.mjs PACKAGE); its old launcher name stays a
-# link until 2027-03-31 (electron/linux.cjs OLD_NAMES_UNTIL), and no file of the old /opt/Taskdesk is left behind.
+# link (electron/linux.cjs OLD_NAMES_UNTIL), and no file of the old /opt/Taskdesk is left behind.
+# COMPAT-UNTIL 2027-04-01: the old launcher taskdesk-desktop (electron/linux.cjs OLD_NAMES_UNTIL)
 OLD_NAMES=0; [ "$(date -u +%Y%m%d)" -le 20270331 ] && OLD_NAMES=1
 deb_ok() { # <container> <version>
   in_ "$1" "
@@ -111,6 +112,7 @@ if [ "$MODE" = local ] || [ "$MODE" = rename ]; then
     rel="$srv/download/desktop-v$ver"
     mkdir -p "$rel"
     cp "$dir/taskdesk_$DEBARCH.deb" "$dir/taskdesk-$RPMARCH.rpm" "$rel/"
+    # COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
     # The transitional taskdesk .deb, while the build makes one (until 2027-03-31).
     [ -f "$dir/taskdesk-transitional_$DEBARCH.deb" ] && cp "$dir/taskdesk-transitional_$DEBARCH.deb" "$rel/"
     node "$HERE/scripts/linux-repo.mjs" sign-rpm --key "$KEY" "$rel/taskdesk-$RPMARCH.rpm"

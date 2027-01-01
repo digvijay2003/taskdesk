@@ -5,7 +5,7 @@
 // server/runner.ts); before a session has one, the built-in list below. Pure, tested in slash.test.ts; shared with
 // the server (`shownCommands`).
 import { plainInput, slashDraft } from "./textin.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 
 /** One command as Claude Code describes it (the SDK's SlashCommand). */
 export type SessionCommand = { name: string; description: string; argumentHint?: string; aliases?: string[]; builtin?: boolean };

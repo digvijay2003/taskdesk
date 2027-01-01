@@ -8,6 +8,7 @@
 // callers never reach it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import http from 'node:http';
 import { relayStatus } from './relaystatus.ts';
 import net from 'node:net';
@@ -17,7 +18,8 @@ import { getPerson } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { LINK_SCHEME, canonicalLink } from '../web/deeplink.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { isLoopbackName } from '../kit/lib/localaddr.mjs';
 
 export const SHARE_PREFIX = '/s/';
 const SHARE_ID_RE = /^[a-f0-9]{12,32}$/;
@@ -103,11 +105,7 @@ function load(): MeshShare[] {
 
 function save(list: MeshShare[]) {
   cache = list;
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** Ports allowed to be shared: non-privileged TCP ports (1024..65535), never Dreamshift's own ports. */
@@ -338,6 +336,9 @@ export function createShare(opts: {
     };
     delete updated.paused;
     save(list.map((s) => (s.id === existing.id ? updated : s)));
+    for (const person of existing.people) {
+      if (!cleanPeople.includes(person)) endShareConnections({ id: existing.id, person });
+    }
     return updated;
   }
   const share: MeshShare = {
@@ -361,6 +362,7 @@ export function pauseShare(id: string): boolean {
   if (!found) return false;
   if (found.paused) return true;
   save(list.map((s) => (s.id === id ? { ...s, paused: true } : s)));
+  endShareConnections({ id });
   return true;
 }
 
@@ -387,7 +389,7 @@ export function sendShareNotFound(req: http.IncomingMessage, res: http.ServerRes
 
 /**
  * The open proxied connections of each share (an event stream, a long download, a WebSocket) with the person each
- * is for: deleting or pausing a share, or removing a person from the server, ends them too. The checks run when a
+ * is for: deleting or pausing a share, removing a person from it on re-share, or removing a person from the server, ends them too. The checks run when a
  * request starts, so without this an open stream would keep flowing.
  */
 const live = new Map<string, Set<{ person: string | null; end: () => void }>>();
@@ -488,7 +490,7 @@ const ORIGIN_WIDE = ['set-cookie', 'clear-site-data', 'strict-transport-security
 function shareRedirect(location: string, port: number): string {
   if (!URL.canParse(location, 'http://share.invalid')) return location;
   const u = new URL(location, 'http://share.invalid');
-  const own = u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && Number(u.port || 80) === port;
+  const own = u.protocol === 'http:' && isLoopbackName(u.hostname) && Number(u.port || 80) === port;
   return own && !u.pathname.startsWith('//') ? `${u.pathname}${u.search}${u.hash}` : location;
 }
 

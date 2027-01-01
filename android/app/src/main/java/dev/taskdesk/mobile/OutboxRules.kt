@@ -60,4 +60,21 @@ object OutboxRules {
     /** Send this kept message again now, by itself. `at`: when it was first sent (this phone's clock). */
     fun resendNow(at: Long, state: State, c: Ctx): Boolean =
         state == State.FAILED && c.online && c.loadedSince && !c.triedSince && c.now - at <= AUTO_RESEND_MS
+
+    /** Whether the loaded part of a chat reaches back to when a message was sent (`after`, Msg): only then does a
+     *  missing copy mean that it did not arrive. `from`: the time of the first event of the loaded run (an older open
+     *  card the page brings along does not count); null: the whole chat is loaded. web/outbox.ts `reachesBack`. */
+    fun reachesBack(after: Double, from: Double?): Boolean = from == null || from <= after
+
+    /** What the order rule reads of a message of mine in one chat (#7396): `pressed` when I pressed Send (this phone's
+     *  clock, the item's `at`; Retry and automatic tries keep it), never when it reached the service; `overtaken` a
+     *  message pressed after it went through (kept with it, also across a restart: the newer one is no longer here). */
+    data class Mine(val pressed: Long, val state: State, val overtaken: Boolean = false)
+
+    /** Whether a message I pressed Send on after `m` went through or is on its way. `all`: my messages of its chat here.
+     *  web/outbox.ts `newerWent`. */
+    fun newerWent(m: Mine, all: List<Mine>): Boolean = m.overtaken || all.any { it.pressed > m.pressed && it.state != State.FAILED }
+
+    /** Whether `m` is overtaken once a message pressed at `went` went through. web/outbox.ts `overtakenBy`. */
+    fun overtakenBy(m: Mine, went: Long): Boolean = m.state != State.SENT && m.pressed < went
 }

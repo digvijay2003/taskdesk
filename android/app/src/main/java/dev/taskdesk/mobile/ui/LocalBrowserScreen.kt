@@ -523,7 +523,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                 marking?.let { mode ->
                     MarkOverlay(mode, { marking = null }) { a, b ->
                         marking = null
-                        capturePreview(web, mode, a, b, scope) { result ->
+                        capturePreview(web, mode, a, b, scope, session::toApp) { result ->
                             if (result != null) draft = result
                             else android.widget.Toast.makeText(ctx, tr("Nothing to pick there."), android.widget.Toast.LENGTH_SHORT).show()
                         }

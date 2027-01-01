@@ -83,7 +83,7 @@ test('nodePtyDrop: sources always, build/ only on the Mac (its prebuilds carry b
   assert.equal(keepPrebuild('darwin-arm64', 'darwin'), true);
   assert.equal(keepPrebuild('win32-x64', 'darwin'), false);
   assert.equal(keepPrebuild('linux-x64', 'linux'), true);
-  // A Mac app of one architecture keeps only that architecture's prebuild; universal keeps both.
+  // A Mac app of one architecture keeps only that architecture's prebuild; a list of several keeps each.
   assert.equal(keepPrebuild('darwin-x64', 'darwin', ['arm64']), false);
   assert.equal(keepPrebuild('darwin-arm64', 'darwin', ['arm64']), true);
   assert.equal(keepPrebuild('darwin-x64', 'darwin', ['arm64', 'x64']), true);

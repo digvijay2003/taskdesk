@@ -31,6 +31,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { endProcess } from '../kit/lib/endprocess.cjs'
 import { launch, newPage } from './headless.mjs'
 import { comparePng } from './pngdiff.mjs'
 
@@ -307,10 +308,7 @@ export async function startDreamshift() {
   await call('/api/settings', { name: 'Alex' })
   await call('/api/onboarding', { action: 'finish', then: 'none' })
   const stop = async () => {
-    const gone = new Promise(r => (proc.exitCode !== null ? r() : proc.once('exit', r)))
-    proc.kill('SIGTERM')
-    await Promise.race([gone, new Promise(r => setTimeout(r, 5000))])
-    if (proc.exitCode === null) proc.kill('SIGKILL')
+    await endProcess(proc, { graceMs: 5000 })
     fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
   return { url, stop, log: () => log }

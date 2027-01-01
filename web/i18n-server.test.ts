@@ -129,5 +129,6 @@ test('French: server texts translate and unknown text stays English', () => {
   assert.equal(serverTextIn('fr', 'Done'), 'Terminé');
   assert.equal(serverTextIn('fr', 'Archived'), 'Archivé');
   assert.equal(serverTextIn('fr', 'Moved to server-1'), 'Déplacé vers server-1');
+  assert.equal(serverTextIn('fr', 'Turn off data collection in the Settings panel of Antigravity.'), 'Désactivez la collecte de données dans les paramètres d’Antigravity.');
   assert.equal(serverTextIn('fr', 'Something an agent wrote'), 'Something an agent wrote');
 });

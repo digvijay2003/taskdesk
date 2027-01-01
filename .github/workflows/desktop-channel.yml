@@ -292,6 +292,7 @@ jobs:
           mapfile -t named < <(node ../src/scripts/desktop-files.mjs names --dir .)
           files+=("${named[@]}")
           gh release upload desktop-beta -R "$R" "${files[@]}" --clobber
+          # COMPAT-UNTIL 2027-04-01: the old download name Taskdesk.dmg in links people saved
           # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
           # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
           if [ -f Taskdesk-arm64.dmg ]; then cp Taskdesk-arm64.dmg Taskdesk.dmg && gh release upload desktop-beta -R "$R" Taskdesk.dmg --clobber; fi
@@ -307,6 +308,7 @@ jobs:
           cd out
           L=../src/scripts/linux-repo.mjs
           # The .rpm files are signed already (desktop-release.yml); the indexes point into the release with the files.
+          # COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
           # With the transitional taskdesk .deb while the release has it (until 2027-03-31): apt upgrade of an old taskdesk brings dreamshift.
           debs=(taskdesk_amd64.deb taskdesk_arm64.deb)
           for f in taskdesk-transitional_amd64.deb taskdesk-transitional_arm64.deb; do [ -f "$f" ] && debs+=("$f"); done
@@ -325,6 +327,7 @@ jobs:
           mapfile -t named < <(node ../src/scripts/desktop-files.mjs names --dir .)
           files+=("${named[@]}")
           gh release upload desktop -R "$R" "${files[@]}" taskdesk.asc rpm-repodata.tar.gz --clobber
+          # COMPAT-UNTIL 2027-04-01: the old download name Taskdesk.dmg in links people saved
           # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
           # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
           if [ -f Taskdesk-arm64.dmg ]; then cp Taskdesk-arm64.dmg Taskdesk.dmg && gh release upload desktop -R "$R" Taskdesk.dmg --clobber; fi

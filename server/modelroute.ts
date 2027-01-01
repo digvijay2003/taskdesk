@@ -6,12 +6,13 @@
 // the person picks by hand always wins and turns routing off for that task.
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { firstJsonObject } from './modeljson.ts';
 
 /** The provider and model id of "Automatic" on the wire (settings `use`, New task, POST /api/tasks). */
 export const AUTO_PROVIDER = 'auto';
 export const AUTO_MODEL = 'auto';
+// COMPAT-UNTIL 2027-07-05: older clients that send model auto without a provider
 /** Automatic: the provider `auto`, or the model `auto` without another provider (older clients, Claude). An agent's own
  *  model called `auto` (Kiro, Cursor) is that agent's model, never Automatic. */
 export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undefined) =>
@@ -62,6 +63,7 @@ export const routeSystem = `You pick the model and reasoning effort for a coding
 Model:
 - Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
 - Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
+- Pick "strong" when the person explicitly asks for the strongest model, by its name or in words, in any language. A question about it, a mention or a "no" is not a request.
 - When still in doubt on model, pick "strong".
 Effort:
 - Prefer "medium" as the default for standard tasks: writing or updating code, UI components, translations or unit tests, multi-part codebase explanations, normal features, routine debugging, or whenever in doubt.
@@ -71,6 +73,7 @@ export const economyRouteSystem = `You pick the model and reasoning effort for a
 Model:
 - Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
 - Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
+- Pick "strong" when the person explicitly asks for the strongest model, by its name or in words, in any language. A question about it, a mention or a "no" is not a request.
 - When still in doubt on model, pick "fast": only clearly hard work gets "strong".
 Effort ("high" is not allowed; aim for an equal split between "low" and "medium"):
 - Pick "low" for all read-only work (questions, lookups, web research, summaries, multi-part codebase explanations, PR or diff reviews), greetings, copy/docs/translations, unit tests for an existing helper, and small single-file UI, CSS, validation or config changes.
@@ -184,27 +187,32 @@ export function pickFromAnswers(mode: RouteMode, answers: readonly string[]): Ro
 /** Sonnet turns after which the early check looks at the task once more (is it bigger than it looked?). */
 export const EARLY_CHECK_TURN = 2;
 
-export const earlySystem = `A coding agent works on a task with a fast model. It has done a few turns. Decide if the task turned out bigger or harder than it looked and should move up to the strongest model for the rest. Reply with ONLY one JSON object: {"model":"strong"|"fast","reason":"<one short sentence, max 15 words>"}.
+export const earlySystem = `A coding agent works on a task with a fast model. It has done a few turns. Decide if the task turned out bigger or harder than it looked and should move up to the strongest model for the rest. Reply with ONLY one JSON object: {"model":"strong"|"fast","asked":true|false,"reason":"<one short sentence, max 15 words>"}.
+"asked": true only when the person's newest message explicitly asks to use the strongest model, by its name or in words, in any language. A question about it, a mention or a "no" is false. When "asked" is true, pick "strong".
 Pick "strong" when the work now clearly needs it: it changes backend or server logic, security, auth, payments, secrets, databases, deploys or production; it spans many files or apps; it hunts a bug whose cause is not obvious; or the agent struggles (wrong guesses, failed attempts, confusion, no progress).
 Pick "fast" when the work stays small, reads or answers, or goes well. When in doubt, pick "fast": the task already passed the start check.`;
 
-/** The early check's question: the task and the conversation so far (its newest part when long). */
-export function earlyPrompt(t: { prompt: string; cwd: string }, transcript: string): string {
+/** The early check's question: the task and the conversation so far (its newest part when long), and the person's
+ *  `newest` message when one starts the next turn (does it ask for the strong model?). */
+export function earlyPrompt(t: { prompt: string; cwd: string }, transcript: string, newest = ''): string {
   const task = t.prompt.length > 3000 ? `${clip(t.prompt, 3000)}\n…(cut)` : t.prompt;
   const conv = transcript.length > 12000 ? `…(older part cut)\n${clipEnd(transcript, 12000)}` : transcript;
-  return `Working folder: ${t.cwd}\n\nTask:\n${task}\n\nConversation so far:\n${conv}\n\nMove up to the strong model? JSON only.`;
+  const msg = newest.trim() ? `\n\nNewest message from the person:\n${newest.length > 3000 ? `${clip(newest, 3000)}\n…(cut)` : newest}` : '';
+  return `Working folder: ${t.cwd}\n\nTask:\n${task}\n\nConversation so far:\n${conv}${msg}\n\nMove up to the strong model? JSON only.`;
 }
 
-/** The early check's answer: Opus only when it says so clearly; anything else keeps Sonnet. */
-export function parseEarly(text: string): { up: boolean; reason: string } {
+/** The early check's answer: Opus only when it says so clearly; anything else keeps Sonnet. `asked`: the person asked
+ *  for the strong model (the check reads the wish in any language; no word list). */
+export function parseEarly(text: string): { up: boolean; asked: boolean; reason: string } {
   try {
-    const o = (firstJsonObject(text, (j) => 'model' in j) ?? {}) as { model?: unknown; reason?: unknown };
+    const o = (firstJsonObject(text, (j) => 'model' in j) ?? {}) as { model?: unknown; asked?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
-    if (o.model === 'strong' || o.model === 'opus') return { up: true, reason: reason || 'the task is bigger than it looked' };
+    const asked = o.asked === true;
+    if (asked || o.model === 'strong' || o.model === 'opus') return { up: true, asked, reason: reason || 'the task is bigger than it looked' };
   } catch {
     // below
   }
-  return { up: false, reason: '' };
+  return { up: false, asked: false, reason: '' };
 }
 
 /** Whether a turn that just ended is the one after which the early check runs. */
@@ -268,18 +276,16 @@ export function sessionOptions(
 /** One line of the route log (<data>/route/YYYY-MM-DD.jsonl): every pick and move up, for the nightly retro. */
 export type RouteLogRow = { at: number; task: string; owner?: string | null; event: 'pick' | 'up' | 'early-keep'; model: 'opus' | 'sonnet'; effort?: RouteEffort; provider?: string; mode: RouteMode; reason: string; title?: string };
 
-/** The person asks for the strong model in a message ("use opus", "use strong model", "switch to strong", "nimm Opus"). */
-export function wantsOpus(text: string): boolean {
-  return /\b(use|switch to|move to|go to|take|try|nimm|nutze|wechsel(?:e)? (?:zu|auf))\s+(?:the\s+)?(?:(claude\s+)?opus|strong(?:\s+model)?)\b/i.test(text) || /^\s*opus[.!]?\s*$/i.test(text);
-}
+/** The move-up reason when the person asked for the strong model (the early check's `asked`); the retro does not count
+ *  it as an under-pick (routelog.ts). */
+export const ASKED_UP = 'you asked for the strong model';
 
 /** Turn errors in a row after which a Sonnet task moves up to Opus. */
 export const STUCK_ERRORS = 2;
 
 /** Why a routed Sonnet task moves up to Opus now, or null. `errors`: turn errors in a row so far (this one counted). */
-export function upgradeReason(route: Route | null | undefined, s: { personText?: string; errors?: number; stuck?: boolean }): string | null {
+export function upgradeReason(route: Route | null | undefined, s: { errors?: number; stuck?: boolean }): string | null {
   if (!route || route.pick !== 'sonnet') return null;
-  if (s.personText && wantsOpus(s.personText)) return 'you asked for Opus';
   if ((s.errors ?? 0) >= STUCK_ERRORS) return `${s.errors} errors in a row`;
   if (s.stuck) return 'the orchestrator saw it was stuck';
   return null;

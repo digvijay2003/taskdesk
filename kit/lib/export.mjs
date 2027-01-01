@@ -17,9 +17,10 @@ import { GATEWAY_TOKEN, blockers, thisMachine, loadConnectors, loginsOf, registe
 import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort } from './gateway.mjs'
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
-import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, readJsonForWrite, tryRun, writeJson } from './util.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 import { mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
-import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
+import { forgottenNames, INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 import { connectorsFromClaude, memoryFromClaudeFiles } from './wincomputer.mjs'
 
@@ -182,8 +183,7 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
         ok('Google login', `${f.replace(/\.json$/, '')} (kept the server's)`)
         continue
       }
-      fs.writeFileSync(`${dest}.tmp`, content, { mode: 0o600 })
-      fs.renameSync(`${dest}.tmp`, dest)
+      writeFileAtomic(dest, content, { mode: 0o600 })
       ok('Google login', f.replace(/\.json$/, ''))
     }
   }
@@ -195,8 +195,13 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   }
   const settingsFile = path.join(HOME, '.claude', 'settings.json')
   if (forAgents && Object.keys(b.settings ?? {}).length) {
-    writeJson(settingsFile, { ...readJson(settingsFile, {}), ...b.settings }, { mode: 0o644 })
-    ok('settings:', Object.keys(b.settings).join(', '))
+    try {
+      writeJson(settingsFile, { ...readJsonForWrite(settingsFile), ...b.settings }, { mode: 0o644 })
+      ok('settings:', Object.keys(b.settings).join(', '))
+    } catch (err) {
+      if (err.code !== 'BAD_JSON') throw err
+      bad('settings:', Object.keys(b.settings).join(', '), err.message)
+    }
   }
 
   const have = loadLogins()
@@ -252,6 +257,7 @@ export const REMOTE = {
   // The kit of the server's Dreamshift (/opt/taskdesk/kit, updated with every Dreamshift deploy), `dreamshift` on the PATH.
   // dreamshift, and its old name taskdesk until CLI_COMPAT_UNTIL (cliname.mjs; the kit's start removes it after that).
   // A server from before the rename has only bin/taskdesk: it still gets that one.
+  // COMPAT-UNTIL 2027-07-12: servers from before the rename with only bin/taskdesk
   kit: 'K=/opt/taskdesk/kit; [ -x "$K/bin/taskdesk" ] || [ -x "$K/bin/dreamshift" ] || { echo "  ✗ no Dreamshift in $K: install Dreamshift on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/.local/bin; [ ! -x "$K/bin/dreamshift" ] || ln -sfn "$K/bin/dreamshift" ~/.local/bin/dreamshift; ln -sfn "$K/bin/taskdesk" ~/.local/bin/taskdesk; echo "  ✓ dreamshift = the server\'s Dreamshift ($K, updated with every Dreamshift deploy; taskdesk still works)"',
   uv: 'if command -v uvx >/dev/null; then echo "  ✓ uv $(uv --version | cut -d" " -f2)"; else curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && echo "  ✓ uv installed in ~/.local/bin"; fi',
   // Into the user's own ~/.config/taskdesk (700): the kit's normal layout there (docs/server.md › Several people).
@@ -678,7 +684,8 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
   const idx = files[INDEX]
   if (plan.index && idx) {
     const here = readMemory(dir, [INDEX])[INDEX]
-    const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs)
+    const has = new Set([...Object.keys(mine.files), ...written])
+    const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs, forgottenNames([incoming?.list?.tombstones, mine.tombstones], has), plan)
     writeMemory(dir, { files: [{ name: INDEX, content: Buffer.from(text).toString('base64'), mtimeMs: now.getTime(), expect: here?.sha ?? null }], backup })
   }
   // Notes only: the index (MEMORY.md) is not a note, as in the scan's count.
@@ -807,10 +814,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
         fs.writeFileSync(kept, before, { mode })
         fs.chmodSync(kept, mode)
       }
-      fs.rmSync(`${file}.tmp`, { force: true })
-      fs.writeFileSync(`${file}.tmp`, m.text, { mode, flag: 'wx' })
-      fs.chmodSync(`${file}.tmp`, mode)
-      fs.renameSync(`${file}.tmp`, file)
+      writeFileAtomic(file, m.text, { mode })
       return part('done', kept ? `${count(m.added, 'paragraph')} added under “From ${from}”; the file before is ${kept.replace(home, '~')}` : 'Your rules, plus the server part')
     })
   if (b.git) run('git', () => importGitPart(b.git, { git }))

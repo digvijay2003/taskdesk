@@ -10,7 +10,7 @@
 //   - Short 30 s cache of fresh expiry timestamps keeps normal turns at zero overhead.
 //   - Records `renewed`, `renew_failed`, and terminal `signed_out` in `authevents.ts`.
 import { AGENT_SIGNED_OUT } from './turnfailure.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { listPeople } from './people.ts';
 import type { Provider } from './providers.ts';
 import { accountOf, agyRun, listProviders, loginFileFacts, perPerson } from './providers.ts';

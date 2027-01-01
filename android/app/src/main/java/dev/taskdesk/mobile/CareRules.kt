@@ -239,6 +239,7 @@ object CareRules {
         )
     }
 
+    // COMPAT-UNTIL 2027-07-12: older servers that send no state of their own in the update answer
     /** The server's own state in the answer to Update now, or null when it has none of it (an older server). */
     fun serverBefore(s: ServerUpdate?): UpdateBefore? =
         if (s != null && (s.running != null || s.checkedAt != null || s.updatedAt != null)) UpdateBefore(s.running, s.checkedAt, s.updatedAt) else null

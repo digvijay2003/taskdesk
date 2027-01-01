@@ -40,8 +40,8 @@ export type UiCaps = {
 export type CapsInput = {
   mode: Mode;
   multiplayer: boolean;
-  /** The asking person in multiplayer (null: single-user or nobody). */
-  person: { admin: boolean } | null;
+  /** The asking person may run this server (people.ts `adminOnServer`: everyone on a server for one person). */
+  admin: boolean;
   /** The linked server's address (Mac mode), else null. */
   linkedServer: string | null;
   mobileListening: boolean;
@@ -65,7 +65,7 @@ export function uiCaps(i: CapsInput): UiCaps {
   const serverLinked = mac && !!i.linkedServer;
   return {
     multiplayer: i.multiplayer,
-    admin: !i.multiplayer || i.person?.admin === true,
+    admin: i.admin,
     serverLinked,
     mobile: i.mobileListening || serverLinked,
     push: i.pushConfigured || serverLinked,
@@ -78,6 +78,6 @@ export function uiCaps(i: CapsInput): UiCaps {
     incognito: !mac && i.incognito,
     bots: i.bots,
     mesh: !mac && i.mesh === true,
-    team: !mac && (i.multiplayer ? i.person?.admin === true : true),
+    team: !mac && i.admin,
   };
 }

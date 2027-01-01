@@ -769,6 +769,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
             }
             item { Foot(tr("A refused computer cannot ask again. Forget lets it ask again.")) }
         }
+        // COMPAT-UNTIL 2027-07-12: older servers that send only `paired`
         // One row per paired computer (web/Mac.tsx); an older server sends only `paired` (one line).
         val computers = mac?.macs.orEmpty()
         if (computers.isEmpty()) item {

@@ -72,8 +72,9 @@ export function parseModels(out: string): { id: string; label: string }[] {
     .map((c) => ({ id: c[0].trim(), label: c[1].trim() }));
 }
 
-/** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started). */
-export type UsageWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null };
+/** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started); `oneModel`: a meter
+ *  of one model beside the plan's own, shown but no sign of the plan's room. */
+export type UsageWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null; oneModel?: boolean };
 
 /**
  * `agy -p /usage`: one line per model group and window, tab-separated, e.g.
@@ -459,7 +460,8 @@ export type Sink = {
 const ALIVE_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const oneLine = (s: string) => clip(s.split('\n')[0], 160);
+// clip, not slice: a tool summary cut at 160 never ends in half an emoji.
+const summaryLine = (s: string) => clip(s.split('\n')[0], 160);
 
 /** The steps of agy's update_steps tool as Dreamshift's TodoWrite (the plan checklist). */
 function todos(input: Record<string, unknown>) {
@@ -494,24 +496,6 @@ function acpEditStats(u: Record<string, unknown>, input: Record<string, unknown>
   return before === undefined || after === undefined ? {} : editStats(before, after);
 }
 
-/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
-/** The note before the next message of a resumed ACP session whose last turn the person stopped. An agent keeps the
- *  stopped request in its session (OpenCode), and without it the next turn first ran that request again (#5785). */
-export const AFTER_STOP_NOTE = '(The person pressed Stop during your previous answer, so that request has ended. Do not go back to it unless the message below asks for it.)';
-
-/** Whether the turn before the current message(s) ended with the person's Stop: reading back from the end, past the
- *  current messages, a Stop row comes before any earlier message of the person. */
-export function stoppedLastTurn(events: { kind: string; act?: string }[]): boolean {
-  let i = events.length - 1;
-  while (i >= 0 && events[i].kind === 'user') i--;
-  for (; i >= 0; i--) {
-    const e = events[i];
-    if (e.kind === 'activity' && e.act === 'stop') return true;
-    if (e.kind === 'user') return false;
-  }
-  return false;
-}
-
 /** Gemini CLI and Qwen Code name an MCP tool only in its title: "report_done (taskdesk MCP Server)", Qwen with
  *  ": <arguments>" after it. The row then reads like any MCP tool's, not the raw title. */
 export function mcpFromTitle(title: string): { server: string; tool: string } | null {
@@ -519,6 +503,7 @@ export function mcpFromTitle(title: string): { server: string; tool: string } | 
   return m ? { server: m[2], tool: m[1] } : null;
 }
 
+/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
@@ -539,14 +524,14 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   // Grok Build finds MCP tools with search_tool and calls them with use_tool.
   if (grok && name === 'search_tool') {
     const found = done ? [...resultText(u).matchAll(/"tool_name"\s*:\s*"([^"]+)"/g)].map((m) => m[1]) : [];
-    const ev: ToolEv = { kind: 'tool', name: 'ToolSearch', summary: oneLine(str(input.query)), input: json({ query: str(input.query) }) };
+    const ev: ToolEv = { kind: 'tool', name: 'ToolSearch', summary: summaryLine(str(input.query)), input: json({ query: str(input.query) }) };
     return done ? { ...ev, result: found.join('\n') || 'No tools found', isError: failed } : ev;
   }
   if (grok && name === 'read_file') {
     const file = str(input.target_file) || str(input.file_path) || str(input.path);
     return finish({ kind: 'tool', name: 'Read', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
-  if (grok && name === 'grep') return finish({ kind: 'tool', name: 'Grep', summary: oneLine(str(input.pattern)), input: json(input) });
+  if (grok && name === 'grep') return finish({ kind: 'tool', name: 'Grep', summary: summaryLine(str(input.pattern)), input: json(input) });
   if (grok && name === 'use_tool') {
     const tool = str(input.tool_name);
     if (!tool || tool.startsWith('taskdesk__')) return null;
@@ -557,14 +542,14 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   }
   // agy's subagent: the same step as Claude Code's Agent tool ("Started a subagent: <role>").
   if (name === 'invoke_subagent') {
-    const description = oneLine(str(input.Role) || str(input.Prompt) || str(u.title));
+    const description = summaryLine(str(input.Role) || str(input.Prompt) || str(u.title));
     const args = { ...(description ? { description } : {}), ...(str(input.Prompt) ? { prompt: str(input.Prompt) } : {}), ...(str(input.TypeName) ? { subagent_type: str(input.TypeName) } : {}) };
     return finish({ kind: 'tool', name: 'Agent', summary: description, input: json(args) });
   }
   if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
   if (kind === 'execute' || name === 'run_command') {
     const command = str(input.CommandLine) || str(input.command) || str(u.title);
-    return finish({ kind: 'tool', name: 'Bash', summary: oneLine(command), input: json({ command }) });
+    return finish({ kind: 'tool', name: 'Bash', summary: summaryLine(command), input: json({ command }) });
   }
   if (kind === 'edit' || name === 'write_file' || name === 'edit_file') {
     const loc = (Array.isArray(u.locations) ? u.locations : []) as { path?: string }[];
@@ -572,9 +557,9 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}), ...acpEditStats(u, input, name === 'write_file') });
   }
   const mcp = splitMcpTool(name, servers) ?? (name ? null : mcpFromTitle(str(u.title)));
-  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
+  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: summaryLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
   const label = name || str(u.title) || 'tool';
-  return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
+  return finish({ kind: 'tool', name: label, summary: summaryLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
 }
 
 /**
@@ -696,7 +681,7 @@ export class Updates {
           const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
           const status = str(u.status);
           const state = status === 'failed' ? 'failed' : status === 'completed' ? 'completed' : 'running';
-          const desc = oneLine(str(input.Role) || str(input.Prompt) || str(u.title) || 'Subagent');
+          const desc = summaryLine(str(input.Role) || str(input.Prompt) || str(u.title) || 'Subagent');
           const type = str(input.TypeName) || undefined;
           this.sink.subagent(str(u.toolCallId) || `sub-${Date.now()}`, { description: desc, type, status: state });
         }

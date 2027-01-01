@@ -25,7 +25,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { LOCAL_AGENT, byAgent } from '../ctx.ts';
+import { LOCAL_AGENT, agentTask, byAgent } from '../ctx.ts';
 import { getTask } from '../store.ts';
 import { publicPeople } from '../people.ts';
 import { desktopService, isServer } from '../mode.ts';
@@ -68,7 +68,7 @@ export function register(router: Router) {
       if (!platform) return json(res, 200, { server, state: 'unknown', phone: [], actions: [] });
       const builds = knownBuilds(originOf());
       // Settings › Maintenance › Versions (devices.ts): this phone, its version and the channels its build can be on.
-      // Older builds send no `device`: one entry per platform then.
+      // Older builds send no `device`: one entry per platform then. COMPAT-UNTIL 2027-07-05: phone builds without device (+ devices.ts mergeSeen)
       const q = url.searchParams;
       noteDevice(ctx.person, { kind: platform === 'ios' ? 'iphone' : 'android', id: q.get('device') || platform, name: q.get('name') || (platform === 'ios' ? 'iPhone' : 'Android phone'), version: q.get('version'), build, channels: phoneChannels(platform as Platform, build, builds, source) });
       return json(res, 200, trackReport(server, platform as Platform, build, builds, source));
@@ -108,8 +108,8 @@ export function register(router: Router) {
     if (parts[1] === 'server-security' && (parts.length === 3 || (parts.length === 4 && parts[2] === 'action'))) {
       if (!isServer()) return json(res, 404, { error: 'Server Security runs on a server only.' });
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can see or change its security.' });
-      const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
-      const task = agentTask ? getTask(agentTask) : undefined;
+      const asker = agentTask(ctx);
+      const task = asker ? getTask(asker) : undefined;
       const canPropose = task && (task.owner ?? null) === ctx.person;
       if (parts[2] === 'findings' && parts.length === 3 && method === 'GET') return json(res, 200, { scan: readScan() });
       if (parts[2] === 'action' && parts.length === 4 && method === 'GET') {
@@ -119,7 +119,7 @@ export function register(router: Router) {
       if (method !== 'POST') return false;
       if (parts[2] === 'settings') {
         // The person's own choice (Settings, or Dreamshift's card): an agent only puts that card up (202).
-        if (agentTask) {
+        if (asker) {
           if (!canPropose) return json(res, 403, { error: 'Only the person changes Server Security.' });
           return json(res, 202, { asked: true, note: proposeGuardMode(task.id) });
         }
@@ -132,12 +132,12 @@ export function register(router: Router) {
         const r = actionRequest(await readBody(req));
         if (typeof r === 'string') return json(res, 400, { error: r });
         if (!guardInstalled()) return json(res, 409, { error: 'Server Security is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now).' });
-        if (agentTask && PERSON_ONLY_ACTIONS.includes(r.action)) {
+        if (asker && PERSON_ONLY_ACTIONS.includes(r.action)) {
           if (!canPropose) return json(res, 403, { error: 'Only the person takes this step.' });
           return json(res, 202, { asked: true, note: proposeGuardAction(task.id, r) });
         }
         // An agent is always the bot to root (its narrower rules); the person's own click is the person.
-        const id = requestAction(r, agentTask ? 'bot' : 'person', ctx.person ?? null);
+        const id = requestAction(r, asker ? 'bot' : 'person', ctx.person ?? null);
         return json(res, 202, { id, pending: true, note: `Root checks it now: GET /api/server-security/action/${id} gives the result.` });
       }
       return false;
@@ -150,12 +150,12 @@ export function register(router: Router) {
       const a = securityRequest(await readBody(req));
       if (!SECURITY_ACTIONS.includes(a as SecurityAction)) return json(res, 400, { error: a });
       // Closing public SSH, opening it again and the confirmation: the person's own click. An agent gets a card up.
-      if (PERSON_ONLY.includes(a as SecurityAction) && (byAgent(ctx))) {
+      if (PERSON_ONLY.includes(a as SecurityAction) && byAgent(ctx)) {
         // The api tool sets `via` to the task id (an agent's call), so `via` is the agent here, never a reason to refuse.
-        const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+        const asker = agentTask(ctx);
         // An agent of no known task (LOCAL_AGENT, or an id with no task) has no chat to put the card in.
-        if (!agentTask || agentTask === LOCAL_AGENT || !getTask(agentTask)) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
-        return json(res, 202, { asked: true, note: proposeSecurity(agentTask, a as SecurityAction) });
+        if (!asker || asker === LOCAL_AGENT || !getTask(asker)) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
+        return json(res, 202, { asked: true, note: proposeSecurity(asker, a as SecurityAction) });
       }
       // A single-user server: root does not take these from the app (its agents could write the request too).
       if (PERSON_ONLY.includes(a as SecurityAction) && !personActionsInApp()) return json(res, 409, { error: byHandNote(a as SecurityAction) });
@@ -172,10 +172,10 @@ export function register(router: Router) {
       const a = dictationRequest(await readBody(req));
       if (a !== 'install') return json(res, 400, { error: a });
       // Root builds and installs software here: an admin's own click. An admin's agent gets a card up for it.
-      const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
-      if (agentTask) {
+      const asker = agentTask(ctx);
+      if (asker) {
         if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server installs speech to text, by their own click.' });
-        return json(res, 202, { asked: true, note: proposeDictation(agentTask) });
+        return json(res, 202, { asked: true, note: proposeDictation(asker) });
       }
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can install speech to text.' });
       if (!serverDictation().installed) {

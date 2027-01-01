@@ -145,7 +145,7 @@ test('Codex on an SSH place runs there, in the folder there, with its Dreamshift
   // Over SSH with the forward; the CLI ran in the folder there with exec's arguments, its token only in its env.
   assert.match(fs.readFileSync(path.join(log, 'ssh'), 'utf8'), /^box\.example\.com R cd /m);
   const runs = fs.readFileSync(path.join(log, 'codex'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { argv: string[]; cwd: string; token: string | null });
-  const exec = runs.find((r) => r.argv[0] === 'exec')!;
+  const exec = runs.find((r) => r.argv[0] === 'exec' && r.argv.includes('--experimental-json'))!; // not the SDK's `exec --help` probe
   assert.equal(fs.realpathSync(exec.cwd), fs.realpathSync(work));
   assert.equal(exec.token, 'set');
   assert.ok(exec.argv.includes('--experimental-json'));
@@ -159,7 +159,7 @@ test('Codex on an SSH place runs there, in the folder there, with its Dreamshift
 });
 
 test('a Codex turn that fails on an SSH place is not looked up there: its usage cannot be read from here', async () => {
-  const runs = () => fs.readFileSync(path.join(log, 'codex'), 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { argv: string[] }).argv[0]);
+  const runs = () => fs.readFileSync(path.join(log, 'codex'), 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { argv: string[] }).argv).filter((a) => !a.includes('--help')).map((a) => a[0]); // the SDK's `exec --help` probe is no turn
   const before = fs.existsSync(path.join(log, 'codex')) ? runs().length : 0;
   const t = store.createTask({ prompt: 'fix it', cwd: work, model: '', provider: 'codex', place: 'box' });
   await send(t.id, 'fail there', 'continue', 'person');

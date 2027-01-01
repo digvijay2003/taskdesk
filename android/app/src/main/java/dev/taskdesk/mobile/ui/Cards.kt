@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.filled.Notifications
@@ -295,7 +296,7 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
             approval != null -> CardTag(tr("Approval"), Icons.Filled.Lock, TagTone.lock)
             card.browser != null -> CardTag(tr("Sign-in"), Glyphs.Globe, TagTone.lock)
         }
-        if (!paged) Markdown(card.question.orEmpty(), card = true)
+        if (!paged) Markdown(card.question.orEmpty(), Modifier.semantics(mergeDescendants = true) { heading() }, card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
         if (fields.isNotEmpty()) {
             val t = link?.target()
@@ -512,7 +513,7 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
     val multi = page.multi == true
     // The question with where the person is in the corner ("2 / 3"), like the decision stack's head.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
+        Box(Modifier.weight(1f)) { Markdown(page.question, Modifier.semantics(mergeDescendants = true) { heading() }, card = true) }
         Text(
             "${at + 1} / ${pages.size}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
             modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size) },
@@ -605,7 +606,7 @@ private fun ProposalCard(card: ChatEvent, a: CardActions) {
     val opts = card.options.orEmpty().mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
     DecisionCard {
         CardTag(tag, proposalIcon(kind), if (warns) TagTone.warn else TagTone.info)
-        Markdown(card.question.orEmpty(), card = true)
+        Markdown(card.question.orEmpty(), Modifier.semantics(mergeDescendants = true) { heading() }, card = true)
         // A bug offer, a handover and a warning say what it means in their first paragraph; Server Security's three
         // choices say what each one does, in full.
         // A teammate's held message: all of what they sent.
@@ -650,7 +651,7 @@ private fun SplitCard(card: ChatEvent, a: CardActions) {
     val here = opts.indexOfFirst { it.replyText == "together" }.takeIf { it >= 0 } ?: 1
     DecisionCard {
         CardTag(tr("Suggested chat"), Glyphs.Split, TagTone.info)
-        Markdown(title, card = true)
+        Markdown(title, Modifier.semantics(mergeDescendants = true) { heading() }, card = true)
         if (whole) Markdown(brief, card = true)
         else Text(Cards.noMarks(brief), style = MaterialTheme.typography.bodyMedium, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (whole && why.isNotEmpty()) Markdown(why, muted = true, card = true)

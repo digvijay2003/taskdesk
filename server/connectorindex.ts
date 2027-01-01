@@ -15,6 +15,7 @@ import { githubList } from './connectorgithub.ts';
 import { popularityData } from './connectorpopularity.ts';
 import { ROOT } from './routes/router.ts';
 import { DATA_DIR } from './store.ts';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 export const REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers';
 const META = 'io.modelcontextprotocol.registry/official';
@@ -260,10 +261,7 @@ export class ConnectorIndex {
 
   private async save() {
     const s: Stored = { v: 2, fullAt: this.fullAt ? new Date(this.fullAt).toISOString() : null, startedAt: this.startedAt ? new Date(this.startedAt).toISOString() : null, entries: this.entries() };
-    await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.promises.writeFile(tmp, JSON.stringify(s));
-    await fs.promises.rename(tmp, this.file);
+    await writeFileAtomicAsync(this.file, JSON.stringify(s));
   }
 }
 

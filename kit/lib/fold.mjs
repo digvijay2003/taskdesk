@@ -4,22 +4,54 @@
 // (memstore.mjs) and the overlap of chat titles (server/overlap.ts). Names → ids and slugs use asciiFold in letters.mjs
 // instead (ASCII only). Pure, no dependencies. Offsets are UTF-16 units.
 
-/** Letters that do not come apart under NFD, the final sigma, the apostrophes ’ (what a phone keyboard types) and ʼ,
- *  and the Lao and Thai letters that keyboards also type as two (ຳ ໜ ໝ ำ). Both cases of a letter, so the order with
- *  lower case does not matter. */
+/** Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ (what phone/Uzbek keyboards type)
+ *  and ʼ/ʻ (Uzbek oʻ/gʻ), the Kazakh and Uzbek Cyrillic letters that a Russian keyboard does not have (қ as к, ұ and
+ *  ү as у, һ and ҳ as х; not і, as Ukrainian has і and и),
+ *  the Lao and Thai letters that keyboards also type as two (ຳ ໜ ໝ ำ), and the Arabic-script letters that Arabic,
+ *  Persian and Urdu keyboards type differently (Persian ی and Arabic ى as Arabic ي, Persian ک as Arabic ك, ة and Urdu
+ *  ہ and ۃ as ه). Both cases of a letter, so the order with lower case does not matter. */
 const SPECIAL = {
   ß: 'ss', ẞ: 'ss', æ: 'ae', Æ: 'ae', œ: 'oe', Œ: 'oe', ø: 'o', Ø: 'o', ł: 'l', Ł: 'l',
   đ: 'd', Đ: 'd', ð: 'd', Ð: 'd', þ: 'th', Þ: 'th', ı: 'i', İ: 'i', ς: 'σ',
-  '’': "'", 'ʼ': "'",
+  '’': "'", '‘': "'", 'ʼ': "'", 'ʻ': "'",
+  ә: 'а', Ә: 'а', ғ: 'г', Ғ: 'г', қ: 'к', Қ: 'к', ң: 'н', Ң: 'н', ө: 'о', Ө: 'о',
+  ұ: 'у', Ұ: 'у', ү: 'у', Ү: 'у', һ: 'х', Һ: 'х', ҳ: 'х', Ҳ: 'х',
   '\u0eb3': '\u0ecd\u0eb2', '\u0edc': '\u0eab\u0e99', '\u0edd': '\u0eab\u0ea1', '\u0e33': '\u0e4d\u0e32',
+  '\u06cc': '\u064a', '\u0649': '\u064a', '\u06a9': '\u0643', '\u0629': '\u0647',
+  '\u06c1': '\u0647', '\u06c3': '\u0647',
 }
 
 /** Lao and Thai "am" with a tone mark (ນ້ຳ, น้ำ): the ring and the tone look the same in either order; the tone first. */
 const toneFirst = (s) => s.replace(/([\u0e4d\u0ecd])([\u0e48-\u0e4b\u0ec8-\u0ecb])(?=[\u0e32\u0eb2])/g, '$2$1')
 
-/** The combining accents NFD splits off Latin, Greek and Cyrillic letters (U+0300–U+036F). Only these are dropped:
- *  the kana's voicing marks and other scripts' signs change the letter, so they stay. */
-const isAccent = (u) => u >= 0x300 && u <= 0x36f
+/** The combining accents NFD splits off Latin, Greek and Cyrillic letters (U+0300–U+036F), and the Arabic vowel and
+ *  hamza marks (U+064B–U+065F, U+0670), which most Arabic and Persian text leaves out (مُحَمَّد as محمد, أ as ا). Only
+ *  these are dropped: the kana's voicing marks and other scripts' signs change the letter, so they stay. */
+const isAccent = (u) => (u >= 0x300 && u <= 0x36f) || (u >= 0x64b && u <= 0x65f) || u === 0x670
+
+/** A vowel sign or voicing mark, not an accent that is dropped anyway. */
+const SIGN = /(?![\u0300-\u036f\u064b-\u065f\u0670])\p{M}/u
+/** `piece` and the sign after it as the one letter NFC makes of them (ে + া as ো, カ + ゛ as ガ), or null when they stay
+ *  two: some keyboards and file systems write such a letter as two characters. */
+function joined(piece, sign) {
+  if (!sign || !SIGN.test(sign)) return null
+  const one = (piece + sign).normalize('NFC')
+  return one.length === String.fromCodePoint(one.codePointAt(0)).length ? one : null
+}
+
+/** Invisible format characters (Unicode Cf: the zero-width non-joiner and joiner, bidi marks, the soft hyphen) and
+ *  the Arabic tatweel ـ, which only stretches a word: dropped in every script, so می‌خواهم finds میخواهم. */
+const FORMAT = /\p{Cf}/u
+const isInvisible = (ch, u) => u === 0x640 || FORMAT.test(ch)
+
+const DIGIT = /\p{Nd}/u
+/** The value of a decimal digit of any script (۴, ٢, ४ as 4, 2, 4). Unicode keeps every script's digits 0 to 9 in
+ *  one run of code points, so the value is the distance from the run's start. */
+function digitValue(u) {
+  let zero = u
+  while (zero > 0 && DIGIT.test(String.fromCodePoint(zero - 1))) zero--
+  return String((u - zero) % 10)
+}
 
 /** Whitespace, the same list on every platform (JavaScript's \s and Kotlin's isWhitespace differ on no-break spaces). */
 export function isSpace(u) {
@@ -29,12 +61,14 @@ export function isSpace(u) {
 
 /** One character (a code point, or a half-width katakana with its voicing mark) folded: compatibility forms as their
  *  plain letter (full-width ＡＢＣ１２３ as abc123, half-width ｶﾀｶﾅ as カタカナ, ﬁ as fi, ① as 1: NFKD/NFKC), accents
- *  off, special letters spelled out, lower case. */
+ *  off, invisible format characters dropped, digits of every script as ASCII digits, special letters spelled out,
+ *  lower case. */
 function foldChar(ch) {
   const sp = SPECIAL[ch]
   if (sp !== undefined) return sp
   const u = ch.codePointAt(0)
   if (isSpace(u)) return ' '
+  if (isInvisible(ch, u)) return ''
   // Hangul compatibility jamo (ㄱ ㅏ, what a Korean keyboard types alone) stay: NFKC would make them conjoining jamo.
   if (u >= 0x3131 && u <= 0x318e) return ch
   const d = ch.normalize('NFKD')
@@ -43,7 +77,10 @@ function foldChar(ch) {
   // Without an accent, the composed form: a kana keeps its voicing mark, a Hangul syllable its jamo.
   const base = bare.length === d.length ? ch.normalize('NFKC') : bare
   let out = ''
-  for (const c of base) out += SPECIAL[c] ?? c.toLowerCase()
+  for (const c of base) {
+    const cu = c.codePointAt(0)
+    out += SPECIAL[c] ?? (cu > 0x7f && DIGIT.test(c) ? digitValue(cu) : c.toLowerCase())
+  }
   return out
 }
 
@@ -76,6 +113,10 @@ export function foldMap(original, collapseSpaces = false) {
       piece += s[end]
       end++
     }
+    // A vowel sign or voicing mark typed as a character of its own, in any script (Sinhala ෝ is up to three).
+    for (let one; end < s.length && (one = joined(piece, String.fromCodePoint(s.codePointAt(end)))); piece = one) {
+      end += s.codePointAt(end) > 0xffff ? 2 : 1
+    }
     const out = foldChar(piece)
     if (!out) {
       // A lone accent: it belongs to the letter before it.
@@ -93,13 +134,15 @@ export function foldMap(original, collapseSpaces = false) {
 }
 
 /** A modern vowel or trailing jamo can compose with the preceding character, a half-width voicing mark with the
- *  katakana before it; use the same grouping as foldMap. */
-const GROUPED = /[\u1161-\u1175\u11a8-\u11c2\uff9e\uff9f]/u
+ *  katakana before it, a vowel sign with the sign before it; use the same grouping as foldMap. */
+const GROUPED = /[\u1161-\u1175\u11a8-\u11c2\uff9e\uff9f]|(?![\u0300-\u036f\u064b-\u065f\u0670])\p{M}/u
 /** What `fold` changes beyond ASCII lower case: every character past ASCII, and the ASCII whitespace that is not a space. */
 const SLOW = /[^\x00-\x7f]|[\t-\r]/gu
 
 /** Case- and accent-insensitive form: NFKD without accents (full-width and half-width forms as their plain letter),
- *  ß→ss, æ→ae, œ→oe, ø→o, ł→l, đ/ð→d, þ→th, ı/İ→i, ’/ʼ→', lower case, every whitespace a plain space. Compare only
- *  folded text with folded text. */
+ *  the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х,
+ *  ß→ss, æ→ae, œ→oe, ø→o, ł→l, đ/ð→d, þ→th, ı/İ→i, ’/‘/ʼ/ʻ→', digits of every script as 0–9, invisible format
+ *  characters and the tatweel dropped, the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه, lower case, every whitespace a plain
+ *  space. Compare only folded text with folded text. */
 export const fold = (s) => (GROUPED.test(s) ? foldMap(s).text : toneFirst(s).replace(SLOW, foldChar).toLowerCase())
 

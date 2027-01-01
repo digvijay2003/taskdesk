@@ -240,7 +240,10 @@ fun TextOutboxBubble(item: TextOutbox.Item, now: Long, onRetry: () -> Unit, onEd
             else Row {
                 Text(tr("Not sent"), style = MaterialTheme.typography.labelSmall, color = p.danger)
                 // An older one goes only by Retry (OutboxRules.AUTO_RESEND_MS).
-                if (now - item.at <= OutboxRules.AUTO_RESEND_MS) Text(" · " + tr("Sends when you are back online"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+                // One a later message of mine went past waits for Retry (#7396), and says why.
+                if (item.overtaken) Text(" · " + tr("Waits for Retry: you wrote again since"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+                // One the loaded chat does not reach back to waits for the person too (OutboxRules.reachesBack).
+                else if (!item.outOfReach && now - item.at <= OutboxRules.AUTO_RESEND_MS) Text(" · " + tr("Sends when you are back online"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
             }
         }
         if (item.failed) Row {

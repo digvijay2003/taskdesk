@@ -1,5 +1,5 @@
 {
- "about": "Both shapes of each kind of chat row on the phones' events page: `old` without `?item=1`, `wire` with it (server/phoneitems.ts). An app fills the older fields it reads from the item (iOS ItemFields.swift, Android ItemFields.kt): both shapes then read as `filled` (compared without `item` and `args`): the fields of `old`, plus the label of an old activity or compaction row that has none of its own. Written by server/phoneitems.test.ts.",
+ "about": "The shapes of each kind of chat row on the phones' events page: `old` without `?item=`, `wire` with `?item=2` (server/phoneitems.ts), `wire1` with `?item=1` where it differs (builds from before `2`). An app fills the older fields it reads from the item (iOS ItemFields.swift, Android ItemFields.kt): every shape then reads as `filled` (compared without `item` and `args`): the fields of `old`, plus the label of an old activity or compaction row that has none of its own. Written by server/phoneitems.test.ts.",
  "cases": [
   {
    "name": "a shell command with its output and exit code",
@@ -1492,6 +1492,21 @@
     "id": "e16",
     "at": 1700000015000,
     "kind": "assistant",
+    "uuid": "u-2",
+    "item": {
+     "id": "e16",
+     "type": "assistant_message",
+     "at": 1700000015000,
+     "status": "completed",
+     "text": "Done: the login works again.",
+     "phase": "final_answer",
+     "keep": false
+    }
+   },
+   "wire1": {
+    "id": "e16",
+    "at": 1700000015000,
+    "kind": "assistant",
     "phase": "final_answer",
     "uuid": "u-2",
     "item": {
@@ -1508,9 +1523,9 @@
     "id": "e16",
     "at": 1700000015000,
     "kind": "assistant",
-    "phase": "final_answer",
     "uuid": "u-2",
-    "text": "Done: the login works again."
+    "text": "Done: the login works again.",
+    "phase": "final_answer"
    }
   },
   {
@@ -1550,6 +1565,31 @@
     "labelVars": {
      "text": "You've hit your limit"
     },
+    "item": {
+     "id": "e17",
+     "type": "notice",
+     "at": 1700000016000,
+     "status": "completed",
+     "labelKey": "{text} Switch the account or provider (⇧A) to go on.",
+     "vars": {
+      "text": "You've hit your limit"
+     },
+     "label": "You've hit your limit Switch the account or provider (⇧A) to go on.",
+     "icon": "warn",
+     "summaryKey": "Update needs attention",
+     "tone": "warn",
+     "text": "You've hit your limit Switch the account or provider (⇧A) to go on.",
+     "keep": true
+    }
+   },
+   "wire1": {
+    "id": "e17",
+    "at": 1700000016000,
+    "kind": "status",
+    "labelKey": "{text} Switch the account or provider (⇧A) to go on.",
+    "labelVars": {
+     "text": "You've hit your limit"
+    },
     "icon": "warn",
     "tone": "warn",
     "item": {
@@ -1577,9 +1617,9 @@
     "labelVars": {
      "text": "You've hit your limit"
     },
+    "text": "You've hit your limit Switch the account or provider (⇧A) to go on.",
     "icon": "warn",
-    "tone": "warn",
-    "text": "You've hit your limit Switch the account or provider (⇧A) to go on."
+    "tone": "warn"
    }
   },
   {
@@ -1841,6 +1881,29 @@
     "id": "e22",
     "at": 1700000021000,
     "kind": "compact",
+    "item": {
+     "id": "e22",
+     "type": "compaction",
+     "at": 1700000021000,
+     "status": "completed",
+     "labelKey": "Auto-compacted",
+     "icon": "compact",
+     "trigger": "auto",
+     "before": 367885,
+     "after": 38445,
+     "summary": "The chat so far 0\nThe chat so far 1\nThe chat so far 2\nThe chat so far 3\nThe chat so far 4\nThe chat so far 5\nThe chat so far 6\nThe chat so far 7",
+     "sizeKey": "{before} → {after} tokens",
+     "sizeVars": {
+      "before": "368k",
+      "after": "38k"
+     },
+     "keep": true
+    }
+   },
+   "wire1": {
+    "id": "e22",
+    "at": 1700000021000,
+    "kind": "compact",
     "before": 367885,
     "after": 38445,
     "trigger": "auto",
@@ -1867,9 +1930,6 @@
     "id": "e22",
     "at": 1700000021000,
     "kind": "compact",
-    "before": 367885,
-    "after": 38445,
-    "trigger": "auto",
     "summary": "The chat so far 0\nThe chat so far 1\nThe chat so far 2\nThe chat so far 3\nThe chat so far 4\nThe chat so far 5\nThe chat so far 6\nThe chat so far 7",
     "labelKey": "Auto-compacted",
     "icon": "compact",
@@ -1877,7 +1937,10 @@
     "sizeVars": {
      "before": "368k",
      "after": "38k"
-    }
+    },
+    "trigger": "auto",
+    "before": 367885,
+    "after": 38445
    }
   },
   {
@@ -2212,6 +2275,237 @@
      }
     ],
     "title": "PR round"
+   }
+  },
+  {
+   "name": "an agent message before a step",
+   "old": {
+    "id": "e28",
+    "at": 1700000027000,
+    "kind": "assistant",
+    "text": "Let me run the tests.",
+    "phase": "commentary",
+    "item": {
+     "id": "e28",
+     "type": "assistant_message",
+     "at": 1700000027000,
+     "status": "completed",
+     "phase": "commentary",
+     "keep": true
+    }
+   },
+   "wire": {
+    "id": "e28",
+    "at": 1700000027000,
+    "kind": "assistant",
+    "item": {
+     "id": "e28",
+     "type": "assistant_message",
+     "at": 1700000027000,
+     "status": "completed",
+     "text": "Let me run the tests.",
+     "phase": "commentary",
+     "keep": true
+    }
+   },
+   "wire1": {
+    "id": "e28",
+    "at": 1700000027000,
+    "kind": "assistant",
+    "phase": "commentary",
+    "item": {
+     "id": "e28",
+     "type": "assistant_message",
+     "at": 1700000027000,
+     "status": "completed",
+     "text": "Let me run the tests.",
+     "phase": "commentary",
+     "keep": true
+    }
+   },
+   "filled": {
+    "id": "e28",
+    "at": 1700000027000,
+    "kind": "assistant",
+    "text": "Let me run the tests.",
+    "phase": "commentary"
+   }
+  },
+  {
+   "name": "a status line that retries",
+   "old": {
+    "id": "e29",
+    "at": 1700000028000,
+    "kind": "status",
+    "text": "Retrying in 5 s",
+    "labelKey": "Retrying in {n} s",
+    "labelVars": {
+     "n": "5"
+    },
+    "icon": "retry",
+    "tone": "retry",
+    "item": {
+     "id": "e29",
+     "type": "notice",
+     "at": 1700000028000,
+     "status": "completed",
+     "labelKey": "Retrying in {n} s",
+     "vars": {
+      "n": "5"
+     },
+     "label": "Retrying in 5 s",
+     "icon": "retry",
+     "tone": "retry",
+     "keep": false
+    }
+   },
+   "wire": {
+    "id": "e29",
+    "at": 1700000028000,
+    "kind": "status",
+    "labelKey": "Retrying in {n} s",
+    "labelVars": {
+     "n": "5"
+    },
+    "item": {
+     "id": "e29",
+     "type": "notice",
+     "at": 1700000028000,
+     "status": "completed",
+     "labelKey": "Retrying in {n} s",
+     "vars": {
+      "n": "5"
+     },
+     "label": "Retrying in 5 s",
+     "icon": "retry",
+     "tone": "retry",
+     "text": "Retrying in 5 s",
+     "keep": false
+    }
+   },
+   "wire1": {
+    "id": "e29",
+    "at": 1700000028000,
+    "kind": "status",
+    "labelKey": "Retrying in {n} s",
+    "labelVars": {
+     "n": "5"
+    },
+    "icon": "retry",
+    "tone": "retry",
+    "item": {
+     "id": "e29",
+     "type": "notice",
+     "at": 1700000028000,
+     "status": "completed",
+     "labelKey": "Retrying in {n} s",
+     "vars": {
+      "n": "5"
+     },
+     "label": "Retrying in 5 s",
+     "icon": "retry",
+     "tone": "retry",
+     "text": "Retrying in 5 s",
+     "keep": false
+    }
+   },
+   "filled": {
+    "id": "e29",
+    "at": 1700000028000,
+    "kind": "status",
+    "labelKey": "Retrying in {n} s",
+    "labelVars": {
+     "n": "5"
+    },
+    "text": "Retrying in 5 s",
+    "icon": "retry",
+    "tone": "retry"
+   }
+  },
+  {
+   "name": "a compaction the person asked for",
+   "old": {
+    "id": "e30",
+    "at": 1700000029000,
+    "kind": "compact",
+    "before": 1200,
+    "trigger": "manual",
+    "labelKey": "Compacted",
+    "icon": "compact",
+    "sizeKey": "{n} tokens",
+    "sizeVars": {
+     "n": "1.2k"
+    },
+    "item": {
+     "id": "e30",
+     "type": "compaction",
+     "at": 1700000029000,
+     "status": "completed",
+     "labelKey": "Compacted",
+     "icon": "compact",
+     "trigger": "manual",
+     "before": 1200,
+     "sizeKey": "{n} tokens",
+     "sizeVars": {
+      "n": "1.2k"
+     },
+     "keep": true
+    }
+   },
+   "wire": {
+    "id": "e30",
+    "at": 1700000029000,
+    "kind": "compact",
+    "item": {
+     "id": "e30",
+     "type": "compaction",
+     "at": 1700000029000,
+     "status": "completed",
+     "labelKey": "Compacted",
+     "icon": "compact",
+     "trigger": "manual",
+     "before": 1200,
+     "sizeKey": "{n} tokens",
+     "sizeVars": {
+      "n": "1.2k"
+     },
+     "keep": true
+    }
+   },
+   "wire1": {
+    "id": "e30",
+    "at": 1700000029000,
+    "kind": "compact",
+    "before": 1200,
+    "trigger": "manual",
+    "item": {
+     "id": "e30",
+     "type": "compaction",
+     "at": 1700000029000,
+     "status": "completed",
+     "labelKey": "Compacted",
+     "icon": "compact",
+     "trigger": "manual",
+     "before": 1200,
+     "sizeKey": "{n} tokens",
+     "sizeVars": {
+      "n": "1.2k"
+     },
+     "keep": true
+    }
+   },
+   "filled": {
+    "id": "e30",
+    "at": 1700000029000,
+    "kind": "compact",
+    "labelKey": "Compacted",
+    "icon": "compact",
+    "sizeKey": "{n} tokens",
+    "sizeVars": {
+     "n": "1.2k"
+    },
+    "trigger": "manual",
+    "before": 1200
    }
   }
  ]

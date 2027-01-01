@@ -176,8 +176,13 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(renamed.name, "Side quests")
         XCTAssertEqual(renamed.color, "#123456")
         XCTAssertEqual(try JSONDecoder().decode(IssueGroup.self, from: postData("/api/issues/groups", ["name": "Apis"])).key, "API2")
+        let inIg2 = try issues().issues.filter { $0.group == "ig2" }.map(\.id)
         _ = try Demo.handle(path: "/api/issues/groups/ig2", method: "DELETE", body: nil)
         XCTAssertTrue(try issues().issues.allSatisfy { $0.group != "ig2" })
+        // Undo: the same group back, its to-dos in it.
+        try post("/api/issues/restore", ["group": "ig2"])
+        XCTAssertEqual(try issues().issues.filter { $0.group == "ig2" }.map(\.id), inIg2)
+        _ = try Demo.handle(path: "/api/issues/groups/ig2", method: "DELETE", body: nil)
 
         _ = try Demo.handle(path: "/api/issues/i-CO-12", method: "DELETE", body: nil)
         XCTAssertTrue(try issues().issues.allSatisfy { $0.id != "i-CO-12" })

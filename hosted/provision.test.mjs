@@ -16,7 +16,7 @@ test('user data: the claim, stable channel and limits, root-only, no backup secr
   assert.match(ud, /WITH_LIMITS=1/);
   assert.match(ud, /permissions: '0600'/);
   assert.doesNotMatch(ud, /WITH_BACKUP|backup\.env|restic|AWS_/);
-  assert.match(ud, /curl -fsSL https:\/\/taskdesk\.dev\/install\.sh \| bash/);
+  assert.match(ud, /curl -fsSL https:\/\/dreamshift\.dev\/install\.sh \| bash/);
 });
 
 test('user data: the bootstrap env reads back in bash, owner name quotes intact', () => {

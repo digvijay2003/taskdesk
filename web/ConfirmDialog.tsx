@@ -7,6 +7,7 @@ import { memo, useCallback, useRef, useState, type KeyboardEvent, type ReactNode
 import { useT } from "./i18n.ts";
 import { Kbd } from "./ui/parts.tsx";
 import { confirmsByKey } from "./confirmkeys.ts";
+import { ownEnter } from "./typing.ts";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog.tsx";
 
 export type Ask = {
@@ -34,7 +35,7 @@ export const ConfirmDialog = memo(function ConfirmDialog({ ask, onAnswer }: { as
           // Keys typed in the dialog stay there: the app's and the page's own key handlers never see them.
           onKeyDown={(e: KeyboardEvent) => {
             e.stopPropagation();
-            if (ask.stay && confirmsByKey(e, e.target instanceof HTMLButtonElement)) {
+            if (ask.stay && confirmsByKey(e, ownEnter(e.nativeEvent))) {
               e.preventDefault();
               onAnswer(true);
             }

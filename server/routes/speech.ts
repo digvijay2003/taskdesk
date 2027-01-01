@@ -5,6 +5,7 @@
 import type { Router } from './router.ts';
 import { RECORDING_LIMIT, json, readBody, readCapped, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { caps } from '../mode.ts';
 import { getSettings } from '../settings.ts';
@@ -33,7 +34,7 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[1] !== 'speech') return false;
     const person = ctx.person;
-    const byPerson = ctx.actor.kind !== 'agent' && !ctx.via;
+    const byPerson = !byAgent(ctx);
     const machineOwner = isAdmin(ctx) && byPerson;
 
     if (parts.length === 2 && method === 'GET') {

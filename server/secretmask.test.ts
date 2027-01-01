@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOME_DIRS, scrubSecrets } from './secretmask.ts';
 import { stderrTail } from './stderrtail.ts';
+import { Worker } from 'node:worker_threads';
+
+const DEADLINE_MS = 60_000;
 
 test('keys by their prefix and a Bearer value are hidden, other text stays', () => {
   const slack = ['xoxb', '1234-abcd'].join('-');
@@ -27,6 +30,13 @@ test('one mask: passwords in flags, pairs and URLs are hidden in a transcript to
   assert.equal(scrubSecrets(`gh secret set NPM_TOKEN --body ${pw}`), 'gh secret set NPM_TOKEN --body [hidden]');
 });
 
+test('a name may begin with its hyphen: a -pwd flag is hidden, the shell folder PWD stays', () => {
+  const pw = ['hunter', '2xyz'].join('');
+  assert.equal(scrubSecrets(`app -pwd=${pw} --pwd=${pw}`), 'app -pwd=[hidden] --pwd=[hidden]');
+  assert.equal(scrubSecrets(`{"-pwd": "${pw}"}`), '{"-pwd": "[hidden]"}');
+  assert.equal(scrubSecrets('PWD=/srv/app OLDPWD=/srv'), 'PWD=/srv/app OLDPWD=/srv');
+});
+
 test('ordinary chat text and commit ids stay as they are', () => {
   const text = 'Merged 81e669d14a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d, tests pass: 12 of 12, see server/runner.ts:120.';
   assert.equal(scrubSecrets(text), text);
@@ -38,11 +48,38 @@ test('a bug report masks the same keys, with its own label', async () => {
   assert.equal(mask(`push failed with ${key}`, []), 'push failed with [secret]');
 });
 
-test('a long text without secrets is masked in linear time', () => {
-  const long = `${'a'.repeat(200_000)} ${'b1'.repeat(50_000)} https://example.com/x`;
-  const t = performance.now();
-  assert.equal(scrubSecrets(long), long);
-  assert.ok(performance.now() - t < 500, `took ${Math.round(performance.now() - t)} ms`);
+test('the key formats the mask did not know before are hidden too (the one list in kit/lib/keyformats.mjs)', () => {
+  const stripe = ['sk', 'live', 'G7h8'.repeat(6)].join('_');
+  const aws = `AKIA${'Q'.repeat(16)}`;
+  const gitlab = ['glpat', 'm3N4'.repeat(6)].join('-');
+  assert.equal(scrubSecrets(`keys ${stripe}, ${aws} and ${gitlab}`), 'keys [hidden], [hidden] and [hidden]');
+});
+
+test('a long text without secrets is masked in linear time', async () => {
+  // Over two megabytes of letters, digits and words with hyphens ("eyJ-eyJ-…" and "x-eyJx-eyJ…", like a JWT's start)
+  // take milliseconds; a pattern that scans a run again from each of its letters or words (a nested or unbounded
+  // quantifier at an unanchored start) takes hours. The mask and the whole-key check (memory store, private scan) run
+  // in a worker that is ended at the deadline, so such a pattern fails here instead of hanging the run, and no load on
+  // the machine comes near the deadline.
+  const long = `${'a'.repeat(1_000_000)} ${'b1'.repeat(250_000)} ${'eyJ-'.repeat(100_000)} ${'x-eyJ'.repeat(100_000)} https://example.com/x`;
+  const worker = new Worker(
+    `const { parentPort, workerData } = require('node:worker_threads');
+    Promise.all([import(workerData.mask), import(workerData.formats)]).then(([{ scrubSecrets }, { keyIn }]) =>
+      parentPort.postMessage(scrubSecrets(workerData.long) === workerData.long && keyIn(workerData.long) === null ? 'unchanged' : 'changed'));`,
+    {
+      eval: true,
+      workerData: { mask: new URL('./secretmask.ts', import.meta.url).href, formats: new URL('../kit/lib/keyformats.mjs', import.meta.url).href, long },
+    },
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    new Promise((resolve, reject) => worker.once('message', resolve).once('error', reject)),
+    new Promise((resolve) => (timer = setTimeout(resolve, DEADLINE_MS, 'not done'))),
+  ]).finally(() => {
+    clearTimeout(timer);
+    void worker.terminate();
+  });
+  assert.equal(result, 'unchanged');
 });
 
 test('one home-folder mask: a folder path and a home in a text keep no name', () => {

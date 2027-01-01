@@ -134,6 +134,7 @@
   "Mail, Slack, PR watch": "Correo, Slack, seguimiento de PRs",
   "Mark as read": "Marcar como leído",
   "Mark as unread": "Marcar como no leído",
+  "Unread": "No leído",
   "Model": "Modelo",
   "Name": "Nombre",
   "Name, e.g. Private": "Nombre, p. ej., Privado",
@@ -678,5 +679,7 @@
   "Connecting to {host}… Showing the list from {time}.": "Conectando con {host}… Se muestra la lista de {time}.",
   "Subfolder": "Subcarpeta",
   "e.g. Dreamshift": "p. ej. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma.",
+  "Performance": "Rendimiento",
+  "Measured by this phone. Goes along with Errors and logs.": "Medido por este móvil. Se envía junto con Errores y registros."
 }

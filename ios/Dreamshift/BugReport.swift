@@ -286,7 +286,7 @@ struct BugReportSheet: View {
                             Text(line).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(4)
                         }
                     } header: { Text(tr("Performance")) } footer: {
-                        Text(tr("Measured by this phone, at most once a day. Goes along with Errors and logs."))
+                        Text(tr("Measured by this phone. Goes along with Errors and logs."))
                     }
                 }
                 Section {

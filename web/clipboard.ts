@@ -40,3 +40,16 @@ export function clipLine(c: { text: string; note?: string }): string {
   const first = c.text.trim().split('\n')[0] ?? '';
   return clipDots(first, 40);
 }
+
+/** Whether the browser took `text`: a page without clipboard permission gets its write rejected (NotAllowedError), and a
+ *  Copy button must not read "Copied" then. A browser with no clipboard API took nothing either. */
+export async function clipWritten(clip: { writeText(text: string): Promise<void> } | undefined, text: string): Promise<boolean> {
+  if (!clip) return false;
+  try {
+    await clip.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+

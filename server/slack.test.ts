@@ -16,6 +16,8 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
+// No real agent answers a message of these tests.
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const BOT = 'xoxb-1111-2222-testtesttesttesttest'; // private-scan: allow fake test token
 // Fake test tokens, built from parts so secret scanners do not take them for real ones.
@@ -57,6 +59,7 @@ const port = (api.address() as { port: number }).port;
 process.env.TASKDESK_SLACK_API = `http://127.0.0.1:${port}`;
 
 const sl = await import('./slack.ts');
+const { readChat } = await import('./chatlog.ts');
 
 after(() => {
   sl.slackUnlink(null);
@@ -65,7 +68,7 @@ after(() => {
 });
 
 let n = 0;
-const dm = (user: string, text: string) => sock!.send(JSON.stringify({ type: 'events_api', envelope_id: `e${++n}`, payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user, text, ts: `1.${n}` } } }));
+const dm = (user: string, text: string, more = {}) => sock!.send(JSON.stringify({ type: 'events_api', envelope_id: `e${++n}`, payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user, text, ts: `1.${n}`, ...more } } }));
 const posted = () => calls.filter((c) => c.method === 'chat.postMessage');
 
 test('wrong tokens are refused in plain words before anything is saved', async () => {
@@ -169,6 +172,16 @@ test('a file that does not load is said so, and the message still counts', async
     const sent = (re: RegExp) => posted().some((c) => re.test(c.body.text));
     await until('both replies sent', () => sent(/could not load a file/) && sent(/fresh chat/), 3000);
   }
+});
+
+test('a forwarded message reaches the agent with its text and files; the preview of a link does not', async () => {
+  calls.length = 0;
+  const files = [{ id: 'F1', name: 'log.txt', size: 150_000_000 }];
+  dm('UADA00001', '', { attachments: [{ is_share: true, text: 'The build <https://ci.example.com|failed>', files }] });
+  dm('UADA00001', 'See https://example.com', { attachments: [{ text: 'Example Domain' }] });
+  const got = (text: string) => readChat(null).some((e) => e.from === 'person' && e.text === text);
+  await until('both are in the chat', () => got('Forwarded: The build failed (https://ci.example.com)') && got('See https://example.com'), 3000);
+  await until('its files are read too', () => posted().some((c) => /could not load a file/.test(c.body.text)), 3000);
 });
 
 test('a file Slack refuses to take is not completed as sent, and the sender hears it', async () => {

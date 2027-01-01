@@ -29,9 +29,9 @@
 // call reads a secret or loses one: an agent's change goes through login_change, which keeps the history). Revealing a
 // password is the person's own click in the app only (never an agent, never a request from this server itself).
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { personOf } from '../requestperson.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { agentTask, byAgent, type Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
@@ -119,7 +119,7 @@ async function trashMacFile(person: string | null, taskId: string, macPath: stri
 
 const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
   if (body.macPath !== undefined) {
-    const taskId = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords';
+    const taskId = agentTask(ctx) ?? 'passwords';
     const f = await readMacFile(isMultiplayer() ? p : null, taskId, body.macPath, body.mac, byAgent(ctx));
     return parseImport(f.name.slice(0, 200), f.data, formatOf(body));
   }
@@ -234,7 +234,7 @@ export function register(router: Router) {
       const what = parts[2];
       // An agent that wants a secret is pointed to the tool that uses it without showing it: card_fill for a card.
       if (byAgent(ctx) && (what === 'reveal' || what === 'code')) {
-        const b = await readBody(req, 64 * 1024).catch(() => ({}) as Record<string, unknown>);
+        const b = await readOptionalBody(req, 64 * 1024);
         let kind: string | undefined;
         try {
           kind = itemsOf(p, b.slug).find((i) => i.id === b.id)?.kind;
@@ -353,7 +353,7 @@ export function register(router: Router) {
           let trashNote: string | undefined;
           if (body.deleteAfter === true && typeof body.macPath === 'string') {
             if (done.failed === 0 && done.added + done.updated > 0 && r.warnings.length === 0) {
-              const why = await trashMacFile(isMultiplayer() ? p : null, ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
+              const why = await trashMacFile(isMultiplayer() ? p : null, agentTask(ctx) ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
               trashed = why === null;
               trashNote = why === null ? `${body.macPath} is in the Trash now.` : `${body.macPath} stays (${why}): delete it by hand.`;
             } else {

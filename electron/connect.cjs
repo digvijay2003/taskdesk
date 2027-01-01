@@ -1,6 +1,7 @@
 // The Mac app's connection to the Dreamshift service: retry timing, why it failed, and the page shown meanwhile.
 // Pure functions (no Electron), tested in connect.test.cjs. Texts in the person's language (i18n.cjs).
 const { t: L, esc, getLang } = require('./i18n.cjs');
+const { isLoopbackUrl } = require('./thismachine.cjs');
 
 /** The address the offline page navigates to when the person clicks Retry; main.cjs catches it. */
 const RETRY_URL = 'taskdesk-retry://now';
@@ -49,15 +50,6 @@ function watchesStart(reason) {
   return reason?.kind === 'starting';
 }
 
-function isLocal(url) {
-  try {
-    const host = new URL(url).hostname;
-    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Why the service could not be reached, as one of:
  * starting (the local service is not up yet), offline (no network and the service is on another machine),
@@ -66,7 +58,7 @@ function isLocal(url) {
 function reasonOf({ url, online, status = null, mesh = false }) {
   if (status) return { kind: 'error', status };
   // A server on the Dreamshift network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
-  if (isLocal(url) && !mesh) return { kind: 'starting' };
+  if (isLoopbackUrl(url) && !mesh) return { kind: 'starting' };
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
@@ -139,7 +131,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
     title,
     body,
     host,
-    local: isLocal(url) && !mesh,
+    local: isLoopbackUrl(url) && !mesh,
     mac,
     // The field for the invite link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
@@ -151,7 +143,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
     server: url,
     // The server cannot be reached: offer another one right here (the same as File › Server › Add Server…), so nobody has
     // to catch the menu between two tries. Not while the field is already there, and not for this Mac's own service.
-    change: Boolean(!(ask ?? ((!mac && !selfService) || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
+    change: Boolean(!(ask ?? ((!mac && !selfService) || changing)) && (mesh || !isLoopbackUrl(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     mesh: !!mesh,
     // The app's own service is starting: "Connect to a server instead" (File › Server › Add Server…) as the second choice.
     server2: Boolean(selfService && reason.kind === 'starting' && !changing && !calm),
@@ -355,4 +347,4 @@ function wantsNetCheck(reason, mesh = false) {
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
 }
 
-module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, CHANGE_URL, SETUP_URL, DEMO_URL, DEMO_LEAVE_URL, pageAction, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, CHANGE_URL, SETUP_URL, DEMO_URL, DEMO_LEAVE_URL, pageAction, backoff, reasonOf, pageState, offlinePage };

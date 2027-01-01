@@ -830,6 +830,8 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
         }
     }
     flash?.let { Note(it) }
+    if (who == "hetzner") Note(if (SetupFlow.inEurope(TimeZone.getDefault().id)) tr("Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.") else tr("Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore."))
+    if (line) Note(tr("The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key."))
     Note(tr("This screen moves on by itself once your server starts the install."))
     val viaKey = who in SetupFlow.KEY_SETUP && flow.history.lastOrNull() != "host-key"
     if (viaKey) {
@@ -845,6 +847,7 @@ private fun CommandScreen(texts: JsonObject?, onGo: () -> Unit) {
     WizardTitle(tr(SetupFlow.screen("command").title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Dreamshift; you watch the progress here."))
     if (line.isEmpty()) Busy(tr("One moment…")) else CodeBox(tr("The command"), line, tr("Copy command"))
     Note(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup."))
+    Note(tr("Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you."))
     Note(tr("This screen moves on by itself once your server starts the install."))
     Primary(tr(SetupFlow.screen("command").primary), enabled = line.isNotEmpty(), onClick = onGo)
 }

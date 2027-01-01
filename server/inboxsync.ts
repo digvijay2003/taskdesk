@@ -11,7 +11,7 @@
 import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgenda, readMail, runSync, searchMail, sendReply, type AgendaInput, type AgendaEvent, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, markMirrored, readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
-import { getTask, updateTask } from './store.ts';
+import { comeBack, getTask, undoWith, updateTask, wasAtWork } from './store.ts';
 import { isNudged, settleFollowUps } from './inboxsend.ts';
 import { send, stop } from './runner.ts';
 import { managerRound } from './inboxmanager.ts';
@@ -27,14 +27,15 @@ export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_0
  * A conversation put away (Done): its session goes to the archive too, so it does not wait in Needs you or open as the
  * next task (#1597). The person's own Done in the Inbox (`stopWorking`) stops a session that still works; a Done in
  * Gmail (applyMirror) leaves one alone that works or waits for the person. It comes back with the conversation
- * (unarchiveSession).
+ * (unarchiveSession), Stopped with Resume when this cut its work off (`undo.stopped`).
  */
 export function archiveSession(t: Pick<InboxThread, 'task'>, stopWorking = false): boolean {
   const task = t.task ? getTask(t.task) : undefined;
   if (!task || task.status === 'archived') return false;
+  if (!stopWorking && (task.busy || task.status === 'working' || task.asking)) return false;
+  const stopped = wasAtWork(task);
   if (stopWorking) stop(task.id);
-  else if (task.busy || task.status === 'working' || task.asking) return false;
-  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+  updateTask(task.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(task, { stopped }) });
   return true;
 }
 
@@ -42,7 +43,7 @@ export function archiveSession(t: Pick<InboxThread, 'task'>, stopWorking = false
 export function unarchiveSession(t: Pick<InboxThread, 'task'>): boolean {
   const task = t.task ? getTask(t.task) : undefined;
   if (!task || task.status !== 'archived') return false;
-  updateTask(task.id, { status: 'input', pending: null });
+  updateTask(task.id, comeBack(task));
   return true;
 }
 
@@ -95,14 +96,14 @@ export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === '
 export type SendHow = { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: unknown; /** Slack: also send to the channel */ broadcast?: unknown };
 export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string, how: SendHow = {}): SendInput {
   const base = { channel: s.channel, connector: s.connector, account: s.account, text };
-  // A scheduled forward can outlive the local message history. Gmail checks the id against the full thread.
-  const forward = s.channel === 'email' && how.mode === 'forward';
-  const msg = typeof how.msg === 'string' && (forward || t.messages.some((m) => m.id === how.msg)) ? how.msg : undefined;
+  // A scheduled mail reply or forward can outlive the local message history. Gmail checks the id against the full thread.
+  const msg = typeof how.msg === 'string' && (s.channel === 'email' || t.messages.some((m) => m.id === how.msg)) ? how.msg : undefined;
   if (s.channel === 'slack') {
     const r = slackReplyTarget(t, msg);
     return { ...base, channelId: r.channel, threadTs: r.threadTs, ...(how.broadcast === true ? { broadcast: true } : {}) };
   }
-  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 2000) : undefined);
+  // Recipients as typed, never cut (the send refuses a field over COMPOSE_MAX.line first).
+  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim() : undefined);
   const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
   // A forward's attachments the person kept: their numbers in the message (default all).
   const files = mode === 'forward' && Array.isArray(how.files) ? [...new Set(how.files.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 100))] : undefined;
@@ -272,21 +273,27 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
 export type ComposeFields = { to?: unknown; cc?: unknown; bcc?: unknown; subject?: unknown; text?: unknown };
 /** Fields longer than this are refused, never cut: a cut address could be another real address. */
 export const COMPOSE_MAX = { line: 4000, subject: 500, text: 50_000 };
+const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+/** The one length check of recipient fields, for every send (New mail, a reply, the outbox): refused, never cut. */
+export function recipientsTooLong(f: Pick<ComposeFields, 'to' | 'cc' | 'bcc'>): string | null {
+  return len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line ? 'Too many recipients in one field.' : null;
+}
 export function composeTooLong(f: ComposeFields): string | null {
-  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  if (len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line) return 'Too many recipients in one field.';
+  const many = recipientsTooLong(f);
+  if (many) return many;
   if (len(f.subject) > COMPOSE_MAX.subject) return 'The subject is too long.';
   if (len(f.text) > COMPOSE_MAX.text) return 'The text is too long for one mail.';
   return null;
 }
 export function composeInput(s: InboxSource, f: ComposeFields): ComposeInput {
-  const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
+  const line = (v: unknown, n = Infinity) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
+  // Recipients never cut: composeTooLong refused a longer field before.
   return {
     connector: s.connector,
     account: s.account,
-    to: line(f.to, 4000),
-    ...(line(f.cc, 4000) ? { cc: line(f.cc, 4000) } : {}),
-    ...(line(f.bcc, 4000) ? { bcc: line(f.bcc, 4000) } : {}),
+    to: line(f.to),
+    ...(line(f.cc) ? { cc: line(f.cc) } : {}),
+    ...(line(f.bcc) ? { bcc: line(f.bcc) } : {}),
     subject: line(f.subject, 500),
     text: typeof f.text === 'string' ? f.text.slice(0, 50_000) : '',
   };
@@ -326,9 +333,11 @@ export async function mirrorInCode(person: string | null, t: Pick<InboxThread, '
   if (!s.connector || !actions.length || !sendsInCode(s)) return;
   markMirrored(person, t.id);
   const ts = t.messages.at(-1)?.id;
+  // Gmail: what the Inbox has read, so a mail that came in after the last sync is not archived or marked read with it.
+  const seen = s.channel === 'email' && s.sync?.cursor ? { cursor: s.sync.cursor, messages: t.messages.map((m) => m.id) } : {};
   for (const action of actions) {
     try {
-      const r = (await kit(person, { mirror: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, action, ...(ts ? { ts } : {}) } })) as { ok?: boolean; error?: string };
+      const r = (await kit(person, { mirror: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, action, ...(ts ? { ts } : {}), ...seen } })) as { ok?: boolean; error?: string };
       if (r && r.ok === false) {
         console.error(`[inbox] ${action} ${t.id}: ${r.error}`);
         markMirrored(person, t.id, 0); // not done there: the next sync shows the mailbox as it really is

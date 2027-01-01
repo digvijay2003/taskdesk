@@ -807,6 +807,7 @@
  "Show card": "Karte zeigen",
   "File not found on this server": "Datei auf diesem Server nicht gefunden",
   "Sends when you are back online": "Wird gesendet, sobald du wieder online bist",
+  "Waits for Retry: you wrote again since": "Wartet auf „Nochmal“: Du hast seitdem wieder geschrieben",
   "Puts the text back into the reply box": "Legt den Text zurück ins Antwortfeld",
   "Sends the message again": "Sendet die Nachricht noch einmal",
   "Message from {name}": "Nachricht von {name}",

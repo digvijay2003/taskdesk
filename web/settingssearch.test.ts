@@ -108,6 +108,11 @@ test("rows of a section or a mode not shown here stay out", () => {
   assert.ok(!rows.some((r) => r.label === "Also while the server runs chats here"));
 });
 
+test("the practice demo does not offer Welcome tour in settings search", () => {
+  assert.ok(rows.some((r) => r.key === "app:Welcome tour"));
+  assert.ok(!settingsRows(SECTIONS, { ...SERVER, practice: true }).some((r) => r.key === "app:Welcome tour"));
+});
+
 test("markParts marks what was typed, at a word's start first", () => {
   assert.deepEqual(markParts("Voice input", "inp"), [["Voice ", false], ["inp", true], ["ut", false]]);
   assert.deepEqual(markParts("Show Bots", ""), [["Show Bots", false]]);

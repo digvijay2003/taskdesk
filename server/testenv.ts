@@ -13,6 +13,9 @@ if (!process.env.TASKDESK_DATA && !process.env.DREAMSHIFT_DATA) process.env.TASK
 // Codex turns run on the app-server by default (server/codexturn.ts). The tests' fake Codex CLIs speak exec's JSONL only,
 // so they keep the SDK's exec; codexturn.test.ts tests the app-server with a fake of its own.
 process.env.TASKDESK_CODEX_TRANSPORT ??= 'sdk';
+// A switch left in the shell from a dev instance must not turn off reports in tests (#8891);
+// tests that want sending off set TASKDESK_REPORT_URL = 'off' themselves after testenv loads.
+delete process.env.TASKDESK_REPORT_URL;
 // `pnpm test` runs with --test-force-exit (scripts/mode-tests.mjs): a test file's process ends as soon as its tests are
 // done, and on Linux and macOS its report goes to the runner through a pipe that Node writes to asynchronously, so the
 // end of the report could still be waiting and was lost: a failing test went unnamed and the counts changed from run

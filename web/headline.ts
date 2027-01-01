@@ -35,8 +35,11 @@ export function noMarks(text: string): string {
 /** Each line of a Markdown text with text in it, plain: heading and quote marks only at a line's start ("#4512" and
  *  "a > b" keep theirs), emphasis and backticks out (`noMarks`). "## Ship **it**" reads "Ship it". */
 export function plainLines(md: string): string[] {
-  return md
-    .split("\n")
-    .map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, "")).trim())
-    .filter(Boolean);
+  return md.split("\n").map(unmarkedLine).filter(Boolean);
+}
+
+/** One line without its heading or quote marks at the start and without Markdown marks (`noMarks`), trimmed (iPhone
+ *  `String.unmarkedLine`). */
+export function unmarkedLine(line: string): string {
+  return noMarks(line.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, "")).trim();
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { startFiles } from './newdraft.ts';
+import { type DraftFile, startFiles } from './newdraft.ts';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
@@ -10,11 +10,10 @@ import { Button, Count, CloseX, IconButton } from "./ui.tsx";
 import { canRetry, sendFile, uploadErrorText } from './uploadfile.ts';
 import { reportError } from './errors.ts';
 import { escUsed } from './typing.ts';
+import { sizeText } from './sizetext.ts';
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; retry?: boolean; pick?: Picked; pickOnly?: boolean };
-
-const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** What the composer does when images come and go: put "[image #n]" into its text, take it out again (imagerefs.ts). */
 /** `onDrop`: files were dropped on the zone; called before they are added, so the composer can take the focus first
@@ -49,15 +48,24 @@ function writeKept(key: string, items: Item[]) {
   }
 }
 
+function restoredItems(files: DraftFile[]): Item[] {
+  const now = Date.now();
+  return files.map((f, i) => {
+    const name = f.name ?? (f.path.split('/').pop() || f.path);
+    const size = f.size ?? 0;
+    return { key: `back-${now}-${i}`, name, size, upload: { path: f.path, name, size }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
+  });
+}
+
 const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL(url);
 
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
-export function useAttachments(hooks: RefHooks = {}, keep?: string) {
+export function useAttachments(hooks: RefHooks = {}, keep?: string, initialFiles?: DraftFile[]) {
   const tr = useT();
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
-  const [items, setItems] = useState<Item[]>(() => readKept(keep));
+  const [items, setItems] = useState<Item[]>(() => initialFiles ? restoredItems(initialFiles) : readKept(keep));
   // How many images are attached now: an image added gets the next number at once (before React renders).
   const imageCount = useRef(-1);
   if (imageCount.current < 0) imageCount.current = items.filter((it) => it.preview).length;
@@ -115,13 +123,9 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
 
   /** Files already uploaded come back into the box (a queued message taken back to edit). The text already names its
    *  images, so no "[image #n]" goes in; returns how many images were there before, to number the new ones after. */
-  const restore = useCallback((files: { path: string; image: boolean }[]) => {
+  const restore = useCallback((files: DraftFile[]) => {
     const before = imageCount.current;
-    const now = Date.now();
-    const back: Item[] = files.map((f, i) => {
-      const name = f.path.split('/').pop() || f.path;
-      return { key: `back-${now}-${i}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
-    });
+    const back = restoredItems(files);
     imageCount.current += back.filter((it) => it.preview).length;
     setItems((list) => [...list, ...back]);
     return before;
@@ -303,7 +307,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : tr('Uploading…'));
+        const status = it.error ?? (it.upload ? (it.size ? sizeText(it.size) : '') : tr('Uploading…'));
         if (it.preview && it.pick) {
           // An element picked in the local browser reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);

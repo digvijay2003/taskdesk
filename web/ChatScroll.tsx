@@ -3,7 +3,7 @@
 // first view. Chat.tsx calls `follow()` where the person sends or picks something, so their own action brings them down.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, cardTop, firstBelow, leavesBottom, lastSeen, newSince, seenUpTo, showsJumpDown, followsAgainAfterResize, pillCount } from "./chatscroll.ts";
+import { atBottom, cardTop, firstBelow, leavesBottom, lastSeen, newSince, seenUpTo, showsJumpDown, followsAgainAfterResize, pillCount, pillText } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
@@ -275,7 +275,7 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
   return (
     <div className="chat-new-pill-wrap">
       <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
-        {count === 1 ? tr("1 new message") : tr("{n} new messages", { n: count })}
+        {pillText(count)}
       </Button>
     </div>
   );

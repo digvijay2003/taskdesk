@@ -24,6 +24,8 @@ test('recovery restores cards and pending speech in one read per open chat', asy
       { kind: 'user', id: 'speech', at: 2, by: 'person', mode: 'continue', text: '', voice: { id: t.id, seconds: 1, state: 'pending' } },
     ];
     if (state === 'finished') events.push({ patch: 'speech', fields: { voice: { id: t.id, seconds: 1, state: 'done' } } });
+    // A done card the orchestrator was still deciding on when the service stopped.
+    if (state === 'pending') events.push({ kind: 'done', id: 'done-card', at: 3, deciding: true, summary: 'Shipped.', links: [] });
     if (state === 'hidden') events.push({ patch: 'speech', fields: { hidden: 'rewind' } });
     fs.writeFileSync(file, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
     return { t, file };
@@ -46,6 +48,8 @@ test('recovery restores cards and pending speech in one read per open chat', asy
   // Active/pending-ask chats are read once synchronously; idle and archived chats are not read synchronously during boot.
   assert.deepEqual(chats.map(({ file }) => files.filter((p) => p === file).length), [1, 1, 1, 0, 0]);
   assert.deepEqual(chats.map(({ t }) => !!store.getTask(t.id)?.asking), [true, true, true, false, false]);
+  const doneCard = store.rawEvents('pending').find((e) => e.id === 'done-card');
+  assert.equal(doneCard?.kind === 'done' && doneCard.deciding, false, 'the done card opens after the restart, like a question card');
   const states = () => chats.map(({ t }) => {
     const e = store.rawEvents(t.id).find((ev) => ev.kind === 'user');
     return e?.voice?.state;

@@ -1,31 +1,62 @@
 import Foundation
 import SwiftUI
 
-// The app's language, the same per-person setting the web uses (`language` in /api/me, web/i18n.ts): English, German, Spanish or French.
+// The app's language, the same per-person setting the web uses (`language` in /api/me, web/i18n.ts): one of the UI
+// languages of shared/i18n/languages.json (bundled), the one list every app reads (.claude/rules/ui-languages.md).
 // English text is the key; each language lives in i18n/i18n-<lang>-*.json (one file per area, merged at start).
 // Call tr("Settings") for every text a person reads; tr("Hi {name}", ["name": n]) fills {marks}.
 // A key may carry a context after "##" when one English word needs two translations: tr("Archive##verb").
 // scripts/i18n-phone-scan.mjs lists text that does not go through tr(); web/i18n-phone.test.ts runs it.
 
-enum Lang: String, CaseIterable {
-    case en, de, es, fr
+/// A UI language by its code; what it is (its own name, locale, fallback) comes from the list.
+struct Lang: Hashable, RawRepresentable {
+    let rawValue: String
 
-    var native: String {
-        switch self {
-        case .en: return "English"
-        case .de: return "Deutsch"
-        case .es: return "Español"
-        case .fr: return "Français"
-        }
+    /// A language of the list; nil for any other code.
+    init?(rawValue: String) {
+        guard Lang.list.contains(where: { $0.code == rawValue }) else { return nil }
+        self.rawValue = rawValue
     }
 
-    var locale: Locale {
-        switch self {
-        case .en: return Locale(identifier: "en_GB")
-        case .de: return Locale(identifier: "de_DE")
-        case .es: return Locale(identifier: "es_ES")
-        case .fr: return Locale(identifier: "fr_FR")
-        }
+    private init(code: String) { rawValue = code }
+
+    static let en = Lang(code: "en")
+    static let de = Lang(code: "de")
+
+    /// One language of shared/i18n/languages.json.
+    struct Entry: Decodable {
+        let code: String
+        let native: String
+        let locale: String
+        let script: String
+        let fallback: String?
+    }
+
+    private struct File: Decodable { let languages: [Entry] }
+
+    /// The list from the bundle (the app's, or an extension's own copy), in the order the language picker shows it;
+    /// empty when it does not read (the app is then English).
+    static let list: [Entry] = {
+        guard let url = Bundle.main.url(forResource: "languages", withExtension: "json"), let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(File.self, from: data) else { return [] }
+        return file.languages
+    }()
+
+    /// Every language of the list.
+    static var allCases: [Lang] { list.map { Lang(code: $0.code) } }
+
+    private var entry: Entry? { Lang.list.first { $0.code == rawValue } }
+
+    /// Its own name ("Deutsch"), as the language picker shows it.
+    var native: String { entry?.native ?? rawValue }
+
+    /// The locale for its dates and numbers (the list's `locale`, "de-DE" as de_DE).
+    var locale: Locale { Locale(identifier: (entry?.locale ?? rawValue).replacingOccurrences(of: "-", with: "_")) }
+
+    /// The language a text it lacks comes from before English (nil: English, the key).
+    var fallback: Lang? {
+        guard let code = entry?.fallback, let lang = Lang(rawValue: code), lang != .en else { return nil }
+        return lang
     }
 }
 
@@ -36,15 +67,18 @@ final class L10n: ObservableObject {
     @Published private(set) var lang: Lang
     private(set) var dicts: [Lang: [String: String]] = [:]
     var german: [String: String] { dicts[.de] ?? [:] }
-    var spanish: [String: String] { dicts[.es] ?? [:] }
-    var french: [String: String] { dicts[.fr] ?? [:] }
+
+    /// Every language's dictionary but English's (the keys).
+    static func loadAll(bundle: Bundle = .main) -> [Lang: [String: String]] {
+        Dictionary(Lang.allCases.filter { $0 != .en }.map { ($0, load($0, bundle: bundle)) }, uniquingKeysWith: { a, _ in a })
+    }
 
     private init() {
         // Unit tests (the app hosts them) check the English words: a language saved on that simulator before (the German
         // screenshots, a team Mac that keeps its simulator between runs) must not turn them non-English.
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             lang = .en
-            dicts = [.de: L10n.load(.de), .es: L10n.load(.es), .fr: L10n.load(.fr)]
+            dicts = L10n.loadAll()
             return
         }
         let shared = L10n.groupDefaults?.string(forKey: L10n.key)
@@ -52,11 +86,11 @@ final class L10n: ObservableObject {
         // Nothing saved (the notification and AutoFill extensions have no App Group, a fresh install before /api/me):
         // the phone's own language.
         let preferred = Locale.preferredLanguages.first ?? ""
-        let device: Lang = preferred.hasPrefix("de") ? .de : preferred.hasPrefix("es") ? .es : preferred.hasPrefix("fr") ? .fr : .en
+        let device = Lang.allCases.first { preferred.hasPrefix($0.rawValue) } ?? .en
         lang = Lang(rawValue: shared ?? own ?? "") ?? device
         // A language saved before the App Group had it (an older build): copy it over, so the extensions see it too.
         if shared == nil, let own { L10n.groupDefaults?.set(own, forKey: L10n.key) }
-        dicts = [.de: L10n.load(.de), .es: L10n.load(.es), .fr: L10n.load(.fr)]
+        dicts = L10n.loadAll()
     }
 
     /// The App Group the app shares with its extensions (`TDShareGroup` in each target's Info.plist, the entitlement
@@ -68,8 +102,8 @@ final class L10n: ObservableObject {
         return UserDefaults(suiteName: group)
     }
 
-    /// Every i18n-<lang>-*.json in the bundle (the app's, or an extension's own copy), merged.
-    static func load(_ lang: Lang, bundle: Bundle = .main) -> [String: String] {
+    /// Every i18n-<lang>-*.json in the bundle (the app's, or an extension's own copy), merged, over its fallback's.
+    static func load(_ lang: Lang, bundle: Bundle = .main, seen: Set<Lang> = []) -> [String: String] {
         guard lang != .en else { return [:] }
         let prefix = "i18n-\(lang.rawValue)-"
         var out: [String: String] = [:]
@@ -77,6 +111,8 @@ final class L10n: ObservableObject {
             guard let data = try? Data(contentsOf: url), let dict = try? JSONDecoder().decode([String: String].self, from: data) else { continue }
             out.merge(dict) { a, _ in a }
         }
+        // A text the language lacks comes from its fallback (the list's `fallback`), then English, the key.
+        if let fallback = lang.fallback, !seen.contains(fallback) { out.merge(load(fallback, bundle: bundle, seen: seen.union([lang]))) { own, _ in own } }
         return out
     }
 

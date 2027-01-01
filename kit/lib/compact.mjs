@@ -9,7 +9,7 @@
 // Claude Code compacts before the model's limit, and public reports say some setups ignore it in the
 // settings env block; `taskdesk doctor` checks recent sessions for that.
 import path from 'node:path'
-import { CONFIG_DIR, HOME, KIT, readJson, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, KIT, readJson, readJsonForWrite, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
@@ -32,7 +32,7 @@ export function wantedAutoCompact(profiles) {
 /** Applies it; returns a summary line or null when nothing is asked for and nothing was ours. */
 export function applyAutoCompact(profiles) {
   const { pct, window } = wantedAutoCompact(profiles)
-  const s = readJson(SETTINGS, {})
+  const s = readJsonForWrite(SETTINGS)
   const before = JSON.stringify(s)
   const ours = readJson(OURS, {})
   s.env ??= {}

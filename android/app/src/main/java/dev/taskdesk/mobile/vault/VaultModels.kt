@@ -50,6 +50,7 @@ data class VaultAccount(val id: String, val provider: String, val email: String,
 @Serializable
 data class VaultCall(val at: Double = 0.0, val tool: String? = null, val path: String? = null, val status: JsonElement? = null) {
     val name: String get() = tool ?: path ?: "?"
+    // COMPAT-UNTIL 2027-07-12: older servers that send an HTTP status number
     /** Lenient: an older server sends an HTTP status number. */
     val state: String get() {
         val s = status as? JsonPrimitive ?: return "ok"
@@ -267,7 +268,7 @@ data class LoginGrant(
 @Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val manager: String? = null, val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
 @Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
 /** A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it asks,
- *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. */
+ *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. COMPAT-UNTIL 2027-07-12: older servers without platform and presence */
 @Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val label: String? = null, val code: String = "", val platform: String? = null, val presence: String? = null)
 
 /** How a computer approves, for the texts (ios ComputerCheck): Touch ID on a Mac, Windows Hello or the desktop app's
@@ -298,6 +299,7 @@ data class LoginsPage(
     val minutes: Int = 120,
     val key: LoginKeyInfo? = null,
     val mac: LoginMacInfo? = null,
+    // COMPAT-UNTIL 2027-07-12: older servers that send only `mac`
     /** Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`. */
     val computers: List<LoginMacInfo>? = null,
     val macToAdd: LoginMacToAdd? = null,

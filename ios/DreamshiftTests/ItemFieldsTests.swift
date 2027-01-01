@@ -2,11 +2,12 @@ import XCTest
 @testable import Dreamshift
 
 /// The chat rows read from the item: every case of shared/items/itemonly.cases.json (written by
-/// server/phoneitems.test.ts; the same cases as Android's ItemFieldsTest). Each case is one row in both shapes of the
-/// events page: `old` (a server, or a request, without `item=1`) and `wire` (with it: each field once, in the item).
-/// Filled from its item (ItemFields.swift), each shape reads as `filled`, so the views draw the same row.
+/// server/phoneitems.test.ts; the same cases as Android's ItemFieldsTest). Each case is one row in the shapes of the
+/// events page: `old` (a server, or a request, without `item=`), `wire` (`item=2`: each field once, in the item) and,
+/// where it differs, `wire1` (`item=1`, of the builds before: a few small values on the event too). Filled from its
+/// item (ItemFields.swift), each shape reads as `filled`, so the views draw the same row.
 final class ItemFieldsTests: XCTestCase {
-    private struct Case: Decodable { var name: String; var old: ChatEvent; var wire: ChatEvent; var filled: ChatEvent }
+    private struct Case: Decodable { var name: String; var old: ChatEvent; var wire: ChatEvent; var wire1: ChatEvent?; var filled: ChatEvent }
     private struct Cases: Decodable { var cases: [Case] }
 
     private func cases() throws -> [Case] {
@@ -29,7 +30,9 @@ final class ItemFieldsTests: XCTestCase {
             XCTAssertNotNil(c.wire.item, c.name)
             XCTAssertEqual(shown(c.wire.filledFromItem()), shown(c.filled), "\(c.name): item-only")
             XCTAssertEqual(shown(c.old.filledFromItem()), shown(c.filled), "\(c.name): older shape")
+            if let w1 = c.wire1 { XCTAssertEqual(shown(w1.filledFromItem()), shown(c.filled), "\(c.name): item=1") }
         }
+        XCTAssertGreaterThanOrEqual(all.filter { $0.wire1 != nil }.count, 3, "item=1 differs for an agent text, a status line and a compaction")
     }
 
     func testAToolStepGoesAsItsItem() throws {
@@ -44,6 +47,12 @@ final class ItemFieldsTests: XCTestCase {
         XCTAssertTrue((e.result ?? "").hasPrefix("Exit code 1"))
         let edit = try XCTUnwrap(all["an edit with its lines"]).wire.filledFromItem()
         XCTAssertEqual([edit.added, edit.removed], [2, 1])
+        // `item=2`: a status line's tone and a compaction's sizes come from the item.
+        let status = try XCTUnwrap(all["a status line"])
+        XCTAssertNil(status.wire.tone)
+        XCTAssertEqual(status.wire.filledFromItem().tone, "warn")
+        let compact = try XCTUnwrap(all["a compaction"]).wire.filledFromItem()
+        XCTAssertEqual([compact.trigger, compact.before.map(String.init), compact.after.map(String.init)], ["auto", "367885", "38445"])
         let user = try XCTUnwrap(all["a message of the person"])
         XCTAssertNil(user.wire.text)
         XCTAssertEqual(user.wire.filledFromItem().text, "Please fix the login")

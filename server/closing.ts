@@ -11,7 +11,7 @@
 // that are pure, tested in closing.test.ts.
 import path from 'node:path';
 import { sq } from './places.ts';
-import { commands, folder, gitCall } from '../kit/lib/shellcmd.mjs';
+import { commands, folder, gitCall } from '../kit/lib/shellwords.mjs';
 
 /** How long a working agent gets to finish its step and push. */
 export const CLOSE_WAIT_MS = Number(process.env.TASKDESK_CLOSE_WAIT_MS || 60_000);
@@ -116,9 +116,9 @@ export function worktreeAdds(command: string, cwd: string): string[] {
   const out: string[] = [];
   const opts = { cwd, home: homeOf(cwd), path: path.posix };
   for (const c of commands(command, opts)) {
-    if (c.run[0] !== 'git') continue;
-    const { verb, args, dir } = gitCall(c, opts);
-    if (verb !== 'worktree' || args[0] !== 'add') continue;
+    const g = gitCall(c, opts);
+    if (g?.sub !== 'worktree' || g.args[0] !== 'add') continue;
+    const { args, dir } = g;
     for (let i = 1; i < args.length; i++) {
       if (['-b', '-B', '--reason'].includes(args[i])) i++;
       else if (!args[i].startsWith('-')) {

@@ -1,12 +1,13 @@
 // The agent's step list: Claude Code's built-in TaskCreate/TaskUpdate (TodoWrite in older CLIs), read from the
 // task's tool events on the server only (Task.plan and Task.now, server/store.ts syncPlan, server/now.ts); the web and
 // the phone apps show Task.plan (the steps above the reply box and in the details panel). Pure, tested in plan.test.ts.
+import { doneStands } from '../items/chatitem.ts';
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed';
 /** `at`: when the step last moved on (1, 2, 3, …): taken up, then again when done. Orders the shown list. */
 export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus; at?: number };
 /** What these rules read of a chat event. */
-export type PlanEvent = { kind: string; name?: string; input?: unknown; result?: unknown; hidden?: unknown; by?: unknown };
+export type PlanEvent = { kind: string; name?: string; input?: unknown; result?: unknown; hidden?: unknown; by?: unknown; deciding?: unknown; turnedBack?: unknown };
 
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 export const isPlanTool = (name: string) => PLAN_TOOLS.has(name);
@@ -93,7 +94,8 @@ export function planOf(events: readonly PlanEvent[], opts: { stale?: boolean } =
       plan = applyPlan(plan, ev);
       message = false;
       work = 0;
-    } else if (ev.kind === 'done') {
+    } else if (doneStands(ev)) {
+      // The done report finishes the list; a card the orchestrator still decides on or turned back does not.
       if (plan?.some((p) => p.status !== 'completed')) plan = plan.map((p) => ({ ...p, status: 'completed' }));
     } else if (ev.kind === 'user' && ev.by === 'person') {
       if (!message) work = 0;

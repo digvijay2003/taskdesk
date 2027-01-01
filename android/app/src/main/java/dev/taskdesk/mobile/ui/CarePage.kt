@@ -37,8 +37,6 @@ import dev.taskdesk.mobile.api.CareFailure
 import dev.taskdesk.mobile.api.CareStatus
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView, in the groups of
@@ -123,8 +121,27 @@ fun CarePage(
 
     fun change(body: Map<String, Any?>, done: String) = scope.launch {
         val s = set ?: return@launch
+        // Undo (the web's Z, App.tsx changeCare) puts the setting back as it was; the value it has already changes nothing.
+        val was = care
+        val back: Map<String, Any?>? = was?.let { c ->
+            when {
+                "nightly" in body -> mapOf("nightly" to c.nightly.on)
+                "repair" in body -> mapOf("repair" to c.settings.repair)
+                else -> mapOf("reports" to c.settings.reports)
+            }
+        }
+        if (back != null && back == body) return@launch
         busy = true
-        runCatching { s(body) }.onSuccess { care = it; note = Note(true, done) }.onFailure { note = Note(false, it.message ?: tr("Did not work")) }
+        runCatching { s(body) }.onSuccess {
+            care = it
+            note = Note(true, done)
+            if (back != null) {
+                val on = (body["nightly"] ?: body["repair"]) as? Boolean
+                val what = if (on == null) tr(if (body["reports"] == "off") "Turned off reports to the Dreamshift team" else "Turned on reports to the Dreamshift team")
+                    else tr(if (on) "{name} on" else "{name} off", "name" to tr(if ("nightly" in body) t.NIGHTLY else t.REPAIR))
+                dev.taskdesk.mobile.SettingsUndo.record(what) { care = s(back) }
+            }
+        }.onFailure { note = Note(false, it.message ?: tr("Did not work")) }
         busy = false
     }
 
@@ -274,7 +291,7 @@ private fun FailureRow(f: CareFailure, openTask: (String) -> Unit, openUrl: (Str
             // i18n-ignore: the kind is translated by CareRules, the rest is data
             Text("${CareRules.kindLabel(f.kind)} · ${f.title}${if (f.count > 1) " · ${f.count}×" else ""}", color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(f.note?.let { tr("Found: {note}", "note" to it) } ?: f.text, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(f.last.toLong())), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Text(dev.taskdesk.mobile.DateText.stamp(f.last.toLong()), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         }
         val color = when (st.tone) { "ok" -> p.live; "now" -> p.info; "warn" -> p.danger; else -> p.inkFaint }
         val url = f.report?.url

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { approvedNote, checkApprovals, checkOnce, expiredByTime, httpsUrl, openApproval, parseApproval, parseExpires, renewOption, SLOW_MS, WATCH_MS, watched, type Approval } from './approval.ts';
+import { approvedNote, checkApprovals, checkOnce, expiredByTime, publicHttpsUrl, openApproval, parseApproval, parseExpires, renewOption, SLOW_MS, WATCH_MS, watched, type Approval } from './approval.ts';
 
 const GUARD = 'https://guard.example.com:8443/?r=ab12';
 const CHECK = 'https://guard.example.com:8443/api/proof/ab12';
@@ -24,10 +24,10 @@ test('parseApproval: only https pages, not this machine; check optional', () => 
   assert.equal(typeof parseApproval({ url: 'http://guard.example/' }), 'string');
   assert.equal(typeof parseApproval({ url: 'https://localhost:8443/' }), 'string');
   assert.equal(typeof parseApproval({ url: 'https://127.0.0.1/' }), 'string');
-  assert.equal(httpsUrl('https://localhosting.example/approve'), 'https://localhosting.example/approve');
+  assert.equal(publicHttpsUrl('https://localhosting.example/approve'), 'https://localhosting.example/approve');
   assert.equal(typeof parseApproval({ url: GUARD, check: 'javascript:alert(1)' }), 'string');
   assert.equal(typeof parseApproval(null), 'string');
-  assert.equal(httpsUrl('https://'), null);
+  assert.equal(publicHttpsUrl('https://'), null);
 });
 
 test('watched: open cards with a check, not done, not answered, not too old', () => {

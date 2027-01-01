@@ -6,7 +6,7 @@
 // A single computer shows MacBrowserDialog (web/Browser.tsx) under the same name.
 import { useEffect, useState } from "react";
 import { api, type HomeIpStatus, type SensitiveSites } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { amAdmin } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -49,11 +49,11 @@ export function AgentBrowserPage({ onOpenLive, onSignOut, onResidential }: { onO
   // server's own, if any, after it).
   const counts = new Map<string, number>();
   for (const exit of Object.values(routes?.sites ?? {})) counts.set(exit, (counts.get(exit) ?? 0) + 1);
-  const others = [...counts].filter(([exit]) => exit !== "careful").map(([exit, n]) => (n === 1 ? tr("1 site through {exit}", { exit: exitName(exit, true) }) : tr("{n} sites through {exit}", { n, exit: exitName(exit, true) })));
+  const others = [...counts].filter(([exit]) => exit !== "careful").map(([exit, n]) => plural("1 site through {exit}", "{n} sites through {exit}", n, { exit: exitName(exit, true) }));
   const residential = !homeIp || !routes
     ? <Shimmer>{tr("Loading…")}</Shimmer>
     : [
-        !homeIp.set ? tr("Not set up") : homeIp.always ? tr("On for every site") : counts.get("careful") === 1 ? tr("On for 1 site") : tr("On for {n} sites", { n: counts.get("careful") ?? 0 }),
+        !homeIp.set ? tr("Not set up") : homeIp.always ? tr("On for every site") : plural("On for 1 site", "On for {n} sites", counts.get("careful") ?? 0),
         ...others,
       ].join(" · ");
   // One line for the sign-out row: how many sites are signed out after each task.
@@ -61,9 +61,7 @@ export function AgentBrowserPage({ onOpenLive, onSignOut, onResidential }: { onO
     ? <Shimmer>{tr("Loading…")}</Shimmer>
     : sensitive.sites.length === 0
       ? tr("No sites yet")
-      : sensitive.sites.length === 1
-        ? tr("{n} site", { n: 1 })
-        : tr("{n} sites", { n: sensitive.sites.length });
+      : plural("{n} site", "{n} sites", sensitive.sites.length);
 
   return (
     <>

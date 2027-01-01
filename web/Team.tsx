@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { firstChar, getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
-import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { fieldKey, isTyping, inOverlay, escUsed } from './typing.ts';
 import { StepNumber, Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -16,6 +16,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { buttonClass } from "./ui/classes.ts";
 import { useT } from './i18n.ts';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 /** A small round badge: the person's profile picture, else their initial in their colour. */
 export function Avatar({ person, size = 18, title, name }: { person: string | null | undefined; size?: number; title?: string; name?: string }) {
@@ -37,12 +38,13 @@ export function Avatar({ person, size = 18, title, name }: { person: string | nu
   );
 }
 
+/** A page's single-key shortcuts. A key typed into a field never reaches `handler`, only Esc does (`fieldKey`). */
 export function useKeys(handler: (e: KeyboardEvent) => boolean) {
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e) || fieldKey(e)) return;
       if (ref.current(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -158,7 +160,6 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
   const connectorsId = useId();
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
-  const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
   // The fields are read from the page when a button is pressed, not only from React state: an agent's computer use
   // (accessibility "set value") changes the field without an input event, and the buttons must still work.
   const emailRef = useRef<HTMLInputElement>(null);

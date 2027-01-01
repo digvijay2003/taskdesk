@@ -141,12 +141,33 @@ struct CareView: View {
 
     private func change(_ body: [String: Any], _ done: String) {
         guard let api = store.api else { return }
+        // Undo (the web's Z, App.tsx changeCare) puts the setting back as it was; the value it has already changes nothing.
+        var back: [String: Any]?
+        var what = ""
+        if let c = care {
+            if let on = body["nightly"] as? Bool {
+                if on == c.nightly.on { return }
+                back = ["nightly": c.nightly.on]
+                what = tr(on ? "{name} on" : "{name} off", ["name": tr(C.nightly)])
+            } else if let on = body["repair"] as? Bool {
+                if on == c.settings.repair { return }
+                back = ["repair": c.settings.repair]
+                what = tr(on ? "{name} on" : "{name} off", ["name": tr(C.repair)])
+            } else if let r = body["reports"] as? String {
+                if r == c.settings.reports { return }
+                back = ["reports": c.settings.reports]
+                what = tr(r == "off" ? "Turned off reports to the Dreamshift team" : "Turned on reports to the Dreamshift team")
+            }
+        }
         Task {
             busy = true
             defer { busy = false }
             do {
                 care = try await api.setCare(body)
                 note = (true, done)
+                if let back {
+                    store.undoable(what) { care = try await api.setCare(back) }
+                }
             } catch {
                 note = (false, error.localizedDescription)
             }
@@ -170,7 +191,7 @@ struct CareFailuresList: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(CareRules.kindLabel(f.kind)) · \(f.title)\(f.count > 1 ? " · \(f.count)×" : "")").lineLimit(2)
                                 Text(f.note.map { tr("Found: {note}", ["note": $0]) } ?? f.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-                                Text(Date(timeIntervalSince1970: f.last / 1000), format: .dateTime.day().month().hour().minute()).font(.caption).foregroundStyle(.tertiary)
+                                Text(DateText.stamp(Date(timeIntervalSince1970: f.last / 1000))).font(.caption).foregroundStyle(.tertiary)
                             }
                             Spacer()
                             Text(st.text).font(.caption.weight(.semibold)).foregroundStyle(tone(st.tone))

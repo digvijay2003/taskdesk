@@ -4,7 +4,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 You do not need to write code to help: **an issue is enough.** The Dreamshift team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
-- **Questions and setup help:** [Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
+- **Questions and setup help:** [Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/HBYMAQYcGu).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.
@@ -89,6 +89,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK
 - UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.
 - Keyboard first: every new action gets a key, shows it in its tooltip and is listed in the `?` help and the ⌘K palette.
 - No keys, tokens or personal data in code, tests or fixtures.
+- Code that only keeps an older app or server working gets an end date: a `COMPAT-UNTIL YYYY-MM-DD: <which older side>` comment next to it, dated by what it serves (the last day it may still be needed; older phone or desktop builds and older self-hosted servers: at least 2027-06-30; best a Monday or Tuesday: the check turns red the day after, so never a Sunday or Wednesday, since Monday and Thursday are the release days, nor a Friday or Saturday, red over the weekend). `pnpm typecheck` warns 30 days before and once the date has passed; CI's step "Compat paths within their end date" fails then. Data an older version saved is read with no end date.
 - Pull requests are squash-merged.
 
 ## License of contributions

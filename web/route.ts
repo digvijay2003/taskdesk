@@ -42,19 +42,22 @@ export const chatOnScreen = (page: Route["page"], creating = false): boolean => 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
 const RENAMED: Record<string, string> = {
+  // The old "iphone" section id opens Phone, with no end date (links saved in docs and chats).
   iphone: "phone",
-  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
+  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address still opens it
   // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
+  // COMPAT-UNTIL 2027-07-01: the old Settings › GitHub address (#settings=github)
   github: "connector-github",
   // Settings › Agent browser › Home IP and › Network exit per site became one page, Residential IP (2026-12). Their old
-  // addresses go after 2027-06-30 (tested in route.test.ts).
+  // addresses still open it (tested in route.test.ts).
+  // COMPAT-UNTIL 2027-07-01: the old Home IP and Network exit addresses
   "home-ip": "residential-ip",
   "browser-sites": "residential-ip",
 };
 const section = (s: string) => (Object.hasOwn(RENAMED, s) ? RENAMED[s] : s);
 const word = /^[A-Za-z0-9_-]+$/;
 
-export function parseRoute(hash: string): Route {
+export function parseRoute(hash: string, practice = false): Route {
   const old = /^#settings=([a-z]+)$/.exec(hash);
   if (old) return { page: "settings", section: section(old[1]) };
   if (!hash.startsWith("#/")) return HOME;
@@ -68,7 +71,7 @@ export function parseRoute(hash: string): Route {
   if (parts.some((p) => p && !word.test(p))) return HOME;
   const [a, b, c] = parts;
   if (a === "settings") return { page: "settings", section: section(b || "general") };
-  if (a === "welcome" && !b) return { page: "welcome" };
+  if (a === "welcome" && !b) return practice ? HOME : { page: "welcome" };
   if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
   if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };

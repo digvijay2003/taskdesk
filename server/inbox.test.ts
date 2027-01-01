@@ -187,6 +187,18 @@ test('a new message from someone else ends a Later', async () => {
   assert.equal(back.unread, true);
 });
 
+test('Archive and Back to Inbox by the person end a Later, their Undo and an agent do not', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const { id } = inbox.upsertThread(null, { source: src.id, ext: 'later2', messages: [{ id: 'l3', from: 'Ann', at: 1, text: 'Lunch on Friday?' }] });
+  const until = Date.now() + 3600_000;
+  const edit = async (body: Record<string, unknown>, ctx = LOCAL_CTX) => (await api('POST', `/api/inbox/threads/${id}`, body, ctx)).body.snoozeUntil;
+  assert.equal(await edit({ snoozeUntil: until }), until);
+  assert.equal(await edit({ state: 'done' }, agentCtx), until, 'sorted by an agent');
+  assert.equal(await edit({ state: 'needs', unread: false }), undefined, 'Back to Inbox');
+  assert.equal(await edit({ state: 'done', unread: true, snoozeUntil: until }), until, 'Undo');
+  assert.equal(await edit({ state: 'done', unread: false }), undefined, 'Archive');
+});
+
 test('a new message from someone else: no session of its own; the Inbox manager takes it in its next round, on the cheaper model', async () => {
   assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'sonnet' });
   await api('POST', '/api/inbox/auto', { on: true });
@@ -353,7 +365,7 @@ test('Send on Gmail and Slack: Dreamshift sends in code, Slack always into the t
 test('a Send too long for one message is refused before anything changes: the draft stays, nothing is cut', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Long send', connector: 'slack-long-send' })).body.source;
   const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'D6', messages: [{ id: '100.6', from: 'Ann', at: 1000, text: 'ok?' }], draft: { text: 'keep me' } })).body;
-  for (const body of [{ text: 'a'.repeat(20_001) }, { text: 'x', to: 'a'.repeat(2001) }, { mode: 'forward', to: 'b@example.com', text: 'a'.repeat(20_001) }]) {
+  for (const body of [{ text: 'a'.repeat(20_001) }, { text: 'x', to: 'a'.repeat(4001) }, { mode: 'forward', to: 'b@example.com', text: 'a'.repeat(20_001) }]) {
     const r = await api('POST', `/api/inbox/threads/${th.id}/send`, body);
     assert.equal(r.status, 400);
     assert.match(r.body.error, /too long|Too many/);
@@ -374,10 +386,10 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   // An agent's recipient is never used for a send in code.
   const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'once@example.com', connector: 'google-once' })).body.source;
   assert.equal('to' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x'), false);
-  // The person's own compose: mode, a message of this thread only, typed recipients on one line.
+  // The person's own compose: mode, a message Gmail will check in the full thread, typed recipients on one line.
   const own = sync.sendInput({ ext: 'g1', messages: [{ id: 'm9', from: 'A', at: 1, text: 'x' }] }, mail, 'x', { mode: 'forward', msg: 'm9', to: 'boss@example.com\r\nBcc: evil@example.com', cc: ' ' });
   assert.deepEqual([own.mode, own.msg, own.to, 'cc' in own], ['forward', 'm9', 'boss@example.com Bcc: evil@example.com', false]);
-  assert.equal('msg' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'elsewhere' }), false);
+  assert.equal(sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'older' }).msg, 'older');
   // A forward's kept attachments: whole numbers only, once each; not for a reply.
   assert.deepEqual(sync.sendInput({ ext: 'g1', messages: [] }, mail, '', { mode: 'forward', to: 'b@example.com', files: [2, 0, 2, -1, 1.5, '3', 500] }).files, [2, 0]);
   assert.equal('files' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { mode: 'reply', files: [0] }), false);
@@ -599,6 +611,9 @@ test('answered: a reply in one Slack thread of a DM does not close the DM', () =
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)] }), true);
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true), m('c', 3)] }), false);
   assert.equal(inbox.isAnswered({ messages: [m('a', 1)] }), false);
+  // Sent from here: it answers what was there when it was written (`upTo`), not what came in until it went out.
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2), { ...m('c', 3, true), upTo: at(1) }] }), false);
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2), { ...m('c', 3, true), upTo: at(2) }] }), true);
   // A ready draft newer than my last message: a reply is still due.
   assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)], draft: { text: 'y', at: at(3), by: 'agent', state: 'ready' } as never }), false);
 });

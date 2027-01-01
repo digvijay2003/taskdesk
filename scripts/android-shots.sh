@@ -163,6 +163,17 @@ sleep 1
 shot 8c-task-list-stale
 adb shell am force-stop "$pkg"
 
+# The agent's text while it writes (the push stream's `delta`, AgentText.kt): the finished paragraph as Markdown, the
+# one being written as plain text, in a working chat. `\n` in the extra is a new line (MainActivity).
+adb shell am start -n "$activity" --ez demo true --es taskId t4 --es demoStreaming "'The redirect loses the **return path** when the session cookie expires: the login page reads it from the cookie, not from the query.\\n\\nI am changing the login route so it keeps \`next\` in the query and checks that it stays on this'"
+for attempt in $(seq 1 15); do
+  if dump_ui && grep -Fq 'I am changing the login route' "$out/ui.xml"; then break; fi
+  sleep 2
+done
+sleep 1
+shot 8d-chat-streaming-text
+adb shell am force-stop "$pkg"
+
 open_list connectors 4-connectors "google-work"
 open_list keys 5-keys "OPENAI_API_KEY"
 open_list computer 6-computer "Alice"

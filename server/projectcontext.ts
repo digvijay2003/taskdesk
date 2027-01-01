@@ -4,7 +4,7 @@
 // written by other agents and people: it reaches an agent only inside a fenced block that says it is reference material.
 import type { Sidebar } from '../web/api.ts';
 import type { ChatEvent, Task } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 type ProjectChat = Pick<Task, 'id' | 'owner' | 'incognito' | 'channel'> & { sideOf?: string | null };
 

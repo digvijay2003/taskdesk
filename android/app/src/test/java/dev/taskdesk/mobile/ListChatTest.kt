@@ -9,6 +9,11 @@ import dev.taskdesk.mobile.ui.ChatMenu
 import dev.taskdesk.mobile.ui.Paste
 import dev.taskdesk.mobile.ui.rowActionsOf
 import dev.taskdesk.mobile.ui.sectionsOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -110,12 +115,17 @@ class ListChatTest {
         assertEquals(ZonedDateTime.of(2026, 12, 9, 8, 0, 0, 0, ny).toInstant().toEpochMilli(), RemindTimes.at(day, 8, 0, ny))
     }
 
+    /** A text that comes back into the box: every case of web/draftmerge.cases.json (the test resources include web/),
+     *  the cases web/draftmerge.test.ts and the iPhone's DraftBoxTests run too. */
     @Test fun draftMerge() {
-        assertEquals("back", Drafts.merge("back", ""))
-        assertEquals("back\n\nnow", Drafts.merge("back", "now"))
-        assertEquals("now", Drafts.merge("  ", "now"))
-        // Already in the box: not twice.
-        assertEquals("x back y", Drafts.merge("back", "x back y"))
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftmerge.cases.json")!!.readText()).jsonObject
+        val cases = file["cases"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size > 10)
+        for (c in cases) {
+            fun s(k: String) = c[k]!!.jsonPrimitive.content
+            assertEquals(s("name"), c["holds"]!!.jsonPrimitive.boolean, Drafts.holds(s("box"), s("back")))
+            assertEquals(s("name"), s("want"), Drafts.merge(s("back"), s("box")))
+        }
     }
 
     @Test fun outboxRestoreAndSettle() {

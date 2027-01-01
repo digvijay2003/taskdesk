@@ -87,9 +87,8 @@ regions:
         derpport: 8443
         insecurefortests: true
 YAML
-cat > "$W/hs/policy.hujson" <<'JSON'
-{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}
-JSON
+# The rule every server has (scripts/server/mesh.sh writes it): devices start from their saved network map.
+cp "$(cd "$(dirname "$0")/.." && pwd)/deploy/headscale-policy.hujson" "$W/hs/policy.hujson"
 cat > "$W/hs/config.yaml" <<YAML
 server_url: https://10.77.0.1
 listen_addr: 10.77.0.1:443

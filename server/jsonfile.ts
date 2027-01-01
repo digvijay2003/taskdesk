@@ -1,16 +1,12 @@
-// Small JSON files of the service (settings of a person, channel state, the tour): written whole through a temporary
-// file and renamed over, so a crash mid-write never leaves a cut-off file.
+// Small JSON files of the service (settings of a person, channel state, the tour): written whole (kit/lib/writeatomic.cjs),
+// so a crash mid-write never leaves a cut-off file.
 import fs from 'node:fs';
-import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { setAside } from './setaside.ts';
 
-/** Writes `value` as JSON to `file` (owner-only, folder made as needed) through a temporary file. */
+/** Writes `value` as JSON to `file` whole (owner-only, folder made as needed). */
 export function writeJson(file: string, value: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(value, null, 2), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** The JSON in `file`, or `fallback` when it is missing or broken (a broken one is set aside, never written over). */

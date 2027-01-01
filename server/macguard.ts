@@ -7,6 +7,7 @@
 // grant text with its Secure Enclave key (Face ID); Dreamshift forwards text and signature to the Mac, which checks
 // them itself. The server can neither make nor stretch a grant; it can only ask.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
@@ -72,9 +73,7 @@ function save() {
   const all = load();
   const l = all.length > 200 ? [...all.slice(0, -200).filter((g) => g.state === 'pending' || g.state === 'active'), ...all.slice(-200)] : all;
   list = l;
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(l, null, 1), { mode: 0o600 });
-  fs.renameSync(FILE + '.tmp', FILE);
+  writeFileAtomic(FILE, JSON.stringify(l, null, 1), { mode: 0o600 });
 }
 const key = (person: string | null) => person ?? '';
 
@@ -384,9 +383,7 @@ function loadQueued(): Record<string, Queued> {
   }
 }
 function saveQueued(v: Record<string, Queued>) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(UNPAIR_FILE + '.tmp', JSON.stringify(v), { mode: 0o600 });
-  fs.renameSync(UNPAIR_FILE + '.tmp', UNPAIR_FILE);
+  writeFileAtomic(UNPAIR_FILE, JSON.stringify(v), { mode: 0o600 });
 }
 /** Whether an unpair of this person waits for their Mac. */
 export const unpairQueued = (person: string | null) => !!loadQueued()[key(person)];

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkBehind, isStale, newestBeta, newestRelease, pkgVersion, repoOf, running, versionInfo } from './serverversion.ts';
+import { checkBehind, isStale, betaChannelTag, newestRelease, pkgVersion, repoOf, running, versionInfo } from './serverversion.ts';
 
 const DAY = 86_400_000;
 
@@ -43,13 +43,13 @@ test('newestRelease: the highest vX.Y.Z, other tags ignored', () => {
   assert.equal(newestRelease(['desktop-v1.0.0']), null);
 });
 
-test('newestBeta: betas and releases as versions, a release newer than its betas', () => {
-  assert.equal(newestBeta(['v0.2.0-beta.1', 'v0.2.0-beta.10', 'v0.2.0-beta.2', 'v0.1.9']), 'v0.2.0-beta.10');
-  assert.equal(newestBeta(['v0.2.0-beta.3', 'v0.2.0', 'v0.2.0-beta.10']), 'v0.2.0');
-  assert.equal(newestBeta(['v0.2.0', 'v0.3.0-beta.1']), 'v0.3.0-beta.1');
-  assert.equal(newestBeta(['v0.10.0-beta.1', 'v0.9.0']), 'v0.10.0-beta.1');
-  assert.equal(newestBeta(['v0.3.0-rc1', 'v0.3.0-beta', 'v0.3.0-beta.01', 'v0.2.0']), 'v0.2.0');
-  assert.equal(newestBeta(['desktop-v1.0.0']), null);
+test('betaChannelTag: betas and releases as versions, a release newer than its betas', () => {
+  assert.equal(betaChannelTag(['v0.2.0-beta.1', 'v0.2.0-beta.10', 'v0.2.0-beta.2', 'v0.1.9']), 'v0.2.0-beta.10');
+  assert.equal(betaChannelTag(['v0.2.0-beta.3', 'v0.2.0', 'v0.2.0-beta.10']), 'v0.2.0');
+  assert.equal(betaChannelTag(['v0.2.0', 'v0.3.0-beta.1']), 'v0.3.0-beta.1');
+  assert.equal(betaChannelTag(['v0.10.0-beta.1', 'v0.9.0']), 'v0.10.0-beta.1');
+  assert.equal(betaChannelTag(['v0.3.0-rc1', 'v0.3.0-beta', 'v0.3.0-beta.01', 'v0.2.0']), 'v0.2.0');
+  assert.equal(betaChannelTag(['desktop-v1.0.0']), null);
 });
 
 test('checkBehind: edge compares with the default branch', async () => {

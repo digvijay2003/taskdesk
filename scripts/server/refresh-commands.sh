@@ -5,6 +5,8 @@
 # A new install_copy of a command into /usr/local belongs here too.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$HERE/lib.sh"
 # The folder /usr/local is under (tests).
 PREFIX="${TASKDESK_COMMANDS_ROOT:-}"
 
@@ -12,9 +14,7 @@ refresh() {  # refresh SOURCE DEST MODE: swapped in by a rename, so a copy that 
   local src="$HERE/$1" dest="$PREFIX$2"
   [ -f "$dest" ] || return 0
   cmp -s "$src" "$dest" && return 0
-  cp "$src" "$dest.new"
-  chmod "$3" "$dest.new"
-  mv -f "$dest.new" "$dest"
+  write_whole "$dest" "$3" <"$src"
   echo "$2 updated"
 }
 

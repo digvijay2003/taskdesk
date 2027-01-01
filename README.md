@@ -18,7 +18,7 @@
   <a href="https://github.com/dreamshiftdev/dreamshift/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/dreamshiftdev/dreamshift?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
   <a href="https://github.com/dreamshiftdev/dreamshift/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dreamshiftdev/dreamshift?style=flat&logo=github"></a>
-  <a href="https://discord.gg/2MFMbFEd"><img alt="Join the Discord server" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
+  <a href="https://discord.gg/HBYMAQYcGu"><img alt="Join the Discord server" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -111,7 +111,7 @@ From source on a Mac: `git clone https://github.com/dreamshiftdev/dreamshift.git
 | Windows | [DreamshiftSetup.exe](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/DreamshiftSetup.exe), updates itself. Connects to your server, or sets one up for you on the first start. |
 | Linux desktop | [Dreamshift-x86_64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-x86_64.AppImage) (also [arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-aarch64.AppImage)), updates itself; or [.deb](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server, or sets one up for you on the first start. |
 | iPhone and iPad | [App Store](https://apps.apple.com/app/id6838464799) (plus a [beta on TestFlight](https://testflight.apple.com/join/5MjGPRa6)), with a demo to try it without a Dreamshift. Push notifications from your own Dreamshift come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |
-| Android | Google Play (coming soon): every feature of the iPhone app, the server browser's live view included. Until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/dreamshiftdev/dreamshift/issues)), or build it yourself ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=dev.dreamshift.mobile) (plus a [beta through open testing](https://play.google.com/apps/testing/dev.dreamshift.mobile)): every feature of the iPhone app, the server browser's live view included. Or build it yourself ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
 ## What it does
 
@@ -183,7 +183,7 @@ Found a bug or want a feature? Open an [issue](https://github.com/dreamshiftdev/
 
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
-[Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/2MFMbFEd). Security issues: [SECURITY.md](SECURITY.md).
+[Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/HBYMAQYcGu). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

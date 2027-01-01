@@ -626,6 +626,7 @@ export const DE_SERVER: Record<string, string> = {
   'Answer with one or more numbers (e.g. 1, 3), or write.': 'Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib.',
   'Tap a choice, or write.': 'Tippe auf eine Auswahl oder schreib.',
   'Answer with a number, or write.': 'Antworte mit einer Zahl oder schreib.',
+  'Answer each question on its own line, with numbers or in words.': 'Beantworte jede Frage in einer eigenen Zeile, mit Zahlen oder in Worten.',
   'Answer 1 to send it, 2 to drop it, or write what to change.': 'Antworte 1, um es abzuschicken, 2, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Tap Send to post it, Not now to drop it, or write what to change.': 'Tippe auf Send, um es zu posten, auf Not now, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Tap how to report it or Not now, or write what to change.': 'Tippe, wie du es melden willst, oder auf Not now, oder schreib, was du ändern willst.',
@@ -669,6 +670,8 @@ export const DE_SERVER: Record<string, string> = {
   '🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors: {url}': '🔑 {name}: {reason} (und {n} weitere). Melde dich unter Einstellungen › Konnektoren erneut an: {url}',
   "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Das ist deine eigene WhatsApp-Nummer. Dreamshift braucht ein eigenes WhatsApp-Konto mit einer zweiten Nummer: Du schreibst ihm von deinem eigenen WhatsApp. Lade WhatsApp Business als zweite App, registriere es mit einer zweiten Nummer und verknüpfe stattdessen dieses Konto.",
   "That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.": "Das ist die Nummer, mit der Dreamshift verknüpft ist. Füge die Nummer hinzu, von der du schreibst: dein eigenes WhatsApp.",
+  "Write each number with its country code, e.g. +1 555 0100.": "Schreib jede Nummer mit Ländervorwahl, z. B. +1 555 0100.",
+  "Write the agent number with its country code, e.g. +1 555 0100.": "Schreib die Nummer des Agenten mit Ländervorwahl, z. B. +1 555 0100.",
 
   // Settings › Team: adding, inviting, changing and removing people (server/routes/peopleadmin.ts, addperson.ts,
   // removeperson.ts, mesh.ts)
@@ -765,6 +768,7 @@ export const DE_SERVER: Record<string, string> = {
   "Sign in with your Devin account.": "Melde dich mit deinem Devin-Konto an.",
   "Sign in with your Meta account.": "Melde dich mit deinem Meta-Konto an.",
   "Bring a key from OpenRouter or another provider.": "Bring einen Schlüssel von OpenRouter oder einem anderen Anbieter mit.",
+  "Sent to {owner}: it reaches the agent once they allow it.": "An {owner} gesendet: Der Agent bekommt es, sobald es erlaubt ist.",
   "{who}'s message waits for {owner}'s OK": "Die Nachricht von {who} wartet auf das OK von {owner}",
   "{owner} allowed {who}'s message": "{owner} hat die Nachricht von {who} erlaubt",
   "{owner} declined {who}'s message": "{owner} hat die Nachricht von {who} abgelehnt",
@@ -776,7 +780,7 @@ export const DE_SERVER: Record<string, string> = {
   "Copilot Free, Pro, Pro+ and Max may use your data for training. Set “Allow GitHub to use my data for AI model training” to Disabled in your Copilot settings. Business and Enterprise data is never used.": "Copilot Free, Pro, Pro+ und Max dürfen deine Daten fürs Training nutzen. Stell „Allow GitHub to use my data for AI model training“ in deinen Copilot-Einstellungen auf Disabled. Daten von Business und Enterprise werden nie genutzt.",
   "Grok Build keeps and trains on your coding data only if you opt in. Check “Coding data, retention, and training” in its settings (/privacy).": "Grok Build speichert deine Coding-Daten und trainiert damit nur, wenn du zustimmst. Prüf „Coding data, retention, and training“ in seinen Einstellungen (/privacy).",
   "Devin may use your data for training by default. On a paid plan, turn off “Allow training” under Settings › General › Data controls & privacy.": "Devin darf deine Daten standardmäßig fürs Training nutzen. Schalte in einem bezahlten Plan „Allow training“ unter Settings › General › Data controls & privacy aus.",
-  "Dreamshift turns off Claude Code’s telemetry, error reports and auto-updates.": "Dreamshift schaltet bei Claude Code Telemetrie, Fehlerberichte und automatische Updates aus.",
+  "Dreamshift turns off Claude Code’s telemetry, error reports and feedback.": "Dreamshift schaltet bei Claude Code Telemetrie, Fehlerberichte und Feedback aus.",
   "Dreamshift turns off Codex’s usage data and feedback.": "Dreamshift schaltet bei Codex Nutzungsdaten und Feedback aus.",
   "Dreamshift turns off Kiro’s telemetry and the sharing of your content with AWS.": "Dreamshift schaltet bei Kiro die Telemetrie und das Teilen deiner Inhalte mit AWS aus.",
   "Dreamshift hides OpenCode’s free models, which may use what you send them for training.": "Dreamshift blendet die kostenlosen Modelle von OpenCode aus, weil sie deine Eingaben fürs Training nutzen dürfen.",

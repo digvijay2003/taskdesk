@@ -57,4 +57,15 @@ final class EnvMapTests: XCTestCase {
             XCTAssertEqual(fit.h, test.want.h)
         }
     }
+
+    /// An older server's network devices carry no `kind`: each is a computer; a newer server's kind is kept.
+    func testDeviceWithoutKindIsAComputer() throws {
+        let json = #"{"places":[],"servers":[],"hub":"server","hubName":"Box","client":{"kind":"phone","name":"iPhone"},"devices":[{"id":"old","name":"Old one","online":true},{"id":"p","name":"Pixel","online":true,"kind":"phone"},{"id":"s","name":"VPS","online":false,"kind":"server"}]}"#
+        let input = try JSONDecoder().decode(EnvInput.self, from: Data(json.utf8))
+        XCTAssertNil(input.devices.first?.kind)
+        let kinds = Dictionary(uniqueKeysWithValues: EnvMap.envDevices(input).map { ($0.id, $0.kind) })
+        XCTAssertEqual(kinds["device:old"], .computer)
+        XCTAssertEqual(kinds["device:p"], .phone)
+        XCTAssertEqual(kinds["device:s"], .server)
+    }
 }

@@ -247,9 +247,9 @@ struct PeopleView: View {
         do {
             let note = try await api.removePerson(p.id)
             confirming = nil
-            if let note { self.error = note }
             store.show(tr("{name} removed", ["name": p.name]), undo: nil, reopen: nil)
-            await load()
+            await load() // clears the error line
+            if let note { self.error = note }
         } catch {
             self.error = error.localizedDescription
         }

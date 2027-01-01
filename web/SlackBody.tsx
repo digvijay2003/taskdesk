@@ -5,9 +5,9 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { SlackView, SlackViewMessage } from "../kit/lib/slackview.mjs";
 import { I } from "./icons.tsx";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { Lightbox } from "./Lightbox.tsx";
-import { fileSize } from "./mailview.ts";
+import { sizeText } from "./sizetext.ts";
 import { emojiChar, onlyEmoji, parseMrkdwn, placeOf, type Block, type Inline } from "./slackview.ts";
 import { IconButton } from "./ui.tsx";
 import { Toggle } from "./components/ui/toggle.tsx";
@@ -245,7 +245,7 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
                 ) : (
                   <a key={f.id} className="ib-file" href={f.url} target="_blank" rel="noreferrer noopener" title={tr("Open in Slack")}>
                     <I.clip /> {f.name}
-                    <span className="muted">{[f.type, f.size ? fileSize(f.size) : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+                    <span className="muted">{[f.type, f.size ? sizeText(f.size) : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
                   </a>
                 ),
               )}
@@ -271,7 +271,7 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
             {props.onReact && <SlackReactPicker small map={emoji} custom={view.emoji ?? {}} onPick={(n) => props.onReact!(n, !m.reactions.some((r) => r.name === n && r.mine))} />}
           </div>
         )}
-        {m.replies && !m.reply ? <div className="sl-small muted sl-replies">{m.replies === 1 ? tr("1 reply") : tr("{n} replies", { n: m.replies })}</div> : null}
+        {m.replies && !m.reply ? <div className="sl-small muted sl-replies">{plural("1 reply", "{n} replies", m.replies)}</div> : null}
       </div>
       {lightbox !== null && <Lightbox paths={images.map((f) => f.image!)} names={images.map((f) => f.name)} start={lightbox} onClose={() => setLightbox(null)} />}
     </article>

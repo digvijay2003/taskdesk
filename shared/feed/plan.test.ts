@@ -84,6 +84,13 @@ test('every case of plan.cases.json', async () => {
 const person = (text = 'next'): PlanEvent => ({ kind: 'user', by: 'person', input: text });
 const work = (n: number) => Array.from({ length: n }, () => tool('Bash', { command: 'ls' }));
 
+test('a done card the orchestrator still decides on or turned back leaves the list open', () => {
+  const evs = [create('A', 1), create('B', 2), update('1', 'in_progress')];
+  assert.deepEqual(planOf([...evs, { kind: 'done', deciding: true }])?.map((p) => p.status), ['in_progress', 'pending']);
+  assert.deepEqual(planOf([...evs, { kind: 'done', turnedBack: true, deciding: false }])?.map((p) => p.status), ['in_progress', 'pending']);
+  assert.deepEqual(planOf([...evs, { kind: 'done', deciding: false }])?.map((p) => p.status), ['completed', 'completed']);
+});
+
 test('a done card closes the list: open steps count as done, the next TaskCreate starts a new list', () => {
   const evs = [create('A', 1), create('B', 2), update('1', 'in_progress'), { kind: 'done' }];
   assert.deepEqual(planOf(evs)?.map((p) => p.status), ['completed', 'completed']);

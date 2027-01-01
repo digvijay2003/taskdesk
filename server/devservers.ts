@@ -17,10 +17,12 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { isServer } from './mode.ts';
 import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
+import { signalGroup } from './capout.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
 import { createShare, deleteShare, devShareId, listShares, pauseShare, shareDeepLink } from './meshshare.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type DevConfig = {
   name: string;
@@ -130,7 +132,11 @@ export const devUnit = (taskId: string, name: string) => `td-dev-${createHash('s
 
 /** The address a dev server shows at without a share link: its own `url` (with the port it got), else localhost. */
 export function devUrl(c: DevConfig, port: number | undefined): string | null {
-  if (c.url) return port && c.port && port !== c.port ? c.url.replace(`:${c.port}`, `:${port}`) : c.url;
+  if (c.url) {
+    return port && c.port && port !== c.port
+      ? c.url.replace(new RegExp(`^(https?://[^/?#]+):${c.port}(?=[/?#]|$)`, 'i'), `$1:${port}`)
+      : c.url;
+  }
   if (!port) return null;
   return `http://localhost:${port}`;
 }
@@ -154,7 +160,8 @@ export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: n
 
 // ---- the registry ----------------------------------------------------------------------------------------------------
 
-export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; port?: number; url: string | null; root: string; startedAt: number };
+/** `pidStart` says which process had `pid` (see `procStart`); without it the entry's process is never signalled. */
+export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; pidStart?: ProcStart; port?: number; url: string | null; root: string; startedAt: number };
 const FILE = () => path.join(DATA_DIR, 'devservers.json');
 const LOGS = () => path.join(DATA_DIR, 'devservers');
 
@@ -167,9 +174,7 @@ function load(): DevEntry[] {
   }
 }
 function save(list: DevEntry[]) {
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  fs.writeFileSync(FILE() + '.tmp', JSON.stringify(list, null, 2));
-  fs.renameSync(FILE() + '.tmp', FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list, null, 2));
 }
 const put = (e: DevEntry) => save([...load().filter((x) => x.unit !== e.unit), e]);
 const drop = (unit: string) => save(load().filter((x) => x.unit !== unit));
@@ -259,8 +264,8 @@ export async function portAnswers(port: number, timeout = 1000): Promise<boolean
 // answers there yet).
 const claimedPorts = new Set<number>();
 
-/** Claims `port` for `unit` unless it belongs to another dev server already (saved ones count only with `saved`, i.e.
- *  autoPort: a fixed port is checked by what answers there). The in-memory check and the claim run without yielding in
+/** Claims `port` for `unit` unless it belongs to another dev server already (running saved ones always count, also for
+ *  a fixed port: while one boots, nothing answers there yet). The in-memory check and the claim run without yielding in
  *  between, so two starts never both get the port. */
 async function claimPort(port: number, unit: string, saved: boolean): Promise<boolean> {
   if (saved) for (const e of load()) if (e.port === port && e.unit !== unit && (await running(e))) return false;
@@ -281,37 +286,52 @@ async function reserveNextPort(from: number, unit: string): Promise<number | nul
   return null;
 }
 
-const pidAlive = (pid?: number) => {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+/** The computer's start and the process's own, which no later process with its pid shares; `''` once it is gone. */
+type ProcStart = [boot: string, start: string];
 
-async function running(e: DevEntry): Promise<boolean> {
-  return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
+/** From /proc on Linux (`ps` times can move by a second there), else from `ps`, where the boot is process 1's start.
+ *  Null when it cannot be read. */
+async function procStart(pid: number): Promise<ProcStart | null> {
+  if (process.platform === 'linux') {
+    const read = (file: string) => {
+      try {
+        return fs.readFileSync(file, 'utf8').trim();
+      } catch {
+        return '';
+      }
+    };
+    const boot = read('/proc/sys/kernel/random/boot_id');
+    return boot ? [boot, read(`/proc/${pid}/stat`).split(') ').at(-1)!.split(' ')[19] ?? ''] : null;
+  }
+  const out = await new Promise<string>((resolve) => {
+    execFile('ps', ['-o', 'pid=', '-o', 'lstart=', '-p', `1,${pid}`], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: 5000 }, (_err, stdout) => resolve(String(stdout ?? '')));
+  });
+  const of = (p: number) => new RegExp(`^ *${p} +(.+?) *$`, 'm').exec(out)?.[1] ?? '';
+  return of(1) ? [of(1), of(pid)] : null;
 }
 
-/** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
-const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
-  try {
-    process.kill(-pid, sig);
-    return true;
-  } catch {
-    return false;
-  }
-};
+/** The entry's first process: still there, gone (the rest of its group may still run), or another program has the pid
+ *  (the registry outlives a restart of the computer) or nothing tells. */
+async function firstProcess(e: DevEntry): Promise<'there' | 'gone' | 'other'> {
+  const now = e.pid && e.pidStart ? await procStart(e.pid) : null;
+  if (!now || now[0] !== e.pidStart![0]) return 'other';
+  if (!now[1]) return 'gone';
+  return now[1] === e.pidStart![1] ? 'there' : 'other';
+}
+
+async function running(e: DevEntry): Promise<boolean> {
+  return e.pid ? (await firstProcess(e)) === 'there' : unitActive(e.unit);
+}
 
 async function stopEntry(e: DevEntry) {
-  if (e.pid) {
+  if (e.pid && (await firstProcess(e)) === 'other') {
+    // Not known to be ours: only forgotten.
+  } else if (e.pid) {
     // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
     // holds the port. After SIGKILL a moment too, so a restart finds the port free.
     for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
-      if (!signalGroup(e.pid, sig)) break;
-      for (let i = 0; i < tries && signalGroup(e.pid, 0); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!signalGroup({ pid: e.pid }, sig)) break;
+      for (let i = 0; i < tries && signalGroup({ pid: e.pid }, 0); i++) await new Promise((r) => setTimeout(r, 100));
     }
   } else {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));
@@ -363,9 +383,9 @@ export async function listDevServers(task: Task): Promise<{ root: string | null;
   for (const c of launch?.configs ?? []) {
     const e = mine.find((x) => x.name === c.name);
     const ownOn = e ? await running(e) : false;
-    // Do not attribute another chat's running dev server (or a different port after an autoPort exit) to this chat.
+    // Do not attribute another running dev server (or a different port after an autoPort exit) to this entry.
     const probePort = !ownOn && !!c.port && !(e?.port && e.port !== c.port);
-    const otherOnPort = probePort && (await Promise.all(all.filter((x) => x.taskId !== task.id && x.port === c.port).map(running))).some(Boolean);
+    const otherOnPort = probePort && (await Promise.all(all.filter((x) => (x.taskId !== task.id || x.name !== c.name) && x.port === c.port).map(running))).some(Boolean);
     const on = ownOn || (probePort && !otherOnPort && (await portAnswers(c.port!, 200)));
     const port = (ownOn && e?.port) || c.port || null;
     const url = ownOn && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
@@ -403,8 +423,8 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     for (const o of others) if (await running(o)) activeCount++;
     if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
     let port = c.port;
-    if (port && !(await reservePort(port, unit, c.autoPort))) {
-      if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process. Stop it, or set "autoPort": true.` };
+    if (port && !(await reservePort(port, unit, true))) {
+      if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process or a dev server that is starting. Stop it, or set "autoPort": true.` };
       const p = await reserveNextPort(port + 1, unit);
       if (!p) return { ok: false, name, url: null, port, error: `No free port after ${port}.` };
       port = p;
@@ -454,6 +474,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
         if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
         child.unref();
         entry.pid = child.pid;
+        entry.pidStart = (await procStart(child.pid!)) ?? undefined;
       }
       put(entry);
     } finally {

@@ -200,6 +200,19 @@ test('checkWatches: a card the person answered while the check ran stays as it i
   assert.equal(done.length, 0);
 });
 
+test('checkWatches: a card rewound while the check ran stays as it is', async () => {
+  resetWatchState();
+  const evs = [ask()];
+  const { d, done } = deps(evs, {
+    run: async () => {
+      (evs[0] as { hidden?: string }).hidden = 'rewound';
+      return { code: 0, out: '' };
+    },
+  });
+  await checkWatches(d, 2_000);
+  assert.equal(done.length, 0);
+});
+
 test('checkWatches: after a handover the command never runs as the new owner', async () => {
   resetWatchState();
   let runs = 0;
@@ -253,6 +266,13 @@ test('deriveWatch: a secret command, connector and provider sign-ins, sign-in li
   // Not on a computer (no server browser), not for an app page.
   assert.equal(deriveWatch(card({ question: 'Approve', links: [{ label: 'Open', url: 'https://app.example.com/login' }] }), { server: false }), null);
   assert.equal(deriveWatch(card({ question: 'Look at this', links: [{ label: 'Page', url: 'https://app.example.com/dashboard' }] }), { server: true }), null);
+});
+
+test('deriveWatch: taskdesk add --name / --account and #/settings/logins links', () => {
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add linear --name linear-2' }] }), { server: true })?.connectors, ['linear-2']);
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add https://mcp.example.com/mcp --name=acme' }] }), { server: true })?.connectors, ['acme']);
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add google --account "Work Team"' }] }), { server: true })?.connectors, ['google-work-team']);
+  assert.deepEqual(deriveWatch(card({ question: 'Set it up', links: [{ label: 'Logins', url: '#/settings/logins' }] }), { server: true })?.connectors, []);
 });
 
 test('deriveWatch: never for a card that asks for a choice or values', () => {

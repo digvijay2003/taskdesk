@@ -1,0 +1,94 @@
+{
+  "email": [
+    {
+      "name": "a plain address",
+      "text": "ada@example.com",
+      "ok": true
+    },
+    {
+      "name": "dots, plus and a long domain",
+      "text": "ada.lovelace+news@mail.example.com",
+      "ok": true
+    },
+    {
+      "name": "a one-letter top-level domain",
+      "text": "a@b.c",
+      "ok": true
+    },
+    {
+      "name": "no @",
+      "text": "carol.example.com",
+      "ok": false
+    },
+    {
+      "name": "no dot in the domain",
+      "text": "bob@example",
+      "ok": false
+    },
+    {
+      "name": "a name alone",
+      "text": "Carol",
+      "ok": false
+    },
+    {
+      "name": "a space inside",
+      "text": "ada lovelace@example.com",
+      "ok": false
+    },
+    {
+      "name": "two @",
+      "text": "ada@@example.com",
+      "ok": false
+    },
+    {
+      "name": "a name around it (that is a recipient, not an address)",
+      "text": "Ada <ada@example.com>",
+      "ok": false
+    },
+    {
+      "name": "two addresses",
+      "text": "ada@example.com,bob@example.com",
+      "ok": false
+    },
+    {
+      "name": "a control character",
+      "text": "ada@exam\u0001ple.com",
+      "ok": false
+    },
+    {
+      "name": "a line break",
+      "text": "ada@example.com\nBcc: evil@example.com",
+      "ok": false
+    },
+    {
+      "name": "longer than 254 characters",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+      "ok": false
+    },
+    {
+      "name": "a non-breaking space",
+      "text": "ada\u00a0x@example.com",
+      "ok": false
+    },
+    {
+      "name": "a byte order mark",
+      "text": "\ufeffada@example.com",
+      "ok": false
+    },
+    {
+      "name": "an ideographic space",
+      "text": "ada@example\u3000.com",
+      "ok": false
+    },
+    {
+      "name": "a letter beyond ASCII",
+      "text": "j\u00f6rg@example.com",
+      "ok": true
+    },
+    {
+      "name": "a line break at the end",
+      "text": "ada@example.com\n",
+      "ok": false
+    }
+  ]
+}

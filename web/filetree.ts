@@ -108,7 +108,7 @@ export function chatPath(text: string, cwd: string, opts: { spaces?: boolean } =
   // A file name with an extension ("App.tsx", "README.md"), or a known name without one; a bare word stays code.
   const last = parts[parts.length - 1];
   const named = /^[^.].*\.[A-Za-z0-9]{1,10}$/.test(last) || /^\.[A-Za-z0-9][\w.-]*$/.test(last) || /^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$/.test(last);
-  if (!named || (parts.length === 1 && !line && !/\.[a-z]{1,5}$/i.test(last))) return null;
+  if (!named || (parts.length === 1 && !line && !/\.[a-z][a-z0-9]{0,4}$/i.test(last))) return null;
   // "1.5" or "v2.0" alone is a number, not a file.
   if (parts.length === 1 && /^v?\d+(\.\d+)+$/.test(last)) return null;
   return line ? { path: p, line } : { path: p };
@@ -142,3 +142,22 @@ export function fileUrlPath(url: string, cwd: string): { path: string } | null {
  *  and calls `copied` (the click copied the text). */
 export const OPEN_FILE_EVENT = "taskdesk:open-file";
 export type OpenFileDetail = { text: string; copied: () => void };
+
+/** How often the Files tab reloads the open file and unfolded folders while visible (matches ChangesView). */
+export const FILE_REFRESH_MS = 10_000;
+
+/** Reload an open file only while the tab is visible and no edit, save or save error is active. */
+export function shouldRefreshFile(visible: boolean, hasPending: boolean, save: "idle" | "saving" | "saved" | "error"): boolean {
+  return visible && !hasPending && save !== "saving" && save !== "error";
+}
+
+/** Whether the editor takes the file just read from disk: never over an unsaved edit or a running save. A refused save
+ *  with no edit waiting is Reload from disk, which dropped the edit: the file comes in and the error goes. */
+export function takesDiskCopy(hasPending: boolean, save: "idle" | "saving" | "saved" | "error", same: boolean): boolean {
+  return !hasPending && save !== "saving" && (save === "error" || !same);
+}
+
+/** Root plus each unique unfolded folder path to refresh in place. */
+export function dirsToRefresh(expanded: Iterable<string>): string[] {
+  return ["", ...new Set([...expanded].filter(Boolean))];
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replacementsFor, kindOfRemoved, LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, limitMarkOf, limitNote, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, signedOutError, switchModeOf, tierModels, moveUpTarget, walkOrder } from './fallback.ts';
+import { replacementsFor, kindOfRemoved, LimitBook, byRoom, cappedUntil, exhaustedUntil, overWindowCap, fallbackOf, firstLive, isSubscription, limitMarkOf, limitNote, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, limitOf, roomOf, signedOutError, switchModeOf, tierModels, moveUpTarget, walkOrder } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -26,8 +26,17 @@ test('resetsIn reads Antigravity, Codex and general API reset durations', () => 
 test("resetsIn reads Codex's clock time in the zone Codex runs in", () => {
   const now = Date.UTC(2026, 11, 21, 12, 0); // 12:00 UTC, 04:00 in Los Angeles
   const text = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:04 PM.";
-  assert.equal(resetsIn(text, 'America/Los_Angeles', now), Date.UTC(2026, 11, 21, 23, 4) - now);
-  assert.equal(resetsIn("You've hit your usage limit. … or try again at Dec 22nd, 2026 1:57 AM.", 'America/Los_Angeles', now), Date.UTC(2026, 11, 22, 9, 57) - now);
+  assert.equal(resetsIn(text, 'America/Los_Angeles', now), Date.UTC(2026, 11, 21, 23, 5) - now);
+  assert.equal(resetsIn("You've hit your usage limit. … or try again at Dec 22nd, 2026 1:57 AM.", 'America/Los_Angeles', now), Date.UTC(2026, 11, 22, 9, 58) - now);
+  // Enterprise and Edu plans: a sentence of its own.
+  assert.equal(resetsIn('You’ve hit your usage limit. Try again at 3:04 PM.', 'America/Los_Angeles', now), Date.UTC(2026, 11, 21, 23, 5) - now);
+});
+
+test("resetsIn waits for the end of the minute Codex names, also when it is refused again in that minute", () => {
+  // The limit ends at 15:04:45; Codex says "3:04 PM", before and at 15:04:08.
+  const end = Date.UTC(2026, 11, 21, 15, 5);
+  for (const now of [Date.UTC(2026, 11, 21, 12, 0), Date.UTC(2026, 11, 21, 15, 4, 8)]) assert.equal(resetsIn('Try again at 3:04 PM.', 'UTC', now), end - now);
+  assert.equal(resetsIn('Try again at 3:04 PM.', 'UTC', end), null);
 });
 
 test('resetsIn reads milliseconds and decimal seconds, as OpenAI-compatible APIs word a short rate limit', () => {
@@ -281,4 +290,19 @@ test('removed provider: the closest replacement, same kind first, then the same 
   assert.deepEqual(replacementsFor('claude-x', kinds, cs), [], 'an id of no known kind is the person\'s pick');
   assert.deepEqual(replacementsFor('antigravity', kinds, cs), [], 'another engine family is the person\'s pick');
   assert.deepEqual(replacementsFor('codex', kinds, cs.map((c) => ({ ...c, usable: c.kind !== 'codex' }))), [], 'no Codex left: nothing else is taken');
+});
+
+test('limitOf: the one limit of every engine, cut at 300 without splitting an emoji, reset from the engine or the words', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0);
+  // The reset the words name, the text kept whole when short.
+  assert.deepEqual(limitOf('Usage limit reached. Resets in 2h.', {}, now), { text: 'Usage limit reached. Resets in 2h.', resetsAt: now + 2 * 3_600_000 });
+  // The engine's own time wins over the words; none known: null.
+  assert.equal(limitOf('Resets in 2h.', { resetsAt: now + 60_000 }, now).resetsAt, now + 60_000);
+  assert.equal(limitOf('Out of credits.', {}, now).resetsAt, null);
+  // A clock time in the engine's zone (Codex with a ChatGPT sign-in).
+  assert.equal(limitOf('try again at 3:00 PM', { tz: 'Europe/Berlin' }, now).resetsAt, Date.UTC(2026, 11, 28, 14, 1));
+  // An emoji across the 300th unit goes whole, never half.
+  const t = limitOf(`${'a'.repeat(299)}😀 and more`, {}, now).text;
+  assert.equal(t, 'a'.repeat(299));
+  assert.ok(!/[\uD800-\uDBFF]$/.test(t));
 });

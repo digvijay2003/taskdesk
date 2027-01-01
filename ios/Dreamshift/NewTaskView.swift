@@ -18,6 +18,9 @@ struct NewTaskView: View {
     /// "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     @State private var cwd = "auto"
     @State private var place = ""
+    /// The person's own pick ("Runs on", or the draft's): Back keeps only this, never the place worked out from the last
+    /// chat or the default (DraftPlace; web NewSession saves its `place` state the same way).
+    @State private var pickedPlace: String? = nil
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
     /// Repeat on a schedule (web/repeat.ts).
@@ -50,6 +53,8 @@ struct NewTaskView: View {
     @State private var creatingProject = false
     /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
     @State private var took: WaitingDraft?
+    /// The opening `.task` ran: the camera's full-screen cover ends the sheet's appearance too, and must not open it again.
+    @State private var opened = false
 
     private var activeProject: ProjectsInfo.Project? {
         guard let id = pickedProjectId else { return nil }
@@ -220,7 +225,7 @@ struct NewTaskView: View {
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
-                // starts on the Automatic folder, the default model and the default place (`create`).
+                // starts on the Automatic folder, the default model and the place New chat opened on (`create`).
                 if !incognito && store.developer {
                 Section {
                     NavigationLink {
@@ -239,20 +244,22 @@ struct NewTaskView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
+                    if !cwd.isEmpty && cwd != "auto" { Text(FolderRefRules.homePath(cwd)).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
                     if cwd == "auto", let f = activeProject?.cwd, !f.isEmpty {
-                        Text(tr("Default working folder: {folder}", ["folder": f]))
+                        Text(tr("Default working folder: {folder}", ["folder": FolderRefRules.homePath(f)]))
                     } else if cwd == "auto" { Text(tr("Dreamshift picks the folder from the chat, or makes a new one.")) }
                 }
                 }
                 if !incognito && store.developer { Section { modelField } }
                 if store.places.count > 1 && !incognito && store.developer {
                     Section {
-                        Picker(tr("Runs on"), selection: $place) {
-                            ForEach(store.places) { p in PlaceRowLabel(place: p).tag(p.id) }
+                        Picker(tr("Runs on"), selection: Binding(get: { place }, set: { place = $0; pickedPlace = $0 })) {
+                            // Ids for NewChatDraftUITests: a row's label is the whole PlaceRowLabel (name, memory, chats).
+                            ForEach(store.places) { p in PlaceRowLabel(place: p).accessibilityIdentifier("place-\(p.id)").tag(p.id) }
                         }
                         .pickerStyle(.navigationLink)
+                        .accessibilityIdentifier("newchat-runs-on")
                     } header: { Text(tr("Place")) } footer: {
                         Text(tr("Every place has the same account, connectors and logins."))
                     }
@@ -314,6 +321,8 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear {
+                // A dictation that finished while a page was pushed over the form waited as the next New chat's text.
+                if let d = store.newTaskDraft, opened { prompt = LiveSpeech.join(prompt, d); store.newTaskDraft = nil }
                 files.onImageRemoved = { n in prompt = ImageRefRules.dropRef(prompt, n) }
                 DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
                 VoiceRecorder.shared.show(DictationJobs.newTask)
@@ -321,62 +330,80 @@ struct NewTaskView: View {
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
                 VoiceRecorder.shared.hide(DictationJobs.newTask)
-                if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
-                    store.waitingDrafts.insert(w, at: 0)
-                }
-                took = nil
             }
-            .task {
-                // Chosen once, on opening: a start that fails later never changes the text being typed.
-                if prompt.isEmpty {
-                    if let d = store.newTaskDraft {
-                        prompt = d
-                        store.newTaskDraft = nil
-                    } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
-                        prompt = w.text
-                        kept = (w.id, w.text)
-                        draftProject = w.projectId
-                        if pickedProjectId == nil { pickedProjectId = w.projectId }
-                        error = w.error
-                        took = w
-                    }
+        }
+        // On the sheet, not its form, like the draft's way back below: once, however often a page pushes over the form
+        // or the camera covers it.
+        .task {
+            guard !opened else { return }
+            opened = true
+            // Chosen once, on opening: a start that fails later never changes the text being typed.
+            if prompt.isEmpty {
+                if let d = store.newTaskDraft {
+                    prompt = d
+                    store.newTaskDraft = nil
+                } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
+                    prompt = w.open(into: files, api: store.api)
+                    kept = (w.id, w.text)
+                    draftProject = w.projectId
+                    if pickedProjectId == nil { pickedProjectId = w.projectId }
+                    if let f = w.folder { cwd = f }
+                    if let pl = w.place { place = pl; pickedPlace = pl }
+                    error = w.error
+                    took = w
                 }
-                takeShared()
-                #if DEBUG
-                // `-demoNewVoice holding|locked`: the voice states on this screen for screenshots (no microphone in the simulator).
-                if let v = UserDefaults.standard.string(forKey: "demoNewVoice") {
-                    voice.begin()
-                    voice.started = Date().addingTimeInterval(-5)
-                    for i in 0 ..< 80 { voice.push(Float(0.2 + 0.6 * abs(sin(Double(i) * 0.41)))) }
-                    dictation.state = .recording
-                    if v == "locked" { voice.phase = .locked }
-                    return
-                }
-                // `-demoNewModel <provider>/<model>`: New task with that model picked; `-demoNewModels 1` opens the picker.
-                if let m = UserDefaults.standard.string(forKey: "demoNewModel"), let slash = m.firstIndex(of: "/") {
-                    model = .init(provider: String(m[..<slash]), model: String(m[m.index(after: slash)...]))
-                    traits = ["effort": .choice("high"), "fastMode": .on(true)]
-                }
-                if UserDefaults.standard.bool(forKey: "demoNewModels") {
-                    Task { try? await Task.sleep(for: .seconds(2)); pickingModel = true }
-                }
-                // The Model row's shots: no keyboard over it.
-                focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil
-                #else
-                focused = true
-                #endif
-                guard let api = store.api else { return }
-                // For the Model field's name, logo and options; the picker loads its own.
-                async let m = try? api.models()
-                async let p = try? api.providers()
-                models = await m ?? []
-                providers = await p ?? []
-                do {
-                    folders = try await api.folders()
-                } catch { self.error = error.localizedDescription }
-                await store.loadPlaces()
-                if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
             }
+            takeShared()
+            #if DEBUG
+            // `-demoNewVoice holding|locked`: the voice states on this screen for screenshots (no microphone in the simulator).
+            if let v = UserDefaults.standard.string(forKey: "demoNewVoice") {
+                voice.begin()
+                voice.started = Date().addingTimeInterval(-5)
+                for i in 0 ..< 80 { voice.push(Float(0.2 + 0.6 * abs(sin(Double(i) * 0.41)))) }
+                dictation.state = .recording
+                if v == "locked" { voice.phase = .locked }
+                return
+            }
+            // `-demoNewModel <provider>/<model>`: New task with that model picked; `-demoNewModels 1` opens the picker.
+            if let m = UserDefaults.standard.string(forKey: "demoNewModel"), let slash = m.firstIndex(of: "/") {
+                model = .init(provider: String(m[..<slash]), model: String(m[m.index(after: slash)...]))
+                traits = ["effort": .choice("high"), "fastMode": .on(true)]
+            }
+            if UserDefaults.standard.bool(forKey: "demoNewModels") {
+                Task { try? await Task.sleep(for: .seconds(2)); pickingModel = true }
+            }
+            // The Model row's shots and `-demoNewNoFocus 1` (NewChatDraftUITests): no keyboard over the form.
+            focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil && !UserDefaults.standard.bool(forKey: "demoNewNoFocus")
+            #else
+            focused = true
+            #endif
+            guard let api = store.api else { return }
+            // For the Model field's name, logo and options; the picker loads its own.
+            async let m = try? api.models()
+            async let p = try? api.providers()
+            models = await m ?? []
+            providers = await p ?? []
+            do {
+                folders = try await api.folders()
+            } catch { self.error = error.localizedDescription }
+            await store.loadPlaces()
+            // The draft's place, else the last chat's, else the default (DraftPlace, web/draftplace.cases.json).
+            place = DraftPlace.pick(pickedPlace, last: UserDefaults.standard.string(forKey: DraftPlace.lastKey),
+                                    places: store.places.map { ($0.id, $0.default) }) ?? ""
+        }
+        // New chat closed without Start (Cancel, a swipe down): the draft it took waits again, with the words, the box's
+        // uploaded files (as Undo of a new chat gave them back), the folder and the person's own pick of the place
+        // (WaitingDraft.back, web/draftback.cases.json). On the
+        // sheet, not its form: "Runs on" and Folder push a page over the form, which ends the form's appearance but not
+        // New chat; there the draft went back to Waiting before the pick was made. The camera's cover ends the sheet's
+        // appearance too (`files.covered`).
+        .onDisappear {
+            if files.covered { return }
+            if let w = took?.back(words: prompt, files: files, folder: cwd, place: pickedPlace, incognito: incognito,
+                                  developer: store.developer, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                store.waitingDrafts.insert(w, at: 0)
+            }
+            took = nil
         }
     }
 
@@ -495,9 +522,12 @@ struct NewTaskView: View {
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         // Developer off: what the hidden rows would say by default (the web's NewSession: `developer ? cwdPicked : AUTO_FOLDER`).
         let dev = store.developer
-        // The place stays the default one (`place` starts there; its row shows only with Developer).
+        // The place is the one New chat opened on (DraftPlace: the draft's, the last chat's or the default; its row shows
+        // only with Developer), as on the web.
         let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
+        // The next New chat opens on this place (web: `last-place`); incognito leaves no trace.
+        if !incognito && !place.isEmpty { UserDefaults.standard.set(place, forKey: DraftPlace.lastKey) }
         let files = self.files
         let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
         let projectId = incognito ? nil : activeProject?.id
@@ -532,6 +562,16 @@ struct NewTaskView: View {
                 let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
                 store.finishStarting(id, task: created)
+                // Undo (the web's Z): the chat goes, its text and files come back into New chat (a fresh id: this one
+                // is deleted). `full` carries the uploaded files; New chat takes them back out (AttachmentDraft.restore).
+                let st = store
+                st.newChatMade(tr("Started the new chat {title}", ["title": UndoText.quote(created.title.isEmpty ? text : created.title)]), id) {
+                    guard !full.isEmpty else { return }
+                    // With the place it started on, like the web's Undo (DraftPlace.undo); the folder goes, as there.
+                    st.waitingDrafts.insert(WaitingDraft(text: full, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId,
+                                                         place: DraftPlace.undo(place, incognito: incognito)), at: 0)
+                    st.reopenNewChat += 1
+                }
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
@@ -543,7 +583,8 @@ struct NewTaskView: View {
                 }
                 store.drop(id)
                 let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
-                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
+                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why,
+                                                        folder: incognito ? nil : cwd, place: DraftPlace.undo(place, incognito: incognito)))
                 store.failure = why
             }
         }
@@ -981,7 +1022,13 @@ struct NotificationsView: View {
                 }
                 Section {
                     ForEach(Push.kinds) { k in
-                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
+                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in
+                            Task {
+                                await push.setKind(k.id, on: on)
+                                // Undo (the web's Z) turns the kind back.
+                                store.undoable(tr(on ? "{name} on" : "{name} off", ["name": k.title])) { await push.setKind(k.id, on: !on) }
+                            }
+                        })) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 kindMark(k.id)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -1140,10 +1187,8 @@ struct AppView: View {
         Form {
             Section {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
-                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
-                    Text("Deutsch").tag(Lang.de) // i18n-ignore
-                    Text("Español").tag(Lang.es) // i18n-ignore
-                    Text("Français").tag(Lang.fr) // i18n-ignore
+                    // Each language by its own name (shared/i18n/languages.json).
+                    ForEach(Lang.allCases, id: \.self) { l in Text(l.native).tag(l) }
                 }
                 Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
                     Text(tr("System")).tag(AppTheme.system)

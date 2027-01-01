@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import type { RouteEffort, RouteLogRow } from './modelroute.ts';
+import { ASKED_UP, type RouteEffort, type RouteLogRow } from './modelroute.ts';
 
 const dir = () => path.join(DATA_DIR, 'route');
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -58,7 +58,7 @@ export function routeOutcomes(rows: RouteLogRow[], turnsOf: (task: string) => nu
     if (o && r.event === 'up') {
       o.up = r.reason;
       if (r.effort) o.upEffort = r.effort;
-      if (!/asked for opus/i.test(r.reason)) o.verdict = 'under-pick';
+      if (r.reason !== ASKED_UP) o.verdict = 'under-pick';
     }
   }
   for (const o of byTask.values()) {

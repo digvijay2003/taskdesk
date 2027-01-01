@@ -1,24 +1,16 @@
 // The desktop app only loads what the service serves, so a fresh app on an old server still shows the old Dreamshift
 // (Mac and iPhone words on Windows, missing buttons). A server that is clearly behind tells the person itself in the
 // sidebar (server/serverversion.ts, web/behind.ts); a server older than that check cannot. This module tells those two
+// COMPAT-UNTIL 2027-07-12: servers before GET /api/version (they cannot say themselves that they are behind)
 // apart from the app's side: GET /api/version answers on every newer server, so a 404 there means an older one.
 // Pure parts tested in serverversion.test.cjs; main.cjs asks once after each load and shows it at most once a day.
 
 const fs = require('node:fs');
 const { t: L } = require('./i18n.cjs');
+const { isLoopbackUrl } = require('./thismachine.cjs');
 
 const UPDATE_COMMAND = 'sudo /opt/taskdesk-deploy/scripts/update-server.sh';
 const DAY = 86_400_000;
-
-/** Whether the service at this address runs on this computer. */
-function isLocal(url) {
-  try {
-    const h = new URL(url).hostname;
-    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The answer of GET /api/version → a notice for an older service, else null. `status` is the HTTP status, `body` the
@@ -27,7 +19,7 @@ function isLocal(url) {
 function oldServiceNotice(url, status, body) {
   const old = status === 404 || (status === 200 && !(body && typeof body === 'object' && (body.mode === 'server' || body.mode === 'mac')));
   if (!old) return null;
-  if (isLocal(url)) {
+  if (isLoopbackUrl(url)) {
     return {
       message: L('The Dreamshift service on this computer runs an older version than this app.'),
       detail: L('Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.'),
@@ -58,4 +50,4 @@ function dueOnce(file, url, now = Date.now()) {
   return true;
 }
 
-module.exports = { UPDATE_COMMAND, isLocal, oldServiceNotice, dueOnce };
+module.exports = { UPDATE_COMMAND, oldServiceNotice, dueOnce };

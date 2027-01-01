@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG_FILE, HOW_TO_FIX, format, loadConfig, loadDenylist, repoRoot, scanText } from '../lib/privatescan.mjs'
-import { commands, gitCall } from '../lib/shellcmd.mjs'
+import { commands, gitCall } from '../lib/shellwords.mjs'
 
 /** The bodies of the command's heredocs (<<EOF … EOF). */
 export function heredocs(cmd) {
@@ -30,16 +30,21 @@ const readFile = (f, cwd) => {
 export function published(cmd, cwd = process.cwd()) {
   const texts = []
   const branches = []
-  let dir = cwd
-  let publishes = false
+  let dir = cwd // the folder of the files and the repository: the last cd or git -C
+  let cdDir = cwd
+  let publishes = 0
+  const found = () => texts.length + branches.length + publishes
   for (const c of commands(cmd, { cwd })) {
-    const seg = c.run
-    if (c.dir) dir = c.dir
-    if (seg[0] === 'git') {
-      const { verb: sub, args: a, dir: at } = gitCall(c)
-      if (at) dir = at
+    const seg = c.argv
+    const before = { dir, cdDir, found: found() }
+    if (c.dir && c.dir !== cdDir) dir = cdDir = c.dir
+    const g = gitCall(c)
+    if (g) {
+      if (g.dir !== c.dir) dir = g.dir ?? cwd // a folder only the shell knows: the session's
+      const { sub } = g
+      const a = [...g.args]
       if (sub === 'commit') {
-        publishes = true
+        publishes++
         for (let i = 0; i < a.length; i++) {
           a[i] = a[i].replace(/^-[aeinopqsvz]+(?=[mF])/, '-') // -am "…" is -a -m "…"
           const m = /^(?:-m|--message)(?:=(.*))?$/.exec(a[i])
@@ -69,9 +74,9 @@ export function published(cmd, cwd = process.cwd()) {
           const name = ref.replace(/^\+/, '').split(':').at(-1).replace(/^refs\/heads\//, '')
           if (name && name !== 'HEAD' && !name.startsWith('refs/tags/')) branches.push(name)
         }
-      } else if (sub === 'tag') publishes = true
+      } else if (sub === 'tag') publishes++
     } else if (seg[0] === 'gh' && seg[1] === 'pr' && /^(create|edit|new)$/.test(seg[2] ?? '')) {
-      publishes = true
+      publishes++
       const a = seg.slice(3)
       for (let i = 0; i < a.length; i++) {
         const opt = /^(--title|-t|--body|-b|--body-file|-F|--head|-H)(?:=(.*))?$/.exec(a[i])
@@ -84,6 +89,8 @@ export function published(cmd, cwd = process.cwd()) {
         } else branches.push(v.split(':').at(-1))
       }
     }
+    // What comes after the commit (`(cd app && git commit …); ls`) does not move its folder.
+    if (before.found && found() === before.found) ({ dir, cdDir } = before)
   }
   if (publishes) for (const h of heredocs(cmd)) texts.push({ where: 'message (heredoc)', text: h })
   return { texts, branches, dir }

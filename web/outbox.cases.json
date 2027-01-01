@@ -1,5 +1,5 @@
 {
-  "about": "The outbox rule of every app (docs/mesh.md \"The outbox\"): when a kept \"Not sent\" message counts as arrived (echo, settle) and when it goes out again by itself (resend). web/outbox.ts, iPhone OutboxRules (ios/Dreamshift/Outbox.swift), Android OutboxRules.kt run every case: change them together.",
+  "about": "The outbox rule of every app (docs/mesh.md \"The outbox\"): when a kept \"Not sent\" message counts as arrived (echo, settle) when it goes out again by itself (resend), whether the loaded part of the chat reaches back to it (reach: `from` is the time of the first event of the loaded run, null when the whole chat is loaded; only then may it go by itself), and when a message I sent later holds it back (order: the ones that may go by themselves; overtaken: the ones that wait for me once a message pressed at `went` went through). web/outbox.ts, iPhone OutboxRules (ios/Dreamshift/Outbox.swift), Android OutboxRules.kt run every case: change them together.",
   "autoResendMs": 86400000,
   "echo": [
     { "name": "the service added local browser picker metadata", "msg": { "text": "Review this", "person": null, "after": 1000 }, "event": { "kind": "user", "by": "person", "text": "Review this\n\nElements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button", "at": 1500 }, "want": true },
@@ -34,5 +34,23 @@
     { "name": "the service has it", "msg": { "at": 0, "state": "sent" }, "ctx": { "now": 60000, "online": true, "loadedSince": true, "triedSince": false }, "want": false },
     { "name": "a day old: it still goes", "msg": { "at": 0, "state": "failed" }, "ctx": { "now": 86400000, "online": true, "loadedSince": true, "triedSince": false }, "want": true },
     { "name": "older than a day: only the person's Retry sends it", "msg": { "at": 0, "state": "failed" }, "ctx": { "now": 86400001, "online": true, "loadedSince": true, "triedSince": false }, "want": false }
+  ],
+  "reach": [
+    { "name": "the whole chat is loaded: no copy means it did not arrive", "after": 1000, "from": null, "want": true },
+    { "name": "the loaded part starts before it was sent", "after": 1000, "from": 400, "want": true },
+    { "name": "the loaded part starts with the newest event the chat had when it was sent", "after": 1000, "from": 1000, "want": true },
+    { "name": "a long turn since: the loaded part starts later, its copy may be further up: it waits for me", "after": 1000, "from": 1001, "want": false },
+    { "name": "the chat had no events when it was sent (after -1), only its end is loaded: it waits for me", "after": -1, "from": 0, "want": false }
+  ],
+  "order": [
+    { "name": "A is lost, B went through: A waits for me", "msgs": [{ "pressed": 10, "state": "failed" }, { "pressed": 20, "state": "sent" }], "want": [] },
+    { "name": "A is lost, B is on its way: A waits", "msgs": [{ "pressed": 10, "state": "failed" }, { "pressed": 20, "state": "sending" }], "want": [] },
+    { "name": "A is lost, B went through and is settled, the app was restarted: A still waits for me", "msgs": [{ "pressed": 10, "state": "failed", "overtaken": true }], "want": [] },
+    { "name": "A and B are both lost: both go, in the order I pressed Send", "msgs": [{ "pressed": 10, "state": "failed" }, { "pressed": 20, "state": "failed" }], "want": [0, 1] },
+    { "name": "A arrived late (its answer was lost), B is lost: A is not newer, B goes", "msgs": [{ "pressed": 10, "state": "sent" }, { "pressed": 20, "state": "failed" }], "want": [1] }
+  ],
+  "overtaken": [
+    { "name": "the ones pressed before it that did not go through", "msgs": [{ "pressed": 10, "state": "failed" }, { "pressed": 20, "state": "sent" }, { "pressed": 40, "state": "failed" }], "went": 30, "want": [0] },
+    { "name": "an older one that arrived late overtakes nothing", "msgs": [{ "pressed": 20, "state": "failed" }], "went": 10, "want": [] }
   ]
 }

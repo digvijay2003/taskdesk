@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import dreamshiftPaths from './dreamshift-paths.cjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 /** The /usr/bin stubs Dreamshift or the kit calls on its own (at start or in the background). Only git today: none of
  *  Apple's other stubs (python3, make, clang, xcrun) runs at start; agents that call those do so in a task. */
@@ -68,11 +69,8 @@ export function writeShims(dir, names = SHIMMED) {
     try {
       have = fs.readFileSync(file, 'utf8')
     } catch {}
-    if (have !== want) {
-      fs.writeFileSync(`${file}.tmp`, want, { mode: 0o755 })
-      fs.renameSync(`${file}.tmp`, file)
-    }
-    fs.chmodSync(file, 0o755)
+    if (have !== want) writeFileAtomic(file, want, { mode: 0o755 })
+    else fs.chmodSync(file, 0o755)
   }
 }
 

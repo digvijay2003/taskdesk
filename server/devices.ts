@@ -11,9 +11,10 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { CHANNELS, computerChannel, type Channel } from './serverupdate.ts';
 import { desktopService } from './mode.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 import type { DeviceKind, SeenDevice } from '../web/devices.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { DeviceKind, SeenDevice };
 export const DEVICE_KINDS: readonly DeviceKind[] = ['server', 'computer', 'desktop', 'iphone', 'android'];
@@ -77,8 +78,7 @@ function saveSoon() {
   timer = setTimeout(() => {
     timer = null;
     try {
-      fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(book ?? {}, null, 1));
-      fs.renameSync(`${FILE}.tmp`, FILE);
+      writeFileAtomic(FILE, JSON.stringify(book ?? {}, null, 1));
     } catch {
       // the list comes back with the next report
     }

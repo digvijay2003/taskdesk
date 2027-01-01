@@ -462,5 +462,9 @@
   "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Utilisez un forfait que vous payez déjà. Vous pourrez en ajouter d’autres plus tard dans Réglages › Fournisseurs d’IA.",
   "GitHub's rate limit stopped the Cua Driver install on your computer.": "La limite de requêtes de GitHub a interrompu l’installation de Cua Driver sur votre ordinateur.",
   "Cua Driver could not be installed on your computer.": "Cua Driver n’a pas pu être installé sur votre ordinateur.",
-  "Dreamshift tries again on its own: {when}.": "Dreamshift réessaie de lui-même : {when}."
+  "Dreamshift tries again on its own: {when}.": "Dreamshift réessaie de lui-même : {when}.",
+  "Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.": "Choisissez un emplacement en Europe (Allemagne ou Finlande) : c’est là que l’offre est la moins chère.",
+  "Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.": "Si possible, choisissez un emplacement en Europe (Allemagne ou Finlande) : la même offre coûte plusieurs fois plus cher aux États-Unis et à Singapour.",
+  "The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.": "La console du navigateur du site bloque souvent le collage. Ouvrez alors le terminal de votre ordinateur et connectez-vous en SSH (ssh root@ et l’adresse IP du serveur), ou laissez Dreamshift le configurer avec une clé d’API.",
+  "Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.": "Le collage ne marche pas dans la console navigateur de certains hébergeurs (celle de Hetzner, par exemple). Ouvrez alors le terminal de votre ordinateur, connectez-vous avec ssh root@ et l’adresse IP du serveur, puis collez-le là. Ou revenez en arrière et laissez Dreamshift créer le serveur pour vous."
 }

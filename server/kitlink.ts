@@ -13,6 +13,7 @@
 // What a read gets is the secret's level (secrets.ts readSecretFor): Fills at once at once, Asks you after the
 // person's approval for that task (TASKDESK_TASK with the session's TASKDESK_TASK_KEY), Never for agents never.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import type http from 'node:http';
@@ -24,6 +25,7 @@ import { viaUnixSocket } from './identity.ts';
 import { DEFAULT_SERVICE, allSecrets, checkableSecret, checkName, pw, putSecret, readSecretFor, findSecret } from './secrets.ts';
 import { openSecretValue } from './pwstore.ts';
 import { archivedSecretKeys, archivedSecretOf as archivedOnce, noteSecret } from './pwstore.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 export const LINK_NAME = 'TASKDESK_KIT_VAULT';
 const FILE = () => path.join(DATA_DIR, 'kit-links.json');
@@ -40,10 +42,7 @@ function load(): Links {
   }
 }
 function save(l: Links) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(l), { mode: 0o600 });
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(l), { mode: 0o600 });
 }
 
 /** A new key for the person (the old one stops working). Returns the key; only its hash is kept here. */
@@ -84,7 +83,7 @@ export function linksAllowed(port: number, env = process.env): boolean {
   return !(data && (data.startsWith(path.resolve(os.tmpdir()) + path.sep) || data.startsWith('/tmp/')));
 }
 
-const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+const isLoopback = (req: http.IncomingMessage) => isThisMachine(req.socket.remoteAddress ?? '');
 const bearer = (req: http.IncomingMessage) => {
   const h = req.headers.authorization;
   return typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : '';

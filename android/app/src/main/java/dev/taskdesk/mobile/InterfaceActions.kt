@@ -58,6 +58,7 @@ object InterfaceActions {
         "new.hire-bot",
         "new.project",
         "toast.undo",
+        "toast.undo-new-chat",
         "toast.next",
         "search.find",
         "chat.later",

@@ -20,6 +20,7 @@ object Activities {
         return t(key, e.whoVars.orEmpty())
     }
 
+    // COMPAT-UNTIL 2027-07-12: older servers that send no activity icon
     /** The icon of each act (web/activityitem.ts ACT_ICONS), for an older server that sends no `icon`. */
     val actIcons = mapOf(
         "page" to "globe", "widget" to "visual", "split" to "split", "kept" to "kept", "merge" to "merge", "closed" to "closed",

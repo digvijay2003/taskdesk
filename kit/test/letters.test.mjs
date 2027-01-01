@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { accountName, asciiFold } from '../lib/letters.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+// The account name rule's cases, the same the phone apps run (iOS ConnectorCatalogTests, Android CatalogRulesTest).
+const cases = JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'letters.cases.json'), 'utf8'))
 
 test('asciiFold drops accents and spells letters NFKD keeps, case and other characters stay', () => {
   assert.equal(asciiFold('Müller Bot'), 'Muller Bot')
@@ -11,9 +18,7 @@ test('asciiFold drops accents and spells letters NFKD keeps, case and other char
   assert.equal(asciiFold('東京 ok'), '東京 ok')
 })
 
-test('accountName: folded, lower case, dashes, at most 40, empty when nothing is left', () => {
-  assert.equal(accountName(' Work Büro '), 'work-buro')
-  assert.equal(accountName('Đorđe'), 'dorde')
-  assert.equal(accountName('東京'), '')
-  assert.equal(accountName('a'.repeat(50)).length, 40)
+test('accountName: the shared cases', () => {
+  assert.ok(cases.accountName.length >= 20)
+  for (const c of cases.accountName) assert.equal(accountName(c.in), c.want, c.name)
 })

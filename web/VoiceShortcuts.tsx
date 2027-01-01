@@ -9,6 +9,8 @@ import { Button, IconButton, Kbd } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { record } from "./undo.ts";
 import { accelKeys, accelOf } from "./accel.ts";
+import { isMacLike } from "./keys.ts";
+import { clientOs } from "./device.ts";
 
 type Hold = { fn: boolean; key: string | null; label: string | null };
 type DictKeys = { hold: Hold | null; toggle: string; taken: boolean };
@@ -21,10 +23,9 @@ type DesktopKeys = {
 const app = () => (window as Window & { dreamshiftApp?: DesktopKeys }).dreamshiftApp;
 
 const TOGGLE_DEFAULT = "Control+Alt+D";
-const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
-const isWindows = () => /^Win/.test(navigator.platform);
+const isWindows = () => clientOs() === "windows";
 /** An accelerator as one text: "⌃⌥D" on the Mac, "Ctrl+Alt+D" (Super as Win or Super) elsewhere. */
-const accelLabel = (acc: string) => accelKeys(acc, isMac(), isWindows()).join(isMac() ? "" : "+");
+const accelLabel = (acc: string) => accelKeys(acc, isMacLike(), isWindows()).join(isMacLike() ? "" : "+");
 
 /** One key field: its keys as key caps, a click records new ones. */
 function KeyField({ keys, recording, onClick, label, mine, onReset, resetTip }: { keys: string[]; recording: string | null; onClick: () => void; label: string; mine?: boolean; onReset?: () => void; resetTip?: string }) {
@@ -61,7 +62,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
   const load = () => (desktop?.dictShortcuts ? desktop.dictShortcuts().then(setDict, () => setDict(null)) : Promise.resolve());
   useEffect(() => void load(), []);
 
-  const mac = isMac();
+  const mac = isMacLike();
 
   const setDictKeys = async (patch: { fn?: boolean; key?: string; toggle?: string }, undo: { fn?: boolean; key?: string; toggle?: string }) => {
     const ok = await desktop?.setDictShortcuts?.(patch);

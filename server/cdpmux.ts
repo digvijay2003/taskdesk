@@ -10,7 +10,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { EventEmitter } from 'node:events';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type Raw = { id?: number; method?: string; params?: any; result?: any; error?: { code: number; message: string }; sessionId?: string };
 export type ClientKind = 'agent' | 'view' | 'internal';
@@ -367,13 +367,14 @@ export class Redactor {
 
   /** A message on its way to an agent, with filled values scrubbed. */
   scrub(text: string): string {
-    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    if (!this.dropBodiesUntil && !this.redactions.length && !this.digitRedactions.length) return text;
     const now = Date.now();
+    const bodies = this.dropBodiesUntil > now;
+    if (!bodies) this.dropBodiesUntil = 0;
     this.redactions = this.redactions.filter((r) => r.until > now);
     this.digitRedactions = this.digitRedactions.filter((r) => r.until > now);
-    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    if (!bodies && !this.redactions.length && !this.digitRedactions.length) return text;
     let out = text;
-    const bodies = this.dropBodiesUntil > now;
     if (out.includes('"postDataEntries"') || (bodies && out.includes('"postData"'))) {
       try {
         out = JSON.stringify(JSON.parse(out, (k, v) => (k === 'postDataEntries' || (bodies && k === 'postData') ? undefined : v)));

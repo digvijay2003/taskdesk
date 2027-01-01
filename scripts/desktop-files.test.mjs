@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,12 @@ test('a build tag says its run, fingerprint and macOS files; a build from before
   const release = { name: 'Dreamshift desktop 0.5.0 (build 198)', body: 'Version: 0.5.0\nCommit: def\nFingerprint: `beef`\n', assets: [{ name: 'Taskdesk-arm64.dmg' }] };
   assert.deepEqual(parseInfo('desktop-v0.5.198', { message: '', release }), { tag: 'desktop-v0.5.198', version: '0.5.198', shown: '0.5.0 (build 198)', commit: 'def', run: null, fingerprint: 'beef', mac: true, macArchs: [], branch: null, release: true });
   assert.equal(parseInfo('desktop-v0.5.198', {}), null);
+});
+
+test('the release workflow can import this file from node -e with arguments', () => {
+  const code = `import { tagMessage } from ${JSON.stringify(new URL('./desktop-files.mjs', import.meta.url).href)}; process.stdout.write(tagMessage({ shown: process.argv[1] }))`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, '0.5.0 (build 200)'], { encoding: 'utf8' });
+  assert.match(r.stdout, /^Dreamshift desktop 0\.5\.0 \(build 200\)$/m, r.stderr);
 });
 
 test('an edge build names its Mac architectures (arm64 only); a tag without the line has both', () => {
@@ -78,7 +85,7 @@ test('feedsFor makes each Mac zip a feed that points into the release it goes to
   const arm = JSON.parse(feeds['RELEASES-darwin-arm64.json']);
   assert.equal(arm.currentRelease, '0.5.200');
   assert.equal(arm.releases[0].updateTo.url, 'https://github.com/o/r/releases/download/v0.5.0-beta.2/Taskdesk-darwin-arm64.zip');
-  assert.deepEqual(Object.keys(feedsFor(['Taskdesk-darwin-universal.zip'], { base: 'b', version: '1.0.0' })), ['RELEASES.json']);
+  assert.deepEqual(feedsFor(['Taskdesk-darwin-universal.zip'], { base: 'b', version: '1.0.0' }), {}, 'the universal bridge ended on 2026-12-20');
   assert.deepEqual(feedsFor(['TaskdeskSetup.exe'], { base: 'b', version: '1.0.0' }), {});
 });
 

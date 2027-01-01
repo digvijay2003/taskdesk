@@ -3,8 +3,7 @@
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
 import { pickedHeadAt, splitPicks } from './picker.ts';
 import { splitQuote } from './quote.ts';
-// clip and clipEnd live in shared/text/clip.ts; this re-export goes once every importer has moved there.
-export { clip, clipEnd } from '../shared/text/clip.ts';
+import { holdsParagraph } from './draftmerge.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
 // not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
@@ -127,7 +126,7 @@ export function takeBackSent(taskId: string, raw: string) {
     const text = body.replace(REF, (_, n: string) => imageRef(Number(n) + before));
     const k = `draft:${taskId}`;
     const now = localStorage.getItem(k)?.trim();
-    if (text && !now?.includes(text)) localStorage.setItem(k, now ? `${text}\n\n${now}` : text);
+    if (text && !holdsParagraph(now ?? '', text)) localStorage.setItem(k, now ? `${text}\n\n${now}` : text);
     if (quote) localStorage.setItem(`quote:${taskId}`, JSON.stringify({ ...quote, id: '' }));
     if (kept.length) localStorage.setItem(`files:${taskId}`, JSON.stringify([...prevFiles, ...kept]));
   } catch {

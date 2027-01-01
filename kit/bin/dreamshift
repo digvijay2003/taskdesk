@@ -38,7 +38,7 @@ import { login } from '../lib/login.mjs'
 import { appTokenAt, githubCommand, loadToken } from '../lib/github.mjs'
 import { googleAccount, ms365EmailOf, ms365SigninState, recordSignin, setMaxAge, signinState } from '../lib/signin.mjs'
 import { update, versionLines } from '../lib/update.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '../lib/util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, readJsonForWrite, tryRun, writeJson } from '../lib/util.mjs'
 import { missingNote, profileDir, profileJson } from '../lib/profiles.mjs'
 import { budgetLines } from '../lib/budget.mjs'
 import { plansCommand } from '../lib/plans.mjs'
@@ -440,6 +440,7 @@ async function main() {
     case 'use-server': {
       const [target] = positional()
       if (!target) throw new Error('taskdesk use-server <ssh host|http://host:port>')
+      // COMPAT-UNTIL 2027-04-01: older scripts that pass use-server --port
       // --port (the gateway's port over Tailscale) no longer does anything: the desktop app's proxy finds the person's
       // gateway. Older scripts may still pass it: it is accepted and ignored until 2027-03-31, then remove it here and in
       // kit/test/cli-use-server-port.test.mjs (TAS-298).
@@ -766,7 +767,7 @@ async function main() {
       }
       if (sub === 'profiles') {
         if (!args.length) throw new Error('taskdesk chrome profiles <profile name or folder…> | all')
-        const cfg = readJson(path.join(CONFIG_DIR, 'config.json'), {})
+        const cfg = readJsonForWrite(path.join(CONFIG_DIR, 'config.json'))
         if (args.length === 1 && args[0] === 'all') delete cfg.chromeProfiles
         else cfg.chromeProfiles = args
         writeJson(path.join(CONFIG_DIR, 'config.json'), cfg)
@@ -867,7 +868,8 @@ async function main() {
         return
       }
       // The store itself (lib/memstore.mjs), for Dreamshift's server (server/memory.ts) and by hand: JSON in, JSON out.
-      const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import']
+      // adopt and unadopt too: on a shared server the service runs them so (server/memory.ts applyMode).
+      const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import', 'adopt', 'unadopt']
       if (OPS.includes(sub)) {
         let input = {}
         if (!process.stdin.isTTY) {

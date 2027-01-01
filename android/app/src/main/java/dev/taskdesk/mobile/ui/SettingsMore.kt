@@ -760,7 +760,7 @@ internal fun LazyListScope.copyBlock(vm: VaultModel, web: PwWeb, reload: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${v.name} ← ${web.connected.firstOrNull { it.slug == v.from!!.vault }?.name ?: v.from!!.vault}", color = p.ink) // i18n-ignore: names
-                        (v.from!!.error ?: v.from.at?.let { tr("last copied {when}", "when" to ago(it.toLong())) })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                        (v.from!!.error ?: v.from.at?.let { tr("last copied {when}", "when" to dev.taskdesk.mobile.DateText.stamp(it.toLong())) })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                     }
                     TextButton(onClick = { scope.launch { runCatching { vm.raw("/api/passwords/stop-sync", "POST", mapOf("slug" to v.slug)) }; reload() } }) { Text(tr("Stop syncing")) }
                 }

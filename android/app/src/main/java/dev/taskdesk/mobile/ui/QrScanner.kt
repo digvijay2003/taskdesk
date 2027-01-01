@@ -49,7 +49,9 @@ fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
         var last: String? = null
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
+        var disposed = false
         future.addListener({
+            if (disposed) return@addListener
             val p = runCatching { future.get() }.getOrNull() ?: return@addListener
             provider = p
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
@@ -58,7 +60,7 @@ fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                 val code = image.use { decode(reader, it) }
                 if (code != last) {
                     last = code
-                    if (code != null) main.execute { report(code) }
+                    if (code != null) main.execute { if (!disposed) report(code) }
                 }
             }
             runCatching {
@@ -69,6 +71,7 @@ fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
             }
         }, main)
         onDispose {
+            disposed = true
             provider?.unbindAll()
             worker.shutdown()
         }

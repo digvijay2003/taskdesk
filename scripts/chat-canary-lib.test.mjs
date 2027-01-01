@@ -77,6 +77,8 @@ test('the done card counts until the next message, not past a question on a card
   assert.equal(lastDone([done('d'), user('u')]), null);
   assert.equal(lastDone([done('d'), user('q', { explain: true })])?.id, 'd');
   assert.equal(lastDone([done('d', { hidden: 'rewound' })]), null);
+  assert.equal(lastDone([user('u'), done('d', { deciding: true })]), null, 'still with the orchestrator');
+  assert.equal(lastDone([user('u'), done('a'), done('d', { closed: 'Not done yet.', turnedBack: true })])?.id, 'a', 'turned back');
 });
 
 test('what the agent said: text, card questions, summaries and card answers', () => {

@@ -46,6 +46,13 @@ const ignoredThen = (commit: string) => [
   `git diff --no-renames --name-only -z --diff-filter=D "$cur" ${commit} -- "\${sub:-.}" > "$tmp/files" &&`,
   `(cd "$ign" && { GIT_DIR="$gd" GIT_WORK_TREE="$ign" git check-ignore --no-index -z --stdin || [ "$?" = 1 ]; }) < "$tmp/files" > "$tmp/ignored" &&`,
   `GIT_INDEX_FILE="$idx" git update-index -z --force-remove --stdin < "$tmp/ignored" &&`,
+  // A folder that was a git checkout of its own is in the snapshot as a commit id only, without its files. If its .git
+  // is gone since, they look newly created: it stays as it is, so none of them is listed or deleted.
+  `git diff-tree -r -z --diff-filter=A "$cur" ${commit} -- "\${sub:-.}" > "$tmp/nested" &&`,
+  `while IFS= read -r -d '' m && IFS= read -r -d '' f; do`,
+  `  set -- $m`,
+  `  if [ "$2" = 160000 ] && [ -d "$f" ]; then GIT_INDEX_FILE="$idx" git update-index --add --replace --cacheinfo "$2,$4,$f" || { echo "${MARK} failed nested"; exit 0; }; fi`,
+  `done < "$tmp/nested" &&`,
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed ignore"; exit 0; }`,
 ];
 
@@ -83,6 +90,12 @@ export function restoreScript(top: string, commit: string, dry: boolean, dir = t
     `fi`,
     `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${MARK} gone"; exit 0; }`,
     ...ignoredThen(commit),
+    // A newly ignored file looks missing in the current tree. checkout-index -f would overwrite it
+    // at the same path, a conflict that ls-files --killed only reports for file/folder swaps.
+    `git diff --no-renames --name-only -z --diff-filter=A "$cur" ${commit} -- "\${sub:-.}" > "$tmp/added" || { echo "${MARK} failed conflicts"; exit 0; }`,
+    `while IFS= read -r -d '' f; do`,
+    `  if [ -L "$f" ] || { [ -e "$f" ] && [ ! -d "$f" ]; }; then printf '${MARK} blocked %q\\n' "$f"; exit 0; fi`,
+    `done < "$tmp/added"`,
     // checkout-index -f can remove a whole directory to put a file back (or the reverse). Every file in
     // the way must be in the current temporary index, so the preview and the explicit removals cover it.
     `GIT_INDEX_FILE="$idx.snap" git ls-files --killed -z -- "\${sub:-.}" > "$tmp/killed" || { echo "${MARK} failed conflicts"; exit 0; }`,

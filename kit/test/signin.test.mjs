@@ -18,7 +18,7 @@ fs.mkdirSync(fakeBin, { recursive: true })
 fs.writeFileSync(path.join(fakeBin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
 process.env.PATH = `${fakeBin}:${process.env.PATH}`
 fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
-const { googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
+const { googleAccount, loadSignins, ms365SigninState, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
 
 const google = (email, extra = {}) => ({ recipe: 'google', type: 'stdio', command: 'uvx', email, env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' }, ...extra })
 const DAY = 24 * 3600e3
@@ -327,4 +327,11 @@ test('ms365: a sign-in the package saved encrypted is kept, with its key', () =>
   assert.equal(call.status, 0, call.stderr)
   const answer = call.stdout.trim().split('\n').map(l => JSON.parse(l)).find(m => m.id === 2)
   assert.ok(answer && !answer.result?.isError, call.stdout)
+})
+
+test('ms365: a cache the package encrypted counts as signed in', () => {
+  const cache = path.join(dir, 'encrypted-cache.json')
+  fs.writeFileSync(cache, '{"_cacheEnvelope":true,"v":2,"alg":"A256GCM","iv":"","tag":"","data":""}')
+  const c = { recipe: 'ms365', type: 'stdio', email: 'a@outlook.example', env: { MS365_MCP_TOKEN_CACHE_PATH: cache } }
+  assert.equal(ms365SigninState('ms365-work', c).signedIn, true)
 })

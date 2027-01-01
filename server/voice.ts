@@ -10,7 +10,8 @@ import { cleanup, transcribe, type BoxDraft } from './dictate.ts';
 import { applySnippets } from './dictformat.ts';
 import { speechPrefs } from './speech/prefs.ts';
 import { uploadPaths } from './uploadpaths.ts';
-import { clip, joinTranscript } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { joinTranscript } from '../web/imagerefs.ts';
 
 const DIR = path.join(DATA_DIR, 'voice');
 

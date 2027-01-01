@@ -9,7 +9,7 @@
 // next message of someone else; task = the rest of a task's sessions; outside = sessions of no task.
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 
 const arg = (name: string, dflt: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -109,7 +109,7 @@ for (const [person, root] of roots) {
     const parts = path.relative(root, file).split(path.sep);
     const sub = parts.includes('subagents');
     const sid = sub ? parts[parts.indexOf('subagents') - 1] : path.basename(file, '.jsonl');
-    const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+    const rl = jsonLines(fs.createReadStream(file, { encoding: 'utf8' }));
     for await (const line of rl) {
       if (!sub && !firstText.has(sid) && line.includes('"type":"user"')) {
         try {

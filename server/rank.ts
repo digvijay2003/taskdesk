@@ -3,7 +3,7 @@
 // order: the result is `Task.rank` (1 = most important), which web/priority.ts `rankFirst` sorts by. Pure parts here, tested.
 
 import type { Task } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** At most this many tasks go to the model in one call (the oldest waiting ones first, the rest keep their order). */
 export const RANK_MAX = 30;

@@ -83,6 +83,7 @@ const cuaGrant = (): Promise<CuaPermissions> => {
 };
 
 /** True where this screen has something to show: the Mac app (its own permissions) on a Mac, or the preview. On a server
+ *  COMPAT-UNTIL 2027-07-06: Mac apps before cuaStatus (they keep the setup chat)
  *  (`onServer`) only a Mac app that reads Cua Driver on this Mac itself (cuaStatus): an older one keeps the setup chat. */
 export const canAllowMac = (onServer = false) =>
   preview || (navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Mac') && !!app()?.permissions && (!onServer || !!app()?.cuaStatus));

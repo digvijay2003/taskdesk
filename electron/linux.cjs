@@ -28,6 +28,7 @@ const LAUNCHER = 'dreamshift-desktop';
  * person's that starts it keeps working. Remove both after that date.
  */
 const OLD_LAUNCHER = 'taskdesk-desktop';
+// COMPAT-UNTIL 2027-04-01: the old launcher taskdesk-desktop in people's sign-in entries, shortcuts and scripts (OLD_NAMES_UNTIL)
 const OLD_NAMES_UNTIL = '2027-03-31';
 /** Do the packages built at `now` still carry the old names (the launcher link, the transitional taskdesk .deb)? */
 const oldNamesWanted = (now = new Date()) => now.getTime() <= Date.parse(`${OLD_NAMES_UNTIL}T23:59:59Z`);

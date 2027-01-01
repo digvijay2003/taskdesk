@@ -11,7 +11,8 @@ import { useCodexSignIn } from './CodexSignIn.tsx';
 // provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { record } from './undo.ts';
+import { record, samePick, undoable } from './undo.ts';
+import { useAfterUndo } from './useAfterUndo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
 import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
@@ -33,9 +34,9 @@ import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedMode
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
-import { inOverlay, escUsed } from './typing.ts';
+import { inOverlay, escUsed, ownEnter } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, uiLocale, useT, plural } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
 import { Badge, Button, Dialog, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
 import { ImportSessions } from './ImportSessions.tsx';
@@ -250,8 +251,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         if (!importKeyRef.current?.(e)) setOfferImport(null);
         return;
       }
-      const target = e.target as HTMLElement | null;
-      if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a, [role="button"], [role="radio"]')) return;
+      if (ownEnter(e)) return;
       if (importKeyRef.current?.(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -494,7 +494,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       providersChanged();
     });
     api.useForNew(agent, account)
-      .then((r) => (onSaved(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`), load(), providersChanged()))
+      .then((r) => (onSaved(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} waiting chat goes on.', '{n} waiting chats go on.', r.resumed)}` : ''}`), load(), providersChanged()))
       .catch((e) => (fail(e), providersChanged()));
   };
   const useClaudeAccount = (a: TeamAccount) => {
@@ -515,6 +515,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const showOrderSkeleton = subsPending && ((fastSubs ?? []).length > 1 || otherStubs.length > 0);
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
+  // Z of a provider added here (the wizard) or elsewhere: its own list reloads (Models.tsx refreshes the pickers' cache).
+  useAfterUndo('providers', loadProviders);
   // Save the flat global order and keep Claude's accountOrder + each multi-account provider's accountOrder in sync.
   const saveFlatOrder = (nextIds: string[]) => {
     if (nextIds.join() === flatIds.join()) return;
@@ -550,7 +552,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCachedUse(p);
     api
       .use(p.provider, p.model)
-      .then((r) => (void refreshModels(), onSaved(`${tr('New chats run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (void refreshModels(), onSaved(`${tr('New chats run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${plural('{n} waiting chat goes on.', '{n} waiting chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (void refreshModels(), fail(e)));
   };
   const saveKey = (p: ProviderStatus) => {
@@ -558,7 +560,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setBusy(true);
     api
       .setProviderKey(p.id, keyValue.trim())
-      .then((st) => (setKeyFor(null), setKeyValue(''), st.ready ? onSaved(tr('{name}: key saved.', { name: st.name })) : setError(`${st.name}: ${st.status}`), providersChanged()))
+      .then((st) => (setKeyFor(null), setKeyValue(''), setError(st.ready ? '' : `${st.name}: ${st.status}`), st.ready && onSaved(tr('{name}: key saved.', { name: st.name })), providersChanged()))
       .catch(fail)
       .finally(() => setBusy(false));
   };
@@ -597,7 +599,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
-    if (typing()) return false;
     // A adds a provider; N adds an account (Claude, Codex, Antigravity alike, like "Add a Claude account" in ⇧A): both
     // open the wizard, which asks which.
     if (e.key === 'a' || e.key === 'n') return (setAddKind('any'), true);
@@ -609,8 +610,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
   const saveCap = (a: TeamAccount, cap: { fiveHour: number | null; sevenDay: number | null }) => {
     setCapFor(null);
-    api
-      .accountCap(a.id, cap)
+    // Like saveProviderCap: Z puts the cap before back.
+    const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
+    // The cap it has already: nothing to save, no step.
+    if (samePick(before, cap)) return;
+    undoable(tr('Changed the usage cap of {name}', { name: a.name }), () => api.accountCap(a.id, cap), () => api.accountCap(a.id, before).then(() => load()))
       .then((r) => {
         load();
         onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name: a.name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name: a.name }));
@@ -623,8 +627,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCapFor(null);
     const name = accountLabel(a);
     const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
-    record(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, before).then(() => providersChanged()));
-    api.providerCap(a.id, cap).then((r) => {
+    if (samePick(before, cap)) return;
+    undoable(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, cap), () => api.providerCap(a.id, before).then(() => providersChanged())).then((r) => {
       providersChanged();
       onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name }));
     }, fail);

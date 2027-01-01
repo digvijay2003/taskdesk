@@ -26,6 +26,7 @@ import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
 import { rowsOf } from './sessionpick.ts';
 import { inOverlay, isTyping, escUsed } from './typing.ts';
+import { numberKey } from './keys.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { MascotFace } from './Logo.tsx';
@@ -38,9 +39,10 @@ import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
 import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, retrace as flowRetrace, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { clientOs } from './device.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
-const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
+const onMac = clientOs() === 'mac';
 /** The answers of "Let agents use apps on this computer?": yes first, recommended and preselected. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: boolean }[] = [
   // i18n-ignore (English keys, translated where they show)
@@ -166,6 +168,7 @@ export function Onboarding({
   const admin = setup?.caps?.admin !== false;
 
   // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
+  // COMPAT-UNTIL 2027-07-12: servers before the tour state (GET/POST /api/onboarding)
   // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it.
   const remote = useRef<boolean | null>(null);
   const last = useRef<OnboardingState | null>(null);
@@ -518,7 +521,9 @@ export function Onboarding({
       // The name field has the focus on this screen, so 1 and 2 also pick while it does (a first name has no digits).
       const inName = e.target instanceof HTMLInputElement && !!e.target.closest('.tour-field');
       if (cur === 'hello' && plain && (inName || !isTyping(e))) {
-        const u = USES.find((x) => x.key === e.key);
+        // In the name field, leave the AZERTY 2 key alone when it types "é".
+        const digit = inName ? e.key : numberKey(e)?.toString();
+        const u = USES.find((x) => x.key === digit);
         if (u) {
           e.preventDefault();
           setUses((v) => ({ ...v, [u.id]: !v[u.id] }));
@@ -526,7 +531,8 @@ export function Onboarding({
         }
       }
       if (cur === 'computer' && plain && !isTyping(e)) {
-        const c = COMPUTER.find((x) => x.key === e.key);
+        const digit = numberKey(e)?.toString();
+        const c = COMPUTER.find((x) => x.key === digit);
         if (c) {
           e.preventDefault();
           setCu(c.on);

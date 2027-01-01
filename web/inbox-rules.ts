@@ -5,6 +5,7 @@
 // The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
 // Not web/inbox.ts: that one is the "Up next" rule of the task list.
 import { emojify } from "./slackview.ts";
+import { clip } from "../shared/text/clip.ts";
 import { decodeEntities, tidyText } from "../kit/lib/mailtext.mjs";
 
 export type ThreadState = "needs" | "draft" | "handled" | "fyi" | "done";
@@ -31,6 +32,9 @@ export type InboxMessage = {
   reply?: string;
   url?: string;
   files?: string[];
+  /** The person's own, sent from here: the time of the newest message from someone else when it was written. It answers
+   *  nothing that came in later (`isAnswered` in server/inbox.ts). */
+  upTo?: number;
 };
 
 /** Each edit is a fresh object, including when someone types the same text again. */
@@ -46,6 +50,8 @@ export type InboxDraft = {
   state: "ready" | "sending" | "failed";
   /** When Send started (a send left "sending" over 5 minutes counts as failed). */
   sendingAt?: number;
+  /** Set at Send: what the reply answers (`InboxMessage.upTo`). */
+  upTo?: number;
   /** What the agent used or why (one line), shown under the draft. */
   note?: string;
   to?: string;
@@ -67,7 +73,7 @@ export type InboxThread = {
   state: ThreadState;
   draft?: InboxDraft;
   /** A held non-code send kept apart from a newer ready draft until the agent reports it sent or failed. */
-  pendingSend?: { text: string; at: number };
+  pendingSend?: { text: string; at: number; upTo?: number };
   unread?: boolean;
   snoozeUntil?: number;
   /** When Dreamshift last changed it in the real mailbox (server/inbox.ts markMirrored). */
@@ -137,7 +143,7 @@ export type InboxData = { /** 2: conversations from before the Inbox manager are
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
  *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
-export function cheapModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
+export function draftModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
   if (kind === "claude") return "sonnet";
   if (kind === "openrouter" && cheapOpen) return cheapOpen;
   const pick = models.find((m) => /(^|[-_./])(mini|flash|haiku|small|lite|nano)([-_./]|$)/i.test(m));
@@ -315,8 +321,9 @@ export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
 export type FoldItem = { kind: "open"; m: ShownMessage } | { kind: "line"; m: ShownMessage } | { kind: "more"; ids: string[] };
 export function foldThread(shown: ShownMessage[], chat: boolean, opened: ReadonlySet<string> = new Set(), all = false): FoldItem[] {
   if (chat || shown.length <= 2) return shown.map((m) => ({ kind: "open", m }));
-  const lastMine = shown.reduce((i, m, k) => (m.fromMe ? k : i), -1);
-  const open = (m: ShownMessage, k: number) => k === shown.length - 1 || (k > lastMine && !m.fromMe) || opened.has(m.id);
+  // As `answers` in server/inbox.ts: a reply sent from here answers only what was there when it was written.
+  const answered = (o: ShownMessage, k: number) => shown.some((m, i) => m.fromMe && (m.upTo === undefined ? i > k : m.upTo >= o.at));
+  const open = (m: ShownMessage, k: number) => k === shown.length - 1 || (!m.fromMe && !answered(m, k)) || opened.has(m.id);
   const out: FoldItem[] = [];
   let run: ShownMessage[] = [];
   const flush = () => {
@@ -406,9 +413,9 @@ export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "accoun
   ].join("\n");
 }
 
-/** One line of a message for a list row. `emoji` (a Slack channel): its :shortcodes: as emoji, before the cut, so no name
- *  is left in half. Pure. */
-export const previewText = (text: string, emoji: Record<string, string> | null = null, max = 200): string => emojify(readable(text), emoji).replace(/\s+/g, " ").slice(0, max);
+/** One line of a message for a list row, cut to `max` UTF-16 units, never through an emoji (`clip`). `emoji` (a Slack
+ *  channel): its :shortcodes: as emoji, before the cut, so no name is left in half. Pure. */
+export const previewText = (text: string, emoji: Record<string, string> | null = null, max = 200): string => clip(emojify(readable(text), emoji).replace(/\s+/g, " "), max);
 
 /** Text as a person reads it: character references decoded (every HTML name), invisible filler (mail preheaders)
  * gone, no runs of blank lines or layout indentation. The sync stores mail this way; the same rules

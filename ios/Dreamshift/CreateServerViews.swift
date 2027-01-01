@@ -44,6 +44,8 @@ struct SetupWizardView: View {
     @State private var joining = false
     @State private var joinError: String?
     @State private var invite = ""
+    /// J1's "Type the code instead" (TypeCodeView) is open.
+    @State private var typingCode = false
 
     private let ctx = SetupFlow.phone
     private static let tz = TimeZone.current.identifier
@@ -555,6 +557,8 @@ struct SetupWizardView: View {
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 }
                 .font(.footnote.weight(.semibold)).tint(Palette.ink)
+                if who == "hetzner" { Text(SetupFlow.inEurope(Self.tz) ? tr("Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.") : tr("Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                if p.kind == "line" { Text(tr("The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.")).font(.caption).foregroundStyle(Palette.inkFaint) }
                 Text(tr("This screen moves on by itself once your server starts the install.")).font(.caption).foregroundStyle(Palette.inkFaint)
                 if viaKey {
                     VStack(alignment: .leading, spacing: 4) {
@@ -590,6 +594,7 @@ struct SetupWizardView: View {
                 paste(tr("The command"), line, copyLabel: copied == "line" ? tr("Copied") : tr("Copy command")) { copy(line, "line") }
             }
             Text(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup.")).font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(tr("Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.")).font(.caption).foregroundStyle(Palette.inkFaint)
             Text(tr("This screen moves on by itself once your server starts the install.")).font(.caption).foregroundStyle(Palette.inkFaint)
             SetupPrimaryButton(title: tr(SetupFlow.screen(.command).primary), disabled: line.isEmpty) { go() }
         }
@@ -685,7 +690,8 @@ struct SetupWizardView: View {
         jump(.whereTo, commit: true)
     }
 
-    /// J1: the invite link, pasted or scanned (phone only: PHONE_WHY "invite:scan").
+    /// J1: the invite link, pasted or scanned (phone only: PHONE_WHY "invite:scan"), or the short code typed by hand
+    /// (TypeCodeView).
     private var inviteScreen: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading(tr(SetupFlow.screen(.invite).title), tr("Paste the invite link from your server."))
@@ -710,6 +716,16 @@ struct SetupWizardView: View {
                 .disabled(joining)
             }
             SetupSecondaryButton(title: tr("Scan the QR code"), systemImage: "qrcode.viewfinder", disabled: joining) { scanning = true }
+            // The server's address and the short code under the QR code (Add phone), when neither scan nor paste works.
+            Button(typingCode ? tr("Hide") : tr("Type the code instead")) { typingCode.toggle() }
+                .font(.subheadline.weight(.semibold)).disabled(joining)
+            if typingCode {
+                TypeCodeView(enabled: !joining) { link in
+                    invite = link
+                    joinInvite()
+                    return joinError == nil
+                }
+            }
             if let joinError { Text(joinError).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled) }
             Text(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Add › Add computer. Or ask the person who set it up. Just installed the server? Its install printed one at the end. On the server itself, {cmd} makes a new one.", ["cmd": "sudo taskdesk-join"]))
                 .font(.caption).foregroundStyle(Palette.inkFaint)

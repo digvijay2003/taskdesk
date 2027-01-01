@@ -15,7 +15,6 @@ import {
   isAddress,
   kindQuery,
   looksOf,
-  accountName,
   accountRequired,
   accountTitle,
   formOf,
@@ -27,7 +26,6 @@ import {
   sourceKeys,
   sourceLabel,
   sourceOf,
-  starsText,
   startLevel,
   toggleFilter,
   whereItRuns,
@@ -87,8 +85,6 @@ test("groups: everything in the server's order (connected in its place), then th
   ]);
   assert.equal(groupResults([item()], false)[0].title, "Popular");
   assert.deepEqual(appendPage([item({ id: "a" })], [item({ id: "a" }), item({ id: "z" })]).map((e) => e.id), ["a", "z"]);
-  assert.equal(starsText(950, "en"), "950");
-  assert.equal(starsText(12345, "en"), "12.3K");
 });
 
 test("one click only when nothing is asked and it is set up by Dreamshift or the team", () => {
@@ -155,18 +151,6 @@ test("another account: the form asks for its name once the service is connected,
   assert.deepEqual(missingOf({ missing: { keys: [], vars: [], account: ["docs-a"] } }), { keys: [], vars: [], clientId: false, account: ["docs-a"] });
   // A service that takes no second account never asks.
   assert.equal(accountRequired(item({ auth: key, accounts: false, connected: ["maps"] })), false);
-  // The name as Connect takes it, the same rule as the server's.
-  assert.equal(accountName(" Big Client "), "big-client");
-  assert.equal(accountName("Acme_GmbH!"), "acme-gmbh");
-  // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
-  assert.equal(accountName("Računi"), "racuni");
-  assert.equal(accountName("Đorđe"), "dorde");
-  assert.equal(accountName("Büro Süd"), "buro-sud");
-  assert.equal(accountName("Łódź"), "lodz");
-  assert.equal(accountName("Søren"), "soren");
-  assert.equal(accountName("Əli"), "ali");
-  assert.equal(accountName("Acme™"), "acmetm");
-  assert.equal(accountName("★"), "");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-acme"), "Linear · acme");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear"), "Linear");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-"), "Linear");

@@ -1,10 +1,11 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { writeFileAtomic } from './kit/lib/writeatomic.cjs';
 
 // Compress once per build, off the request path. Keep the originals for file: loads and older clients.
 function compressedAssets(): Plugin {
@@ -20,13 +21,9 @@ function compressedAssets(): Plugin {
         const file = join(dir, name);
         const data = readFileSync(file);
         if (data.length < 4096) continue;
-        const save = (suffix: string, bytes: Buffer) => {
-          // A running watch build must never serve a partial stream under an immutable URL.
-          writeFileSync(file + suffix + '.tmp', bytes);
-          renameSync(file + suffix + '.tmp', file + suffix);
-        };
-        save('.br', brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }));
-        save('.gz', gzipSync(data));
+        // Written whole: a running watch build must never serve a partial stream under an immutable URL.
+        writeFileAtomic(file + '.br', brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }));
+        writeFileAtomic(file + '.gz', gzipSync(data));
       }
     },
   };
@@ -45,7 +42,7 @@ export default defineConfig({
   server: {
     port: 5271,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:5270', headers: { host: '127.0.0.1:5270' } },
+      '^/api/': { target: 'http://127.0.0.1:5270', headers: { host: '127.0.0.1:5270' } },
       '/ws': { target: 'ws://127.0.0.1:5270', ws: true },
       '/pty': { target: 'ws://127.0.0.1:5270', ws: true },
     },

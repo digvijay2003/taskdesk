@@ -19,6 +19,81 @@ final class PhoneConnectionTests: XCTestCase {
         super.tearDown()
     }
 
+    @MainActor
+    func testUndoOfANewChatKeepsItWhenWorkArrivedSinceTheRead() async throws {
+        let posts = Locked([String]())
+        let server = try LocalHTTPStub { req in
+            let json = ["Content-Type": "application/json"]
+            if req.method == "GET" { return .reply(status: 200, headers: json, body: "[]") }
+            posts.withLock { $0.append(req.path) }
+            return .reply(status: 409, headers: json, body: #"{"error":"The chat has work in it now. Delete it from its menu."}"#)
+        }
+        defer { server.stop() }
+        let store = Store()
+        store.pairing = Pairing(host: "127.0.0.1", port: server.port, token: String(repeating: "b", count: 32))
+        await store.undoNewChat("Started a chat", "t1") { XCTFail("Undo should have been refused") }
+        XCTAssertEqual(posts.value, ["/api/tasks/t1/undo-create"])
+        XCTAssertTrue(store.flash?.text.contains("has work in it now") == true)
+    }
+
+    /// Archive from the list says so with Undo, which puts the chat back as it was, with its reminder.
+    @MainActor
+    func testArchiveFromTheListHasUndoThatPutsTheReminderBack() async throws {
+        let posts = Locked([(path: String, body: Data)]())
+        let server = try LocalHTTPStub { req in
+            if req.method == "POST" { posts.withLock { $0.append((req.path, req.body)) } }
+            return .reply(status: 200, headers: ["Content-Type": "application/json"], body: req.method == "GET" ? "[]" : "{}")
+        }
+        defer { server.stop() }
+        let store = Store()
+        store.pairing = Pairing(host: "127.0.0.1", port: server.port, token: String(repeating: "b", count: 32))
+        var chat = TaskItem(id: "t1", title: "Plan the trip", cwd: "/", status: "input", busy: false, pending: "done", updatedAt: 1)
+        chat.remindAt = (Date().timeIntervalSince1970 * 1000).rounded() + 3_600_000
+        await store.archive(chat)
+        XCTAssertEqual(store.flash?.text, tr("Archived"))
+        XCTAssertNil(store.flash?.reopen)
+        let undo = try XCTUnwrap(store.flash?.undo)
+        undo()
+        for _ in 0..<300 where posts.value.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(posts.value.map(\.path), ["/api/tasks/t1/archive", "/api/tasks/t1/restore"])
+        let body = try XCTUnwrap(posts.value.last.flatMap { try JSONSerialization.jsonObject(with: $0.body) as? [String: Any] })
+        XCTAssertEqual(body["status"] as? String, "input")
+        XCTAssertEqual(body["pending"] as? String, "done")
+        XCTAssertEqual(body["remindAt"] as? Double, chat.remindAt)
+        XCTAssertEqual(body["resume"] as? Bool, false)
+    }
+
+    @MainActor
+    func testFindKeepsAReplyPolledWhileTheWholeChatLoads() async throws {
+        let started = Locked(false), release = DispatchSemaphore(value: 0)
+        let server = try LocalHTTPStub(concurrent: true) { req in
+            func ok(_ body: String) -> LocalHTTPStub.Action {
+                .reply(status: 200, headers: ["Content-Type": "application/json"], body: body)
+            }
+            guard req.path.contains("/events") else { return .drop }
+            if req.path.contains("since=x.1") { return ok(#"{"events":[{"id":"c","at":3,"kind":"assistant"}],"removed":[],"version":"x.2"}"#) }
+            if req.path.contains("since=x.2") { return ok(#"{"events":[],"removed":[],"version":"x.2"}"#) }
+            if req.path.contains("limit=") { return ok(#"{"events":[{"id":"b","at":2,"kind":"assistant"}],"older":1,"from":"b","version":"x.1"}"#) }
+            started.withLock { $0 = true }
+            guard release.wait(timeout: .now() + 8) == .success else { return .drop }
+            return ok(#"[{"id":"a","at":1,"kind":"assistant"},{"id":"b","at":2,"kind":"assistant"}]"#)
+        }
+        defer { release.signal(); server.stop() }
+        let store = Store()
+        store.pairing = Pairing(host: "127.0.0.1", port: server.port, token: String(repeating: "b", count: 32))
+        let chat = ChatModel(taskId: UUID().uuidString, store: store)
+        _ = await chat.load()
+        XCTAssertEqual(chat.older, 1)
+        chat.loadAllEarlier()
+        for _ in 0..<400 where !started.value { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(started.value)
+        _ = await chat.load()
+        XCTAssertEqual(chat.events.last?.id, "c")
+        release.signal()
+        for _ in 0..<400 where chat.older > 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(chat.events.map(\.id), ["a", "b", "c"])
+    }
+
     /// Old `taskdesk://pair` links (straight to a host) no longer pair; they are known as old codes. API.tasks sends
     /// the bearer token and ETag.
     func testPairingLinksAndLiveTaskList() async throws {
@@ -163,9 +238,10 @@ private final class LocalHTTPStub: @unchecked Sendable {
 
     let port: Int
     private let listener: NWListener
-    private let queue = DispatchQueue(label: "dev.taskdesk.tests.localhttp")
+    private let queue: DispatchQueue
 
-    init(handler: @escaping @Sendable (Request) -> Action) throws {
+    init(concurrent: Bool = false, handler: @escaping @Sendable (Request) -> Action) throws {
+        queue = DispatchQueue(label: "dev.taskdesk.tests.localhttp", attributes: concurrent ? .concurrent : [])
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
         let l = try NWListener(using: params)

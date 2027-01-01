@@ -404,3 +404,17 @@ test('td_canon: a path under the old server name as the folder it is now, only t
 test('the desktop app carries the same file, byte for byte', () => {
   assert.equal(fs.readFileSync(path.join(ROOT, 'electron', 'dreamshift-paths.cjs'), 'utf8'), fs.readFileSync(LIB, 'utf8'))
 })
+
+test('Claude Code sessions migrate for link-missing state and Windows subfolders', () => {
+  const home = fs.realpathSync(tmp())
+  const later = new Date(Date.now() + 10 * 60 * 1000)
+  const proj = path.join(home, '.claude', 'projects')
+  fill(path.join(home, '.dreamshift'))
+  write(path.join(proj, dsp.projectName(`${home}/.taskdesk/app`), 's1.jsonl'), `${JSON.stringify({ cwd: `${home}/.taskdesk/app` })}\n`)
+  dsp.movePerson(home, { now: later })
+  assert.ok(fs.existsSync(path.join(proj, dsp.projectName(`${home}/.dreamshift/app`), 's1.jsonl')))
+  write(path.join(proj, dsp.projectName('C:\\Users\\alice\\.taskdesk\\app'), 's2.jsonl'), `${JSON.stringify({ cwd: 'C:\\Users\\alice\\.taskdesk\\app' })}\n`)
+  dsp.moveClaudeProjects(home, [{ from: 'C:\\Users\\alice\\.taskdesk', to: 'C:\\Users\\alice\\.dreamshift' }], { now: later })
+  assert.ok(fs.existsSync(path.join(proj, dsp.projectName('C:\\Users\\alice\\.dreamshift\\app'), 's2.jsonl')))
+  fs.rmSync(home, { recursive: true, force: true })
+})

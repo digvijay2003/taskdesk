@@ -200,6 +200,7 @@ export const DE_LOGINS: Record<string, string> = {
   '{name} deleted.': '{name} gelöscht.',
   'A new name; agents, login_fill and your phone keep using the vault · R': 'Ein neuer Name; Agenten, login_fill und dein Handy nutzen den Tresor weiter · R',
   'Delete vault': 'Tresor löschen',
+  'To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.': 'Um die Schlüssel und Konnektor-Anmeldungen zu sehen oder zu entfernen, öffne Einstellungen › Passwörter und Schlüssel › Schlüssel oder Einstellungen › Konnektoren. Der Tresor lässt sich löschen, sobald sie weg sind.',
   'Search title, site, username · /': 'Titel, Seite, Benutzername suchen · /',
   'Add a login, card or note': 'Login, Karte oder Notiz hinzufügen',
   'Add item': 'Eintrag hinzufügen',

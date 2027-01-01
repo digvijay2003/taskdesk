@@ -112,16 +112,6 @@ enum WhatsAppWords {
         if linked || number != nil { return (state == "connecting" ? tr("Connecting…") : tr("Disconnected"), false, true) }
         return (tr("Not linked"), false, false)
     }
-
-    /// A phone number as WhatsApp keys it (web/WhatsApp.tsx waNumber, the server's normalizeNumber): digits with the
-    /// country code, else nil.
-    static func number(_ raw: String) -> String? {
-        var d = String(raw.filter { $0.isASCII && ($0.isNumber || $0 == "+") })
-        if d.hasPrefix("+") { d.removeFirst() } else if d.hasPrefix("00") { d.removeFirst(2) }
-        d = d.filter { $0.isASCII && $0.isNumber }
-        guard (7...15).contains(d.count), d.first != "0" else { return nil }
-        return d
-    }
 }
 
 struct ChatAppsView: View {
@@ -309,7 +299,7 @@ struct WhatsAppView: View {
                     TextField(tr("The second number"), text: $phone, prompt: Text(verbatim: "+1 555 0100")).keyboardType(.phonePad)
                 }
                 Button(busy ? tr("Starting…") : byCode ? tr("Get the code") : tr("Show the QR code")) {
-                    Task { await link(st) }
+                    Task { await link() }
                 }
                 .disabled(busy || (byCode && phone.trimmingCharacters(in: .whitespaces).isEmpty))
                 .shimmer(busy)
@@ -337,21 +327,14 @@ struct WhatsAppView: View {
         }
     }
 
-    /// The own number can never be the linked one (the server refuses it too).
-    private func link(_ st: WhatsAppStatus) async {
-        if byCode, let n = WhatsAppWords.number(phone), st.allow.contains(n) {
-            error = tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")
-            return
-        }
+    /// Numbers go as typed: the server keeps them in the one form (server/phonenumber.ts), refuses a wrong one or the own
+    /// number as the linked one, and the page shows what it answers.
+    private func link() async {
         await run({ try await $0.whatsappLink(phone: byCode ? phone : nil) })
     }
 
     private func saveMine() async {
-        guard let n = WhatsAppWords.number(mine) else {
-            error = tr("Write your number with its country code, e.g. +1 555 0100.")
-            return
-        }
-        if await saveAllow([n]) { mine = "" }
+        if await saveAllow([mine]) { mine = "" }
     }
 
     @ViewBuilder private func allowSection(_ st: WhatsAppStatus) -> some View {
@@ -385,7 +368,7 @@ struct WhatsAppView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Code for {name}", ["name": store.people[made.person]?.name ?? made.person])).font(.subheadline)
                         Text(made.code).font(.title3.monospaced().weight(.semibold)).textSelection(.enabled)
-                        Text(tr("Valid until {when}", ["when": made.until.formatted(date: .abbreviated, time: .shortened)])).font(.caption).foregroundStyle(.secondary)
+                        Text(tr("Valid until {when}", ["when": DateText.stamp(made.until)])).font(.caption).foregroundStyle(.secondary)
                         Text(st.number.map { tr("They send it from their WhatsApp to {number}.", ["number": "+" + $0]) } ?? tr("They send it from their WhatsApp to this number.")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -407,7 +390,7 @@ struct WhatsAppView: View {
             st = try await api.whatsappStatus()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = tr(error.localizedDescription)
         }
     }
 
@@ -421,7 +404,7 @@ struct WhatsAppView: View {
             if let done { store.show(done, undo: nil, reopen: nil) }
             return true
         } catch {
-            self.error = error.localizedDescription
+            self.error = tr(error.localizedDescription)
             return false
         }
     }

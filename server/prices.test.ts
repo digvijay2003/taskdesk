@@ -41,6 +41,18 @@ test('a row model finds its list entry: Claude Code ids, dated ids, OpenRouter i
   assert.equal(priceIn(l, 'abliterated-model'), null);
 });
 
+test('a model answered with its dated name has the price of the plain name; a dated name of its own in the list keeps its price', () => {
+  const l = parseOpenRouter({ data: [
+    { id: 'openai/gpt-5.5', pricing: { prompt: '0.000005', completion: '0.00003' } },
+    { id: 'openai/gpt-4o', pricing: { prompt: '0.0000025', completion: '0.00001' } },
+    { id: 'openai/gpt-4o-2024-05-13', pricing: { prompt: '0.000005', completion: '0.000015' } },
+  ] });
+  for (const m of ['gpt-5.5-2026-04-23', 'openai/gpt-5.5-2026-04-23', 'openai/gpt-5.5-20260423', 'openai/gpt-5.5-20260423:nitro']) close(priceIn(l, m)!.i, 5);
+  close(priceIn(l, 'gpt-4o-2024-08-06')!.i, 2.5);
+  close(priceIn(l, 'gpt-4o-2024-05-13')!.i, 5);
+  assert.equal(priceIn(l, 'gpt-9-2026-04-23'), null);
+});
+
 test('an OpenRouter :free model costs nothing, also when the paid model of the same name is listed', () => {
   const l = parseOpenRouter(sample);
   for (const list of [l, null]) assert.deepEqual(priceIn(list, 'moonshotai/kimi-k3.1-pro:free'), { i: 0, o: 0, cr: 0, cw: 0, c1: 0 });
@@ -53,6 +65,16 @@ test('long prompts: the override price from its threshold on', () => {
   const h = priceIn(parseOpenRouter(sample), 'claude-haiku-5-5')!;
   close(priceFor(h, 99_999).i, 0.1);
   close(priceFor(h, 100_000).i, 0.5);
+});
+
+test('long prompts: a model with several thresholds takes the highest one the prompt reaches', () => {
+  const overrides = [{ min_prompt_tokens: 32000, prompt: '0.0000001' }, { min_prompt_tokens: 256000, prompt: '0.0000002' }];
+  for (const list of [overrides, [...overrides].reverse()]) {
+    const q = priceIn(parseOpenRouter({ data: [{ id: 'qwen/qwen3.7-flash', pricing: { prompt: '0.00000003', overrides: list } }] }), 'qwen/qwen3.7-flash')!;
+    close(priceFor(q, 31_999).i, 0.03);
+    close(priceFor(q, 32_000).i, 0.1);
+    close(priceFor(q, 256_000).i, 0.2);
+  }
 });
 
 test('without a list: built-in Claude prices, nothing for other models', () => {

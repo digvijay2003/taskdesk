@@ -18,9 +18,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { csvText } from '../web/csvtext.ts';
+import { csvRows, csvSeparator } from './csvsep.ts';
 import { child, find, findAll, isOn, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { CONTENT_HREF, contentHref } from '../shared/links/contenthref.ts';
 
 export const LIB_SEGMENT = '_dreamshift/';
 
@@ -304,48 +306,18 @@ function tabbed(name: string, sheets: { name: string; html: string }[], shim: st
   return shell(name, `${bar(name)}${FX}${inputs}<div class="panes">${panes}</div><nav class="tabs">${labels}</nav>${SHEET_JS}`, shim, css);
 }
 
-/** CSV or TSV as a table (quotes and line breaks in quotes as in RFC 4180): the first MAX_ROWS rows, and how many rows the whole text has. */
-export function parseDelimited(text: string, sep: string): { rows: string[][]; total: number } {
-  const out: string[][] = [];
+/** CSV or TSV as a table (the rows `csvRows` reads): the first MAX_ROWS rows, and how many rows the whole text has. */
+export function parseDelimited(text: string, sep: string | null): { rows: string[][]; total: number } {
+  const rows: string[][] = [];
   let total = 0;
-  const end = (r: string[]) => {
+  csvRows(text, sep, (r) => {
     total++;
-    if (out.length < MAX_ROWS) out.push(r);
-  };
-  let row: string[] = [];
-  let f = '';
-  let q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (q) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          f += '"';
-          i++;
-        } else q = false;
-      } else f += ch;
-    } else if (ch === '"' && f.trim() === '') {
-      f = '';
-      q = true;
-    } else if (ch === sep) {
-      row.push(f);
-      f = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(f);
-      end(row);
-      row = [];
-      f = '';
-    } else f += ch;
-  }
-  if (f !== '' || row.length) {
-    row.push(f);
-    end(row);
-  }
-  return { rows: out, total };
+    if (rows.length < MAX_ROWS) rows.push(r);
+  });
+  return { rows, total };
 }
 
-export function delimitedPage(name: string, text: string, sep: string, shim: string): string {
+export function delimitedPage(name: string, text: string, sep: string | null, shim: string): string {
   const { rows: data, total } = parseDelimited(text.replace(/^﻿/, ''), sep);
   const rows = new Map<number, Map<number, Cell>>();
   let nCols = 0;
@@ -547,6 +519,13 @@ function formatCellText(value: string, code: string | undefined): string {
   return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(tokens(section), value) ?? value;
 }
 
+/** Whether the format has a section of its own for zero, the third (Accounting's "-"): Excel shows that also on a sheet
+ *  that hides its zeros. */
+function hasZeroSection(code = ''): boolean {
+  const sec = splitFormatSections(code);
+  return sec.length - (textFormatSection(sec) === undefined ? 0 : 1) > 2;
+}
+
 /** The section of a number format a number shows in (`sec` without the text section), or null when none fits (General).
  *  Without conditions it goes by how many sections there are, an empty one too: it shows nothing, so `0;-0;;@`
  *  (Microsoft's way to hide zero values) hides a zero and `0;` a negative number. With conditions Excel tests them in
@@ -567,6 +546,23 @@ function pickSection(sec: string[], v: number): { section: string; negative: str
   const onlyNegative = matched && !numberFormatCondition(section, 0) && !numberFormatCondition(section, -v);
   const bare = untagged(tokens(section));
   return { section, negative: onlyNegative || /[(-]/.test(bare) ? bare : undefined, matched };
+}
+
+/** The languages a date format can name for its months and weekdays (`[$-421]mmmm` is Desember), by the language part of
+ *  a Windows language id: its low ten bits (country, calendar and digits stand above them). Others show English names. */
+const DATE_LANGS: Record<number, string> = {
+  0x02: 'bg', 0x05: 'cs', 0x06: 'da', 0x07: 'de', 0x08: 'el', 0x0a: 'es', 0x0b: 'fi', 0x0c: 'fr', 0x0e: 'hu', 0x10: 'it', 0x13: 'nl', 0x14: 'nb',
+  0x15: 'pl', 0x16: 'pt', 0x18: 'ro', 0x19: 'ru', 0x1b: 'sk', 0x1d: 'sv', 0x1e: 'th', 0x1f: 'tr', 0x21: 'id', 0x22: 'uk', 0x24: 'sl', 0x3e: 'ms',
+};
+
+/** The language of a date section's tag, as a Windows id (`[$-421]`) or a name (`[$-id-ID]`); English without a known one. */
+function dateLang(toks: FormatToken[]): string {
+  for (const t of toks) {
+    const [, id, name] = (t.kind === 'tag' && /^\[\$-(?:([0-9a-f]+)|([a-z]{2})-[a-z-]+)\]$/i.exec(t.raw)) || [];
+    const lang = id ? DATE_LANGS[parseInt(id, 16) & 0x3ff] : Object.values(DATE_LANGS).find((l) => l === name?.toLowerCase());
+    if (lang) return lang;
+  }
+  return 'en-US';
 }
 
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
@@ -619,10 +615,16 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const time = hours + minutes + seconds + fraction + period;
     // A month or day by name, or a date without all its parts ("Jan-27", a calendar's "10"), shows as the format writes
     // it: the whole date would name a day the sheet does not. All in numbers it stays year-month-day, the same everywhere.
-    const dateOnly = bare.replace(/AM\/PM/gi, '').replace(/(h[^a-z]*)m+/gi, '$1').replace(/m+(?=[^a-z]*s)/gi, '');
+    const dateOnly = bare.replace(/AM\/PM/gi, '').replace(/(h[^a-z]*)m{1,2}(?!m)/gi, '$1').replace(/m{1,2}(?!m)(?=[^a-z]*s)/gi, '');
     const whole = /y/i.test(dateOnly) && /m/i.test(dateOnly) && /d/i.test(dateOnly);
     if (/[ymd]/i.test(dateOnly) && (!whole || /mmm|ddd/i.test(dateOnly)) && !/[a-z]/i.test(dateOnly.replace(/[dhmsy]/gi, ''))) {
-      const named = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+      const lang = dateLang(toks);
+      // Beside its day a full month name can have another form (Polish "30 grudnia", but "grudzień 2026").
+      const besideDay = /(?:^|[^d])d{1,2}(?!d)/i.test(dateOnly);
+      const named = (part: 'month' | 'weekday', style: 'long' | 'short' | 'narrow') =>
+        new Intl.DateTimeFormat(lang, { [part]: style, ...(part === 'month' && style === 'long' && besideDay ? { day: 'numeric' } : {}), calendar: 'gregory', timeZone: 'UTC' })
+          .formatToParts(d)
+          .find((x) => x.type === part)!.value;
       let last = '';
       return pick.replace(/"([^"]*)"|\\(.)|\[[^\][]*\]|[_*].|AM\/PM|y+|m+|d+|h+|s+(?:\.0+)?/gi, (part: string, quoted: string | undefined, escaped: string | undefined, at: number) => {
         if (quoted !== undefined || escaped !== undefined) return quoted ?? escaped!;
@@ -634,10 +636,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
         if (last === 'y') return String(d.getUTCFullYear()).slice(n > 2 ? 0 : -2);
         if (last === 'h') return pad(amPm ? hour % 12 || 12 : hour, n);
         if (last === 's') return pad(d.getUTCSeconds(), 2) + fraction;
-        if (last === 'd') return n > 2 ? named({ weekday: n > 3 ? 'long' : 'short' }) : pad(d.getUTCDate(), n);
-        // After the hour or before the seconds, `m` is the minutes.
-        if (before === 'h' || /^[^a-z]*s/i.test(pick.slice(at + n))) return pad(d.getUTCMinutes(), n);
-        return n > 2 ? named({ month: n === 3 ? 'short' : n === 5 ? 'narrow' : 'long' }) : pad(d.getUTCMonth() + 1, n);
+        if (last === 'd') return n > 2 ? named('weekday', n > 3 ? 'long' : 'short') : pad(d.getUTCDate(), n);
+        // After the hour or before the seconds, `m` or `mm` is the minutes (skipping quoted, escaped and bracketed tokens).
+        const rest = pick.slice(at + n).replace(/"[^"]*"|\\.|\[[^\][]*\]|[_*]./g, '');
+        if (n <= 2 && (before === 'h' || /^[^a-z]*s/i.test(rest))) return pad(d.getUTCMinutes(), n);
+        return n > 2 ? named('month', n === 3 ? 'short' : n === 5 ? 'narrow' : 'long') : pad(d.getUTCMonth() + 1, n);
       }).trim();
     }
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
@@ -694,7 +697,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
     }
+    // Without a 0 before the point a zero there is left out ("#,###": 0 shows nothing; "#.00": 0.5 is .50), but not in a
+    // fraction ("# ?/?").
+    if (!minInt && /[#?]/.test(bare) && !bare.includes('/')) s = s.replace(/^0(?=\.|$)/, '');
   }
+  const blank = s === '';
   const cur = toks.find((t) => t.kind === 'tag' && t.text)?.text ?? /[€$£¥₹]/.exec(untagged(toks))?.[0];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
@@ -704,7 +711,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   s = before + s + after;
   if (v >= 0) return s;
   if (negative) return /\(/.test(negative) ? `(${s})` : /-/.test(negative) ? `-${s}` : s;
-  return matched && roundsToZero ? s : `-${s}`;
+  return blank || (matched && roundsToZero) ? s : `-${s}`;
 }
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };
@@ -911,8 +918,10 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
   const links = new Map<string, string>();
   for (const l of findAll(find(t, 'hyperlinks'), 'hyperlink')) {
     const target = targets.get(l.attrs.id ?? '')?.target ?? '';
-    if (SAFE_LINK.test(target) && !target.startsWith('#')) links.set((l.attrs.ref ?? '').split(':')[0]!, target + (l.attrs.location ? `#${l.attrs.location}` : ''));
+    if (contentHref(target) && !target.startsWith('#')) links.set((l.attrs.ref ?? '').split(':')[0]!, target + (l.attrs.location ? `#${l.attrs.location}` : ''));
   }
+  // Excel's "Show a zero in cells that have zero value", off for this sheet.
+  const hideZeros = !isOn(find(t, 'sheetView')?.attrs.showZeros, true);
   // Excel writes a filled-down formula out once, as a shared formula; the other cells only name it (`si`).
   const formulas = new Map<string, { parts: (string | FormulaRef)[]; row: number; col: number }>();
   let rowIdx = -1;
@@ -953,7 +962,7 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
       else if (v !== '') {
         const n = Number(v);
         num = Number.isFinite(n);
-        text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
+        if (n !== 0 || !hideZeros || hasZeroSection(style?.fmt)) text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
       }
       // A formula is selectable in the formula bar even when the workbook has no cached result.
       if (text || formula) {
@@ -1028,11 +1037,9 @@ const DOCX_CSS = `body{background:#e9e9ee}#doc{transform-origin:0 0}#doc .docx-w
 #doc .docx-wrapper>section.docx{margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.18)}#err{display:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
-const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
-
 /** Only links that leave nothing to run: http(s), mail, phone and anchors in the page. Pure. */
 export function safeLinks(html: string): string {
-  return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (SAFE_LINK.test(href.replace(/&amp;/g, '&').trim()) ? m : ''));
+  return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (contentHref(href.replace(/&amp;/g, '&')) ? m : ''));
 }
 
 /** The bullets Word and PowerPoint take from the Symbol and Wingdings fonts, as characters other fonts have: their own
@@ -1052,7 +1059,7 @@ const raw=new URL(location.href);raw.search="?raw=1";raw.hash="";
 const blob=await fetch(raw.href).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()});
 const doc=$("doc");
 await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,renderAltChunks:false,experimental:false});
-for(const a of doc.querySelectorAll("a[href]")){if(!/^(https?:|mailto:|tel:|#)/i.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
+for(const a of doc.querySelectorAll("a[href]")){if(!${CONTENT_HREF}.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
 for(const s of doc.querySelectorAll("script,iframe,object,embed"))s.remove();
 const PUA=${JSON.stringify(PUA)};
 for(const st of document.querySelectorAll("style"))if(/[\uf000-\uf0ff]/.test(st.textContent))st.textContent=st.textContent.replace(/[\uf000-\uf0ff]/g,(c)=>PUA[c]||"\u2022");
@@ -1081,7 +1088,10 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
+type Ph = { box?: ShapeBox; anchor?: string; list?: XmlNode };
+/** What a list style (a shape's `lstStyle`, the master's `txStyles`) gives one paragraph level: its size, alignment and
+ *  colour. */
+type LevelStyle = { size?: number; algn?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -1248,30 +1258,45 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
   const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
   const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
-  // Placeholders of the layout and master: their place and default text size, by idx and by type.
+  // The one lookup per paragraph level for size, alignment and colour: the level's own `lvlNpPr` in the shape's list
+  // style, its placeholder's on the layout, the master's placeholder, then `fallback` (a table cell's size) and the
+  // master's text styles; the first that sets a property wins, and only then a list's `defPPr`. A text box that is no
+  // placeholder takes only the size from the master's otherStyle.
   const masterStyles = find(master?.tree, 'txStyles');
-  const defSize = (kind: string, lvl: number): number | undefined => {
-    const st = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
-    const v = child(child(st, `lvl${lvl + 1}pPr`), 'defRPr')?.attrs.sz;
-    return v ? Number(v) : undefined;
+  const levels = (body: XmlNode | undefined, kind: string, lists: XmlNode[], fallback: LevelStyle = {}) => {
+    const own = [child(body, 'lstStyle'), ...lists].filter((l): l is XmlNode => !!l);
+    const txs = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
+    const memo = new Map<number, LevelStyle>();
+    return (lvl: number): LevelStyle => {
+      const known = memo.get(lvl);
+      if (known) return known;
+      const s: LevelStyle = {};
+      const take = (pPr: XmlNode | undefined, sizeOnly = false) => {
+        if (!pPr) return;
+        const r = child(pPr, 'defRPr');
+        s.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
+        if (sizeOnly) return;
+        s.algn ??= pPr.attrs.algn;
+        s.color ??= color(r);
+      };
+      const name = `lvl${lvl + 1}pPr`;
+      for (const l of own) take(child(l, name));
+      s.size ??= fallback.size;
+      take(child(txs, name), kind === 'other');
+      for (const l of own) take(child(l, 'defPPr'));
+      take(child(txs, 'defPPr'), kind === 'other');
+      memo.set(lvl, s);
+      return s;
+    };
   };
-  const defColor = (kind: string): string | undefined =>
-    color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
-  const defAlgn = (kind: string, lvl: number): string | undefined =>
-    child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
+  // Placeholders of the layout and master: their place, anchor and list style, by idx and by type.
   const phs = (tree: XmlNode | undefined) => {
     const byIdx = new Map<string, Ph>();
     const byType = new Map<string, Ph>();
     for (const sp of findAll(find(tree, 'spTree'), 'sp')) {
       const ph = find(child(sp, 'nvSpPr'), 'ph');
       if (!ph) continue;
-      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor };
-      const s = find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr')?.attrs.sz;
-      if (s) info.size = Number(s);
-      const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
-      if (al) info.algn = al;
-      const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
-      if (c) info.color = c;
+      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -1279,28 +1304,35 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const lay = phs(layout?.tree);
   const mas = phs(master?.tree);
-  const lookup = (ph: XmlNode): Ph => {
+  const lookup = (ph: XmlNode): { box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
-      (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
+    // under a subtitle would take the subtitle's colour, size and place.
+    const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
+    const from = [own, mas.byType.get(type), alt === type ? undefined : mas.byType.get(alt)];
+    const box = from.find((x) => x?.box)?.box;
+    const anchor = from.find((x) => x?.anchor)?.anchor;
+    return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
   const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
-  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
+  // `at`: the paragraph levels' style (`levels`); `shapeColor`: the colour the shape's box has. A level with another colour
+  // sets its own on its paragraph, unless the shape's style fixes the colour (`fixed`, its fontRef).
+  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, at: (lvl: number) => LevelStyle, bullets: boolean, shapeColor?: string, fixed = false): string => {
     if (!body) return '';
     let h = '';
-    const listSize = find(child(body, 'lstStyle'), 'defRPr')?.attrs.sz;
     // Numbered lists: the running number of each level, and the kind of list it counts.
     const counts = new Map<number, { n: number; list: string }>();
     for (const p of kids(body, 'p')) {
       const pPr = child(p, 'pPr');
       const lvl = Math.min(8, Math.max(0, Math.floor(Number(pPr?.attrs.lvl)) || 0)); // PowerPoint has nine levels
-      const algn = pPr?.attrs.algn ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn ?? phAlgn ?? (kind === 'other' ? undefined : defAlgn(kind, lvl));
-      const base = Number(listSize ?? phSize ?? defSize(kind, lvl) ?? 1800);
+      const level = at(lvl);
+      const algn = pPr?.attrs.algn ?? level.algn;
+      const base = level.size ?? 1800;
+      const levelColor = !fixed && level.color && level.color !== shapeColor ? level.color : undefined;
       let inner = '';
       let first: number | undefined;
       for (const r of p.children) {
@@ -1315,7 +1347,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         // The run names its link; the address is in the slide's rels part. A jump to another slide stays text.
         const click = child(rPr, 'hlinkClick');
         const target = partRels.get(click?.attrs.id ?? '')?.target ?? '';
-        const href = SAFE_LINK.test(target) && !target.startsWith('#') ? target : '';
+        const href = contentHref(target) && !target.startsWith('#') ? target : '';
         const css: string[] = [];
         // <p> carries the first run's font-size (for bullets), so compare each run against `first`, not `base`.
         if (size !== first) css.push(`font-size:${fs(size)}`);
@@ -1351,7 +1383,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
-      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
+      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, levelColor ? `color:${levelColor}` : '', algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
@@ -1364,7 +1396,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const ph = find(child(n, 'nvSpPr'), 'ph');
         // A layout's or master's placeholders are empty frames on the slide itself; only their other shapes show.
         if (!isSlide && ph) continue;
-        const info = ph ? lookup(ph) : {};
+        const info = ph ? lookup(ph) : { lists: [] };
         const box = xfrmOf(n) ?? info.box;
         const body = child(n, 'txBody');
         const spPr = child(n, 'spPr');
@@ -1377,10 +1409,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, partRels, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
+        const at = levels(body, kind, info.lists);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
-        const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
+        const refColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
+        const fontColor = refColor ?? at(0).color;
+        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), fontColor, !!refColor);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
         // A text box made with one click and typing never breaks its lines: one longer than the box runs past it, on both
         // sides when it is centred and on the left when it is aligned right.
@@ -1433,7 +1467,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
             const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
             const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', levels(child(tc, 'txBody'), 'other', [], { size: 1400 }), false)}</td>`;
           }
           t += '</tr>';
         }
@@ -1491,42 +1525,13 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
     else if (kind === 'csv' || kind === 'tsv') {
       // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else the code page of the
       // viewer's language (`languages`, from the request's Accept-Language) or Windows-1252 as Excel on Windows saves
-      // "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
-      // which reads the same in all of them, so the sample may be decoded on its own.
-      const sample = buf.subarray(0, 4096);
-      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample, languages), sample.length < buf.length);
-      html = delimitedPage(name, csvText(buf, languages), sep, shim);
+      // "CSV (Comma delimited)"; the separator rule of the imports (csvSeparator), which also drops Excel's `sep=` line.
+      const text = csvText(buf, languages);
+      const csv = kind === 'tsv' ? { sep: '\t', body: text } : csvSeparator(text);
+      html = delimitedPage(name, csv.body, csv.sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
     html = failedPage(name, (e as Error).message || String(e), shim);
   }
   return withMeta(html, name, buf.length);
-}
-
-/** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
-export function guessSep(head: string, truncated = false): string {
-  // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
-  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const records = unquoted.split(/\r\n?|\n/);
-  // The sample may end halfway through a record. Use that record only if it is all we have.
-  if (truncated && records.slice(0, -1).some(Boolean)) records.pop();
-  const rows = records.slice(0, 5).filter(Boolean);
-  const line = rows.join('\n');
-  const count = (c: string) => line.split(c).length - 1;
-  const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));
-  const best = separators[0]!;
-  // Punctuation inside an unquoted field can outnumber the separators, even in the header.
-  // Only override the frequency guess if one separator gives every record the same width.
-  if (rows.length > 1) {
-    const consistent = separators.filter((sep) => {
-      const width = rows[0]!.split(sep).length;
-      return width > 1 && rows.every((row) => row.split(sep).length === width);
-    });
-    if (consistent.length === 1) return consistent[0]!;
-    // In a headerless semicolon/tab file with decimal commas (`1,50`), both `,` and the real separator give equal widths.
-    if (consistent.length > 1 && consistent.includes(',') && !/(?<!\d),|,(?!\d)/.test(line)) {
-      return consistent.find((sep) => sep !== ',')!;
-    }
-  }
-  return count(best) ? best : ',';
 }

@@ -9,6 +9,19 @@ final class OutboxRulesTests: XCTestCase {
         var echo: [Echo]
         var settle: [Settle]
         var resend: [Resend]
+        var order: [Order]
+        var overtaken: [Order]
+        var reach: [Reach]
+    }
+    struct Reach: Decodable { var name: String; var after: Double; var from: Double?; var want: Bool }
+    /// The order rule (#7396): my messages in a task by when Send was pressed, and which go or wait.
+    struct Order: Decodable {
+        var name: String
+        var msgs: [M]
+        var want: [Int]
+        /// `overtaken` only: when the message that went through was pressed.
+        var went: Double?
+        struct M: Decodable { var pressed: Double; var state: String; var overtaken: Bool? }
     }
     struct Echo: Decodable { var name: String; var msg: OutboxRules.Msg; var event: OutboxRules.Event; var want: Bool }
     struct Settle: Decodable { var name: String; var msgs: [OutboxRules.Msg]; var events: [OutboxRules.Event]; var want: [Int] }
@@ -39,6 +52,21 @@ final class OutboxRulesTests: XCTestCase {
             let ctx = OutboxRules.Ctx(now: c.ctx.now, online: c.ctx.online, loadedSince: c.ctx.loadedSince, triedSince: c.ctx.triedSince)
             XCTAssertEqual(OutboxRules.resendNow(at: c.msg.at, state: state, ctx), c.want, c.name)
         }
+        func mine(_ c: Order) throws -> [OutboxRules.Mine] {
+            try c.msgs.map { OutboxRules.Mine(pressed: $0.pressed, state: try XCTUnwrap(OutboxRules.State(rawValue: $0.state), c.name), overtaken: $0.overtaken == true) }
+        }
+        XCTAssertGreaterThan(file.order.count, 3)
+        for c in file.order {
+            let all = try mine(c)
+            XCTAssertEqual(all.indices.filter { all[$0].state == .failed && !OutboxRules.newerWent(all[$0], all) }, c.want, c.name)
+        }
+        XCTAssertFalse(file.overtaken.isEmpty)
+        for c in file.overtaken {
+            let all = try mine(c), went = try XCTUnwrap(c.went, c.name)
+            XCTAssertEqual(all.indices.filter { OutboxRules.overtakenBy(all[$0], went: went) }, c.want, c.name)
+        }
+        XCTAssertFalse(file.reach.isEmpty)
+        for c in file.reach { XCTAssertEqual(OutboxRules.reachesBack(after: c.after, from: c.from), c.want, c.name) }
     }
 
     func testNoAnswer() {
@@ -123,27 +151,27 @@ final class MessageOutboxTests: XCTestCase {
         var it = MessageOutbox.Item(id: "a", taskId: "t1", text: "x", reply: "x", mode: "continue", askId: nil, note: nil, key: "k",
                                     at: 1_000, after: -1, person: nil, sid: nil, state: .failed, tried: 1_000, failedAt: 2_000)
         // Not since the app started.
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: nil, loadedAt: 9_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: nil, loadedAt: 9_000, others: [], from: nil), [])
         // Back at 5000, the chat loaded at 6000: it goes.
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000), ["a"])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000, others: [], from: nil), ["a"])
         // The chat loaded before the connection came back: it waits (its copy may be there).
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 4_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 4_000, others: [], from: nil), [])
         // Offline.
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: false, backAt: 5_000, loadedAt: 6_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: false, backAt: 5_000, loadedAt: 6_000, others: [], from: nil), [])
         // It failed on this connection (or a try ran on it): the next reconnect.
         it.failedAt = 7_000
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 8_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 8_000, others: [], from: nil), [])
         it.failedAt = 2_000
         it.tried = 5_500
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 8_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 8_000, others: [], from: nil), [])
         // Older than a day: only Retry.
         it.tried = 1_000
-        XCTAssertEqual(MessageOutbox.due([it], now: 1_000 + OutboxRules.autoResendMs + 1, online: true, backAt: 5_000, loadedAt: 8_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 1_000 + OutboxRules.autoResendMs + 1, online: true, backAt: 5_000, loadedAt: 8_000, others: [], from: nil), [])
         // A refusal never goes by itself; one on its way neither.
         it.refused = "no"
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000, others: [], from: nil), [])
         it.refused = nil
         it.state = .sending
-        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000), [])
+        XCTAssertEqual(MessageOutbox.due([it], now: 10_000, online: true, backAt: 5_000, loadedAt: 6_000, others: [], from: nil), [])
     }
 }

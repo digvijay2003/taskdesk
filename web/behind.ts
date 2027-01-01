@@ -1,7 +1,7 @@
 // The sidebar's "This server runs an older Dreamshift" notice (server/serverversion.ts says how far behind it is).
 // Pure, tested in behind.test.ts.
 import type { VersionInfo } from "./api.ts";
-import { t as tr } from "./i18n.ts";
+import { t as tr, plural } from "./i18n.ts";
 
 /** The one root command that updates a server and sets up its update timer (scripts/update-server.sh). */
 export const UPDATE_COMMAND = "sudo /opt/taskdesk-deploy/scripts/update-server.sh";
@@ -31,8 +31,8 @@ export function behindNotice(i: BehindInput): BehindNotice | null {
   const b = i.version?.behind;
   if (!b?.stale || i.updating) return null;
   const title = i.server ? tr("This server runs an older Dreamshift") : tr("This computer runs an older Dreamshift");
-  const changes = b.commits === 1 ? tr("{n} change behind", { n: b.commits }) : tr("{n} changes behind", { n: b.commits });
-  const gap = b.days > 0 ? (b.days === 1 ? tr("{changes}, {n} day older", { changes, n: b.days }) : tr("{changes}, {n} days older", { changes, n: b.days })) : changes;
+  const changes = plural("{n} change behind", "{n} changes behind", b.commits);
+  const gap = b.days > 0 ? plural("{changes}, {n} day older", "{changes}, {n} days older", b.days, { changes }) : changes;
   if (!i.server) return { title, meta: gap, action: "update", tip: tr("Its automatic update did not run. Update now (⇧U) fetches the newest Dreamshift.") };
   // With the update timer everyone of the server can update it now; without it only an admin, as root.
   if (i.installed) return { title, meta: gap, action: "update", tip: tr("Update now (⇧U). Settings › Maintenance › Update settings shows why it fell behind (automatic updates off, or a failed update).") };

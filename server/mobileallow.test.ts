@@ -202,7 +202,7 @@ test('the phone reads the models and sets the model of a task, nothing more', ()
 });
 
 test('phone history, side chats, commands and handover are exact per-chat POST actions', () => {
-  for (const action of ['delete', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover']) {
+  for (const action of ['delete', 'undo-create', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover']) {
     const path = '/api/tasks/t1/' + action;
     assert.equal(ok('POST', path), true, action);
     for (const method of ['GET', 'DELETE', 'PUT']) assert.equal(ok(method, path), false, method + ' ' + action);

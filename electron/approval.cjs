@@ -5,21 +5,13 @@
 // (main.cjs, `platform.findChrome`), which has passkeys too, and the person closes that tab.
 // When Dreamshift saw the approval, the card closes and the page asks to close that window again.
 
-/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6).
- * The server's approval cards use this same rule (server/approval.ts loads it from here). */
-function isLocalHost(hostname) {
-  const h = hostname.toLowerCase().replace(/\.$/, '');
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  if (h === '0.0.0.0' || /^127(\.\d{1,3}){3}$/.test(h)) return true;
-  const ip6 = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
-  return ip6 === '::1' || ip6 === '::' || ip6 === '::ffff:0:0' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip6);
-}
+const { isThisMachine } = require('./thismachine.cjs');
 
 /** The page as a clean https URL, else null (never a file:, javascript: or local address). */
 function approvalUrl(raw) {
   try {
     const u = new URL(String(raw));
-    if (u.protocol !== 'https:' || !u.hostname || isLocalHost(u.hostname)) return null;
+    if (u.protocol !== 'https:' || !u.hostname || isThisMachine(u.hostname)) return null;
     return u.href;
   } catch {
     return null;
@@ -71,4 +63,4 @@ function frontScript(url) {
 end tell`;
 }
 
-module.exports = { isLocalHost, approvalUrl, openArgs, closeScript, frontScript };
+module.exports = { approvalUrl, openArgs, closeScript, frontScript };

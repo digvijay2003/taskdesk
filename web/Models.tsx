@@ -15,6 +15,7 @@ import {
 import { Button } from './ui.tsx';
 import { accountLabel, accountOf, providerOf } from './provideraccount.ts';
 import { getLang, translate, useT } from './i18n.ts';
+import { onUndone } from './undo.ts';
 
 export type Pick = ModelPick;
 export { AUTO_PICK, isAutoPick };
@@ -135,6 +136,9 @@ export function refreshModels() {
     });
   return loading;
 }
+
+// Z of a provider added (undoapi.ts addProvider): the service has no provider event, so the pickers' cache reloads here.
+onUndone('providers', () => void refreshModels());
 
 /** Can the task's provider do this (its engine's caps, server/engines.ts)? Before the list loads, or from an older
  *  server: Claude can, others cannot. Not a hook: reads the cache the hook keeps fresh. */

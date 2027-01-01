@@ -6,5 +6,5 @@ test('Spanish is a valid UI language', () => {
   assert.equal(settings.languageOf('es'), 'es');
   assert.equal(settings.languageOf('de'), 'de');
   assert.equal(settings.languageOf('xx'), 'en');
-  assert.equal(settings.LANGUAGE_NAMES.es, 'Spanish');
+  assert.equal(settings.languageName('es'), 'Spanish');
 });

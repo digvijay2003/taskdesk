@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localBrowserMoved, localBrowserTabName, mergeSeen, pageToOpen, TAB_NAME_MAX } from './localbrowser.ts';
+import { localBrowserDetail, localBrowserKind, localBrowserMoved, localBrowserTabName, mergeSeen, pageToOpen, TAB_NAME_MAX } from './localbrowser.ts';
 
 test('a Local browser tab is named short, like a browser tab', () => {
   const n = (url: string, label = '') => localBrowserTabName({ url, label });
@@ -65,4 +65,23 @@ test('localBrowserMoved treats a task file at its own origin as the same page', 
   const origin = 'http://127.0.0.1:5270';
   assert.equal(localBrowserMoved('/local-browser/abc/report.html', `${origin}/local-browser/abc/report.html`, origin), '');
   assert.equal(localBrowserMoved('/local-browser/abc/report.html', `${origin}/local-browser/abc/other.html`, origin), `${origin}/local-browser/abc/other.html`);
+});
+
+test('localBrowserKind and localBrowserDetail classify all share link forms as share', () => {
+  const shareUrls = [
+    'taskdesk://netshare/0123456789abcdef',
+    'dreamshift://netshare/0123456789abcdef/app',
+    'taskdesk://share/0123456789abcdef',
+    'dreamshift://share/0123456789abcdef/app',
+    '/s/0123456789abcdef/',
+    'http://0123456789abcdef.share.localhost:38649/',
+    'https://0123456789abcdef.share.box.example.com/app',
+  ];
+  for (const url of shareUrls) {
+    assert.equal(localBrowserKind(url), 'share', `expected share kind for ${url}`);
+    assert.equal(localBrowserDetail(url), 'Shared page', `expected Shared page detail for ${url}`);
+  }
+  assert.equal(localBrowserKind('/local-browser/abc/report.html'), 'file');
+  assert.equal(localBrowserDetail('/local-browser/abc/report.html'), 'report.html');
+  assert.equal(localBrowserKind('https://example.com/docs'), 'web');
 });

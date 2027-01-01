@@ -13,7 +13,9 @@ import path from 'node:path'
 import { CONFIG_DIR, expandKitPath, readJson, writeJson } from './util.mjs'
 
 const DAY = 24 * 3600_000
-const file = dir => path.join(dir, 'signins.json')
+/** Kept by the connector's name: rename and remove go through lib/connectors.mjs NAME_STORES. */
+export const signinsFile = (dir = CONFIG_DIR) => path.join(dir, 'signins.json')
+const file = signinsFile
 
 export const loadSignins = (dir = CONFIG_DIR) => readJson(file(dir), {})
 function update(name, change, dir) {
@@ -24,15 +26,6 @@ function update(name, change, dir) {
   else delete all[name]
   writeJson(file(dir), all)
   return all[name] ?? {}
-}
-
-/** `taskdesk rename`: the max-age limit and the sign-in time go with the connector. */
-export function renameSignin(from, to, dir = CONFIG_DIR) {
-  const all = loadSignins(dir)
-  if (!all[from]) return
-  all[to] = all[from]
-  delete all[from]
-  writeJson(file(dir), all)
 }
 
 export const emailOf = c => c?.email ?? c?.env?.USER_GOOGLE_EMAIL
@@ -81,7 +74,8 @@ export function ms365SigninState(name, c, { dir = CONFIG_DIR } = {}) {
   const file = ms365TokenFile(c, dir)
   if (!file) return null
   const cache = readJson(file, null)
-  const signedIn = Boolean(ms365AccountMatch(cache, ms365EmailOf(c)))
+  // The package encrypts its cache, its key maybe in the system's keychain: the file counts as signed in, as Google's does.
+  const signedIn = cache?._cacheEnvelope === true || Boolean(ms365AccountMatch(cache, ms365EmailOf(c)))
   const s = loadSignins(dir)[name] ?? {}
   return { signedIn, ...(s.signedInAt ? { signedInAt: s.signedInAt } : {}) }
 }

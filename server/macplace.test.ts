@@ -163,6 +163,22 @@ test('the Mac going offline ends its sessions on both ends; offline it cannot st
   await until('back', () => mc.macCanSpawn('ann'));
 });
 
+test('a run that ends while the log cannot be written (a full disk) does not throw: in the channel that ends the service', () => {
+  const log = path.join(data, 'mac-log.jsonl');
+  const p = mc.spawnOnMac('ann', { argv: [], script: 'true', cwd: '~', taskId: 't3', label: 'x' });
+  // A folder in the log's place: the write fails, as on a full disk.
+  fs.renameSync(log, `${log}.kept`);
+  fs.mkdirSync(log);
+  try {
+    // What the channel calls when the process ends or the computer disconnects.
+    assert.doesNotThrow(() => p.finish(0, null));
+    assert.equal(p.exitCode, 0);
+  } finally {
+    fs.rmdirSync(log);
+    fs.renameSync(`${log}.kept`, log);
+  }
+});
+
 test('the folder: the same path below home on the Mac, made when it is missing', async () => {
   const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'proj');
   assert.equal(mp.macCwd('ann', serverCwd), path.join(dir, 'Source', 'proj'));
@@ -252,13 +268,17 @@ test('a voice message whose transcription failed: its audio goes to the Mac too,
   assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');
 });
 
-test('a server-browser download sent to the agent goes to the Mac like an upload', async () => {
+test('a server-browser download sent to the agent goes to the Mac like an upload, only from the person\'s own profile', async () => {
   const dl = path.join(data, 'browser', 'downloads', 'ann', 'report.pdf');
-  fs.mkdirSync(path.dirname(dl), { recursive: true });
-  fs.writeFileSync(dl, 'pdf');
+  const theirs = path.join(data, 'browser', 'downloads', 'bob', 'report.pdf');
+  for (const f of [dl, theirs]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'pdf');
+  }
   const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(dl));
-  assert.equal(await mp.sendUploadsToMac('ann', 't10', `use ${dl}`), `use ${onMac}`);
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', `use ${dl}\nand ${theirs}`), `use ${onMac}\nand ${theirs}`, "another person's download keeps its path");
   assert.equal(fs.readFileSync(onMac, 'utf8'), 'pdf');
+  assert.ok(!fs.existsSync(path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(theirs))));
 });
 
 test('an agent asks with a card; it is shown once', () => {

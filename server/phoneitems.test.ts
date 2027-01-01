@@ -1,8 +1,9 @@
-// The phones' item-only chat page (`?item=1`, phoneitems.ts): every kind of row goes once, as its item plus what the
+// The phones' item-only chat page (`?item=2`, phoneitems.ts): every kind of row goes once, as its item plus what the
 // item does not carry, and an app that fills the older fields from the item (iOS ItemFields.swift, Android
-// ItemFields.kt; `fill` below is the same rule) gets exactly the rows of the older shape. Builds without the flag keep
-// the older shape. shared/items/itemonly.cases.json holds both shapes of each row for the phone apps' tests; this test
-// fails when it is stale (`TASKDESK_WRITE_CASES=1 node --test server/phoneitems.test.ts` writes it again).
+// ItemFields.kt; `fill` below is the same rule) gets exactly the rows of the older shape. `?item=1` (the builds before
+// `2`) keeps a few small values on the event too, which those builds' fill (`fill` with shape 1's pairs) needs. Builds
+// without the flag keep the older shape. shared/items/itemonly.cases.json holds the shapes of each row for the phone
+// apps' tests; this test fails when it is stale (`TASKDESK_WRITE_CASES=1 node --test server/phoneitems.test.ts` writes it again).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-itemonly-'));
 process.env.TASKDESK_DATA = dir;
 const { slimEvents, mobileHandler, mobileToken } = await import('./mobile.ts');
-const { itemOnlyEvents, SAME } = await import('./phoneitems.ts');
+const { itemOnlyEvents, SAME, SHAPE_1_KEEPS, sameFor } = await import('./phoneitems.ts');
 const store = await import('./store.ts');
 type ChatEvent = import('./store.ts').ChatEvent;
 type Wire = Record<string, unknown> & { item?: Record<string, unknown> };
@@ -52,13 +53,16 @@ const corpus: [string, Record<string, unknown>][] = [
   ['a closed question card', { kind: 'ask', question: 'Still needed?', options: [], links: [], commands: [], closed: 'No longer applies' }],
   ['a done card', { kind: 'done', summary: 'The login works again.', links: [], nextSteps: [{ label: 'Ship it', kind: 'here' }] }],
   ['a decision stack', { kind: 'stack', title: 'PR round', cards: [{ id: 'c1', question: 'Merge PR 1?', options: [{ label: 'Merge' }], rev: 1, state: 'open' }] }],
+  ['an agent message before a step', { kind: 'assistant', text: 'Let me run the tests.', phase: 'commentary' }],
+  ['a status line that retries', { kind: 'status', text: 'Retrying in 5 s', labelKey: 'Retrying in {n} s', labelVars: { n: '5' }, icon: 'retry', tone: 'retry' }],
+  ['a compaction the person asked for', { kind: 'compact', before: 1200, trigger: 'manual', labelKey: 'Compacted', icon: 'compact', sizeKey: '{n} tokens', sizeVars: { n: '1.2k' } }],
 ];
 
 const events = (): ChatEvent[] => corpus.map(([, e], i) => ({ id: `e${i + 1}`, at: 1_700_000_000_000 + i * 1000, ...e }) as unknown as ChatEvent);
 // As the phone reads them: through JSON (an undefined field is no field).
 const onWire = (x: unknown) => JSON.parse(JSON.stringify(x)) as Wire[];
 const old = () => onWire(slimEvents(events()));
-const wire = () => onWire(itemOnlyEvents(slimEvents(events(), {}, true)));
+const wire = (shape: '1' | '2' = '2') => onWire(itemOnlyEvents(shape)(slimEvents(events(), {}, true)));
 
 const TOOL_FIELDS: [string, (it: Record<string, unknown>) => unknown][] = [
   ['label', (it) => it.label],
@@ -76,8 +80,9 @@ const TOOL_FIELDS: [string, (it: Record<string, unknown>) => unknown][] = [
 ];
 
 /** What the phone apps do with a decoded event (ItemFields.swift / ItemFields.kt): each older field the event leaves
- *  out is read from the item; a tool step only when it has no label of its own (the older shape always has one). */
-function fill(e: Wire): Wire {
+ *  out is read from the item; a tool step only when it has no label of its own (the older shape always has one).
+ *  `pairs`: the apps of today fill every pair of SAME, the builds that send `item=1` those of shape 1. */
+function fill(e: Wire, pairs = SAME): Wire {
   const it = e.item;
   if (!it) return e;
   const out: Wire = { ...e };
@@ -85,7 +90,7 @@ function fill(e: Wire): Wire {
     if (e.label === undefined && e.labelKey === undefined) for (const [k, get] of TOOL_FIELDS) if (out[k] === undefined && get(it) !== undefined) out[k] = get(it);
     return out;
   }
-  for (const [ek, ik] of SAME[String(e.kind)] ?? []) {
+  for (const [ek, ik] of pairs[String(e.kind)] ?? []) {
     const v = it[ik];
     if (out[ek] === undefined && v !== undefined && v !== '') out[ek] = v;
   }
@@ -112,13 +117,25 @@ const withGains = (e: Wire) => {
 test('each row filled from its item is the row of the older shape', () => {
   const a = old();
   const b = wire();
+  const b1 = wire('1');
+  const fill1 = (e: Wire) => fill(e, sameFor('1'));
   assert.equal(b.length, a.length);
   for (const [i, e] of b.entries()) {
     assert.deepEqual(phoneFields(fill(e)), phoneFields(withGains(a[i])), corpus[i][0]);
     // The older shape needs nothing but an old row's label.
     assert.deepEqual(fill(a[i]), withGains(a[i]), `${corpus[i][0]}: the older shape needs nothing`);
+    // `item=1`: the builds that send it fill only shape 1's pairs and get the same row; the apps of today too.
+    assert.deepEqual(phoneFields(fill1(b1[i])), phoneFields(withGains(a[i])), `${corpus[i][0]}: item=1, its builds`);
+    assert.deepEqual(phoneFields(fill(b1[i])), phoneFields(withGains(a[i])), `${corpus[i][0]}: item=1, the apps of today`);
   }
   assert.ok(a.some((e, i) => json(withGains(e)) !== json(e) && b[i]), 'a case of an old row without its label');
+});
+
+test('item=1 keeps on the event exactly the values its builds read there, item=2 none of them', () => {
+  const kept = (rows: Wire[]) => [...new Set(rows.flatMap((e) => (SAME[String(e.kind)] ?? []).filter(([ek, ik]) => e[ek] !== undefined && JSON.stringify(e[ek]) === JSON.stringify(e.item?.[ik])).map(([ek]) => `${e.kind}.${ek}`)))].sort();
+  const all = Object.entries(SHAPE_1_KEEPS).flatMap(([kind, ks]) => ks.map((k) => `${kind}.${k}`)).sort();
+  assert.deepEqual(kept(wire('1')), all, 'the corpus has each of them');
+  assert.deepEqual(kept(wire('2')), []);
 });
 
 test('no field goes twice: a tool step keeps only what its item cannot say, a message its text only in the item', () => {
@@ -150,13 +167,14 @@ test('no field goes twice: a tool step keeps only what its item cannot say, a me
 test('the case file for the phone apps is current', () => {
   const a = old();
   const b = wire();
-  const cases = corpus.map(([name], i) => ({ name, old: a[i], wire: b[i], filled: phoneFields(fill(b[i])) }));
-  const text = `${JSON.stringify({ about: 'Both shapes of each kind of chat row on the phones\' events page: `old` without `?item=1`, `wire` with it (server/phoneitems.ts). An app fills the older fields it reads from the item (iOS ItemFields.swift, Android ItemFields.kt): both shapes then read as `filled` (compared without `item` and `args`): the fields of `old`, plus the label of an old activity or compaction row that has none of its own. Written by server/phoneitems.test.ts.', cases }, null, 1)}\n`;
+  const b1 = wire('1');
+  const cases = corpus.map(([name], i) => ({ name, old: a[i], wire: b[i], ...(json(b1[i]) !== json(b[i]) ? { wire1: b1[i] } : {}), filled: phoneFields(fill(b[i])) }));
+  const text = `${JSON.stringify({ about: 'The shapes of each kind of chat row on the phones\' events page: `old` without `?item=`, `wire` with `?item=2` (server/phoneitems.ts), `wire1` with `?item=1` where it differs (builds from before `2`). An app fills the older fields it reads from the item (iOS ItemFields.swift, Android ItemFields.kt): every shape then reads as `filled` (compared without `item` and `args`): the fields of `old`, plus the label of an old activity or compaction row that has none of its own. Written by server/phoneitems.test.ts.', cases }, null, 1)}\n`;
   if (process.env.TASKDESK_WRITE_CASES === '1') fs.writeFileSync(CASES, text);
   assert.equal(fs.readFileSync(CASES, 'utf8'), text, 'run TASKDESK_WRITE_CASES=1 node --test server/phoneitems.test.ts');
 });
 
-test('the route: `item=1` answers the item-only shape with its own ETag, pages and folds alike; no flag keeps the older shape', async (t) => {
+test('the route: `item=2` and `item=1` answer their item-only shape with an ETag of its own, pages and folds alike; no flag keeps the older shape', async (t) => {
   const server = http.createServer(mobileHandler(async () => {}, () => {}));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.close(); store.flushTasks(); });
@@ -164,7 +182,7 @@ test('the route: `item=1` answers the item-only shape with its own ETag, pages a
   for (let turn = 0; turn < 3; turn++) {
     store.addEvent(task.id, { kind: 'user', text: `turn ${turn}`, by: 'person', mode: 'continue' } as never);
     store.addEvent(task.id, { kind: 'tool', name: 'Bash', summary: 'ls', input: json({ command: `ls ${turn}` }), result: 'a\nb' } as never);
-    store.addEvent(task.id, { kind: 'assistant', text: `answer ${turn}` } as never);
+    store.addEvent(task.id, { kind: 'assistant', text: `answer ${turn}`, phase: 'final_answer' } as never);
   }
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/tasks/${task.id}/events`;
   const get = async (q: string, etag?: string) => {
@@ -174,11 +192,17 @@ test('the route: `item=1` answers the item-only shape with its own ETag, pages a
   };
   for (const q of ['', 'folded=1', 'limit=4', 'limit=4&folded=1']) {
     const plain = await get(q);
-    const only = await get(`${q}${q ? '&' : ''}item=1`);
-    assert.notEqual(only.etag, plain.etag, `${q}: the flag is part of the ETag`);
-    assert.equal((await get(`${q}${q ? '&' : ''}item=1`, only.etag)).status, 304);
+    const one = await get(`${q}${q ? '&' : ''}item=1`);
+    const only = await get(`${q}${q ? '&' : ''}item=2`);
+    assert.equal(new Set([plain.etag, one.etag, only.etag]).size, 3, `${q}: the flag and its value are part of the ETag`);
+    assert.equal((await get(`${q}${q ? '&' : ''}item=2`, only.etag)).status, 304);
+    assert.equal((await get(`${q}${q ? '&' : ''}item=1`, one.etag)).status, 304);
+    assert.equal((await get(`${q}${q ? '&' : ''}item=3`)).etag, plain.etag, `${q}: a value this server does not know gets the older shape`);
     assert.deepEqual(only.events!.map((e) => e.id), plain.events!.map((e) => e.id), `${q}: the same rows`);
     assert.deepEqual(only.events!.map((e) => phoneFields(fill(e))), plain.events!.map((e) => phoneFields(e)), `${q}: the same rows once filled`);
+    assert.deepEqual(one.events!.map((e) => phoneFields(fill(e, sameFor('1')))), plain.events!.map((e) => phoneFields(e)), `${q}: item=1, the same rows once its builds filled them`);
+    const answer = (l: Wire[]) => l.find((e) => e.kind === 'assistant');
+    if (answer(plain.events!)) assert.deepEqual([answer(one.events!)?.phase, answer(only.events!)?.phase], ['final_answer', undefined], `${q}: an agent text's phase on the event for item=1 only`);
     if (only.body && !Array.isArray(only.body)) assert.deepEqual([only.body.older, only.body.from], [plain.body.older, plain.body.from]);
     const tool = only.events!.find((e) => e.kind === 'tool');
     if (tool) assert.equal(tool.label, undefined, `${q}: a step goes as its item`);
@@ -186,14 +210,14 @@ test('the route: `item=1` answers the item-only shape with its own ETag, pages a
     if (msg) assert.equal(msg.text !== undefined && msg.item?.text === undefined, true, `${q}: without the flag the text stays on the event`);
   }
   // A folded turn opens the same way, and the page before an event too.
-  const stub = (await get('folded=1&item=1')).events!.find((e) => e.kind === 'fold')!;
+  const stub = (await get('folded=1&item=2')).events!.find((e) => e.kind === 'fold')!;
   assert.ok(stub, 'a finished turn folds');
-  const steps = await get(`fold=${stub.foldId}&item=1`);
+  const steps = await get(`fold=${stub.foldId}&item=2`);
   const stepsOld = await get(`fold=${stub.foldId}`);
   assert.deepEqual(steps.events!.map((e) => phoneFields(fill(e))), stepsOld.events!.map((e) => phoneFields(e)));
   assert.ok(steps.events!.some((e) => e.kind === 'tool' && e.label === undefined));
-  const end = await get('limit=3&item=1');
-  const before = await get(`limit=3&before=${end.body.from}&item=1`);
+  const end = await get('limit=3&item=2');
+  const before = await get(`limit=3&before=${end.body.from}&item=2`);
   const beforeOld = await get(`limit=3&before=${end.body.from}`);
   assert.deepEqual(before.events!.map((e) => phoneFields(fill(e))), beforeOld.events!.map((e) => phoneFields(e)));
 });

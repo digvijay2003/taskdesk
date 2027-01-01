@@ -75,6 +75,7 @@ pick() {
       console.log([t.tag, t.technical, t.kind, p?.tag ?? "", p?.technical ?? "", p?.kind ?? ""].join(" "));
     })'
 }
+# COMPAT-UNTIL 2027-04-01: apps before 0.5.0-beta.1 that read desktop-v<version> and the pointer releases (electron/updater.cjs LEGACY_UNTIL)
 # The old way, for an app from before (the releases list and the pointers, as its updater.cjs read them).
 tagOf() {
   gh release view "$1" -R "$REPO" --json body -q .body | sed -n 's/.*<!-- desktop: \(desktop-v[0-9.]*\) -->.*/\1/p' | head -1
@@ -211,7 +212,11 @@ for _ in $(seq 1 60); do [ "$(running)" = 0 ] && break; sleep 0.5; done
 [ "$(running)" = 0 ] || fail "the app did not quit"
 again=0
 done_re='Installation completed|Installation cancelled|Installation error'
-for _ in $(seq 1 90); do
+# ShipIt on a slow (Intel) runner can take well over a minute to swap the bundle: wait on a clock, not a count.
+# Without an update only the restart watch runs: keep it at the old 45 s.
+SHIPIT_WAIT=${SHIPIT_WAIT:-240}
+if [ $UPDATE = yes ]; then deadline=$((SECONDS + SHIPIT_WAIT)); else deadline=$((SECONDS + 45)); fi
+while [ $SECONDS -lt $deadline ]; do
   if [ "$(running)" != 0 ]; then
     # Update Now: ShipIt itself starts the new app once it installed it.
     if [ $UPDATE_NOW = 1 ] && grep -q 'Installation completed' "$CACHE/ShipIt_stderr.log" 2>/dev/null; then break; fi
@@ -225,7 +230,10 @@ HOLDER=
 if [ $UPDATE = yes ]; then
   echo "--- ShipIt"; cat "$CACHE/ShipIt_stderr.log" || true; echo "---"
   grep -q 'App Still Running' "$CACHE/ShipIt_stderr.log" && fail "ShipIt gave up: the app was running again (#926)"
-  grep -q 'Installation completed successfully' "$CACHE/ShipIt_stderr.log" || fail "ShipIt did not install the update"
+  if ! grep -q 'Installation completed successfully' "$CACHE/ShipIt_stderr.log"; then
+    pgrep -qx ShipIt && fail "ShipIt was still installing after ${SHIPIT_WAIT}s"
+    fail "ShipIt did not install the update"
+  fi
   ok "ShipIt installed it"
 fi
 [ $again = 0 ] || fail "something started the app again while it quit"

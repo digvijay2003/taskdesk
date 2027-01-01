@@ -4,7 +4,8 @@
 import type { ChatEvent } from './store.ts';
 import { applyPlan, isPlanTool, planOf, type PlanItem } from '../web/plan.ts';
 import { nowItem, type LabelPart } from '../web/toolitem.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 
 export { applyPlan, isPlanTool, planOf, type PlanItem };
 
@@ -29,15 +30,15 @@ export function nowOf(plan: PlanItem[] | null, last: ToolEv | null): Now | null 
   return null;
 }
 
-/** The open to-dos of the newest done card. */
+/** The open to-dos of the done report (`doneReportOf`). */
 export function openTodosOf(events: ChatEvent[]): { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string }[] {
-  const done = events.findLast((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
+  const done = doneReportOf(events);
   return (done?.todos ?? []).flatMap((t, i) => (t.done ? [] : [{ i, text: t.text, ...(t.due ? { due: t.due } : {}), ...(t.remind?.length ? { remind: t.remind } : {}), ...(t.group ? { group: t.group } : {}), ...(t.agentTask ? { agentTask: t.agentTask } : {}) }]));
 }
 
-/** The ticked to-dos of the newest done card, with when they were ticked (`at`, 0 when it is not known), so a
- *  misclick can be undone from "Your to-dos" › Done. */
+/** The ticked to-dos of the done report (`doneReportOf`), with when they were ticked (`at`, 0 when it
+ *  is not known), so a misclick can be undone from "Your to-dos" › Done. */
 export function doneTodosOf(events: ChatEvent[]): { i: number; text: string; at: number }[] {
-  const done = events.findLast((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
+  const done = doneReportOf(events);
   return (done?.todos ?? []).flatMap((t, i) => (t.done ? [{ i, text: t.text, at: t.doneAt ?? 0 }] : []));
 }

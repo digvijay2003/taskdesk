@@ -18,6 +18,7 @@ struct LinkCard: Equatable {
     var kind: Kind
     var title: Words
     var sub: Words
+    /// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
     /// What Open opens: a web page, or the task's local browser page of a visual (`/local-browser/…` or legacy `/preview/…`); nil: nothing to open yet.
     var url: String?
 
@@ -81,7 +82,7 @@ struct LinkCardRow: View {
     @Environment(\.openURL) private var openURL
 
     private var time: String {
-        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date)), \(DateText.time(event.date))"
+        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date, year: Calendar.current.component(.year, from: event.date) != Calendar.current.component(.year, from: Date()))), \(DateText.time(event.date))"
     }
 
     private var target: URL? { card.url.flatMap { URL(string: $0) } }

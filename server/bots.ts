@@ -6,7 +6,7 @@ import type { ChatEvent, Task } from './store.ts';
 import { costOf, paidOf, paidPerUse, tokensOfRow, type LedgerRow, type UsageRow } from './usagelog.ts';
 import { botDirOf, fixedBotDefault, slugOf, type BotDataDir } from '../web/botdir.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /**
  * A Bot of its own (not a messenger chat): Archive never ends it. Only End Bot (`archive` with `endJobs: true`, the Bot

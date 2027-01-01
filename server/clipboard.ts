@@ -9,7 +9,7 @@
 // text that looks like a key; the person's switch in Settings › Behavior (`clipboard`, on by default) turns it off.
 // Clips live in memory only (never on disk) and end after CLIP_TTL.
 import { randomUUID } from 'node:crypto';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const CLIP_MAX = 32 * 1024;
 export const CLIP_TTL = 15 * 60_000;

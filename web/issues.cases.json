@@ -84,6 +84,7 @@
       { "group": "agents", "status": "todo", "assignee": "agent", "doneAgoDays": 0 },
       { "group": "open", "status": "todo", "assignee": null, "doneAgoDays": 0 }
     ],
+    "open": { "work": 1, "bobs": 1, "recent": 0, "agents": 0, "open": 1 },
     "cases": [
       { "who": "mine", "team": true, "simple": false, "windowDays": 14, "expect": ["recent", "work"] },
       { "who": "mine", "team": true, "simple": true, "windowDays": 14, "expect": ["none", "open", "recent", "work"] },

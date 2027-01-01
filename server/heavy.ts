@@ -13,7 +13,7 @@ import { readTextSafe } from './safefile.ts';
 import { fileURLToPath } from 'node:url';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { HOOK_MAX, heavyGitHook as gitHook, isHeavy } from '../kit/lib/heavymatch.mjs';
 
 export const HEAVY_DIR = process.env.TASKDESK_HEAVY_DIR || '/run/lock/taskdesk-heavy';

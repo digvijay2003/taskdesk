@@ -6,7 +6,7 @@
 // -word (must not match), from:, to:, cc: (as to:), subject:, is:unread, is:read, is:starred, has:attachment,
 // in:inbox, in:done (in:archive), in:later (in:snoozed), in:anywhere. A value may be quoted: from:"Jane Weber".
 // Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
-import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
+import { readable, type InboxMessage, type InboxThread } from "./inbox-rules.ts";
 import { fold, foldMap, hitParts } from "./search.ts";
 
 export type InboxSearch = {
@@ -183,12 +183,12 @@ export const marksOf = (s: InboxSearch) =>
 /** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
 export const highlight = (text: string, words: string[]) => hitParts(text, words);
 
-/** The row's gray line for a search: the newest message that has a searched word, cut around it ("…around the word"),
- *  or null when none has one (the row shows its usual line). Pure. */
+/** The row's gray line for a search: the newest message that has a searched word, as a person reads it (`readable`), cut
+ *  around it ("…around the word"), or null when none has one (the row shows its usual line). Pure. */
 export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], width = 160): string | null {
   if (!words.length) return null;
   for (const m of [...t.messages].reverse()) {
-    const text = m.text.replace(/\s+/g, " ").trim();
+    const text = readable(m.text).replace(/\s+/g, " ").trim();
     const map = foldMap(text);
     const found = Math.min(...words.map((w) => map.text.indexOf(w)).filter((i) => i >= 0));
     const at = map.from[found];

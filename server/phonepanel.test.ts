@@ -13,3 +13,18 @@ test('panel links use the web PR rule and exclude hidden messages, local preview
   assert.equal(phonePanel({provider: 'codex'}, [], false).context, undefined);
   assert.equal(phonePanel({incognito: true}, [], false).context, undefined);
 });
+
+test('panel links trim trailing Markdown wrappers and sentence punctuation via trimLinkEnd', () => {
+  const text = 'See **https://example.com/bold**, *https://example.com/italic*, ~~https://example.com/strike~~, https://example.com/app! and https://example.com/status?';
+  const panel = phonePanel({}, [{ id: 'm1', at: 1, kind: 'assistant', text }], false);
+  assert.deepEqual(
+    panel.outputs.map((o) => o.url).reverse(),
+    [
+      'https://example.com/bold',
+      'https://example.com/italic',
+      'https://example.com/strike',
+      'https://example.com/app',
+      'https://example.com/status',
+    ],
+  );
+});

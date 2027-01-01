@@ -80,4 +80,12 @@ final class ToolStepsTests: XCTestCase {
         XCTAssertEqual(ToolSteps.label(events[0]) { translate(.de, $0, $1, german: german) }, "„Save“ geklickt und 2 weitere Schritte")
         XCTAssertEqual(ToolSteps.symbol("nope"), "wrench.and.screwdriver")
     }
+
+    /// An older server sends no `labelKey`: a command by its label (else the command itself), an orchestrator note by
+    /// its action.
+    func testOlderServersCommandAndOrchestratorLabels() throws {
+        let json = #"[{"id":"a","at":1,"kind":"command","label":"Ran the tests","command":"pnpm test"},{"id":"b","at":2,"kind":"command","command":"ls -la"},{"id":"c","at":3,"kind":"orchestrator","action":"continue"},{"id":"d","at":4,"kind":"orchestrator"}]"#
+        let events = try JSONDecoder().decode([ChatEvent].self, from: Data(json.utf8))
+        XCTAssertEqual(events.map { ToolSteps.label($0, translate: english) }, ["Ran the tests", "ls -la", "Orchestrator: went on", "Orchestrator: needs you"])
+    }
 }

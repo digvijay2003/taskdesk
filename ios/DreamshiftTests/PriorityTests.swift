@@ -41,6 +41,32 @@ final class PriorityTests: XCTestCase {
         XCTAssertEqual(Store.pinned(list, now: now).map(\.id), ["2", "5", "1", "3", "4"])
     }
 
+    /// The banner while a quick answer is typed: every pop-up case of web/priority.cases.json, as the web and Android.
+    func testPopupCases() throws {
+        struct Case: Decodable { var name: String; var waiting: [String]; var seen: [String]; var answering: String?; var shows: String?; var left: [String] }
+        struct File: Decodable { var popup: [Case] }
+        func card(_ id: String) -> PriorityCard { PriorityCard(id: id, at: 1, pending: "ask", preview: nil) }
+        let url = try XCTUnwrap(Bundle(for: PriorityTests.self).url(forResource: "priority.cases", withExtension: "json"))
+        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        XCTAssertGreaterThanOrEqual(file.popup.count, 5)
+        for c in file.popup {
+            let waiting = c.waiting.map(card)
+            let next = PriorityCard.next(waiting, seen: Set(c.seen.map(card)), answering: c.answering, open: nil)
+            // No new card to show: the banner stays on the chat being answered while it waits.
+            let shows = next.show?.id ?? c.answering.flatMap { c.waiting.contains($0) ? $0 : nil }
+            XCTAssertEqual(shows, c.shows, c.name)
+            // What is not in `seen` shows once the answer is done.
+            XCTAssertEqual(waiting.filter { !next.seen.contains($0) }.map(\.id), c.left, c.name)
+        }
+    }
+
+    /// Only here: a new card of the chat being answered counts as seen, and the chat on screen gets no banner.
+    func testBannerOwnCardAndOpenChat() {
+        let a = PriorityCard(id: "a", at: 1, pending: "ask", preview: nil), a2 = PriorityCard(id: "a", at: 2, pending: "ask", preview: nil)
+        XCTAssertEqual(PriorityCard.next([a2], seen: [a], answering: "a", open: nil).seen, [a, a2])
+        XCTAssertNil(PriorityCard.next([a], seen: [], answering: nil, open: "a").show)
+    }
+
     func testOptimisticPatch() throws {
         var t = try task(json("a", priority: nil))
         let on = try XCTUnwrap(TaskPatch.of("priority", task: t, body: ["on": true, "minutes": 60]))
@@ -64,5 +90,20 @@ final class PriorityTests: XCTestCase {
         XCTAssertNil(try t1()?.priority?.until)
         _ = try Demo.handle(path: "/api/tasks/t1/priority", method: "POST", body: JSONSerialization.data(withJSONObject: ["on": false]))
         XCTAssertEqual(try t1()?.isPriority, false)
+    }
+
+    /// Undo of a priority change: every case of web/priority.cases.json, as web/priority.test.ts and Android's PriorityTest.
+    func testPriorityBackCases() throws {
+        struct Back: Decodable { var on: Bool; var minutes: Int }
+        struct Case: Decodable { var name: String; var before: TaskItem.Priority?; var back: Back }
+        struct File: Decodable { var now: Double; var cases: [Case] }
+        let url = try XCTUnwrap(Bundle(for: PriorityTests.self).url(forResource: "priority.cases", withExtension: "json"))
+        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        XCTAssertGreaterThanOrEqual(file.cases.count, 5)
+        for c in file.cases {
+            let b = TaskItem.priorityBack(c.before, now: file.now)
+            XCTAssertEqual(b.on, c.back.on, c.name)
+            XCTAssertEqual(b.minutes, c.back.minutes, c.name)
+        }
     }
 }

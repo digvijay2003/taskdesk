@@ -1,0 +1,265 @@
+{
+  "about": "A chat's end (web/chattail.ts chatEnd): its last `keep` visible events and the cards above them that still matter. Run by web/chattail.test.ts and Android ChatEndTest; the server's eventsPage and the web's trimChat use chatEnd. `kept`: the ids that stay, in chat order; `from`: the oldest of the run; `older`: visible events above the run that are not kept.",
+  "cases": [
+    {
+      "name": "a short chat keeps everything",
+      "keep": 5,
+      "events": [
+        {
+          "id": "m1"
+        },
+        {
+          "id": "q1",
+          "kind": "ask"
+        }
+      ],
+      "kept": [
+        "m1",
+        "q1"
+      ],
+      "from": "m1",
+      "older": 0
+    },
+    {
+      "name": "the newest older question, done card and stack come along, not older ones",
+      "keep": 2,
+      "events": [
+        {
+          "id": "d1",
+          "kind": "done"
+        },
+        {
+          "id": "q1",
+          "kind": "ask"
+        },
+        {
+          "id": "s1",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "done",
+              "id": "c1"
+            }
+          ]
+        },
+        {
+          "id": "q2",
+          "kind": "ask"
+        },
+        {
+          "id": "d2",
+          "kind": "done"
+        },
+        {
+          "id": "s2",
+          "kind": "stack",
+          "closed": "done",
+          "cards": []
+        },
+        {
+          "id": "m1"
+        },
+        {
+          "id": "m2"
+        },
+        {
+          "id": "m3"
+        }
+      ],
+      "kept": [
+        "q2",
+        "d2",
+        "s2",
+        "m2",
+        "m3"
+      ],
+      "from": "m2",
+      "older": 4
+    },
+    {
+      "name": "a kind the run has does not come along again",
+      "keep": 2,
+      "events": [
+        {
+          "id": "q1",
+          "kind": "ask"
+        },
+        {
+          "id": "m1"
+        },
+        {
+          "id": "q2",
+          "kind": "ask"
+        },
+        {
+          "id": "m2"
+        }
+      ],
+      "kept": [
+        "q2",
+        "m2"
+      ],
+      "from": "q2",
+      "older": 2
+    },
+    {
+      "name": "every older stack that still has work stays: a waiting card, a pick not sent, a running card",
+      "keep": 1,
+      "events": [
+        {
+          "id": "s1",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "open",
+              "id": "c2"
+            }
+          ]
+        },
+        {
+          "id": "s2",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "decided",
+              "decision": {
+                "sent": false
+              },
+              "id": "c3"
+            }
+          ]
+        },
+        {
+          "id": "s3",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "running",
+              "id": "c4"
+            }
+          ]
+        },
+        {
+          "id": "s4",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "decided",
+              "decision": {
+                "sent": true
+              },
+              "id": "c5"
+            }
+          ]
+        },
+        {
+          "id": "s5",
+          "kind": "stack",
+          "closed": "done",
+          "cards": [
+            {
+              "state": "open",
+              "id": "c6"
+            }
+          ]
+        },
+        {
+          "id": "s6",
+          "kind": "stack",
+          "cards": [
+            {
+              "state": "done",
+              "id": "c7"
+            }
+          ]
+        },
+        {
+          "id": "m1"
+        }
+      ],
+      "kept": [
+        "s1",
+        "s2",
+        "s3",
+        "s6",
+        "m1"
+      ],
+      "from": "m1",
+      "older": 2
+    },
+    {
+      "name": "the newest suggestion that still waits stays above a newer question; an older or answered one does not",
+      "keep": 1,
+      "events": [
+        {
+          "id": "p0",
+          "kind": "ask",
+          "proposal": {
+            "kind": "merge"
+          }
+        },
+        {
+          "id": "p1",
+          "kind": "ask",
+          "proposal": {
+            "kind": "split"
+          }
+        },
+        {
+          "id": "p2",
+          "kind": "ask",
+          "proposal": {
+            "kind": "merge"
+          },
+          "answered": true
+        },
+        {
+          "id": "q1",
+          "kind": "ask"
+        },
+        {
+          "id": "m1"
+        }
+      ],
+      "kept": [
+        "p1",
+        "q1",
+        "m1"
+      ],
+      "from": "m1",
+      "older": 2
+    },
+    {
+      "name": "hidden events never count and never stay",
+      "keep": 2,
+      "events": [
+        {
+          "id": "q1",
+          "kind": "ask"
+        },
+        {
+          "id": "q2",
+          "kind": "ask",
+          "hidden": "rewound"
+        },
+        {
+          "id": "m1"
+        },
+        {
+          "id": "m2",
+          "hidden": "cancelled"
+        },
+        {
+          "id": "m3"
+        }
+      ],
+      "kept": [
+        "q1",
+        "m1",
+        "m3"
+      ],
+      "from": "m1",
+      "older": 0
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { ChatEvent } from './api.ts';
-import { toItems, type Item } from './chatitems.ts';
+import { foldRowOf, toItems, type Item } from './chatitems.ts';
 import { liveThought } from '../shared/items/thinking.ts';
 import { toolItem } from './toolitem.ts';
 
@@ -73,4 +73,15 @@ test('the chat rows in order (chatrows.cases.json)', () => {
     const ids = toItems(c.events).flatMap((it) => (it.type === 'tools' ? it.tools.map((t) => t.id) : [it.ev.id]));
     assert.deepEqual(ids, c.rows, c.name);
   }
+});
+
+test('events of an older server without `item`: a running subagent, an edit\'s file and a note\'s tone come from the older fields', () => {
+  const sub = ev({ kind: 'tool', name: 'Task', summary: 'Task', input: '{}', sub: { status: 'running' } });
+  const edit = ev({ kind: 'tool', name: 'Edit', summary: 'Edit', input: JSON.stringify({ file_path: '/src/a.ts' }) });
+  const note = ev({ kind: 'status', text: 'Out of room', tone: 'danger' });
+  const items = toItems([user('Go'), tool('Read'), sub, edit, note]);
+  assert.deepEqual(items.map((it) => (it.type === 'tools' ? `tools:${it.tools.map((t) => (t.kind === 'tool' ? t.name : '')).join(',')}` : it.ev.kind)), ['user', 'tools:Read', 'tools:Task', 'tools:Edit', 'status']);
+  assert.equal(foldRowOf(items[2] as Item).running, true);
+  assert.deepEqual(foldRowOf(items[3] as Item).files, ['/src/a.ts']);
+  assert.equal(foldRowOf(items[4] as Item).tone, 'danger');
 });

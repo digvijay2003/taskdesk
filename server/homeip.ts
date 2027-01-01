@@ -18,6 +18,7 @@ export const HOME_IP_PROVIDER = { name: 'IPRoyal', product: 'Static residential 
 
 /** A proxy address as people paste it: http(s) or socks5, host and port, and the login (URL-encoded where needed). */
 const UPSTREAM = /^(http|https|socks5|socks5h):\/\/([A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@)?[A-Za-z0-9.-]+:(\d{1,5})$/i;
+const UPSTREAM_LOGIN = /^(http|https|socks5|socks5h):\/\/([^:@/\s]+):([^/\s]+)@([A-Za-z0-9.-]+):(\d{1,5})$/i;
 const validPort = (p: string) => {
   const n = Number(p);
   return n >= 1 && n <= 65535;
@@ -31,10 +32,12 @@ export function parseUpstream(input: string): string | null {
   const s = String(input ?? '').trim();
   const four = /^([A-Za-z0-9.-]+):(\d{1,5}):([^:@\s]+):(\S+)$/.exec(s);
   if (four) return validPort(four[2]) ? `http://${encodeLogin(four[3])}:${encodeLogin(four[4])}@${four[1]}:${Number(four[2])}` : null;
-  const url = /^[a-z0-9]+:\/\//i.test(s) ? s : `http://${s}`;
+  const url = (/^[a-z0-9]+:\/\//i.test(s) ? s : `http://${s}`).replace(/\/$/, '');
   const m = UPSTREAM.exec(url);
-  if (!m || !validPort(m[3])) return null;
-  return `${m[1].toLowerCase()}${url.slice(m[1].length)}`;
+  if (m) return validPort(m[3]) ? `${m[1].toLowerCase()}${url.slice(m[1].length)}` : null;
+  const raw = UPSTREAM_LOGIN.exec(url);
+  if (!raw || !validPort(raw[5])) return null;
+  return `${raw[1].toLowerCase()}://${encodeLogin(raw[2])}:${encodeLogin(raw[3])}@${raw[4]}:${Number(raw[5])}`;
 }
 
 /** host:port of an upstream, without the login. */

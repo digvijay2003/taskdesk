@@ -269,7 +269,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     <div ref={root} className={`dock-card ask decision${approval ? " approval" : ""}`} data-card={ask.id}>
       <div className="dock-body">
         {tag}
-        {!paged && <Md text={ask.question} className="dock-q" card />}
+        {!paged && <Md text={ask.question} className="dock-q" card heading />}
         {ask.context && <CardText text={ask.context} className="dock-ctx" />}
         <MediaList paths={mediaOf(ask)} />
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
@@ -679,7 +679,7 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
   return (
     <div ref={root} className="ask-pages">
       <div className="ask-page-head">
-        <Md text={page.question} className="dock-q" card />
+        <Md text={page.question} className="dock-q" card heading />
         <span className="stack-count" role="status" aria-live="polite" aria-label={tr("Question {n} of {of}", { n: at + 1, of: pages.length })}>
           {at + 1} / {pages.length}
         </span>
@@ -792,7 +792,7 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
     <div className="dock-card decision split-card" data-card={ask.id}>
       <div className="dock-body">
         <CardTag icon={<I.split />} text={tr("Suggested chat")} tone="info" />
-        <div className="dock-q">{title}</div>
+        <div className="dock-q" role="heading" aria-level={2}>{title}</div>
         <div className={`split-brief${whole ? " whole" : ""}`}>
           <Md text={brief} />
         </div>
@@ -898,7 +898,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
     <div className={`dock-card decision proposal${warns ? " warns" : ""}`} data-card={ask.id}>
       <div className="dock-body">
         <CardTag icon={<Icon />} text={tag} tone={warns ? "warn" : "info"} />
-        <Md text={ask.question} className="dock-q" card />
+        <Md text={ask.question} className="dock-q" card heading />
         {why && <p className="dock-suggest-why full">{why}</p>}
         {full && ask.context && <Md text={ask.context} className="dock-suggest-md" card />}
         {ask.commands.length > 0 && (

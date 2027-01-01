@@ -23,20 +23,20 @@ const v = await import('./voicetext.ts');
 const recording = { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test('insertAt puts the text at the cursor with spaces where needed', () => {
-  assert.deepEqual(v.insertAt('', 0, ' Hallo '), { text: 'Hallo', caret: 5 });
-  assert.deepEqual(v.insertAt('Bitte prüfen', 5, 'den Deploy'), { text: 'Bitte den Deploy prüfen', caret: 16 });
-  assert.deepEqual(v.insertAt('Ende.', 99, 'Weiter'), { text: 'Ende. Weiter', caret: 12 });
-  assert.deepEqual(v.insertAt('a ', 2, 'b'), { text: 'a b', caret: 3 });
-  assert.deepEqual(v.insertAt('x', 1, '  '), { text: 'x', caret: 1 });
+test('insertDictated puts the text at the cursor with spaces where needed', () => {
+  assert.deepEqual(v.insertDictated('', 0, ' Hallo '), { text: 'Hallo', caret: 5 });
+  assert.deepEqual(v.insertDictated('Bitte prüfen', 5, 'den Deploy'), { text: 'Bitte den Deploy prüfen', caret: 16 });
+  assert.deepEqual(v.insertDictated('Ende.', 99, 'Weiter'), { text: 'Ende. Weiter', caret: 12 });
+  assert.deepEqual(v.insertDictated('a ', 2, 'b'), { text: 'a b', caret: 3 });
+  assert.deepEqual(v.insertDictated('x', 1, '  '), { text: 'x', caret: 1 });
   assert.equal(v.appendSaid('', ' a '), 'a');
   assert.equal(v.appendSaid('Hi \n', 'du'), 'Hi du');
   assert.equal(v.joinSaid(' typed ', ' said '), 'typed\n\nsaid');
   assert.equal(v.joinSaid('', 'said'), 'said');
 });
 
-test('insertAt adds no space before the punctuation after the cursor, nor inside brackets and quotes', () => {
-  const at = (marked: string, said = 'Anna') => v.insertAt(marked.replace('|', ''), marked.indexOf('|'), said).text;
+test('insertDictated adds no space before the punctuation after the cursor, nor inside brackets and quotes', () => {
+  const at = (marked: string, said = 'Anna') => v.insertDictated(marked.replace('|', ''), marked.indexOf('|'), said).text;
   assert.equal(at('Send it to|.'), 'Send it to Anna.');
   assert.equal(at('Hi |, how are you?'), 'Hi Anna, how are you?');
   assert.equal(at('Ask someone (|) today'), 'Ask someone (Anna) today');
@@ -47,8 +47,21 @@ test('insertAt adds no space before the punctuation after the cursor, nor inside
   assert.equal(at('open |.env', 'the file'), 'open the file .env');
   assert.equal(at('say |"hello"', 'then'), 'say then "hello"');
   assert.equal(at('He said "no"|', 'twice'), 'He said "no" twice');
+  // Punctuation outside ASCII follows without a space too, in any script: Chinese and Japanese, the Devanagari danda.
+  assert.equal(at('明天|。', '开会'), '明天开会。');
+  assert.equal(at('「|」', '東京'), '「東京」');
+  assert.equal(at('मीटिंग |।', 'कल'), 'मीटिंग कल।');
+  // Chinese and Japanese go in without spaces, also after their punctuation; next to Latin text they keep them.
+  assert.equal(at('我们|下午开会', '明天'), '我们明天下午开会');
+  assert.equal(at('好的，|', '明天见'), '好的，明天见');
+  assert.equal(at('会議は|です', '十時から'), '会議は十時からです');
+  assert.equal(at('Meeting |', '明天'), 'Meeting 明天');
+  assert.equal(at('明天|', 'meeting'), '明天 meeting');
+  // An opening bracket or quote, or the Spanish "¿", after the cursor still gets its space.
+  assert.equal(at('Llamo a |¿vienes?', 'Ana'), 'Llamo a Ana ¿vienes?');
+  assert.equal(at('Wort |「引用」', 'dann'), 'Wort dann 「引用」');
   // The cursor lands right after the words, before the punctuation.
-  assert.deepEqual(v.insertAt('Send it to.', 10, 'Anna'), { text: 'Send it to Anna.', caret: 15 });
+  assert.deepEqual(v.insertDictated('Send it to.', 10, 'Anna'), { text: 'Send it to Anna.', caret: 15 });
 });
 
 test('dictated text joined in the app goes before the file list, as the service joins it (#2503)', async () => {
@@ -313,4 +326,11 @@ test('retry a sent dictation after a lost upload without silently skipping part 
   assert.equal(await send.text(), 'first second');
   assert.equal(await send.text(), 'first second');
   assert.equal(uploads, 3);
+});
+
+test('swapLive puts the finished dictation into the draft of a chat left meanwhile', () => {
+  assert.equal(v.swapLive('Hi. so um', ' so um', 3, ' So.'), 'Hi. So.');
+  assert.equal(v.swapLive('Hi. so um', ' so um', 3, ''), 'Hi.'); // cancelled
+  assert.equal(v.swapLive('Hi.', '', 3, ' So.'), 'Hi. So.'); // left before the first live words
+  assert.equal(v.swapLive('Hi. so!', ' so um', 3, ' So.'), null); // the person changed it
 });

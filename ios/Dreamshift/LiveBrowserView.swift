@@ -557,7 +557,7 @@ struct LiveBrowserView: View {
                 if let taskId {
                     BrowserComment(draft: item, api: browser.api, taskId: taskId) { comment in
                         if !comment.isEmpty, let pick = item.pick {
-                            browser.send(["t": "pin", "task": taskId, "url": pick.url ?? item.url, "selector": pick.selector, "rect": pick.rect, "note": comment])
+                            browser.send(["t": "pin", "task": taskId, "url": pick.url.isEmpty ? item.url : pick.url, "selector": pick.selector, "rect": pick.pinRect, "note": comment])
                         }
                     }
                 }

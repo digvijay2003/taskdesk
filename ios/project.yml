@@ -39,10 +39,14 @@ targets:
       # view, made by scripts/phonesetup-bundle.mjs. A resource, never compiled (Xcode would put a .js into Compile Sources).
       - path: Dreamshift/phonesetup.bundle.js
         buildPhase: resources
-      - path: ../web/mobile-pick.js
+      # The preview's element picker (BrowserTools.swift): pickInPage of web/picker.ts, written by scripts/phone-pick.mjs.
+      - path: ../web/phone-pick.js
         buildPhase: resources
       # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
       - path: ../web/demo.json
+        buildPhase: resources
+      # The UI languages (I18n.swift), the one list the web, the desktop app and Android read.
+      - path: ../shared/i18n/languages.json
         buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
@@ -108,7 +112,9 @@ targets:
       - Dreamshift/PushSeal.swift
       - Dreamshift/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
       - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -136,7 +142,9 @@ targets:
       - Dreamshift/Passkeys.swift
       - Dreamshift/Loading.swift  # the one loading look (shimmer), system colours and tr() only
       - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -172,7 +180,9 @@ targets:
       - DreamshiftShare
       - Dreamshift/ShareInbox.swift
       - Dreamshift/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -222,11 +232,38 @@ targets:
         buildPhase: resources
       - path: ../web/tourmodel.cases.json  # the tour's AI account picker (TourModel.swift), the same cases as web/tourmodel.test.ts
         buildPhase: resources
+      - path: ../web/draftplace.cases.json  # where a New chat runs (DraftPlace in NewTaskDrafts.swift), the same cases as web/newdraft.test.ts
+        buildPhase: resources
+      - path: ../web/draftopen.cases.json  # project-specific waiting drafts (WaitingDraft.take)
+      - path: ../web/draftback.cases.json  # what a draft keeps when New chat closes (WaitingDraft.back), the same cases as web/newdraft.test.ts
+        buildPhase: resources
+      - path: ../web/draftmerge.cases.json  # a text that comes back into the reply box (Drafts.merge), the same cases as web/draftmerge.test.ts
+        buildPhase: resources
       - path: ../web/search.cases.json  # the one search rule (SearchMatch.swift), the same cases as web/search.test.ts
+        buildPhase: resources
+      - path: ../web/count.cases.json  # the short form of a count (ShortCount.swift), the same cases as kit/test/count.test.mjs
+        buildPhase: resources
+      - path: ../web/localaddr.cases.json  # whether a host is this device (ThisMachine.swift), the same cases as kit/test/localaddr.test.mjs
+        buildPhase: resources
+      - path: ../web/issuekey.cases.json  # an issue key in a task title (IssueKey.swift), the same cases as web/issuekey.test.ts
+        buildPhase: resources
+      - path: ../web/strike.cases.json  # strikethrough in the chat's Markdown (Markdown.twoTildes), the same cases as web/strike.test.ts
+        buildPhase: resources
+      - path: ../web/letters.cases.json  # a connector's account name (CatalogRules.accountName), the same cases as kit/test/letters.test.mjs
+        buildPhase: resources
+      - path: ../web/datetext.cases.json  # every day and date the app writes (DateText.swift), the same cases as web/dayyear.test.ts
+        buildPhase: resources
+      - path: ../web/plural.cases.json  # a count in words (plural in I18n.swift), the same cases as web/i18n.test.ts
+        buildPhase: resources
+      - path: ../web/usageplans.cases.json  # the AI cost page's wait for plan prices (UsageReport.swift), the same cases as web/usageplans.test.ts
         buildPhase: resources
       - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts
         buildPhase: resources
       - path: ../web/textin.cases.json  # typed text as the app reads it (TextIn.swift), the same cases as web/textin.test.ts
+        buildPhase: resources
+      - path: ../web/paircode.cases.json  # a phone code typed by hand (PairCode.swift), the same cases as web/paircode.test.ts
+        buildPhase: resources
+      - path: ../web/mailaddr.cases.json  # what counts as a mail address (MailAddress.swift), the same cases as web/mailaddr.test.ts
         buildPhase: resources
       - path: ../web/demo.json  # DemoTests: the demo shows exactly these sample tasks
         buildPhase: resources
@@ -242,6 +279,8 @@ targets:
         buildPhase: resources
       - path: ../web/pins.cases.json  # pinned tasks, the same cases as web/pins.test.ts
         buildPhase: resources
+      - path: ../web/priority.cases.json  # Undo of a priority change (TaskItem.priorityBack) and the banner (PriorityCard.next), the same cases as web/priority.test.ts and Android's PriorityTest
+        buildPhase: resources
       - path: ../web/readmark.cases.json  # the read mark (TaskPatch.seen), the same cases as Android's ReadMarkTest
         buildPhase: resources
       - path: ../web/unread.cases.json  # which chats show bold (Unread.swift), the same cases as web/unread.test.ts and Android's UnreadTest
@@ -255,6 +294,8 @@ targets:
       - path: ../web/linkcard.cases.json  # the card of a page or a visual, the same cases as web/linkcard.test.ts
         buildPhase: resources
       - path: ../web/cardexp.cases.json  # a card's typed expiry (PwCardValue.expiry), the same cases as web/pwcard.test.ts
+        buildPhase: resources
+      - path: ../shared/items/tildify.cases.json  # a home folder as ~ (FolderRefRules.homePath), the same cases as shared/items/tildify.test.ts
         buildPhase: resources
       - path: ../shared/items/toolargs.cases.json  # the lines of an opened step, the same cases as shared/items/toolitem.test.ts
         buildPhase: resources
@@ -274,6 +315,8 @@ targets:
         buildPhase: resources
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/undo.cases.json  # Undo of a chat just made (NewChatUndo.swift), the same cases as web/undo.test.ts and Android's NewChatUndoTest
+        buildPhase: resources
       - path: ../shared/oauth/tokenretry.cases.json  # when a token refresh is tried again (TokenRetry.swift), the same cases as kit/test/tokenretry.test.mjs
         buildPhase: resources
       - path: ../web/chatscroll.cases.json  # the chat holds still while scrolled up, the same cases as web/chatscroll.test.ts
@@ -281,6 +324,10 @@ targets:
       - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
         buildPhase: resources
       - path: ../web/chatpaging.cases.json  # the open chat in pages (ChatPaging.swift), the same cases as the Android app's ChatPagingTest
+        buildPhase: resources
+      - path: ../web/chatdelta.cases.json  # what changed since the chat's version (ChatDelta.swift), the same cases as web/chatload.test.ts and the Android app's ChatDeltaTest
+        buildPhase: resources
+      - path: ../web/chatwire.cases.json  # the requests of the open chat and the list (ChatPageTests), the same cases as Android's ChatPageTest and server/mobilewire.test.ts
         buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
         buildPhase: resources
@@ -290,9 +337,15 @@ targets:
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
         buildPhase: resources
+      - path: ../web/held.cases.json  # an action held for the owner's OK (Held.swift), the same cases as web/held.test.ts
+        buildPhase: resources
       - path: ../web/chatpath.cases.json  # file paths in the chat's text, the same cases as web/chatpath.test.ts
         buildPhase: resources
       - path: ../web/cardparts.cases.json  # card parts (links, callouts, fields), the same cases as web/cardparts.test.ts
+        buildPhase: resources
+      - path: ../web/urlfind.cases.json  # where a web address ends (UrlFind.swift), the same cases as web/urlfind.test.ts
+        buildPhase: resources
+      - path: ../web/cardtarget.cases.json  # a form's field and the reply box (CardTarget), the same cases as web/cardtarget.test.ts
         buildPhase: resources
       - path: ../web/omnibox.cases.json  # what an address bar opens, the same cases as web/omnibox.test.ts
         buildPhase: resources
@@ -322,6 +375,8 @@ targets:
         buildPhase: resources
       - path: ../web/deeplink.cases.json  # dreamshift:// as taskdesk:// (DeepLink.swift), the same cases as web/deeplink.test.ts
         buildPhase: resources
+      - path: ../web/mailtext.cases.json  # mail text as a person reads it (MailText.swift), the same cases as web/inbox-rules.test.ts
+        buildPhase: resources
       - path: ../web/settingsask.cases.json  # an agent's Settings page for its chat (SettingsAsk.swift), the same cases as web/settingsask.test.ts
         buildPhase: resources
       - path: ../web/brand.cases.json  # v0.6.0 rebrand reveal state machine (BrandReveal.swift), the same cases as web/brand.test.ts
@@ -336,13 +391,15 @@ targets:
         buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
         buildPhase: resources
+      - path: ../web/vaultslug.cases.json  # vault slugs, the same on every device (server/itemlogins.test.ts, VaultSlugTests)
+        buildPhase: resources
       - path: ../server/pushsid.cases.json  # a server's sid8 and a task's notification group (server/push.ts)
         buildPhase: resources
       - path: ../server/pushseal.cases.json  # a notification sealed by server/pushrelay.ts (server/pushrelay.test.ts)
         buildPhase: resources
       - path: ../server/sealed.cases.json  # boxes sealed by server/sealed.ts, one per purpose (server/sealed.test.ts)
         buildPhase: resources
-      - path: ../server/pwfield.cases.json  # a vault field the phone opens (server/pwstore.test.ts)
+      - path: ../server/pwstore.cases.json  # a vault as the phone listener hands it over, opened by both phones (scripts/pwstore-cases.ts)
         buildPhase: resources
       - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
         buildPhase: resources

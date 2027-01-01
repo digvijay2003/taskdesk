@@ -14,3 +14,8 @@ export const LOCAL_CTX: Ctx = { person: null, actor: { kind: 'system' } };
 export const LOCAL_AGENT = 'local-agent';
 /** Did an agent make this request (its task's `api` tool, or a local process identity.ts found to be an agent)? */
 export const byAgent = (ctx: Ctx): boolean => ctx.actor.kind === 'agent' || !!ctx.via;
+/** Did the person make this request with their own click: a signed-in person, no agent (byAgent) in between. */
+export const byHand = (ctx: Ctx): ctx is Ctx & { actor: Extract<Actor, { kind: 'person' }> } => ctx.actor.kind === 'person' && !byAgent(ctx);
+/** The task whose agent made this request (its own `api` tool, or `via`; LOCAL_AGENT for a local agent of no known
+ *  task); undefined when the person asked. Set exactly when byAgent. */
+export const agentTask = (ctx: Ctx): string | undefined => (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via);

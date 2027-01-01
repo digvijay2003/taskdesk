@@ -75,6 +75,10 @@ NODE=/usr/bin/node
 if [ -x "$RELAY_BIN" ]; then RELAY_CMD=("$RELAY_BIN"); else RELAY_CMD=("$NODE" "$RELAY"); fi
 SUDO_LIST=/etc/taskdesk/people.sudo
 AGENTS=/usr/local/lib/taskdesk-agents
+# Telemetry off for every engine a person runs (server/env.ts TELEMETRY_OFF; this wrapper lets only a few keys in, so it
+# sets them itself): Claude Code's usage data, error reports and /feedback one by one, not its umbrella switch, which
+# would also stop a person's own install from updating itself; DO_NOT_TRACK for every other CLI that honors it.
+telemetry_off=(-E DISABLE_TELEMETRY=1 -E DISABLE_ERROR_REPORTING=1 -E DISABLE_FEEDBACK_COMMAND=1 -E DO_NOT_TRACK=1)
 # Antigravity's other sign-ins (--account): $ACCOUNTS/<person>/<id>. install-server.sh makes it and adds it to the
 # service's ReadWritePaths (the wrapper runs in the service's mount namespace, where /var is read-only).
 ACCOUNTS=/var/lib/taskdesk-accounts
@@ -595,7 +599,7 @@ rm -f -- "$2" && exec cat >"$2"' put "$b/home/uploads" "$1"
     [ -e "/etc/$f" ] && run+=(-p "BindReadOnlyPaths=/etc/$f")
   done
   run+=(-E HOME=/home/user -E USER=user -E LOGNAME=user -E SHELL=/bin/bash -E "PATH=${box_path}/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin"
-    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${envs[@]}")
+    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${telemetry_off[@]}" "${envs[@]}")
   if [ "$secrets" -gt 0 ]; then child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "$agent_secrets" "${child[@]}"); fi
   # The box's own host name ("localhost", as in its /etc/hostname), in a UTS namespace of its own: the server's name
   # says where the agent runs. No ProtectHostname= above: its filter would refuse the sethostname here; after setpriv
@@ -648,7 +652,7 @@ fi
   -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes)
 run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
   -E "PATH=$agent_path$home/.local/bin:/usr/local/bin:/usr/bin:/bin" -E "TMPDIR=$home/tmp" -E LANG=C.UTF-8 -E "TERM=$term"
-  -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${agent_env[@]}")
+  -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${telemetry_off[@]}" "${agent_env[@]}")
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
 run+=("${envs[@]}")
 

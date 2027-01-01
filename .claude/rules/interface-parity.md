@@ -15,7 +15,7 @@ paths:
   - "web/Bots.tsx"
   - "web/HireBot.tsx"
   - "web/WorkList.tsx"
-  - "web/Previews.tsx"
+  - "web/Artifacts.tsx"
   - "web/Artifact.tsx"
   - "web/Browser.tsx"
   - "web/InboxPage.tsx"

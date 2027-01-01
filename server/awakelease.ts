@@ -39,6 +39,7 @@ export function awakeCount(
   return n.working + (s.awakeServer ? n.sessions : 0) + (s.awakeComputerUse ? n.tools : 0);
 }
 
+// COMPAT-UNTIL 2027-07-12: servers that send no spawn kind (Mac service, desktop app)
 /** A process the server starts as a tool (MCP server), not as a session or command. Older servers do not say it:
  *  then Cua Driver counts as a tool by its name. */
 export function isToolSpawn(m: { kind?: unknown; argv?: unknown }): boolean {

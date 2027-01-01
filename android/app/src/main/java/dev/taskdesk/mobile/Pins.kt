@@ -9,7 +9,7 @@ import dev.taskdesk.mobile.api.TaskItem
  */
 object Pins {
     /** When `who` pinned the task (0: not). The older one-for-all `pinned` counts as the owner's pin (single-user: "").
-     *  Remove the `pinned` part after 2027-03-31. */
+     *  COMPAT-UNTIL 2027-07-12: the `pinned` part, for older servers with one pin for all */
     fun at(t: TaskItem, who: String): Double {
         t.pins?.get(who)?.let { if (it > 0) return it }
         val old = t.pinned

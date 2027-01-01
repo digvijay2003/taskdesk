@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { formatGoalValue, goalLatest, goalOnTarget, type Goal } from "../server/goaltypes.ts";
-import { uiLocale, useT } from "./i18n.ts";
+import { uiLocale, useT, langLocale } from "./i18n.ts";
+import { dayText } from "./dayyear.ts";
 
 export { formatGoalValue, goalLatest, goalOnTarget };
 
@@ -13,7 +14,7 @@ export function formatGoalTarget(goal: Goal, compact = false): string {
 }
 
 export function shortDay(at: number): string {
-  return new Date(at).toLocaleDateString(uiLocale(), { month: "short", day: "numeric" });
+  return dayText(at, false, langLocale());
 }
 
 function shortAxisDate(at: number, showTimes: boolean): string {

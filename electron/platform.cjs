@@ -58,8 +58,8 @@ function accel(spec, platform = process.platform) {
 function keyLabel(spec, platform = process.platform) {
   if (!spec) return spec;
   if (platform !== 'darwin') return accel(spec, platform);
-  const sym = { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↵' };
-  return spec.replace(/\b(Cmd|Shift|Alt|Ctrl)\+/g, (_, k) => sym[k]).replace(/\bEnter\b/g, sym.Enter);
+  const sym = { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↵', Plus: '+' };
+  return spec.replace(/\b(Cmd|Shift|Alt|Ctrl)\+/g, (_, k) => sym[k]).replace(/\b(Enter|Plus)\b/g, (k) => sym[k]);
 }
 
 function serverArg(argv) {
@@ -93,7 +93,7 @@ function powershellArgs(script) {
 // ("Cmd+Shift+K", "Shift+D, C"); the page the Mac's way ("⇧⌘K", "⇧D C"). `specToKeys` turns a menu key into the
 // page's text, `keysToSpec` back (null: no single accelerator, e.g. a sequence or no key).
 const SPEC_MODS = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘' };
-const SPEC_NAMED = { Enter: '↵', Escape: 'esc', Backspace: '⌫', Delete: '⌦', Up: '↑', Down: '↓', Left: '←', Right: '→', Space: 'Space', Tab: 'Tab' };
+const SPEC_NAMED = { Enter: '↵', Escape: 'esc', Backspace: '⌫', Delete: '⌦', Up: '↑', Down: '↓', Left: '←', Right: '→', Space: 'Space', Tab: 'Tab', Plus: '+' };
 function specToKeys(spec) {
   if (!spec) return '';
   return String(spec)
@@ -123,4 +123,9 @@ function personalKey(spec, map) {
   return own === undefined ? spec : own;
 }
 
-module.exports = { specToKeys, keysToSpec, personalKey, chromeCandidates, findChrome, chromeAppArgs, accel, keyLabel, serverArg, restartArgs, PASTE_SCRIPT, powershellArgs };
+/** Whether a menu accelerator has a command modifier (so it will not steal typing in text fields). */
+function isMenuAccel(spec) {
+  return /\b(?:Cmd|Ctrl|Alt)\+/.test(String(spec ?? ''));
+}
+
+module.exports = { specToKeys, keysToSpec, isMenuAccel, personalKey, chromeCandidates, findChrome, chromeAppArgs, accel, keyLabel, serverArg, restartArgs, PASTE_SCRIPT, powershellArgs };

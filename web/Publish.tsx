@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type PublishedPage } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 
 export function PublishButton({ taskId, title, event }: { taskId: string; title: string; event: string }) {
   const tr = useT();
@@ -103,7 +103,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
                 </Button>
               )}
               <div className="wdg-pub-row">
-                <span className="wdg-pub-n">{page.versions.length === 1 ? tr("1 version") : tr("{n} versions", { n: page.versions.length })}</span>
+                <span className="wdg-pub-n">{plural("1 version", "{n} versions", page.versions.length)}</span>
                 <Button size="sm" variant="ghost" onClick={() => setSure(true)}>{tr("Unpublish")}</Button>
               </div>
             </>

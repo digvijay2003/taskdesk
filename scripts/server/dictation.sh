@@ -125,14 +125,11 @@ build() {
 # Sets TASKDESK_DICTATION=1 in the env file (every older line of it goes). Prints `was-off` when the service ran with
 # it off (=0, the last line wins as in systemd), so only then it needs a restart. The file stays root's, 0600.
 env_on() {
-  local file="$1" before tmp
+  local file="$1" before
   before="$(sed -n 's/^[[:space:]]*TASKDESK_DICTATION=//p' "$file" 2>/dev/null | tail -1 | tr -d '"'"'"' \r')"
   [ "$before" = 1 ] && [ "$(grep -c '^[[:space:]]*TASKDESK_DICTATION=' "$file")" = 1 ] && return 0
-  tmp="$(mktemp "$file.XXXXXX")"
-  { grep -v '^[[:space:]]*TASKDESK_DICTATION=' "$file" 2>/dev/null || true; printf 'TASKDESK_DICTATION=1\n'; } >"$tmp"
-  chmod 0600 "$tmp"
-  [ "$(id -u)" = 0 ] && chown root:root "$tmp"
-  mv -f "$tmp" "$file"
+  { grep -v '^[[:space:]]*TASKDESK_DICTATION=' "$file" 2>/dev/null || true; printf 'TASKDESK_DICTATION=1\n'; } |
+    write_whole "$file" 0600 "$([ "$(id -u)" = 0 ] && echo root:root)"
   [ "$before" = 0 ] && echo was-off
   return 0
 }
@@ -178,11 +175,9 @@ take_request() {  # take_request DATA
 # The file for the app (server/serverdictation.ts reads it): state running | done | failed, a message, when.
 status() {  # status STATE MESSAGE
   [ -d "$STATE_DIR" ] || return 0
-  local tmp
-  tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
-  jq -n --arg state "$1" --arg message "$2" --argjson at "$(date +%s)" '{state: $state, message: $message, at: $at}' >"$tmp"
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$STATUS"
+  local json
+  json="$(jq -n --arg state "$1" --arg message "$2" --argjson at "$(date +%s)" '{state: $state, message: $message, at: $at}')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS" 0644
 }
 
 [ "${TD_DICTATION_LIB:-0}" = 1 ] && return 0

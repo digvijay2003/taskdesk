@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { patches, pendingAdded, renameTitle, withLocal } from "./optimistic.ts";
+import { patches, pendingAdded, reminderRestore, renameTitle, withLocal } from "./optimistic.ts";
 import type { PendingMsg } from "./unsent.ts";
 
 test("pendingAdded holds optimistic tasks until the server lists them (#1366)", () => {
@@ -74,4 +74,17 @@ test("the outbox keeps a message whose request went out without an answer, and b
   assert.deepEqual(back.map((m) => [m.key, m.state, m.after, m.seen.size, m.ev.local]), [["k-a", "failed", 40, 0, true], ["k-b", "failed", 40, 0, true]]);
   // Each gets its own id: a new message of the reloaded page is local-1 again, as an old one was.
   assert.deepEqual(back.map((m) => m.ev.id), ["local-kept-k-a", "local-kept-k-b"]);
+});
+
+test("reminderRestore keeps the chat's current state and starts no turn", () => {
+  assert.deepEqual(
+    reminderRestore({ status: "working", pending: null, remindAt: null, remindThen: null }, { status: "input", pending: "done" }),
+    { status: "input", pending: "done", remindAt: null, remindThen: null, resume: false },
+  );
+  const at = 1_900_000_000_000;
+  const then = { reply: "Check the ticket" };
+  assert.deepEqual(
+    reminderRestore({ status: "working", pending: null, remindAt: at, remindThen: then }, { status: "input", pending: "done" }),
+    { status: "input", pending: "done", remindAt: at, remindThen: then, resume: false },
+  );
 });

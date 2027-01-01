@@ -5,7 +5,9 @@
 //   1. takes them out of people.json: no phone token or Dreamshift network device signs in as them any
 //      more, and their open app windows close (people.ts dropPerson, index.ts);
 //   2. stops their working tasks and pauses their scheduled jobs (a task of a person who is not in people.json cannot
-//      run anyway; paused, the jobs stay as they were and show why nothing ran);
+//      run anyway; paused, the jobs stay as they were and show why nothing ran); their chats leave them as in a
+//      handover (handover.ts ownerLeaves: sessions, waits, wake-ups, a reminder's follow-up, what they approved) and
+//      their queued Care repairs drop: nothing in them goes on by itself, so no clock needs a check for a removed owner;
 //      They also leave other people's Bots, and a handover to them ends (releaseChats);
 //   3. deletes their phone token (its streams end), forgets their phones' and browsers' notification sign-ups (nothing
 //      is pushed to them any more, push.ts and webpush.ts also check people.json at send time) and takes their devices
@@ -21,11 +23,12 @@ import { removePersonDevices } from './mesh.ts';
 import { dropMobileToken } from './mobile.ts';
 import { forgetPhones } from './push.ts';
 import { forgetBrowsers } from './webpush.ts';
-import { dropPerson, getPerson } from './people.ts';
-import { listTasks, updateTask, type Task } from './store.ts';
+import { dropPerson, getPerson, isMultiplayer, onPeopleRead } from './people.ts';
+import { getTask, listTasks, updateTask, type Task } from './store.ts';
+import { queuedRepairs, setRepair } from './care.ts';
 import { stop } from './runner.ts';
 import { withoutPeople } from './bots.ts';
-import { syncOfferCard } from './handover.ts';
+import { holdsForOwner, ownerLeaves, syncOfferCard } from './handover.ts';
 import { dropStaleGrants } from './vaultmcp.ts';
 
 export type RemoveResult =
@@ -53,6 +56,37 @@ function releaseChats(gone: (id: string) => boolean): void {
   for (const t of left) dropStaleGrants(t);
 }
 
+/** One chat of a person who is no longer on the server: a turn or wait in Working stops, its scheduled jobs pause (they
+ *  stay as they were and show why nothing ran) and it leaves them as in a handover (handover.ts ownerLeaves): nothing
+ *  in it goes on by itself, so no clock needs a check for a removed owner. */
+function leaveGone(t: Task, now: number): void {
+  if (t.status === 'working' || t.busy) stop(t.id);
+  const jobs = t.workflow?.jobs;
+  const live = jobs?.some((j) => !j.paused);
+  ownerLeaves(getTask(t.id) ?? t, live ? { workflow: { ...t.workflow, jobs: jobs!.map((j) => (j.paused ? j : { ...j, paused: now })) } } : {});
+}
+
+/** The chats of people who are not in people.json leave them, once, and their queued Care repairs drop: at a removal,
+ *  at the start (someone taken out by hand) and whenever people.json is read again while the service runs. Only
+ *  chats that still hold something are written. Returns how many chats left. */
+export function leaveGoneOwners(now = Date.now()): number {
+  if (!isMultiplayer()) return 0;
+  let n = 0;
+  for (const t of listTasks()) {
+    if (!t.owner || getPerson(t.owner)) continue;
+    if (!holdsForOwner(t) && t.status !== 'working' && !t.busy && !t.workflow?.jobs?.some((j) => !j.paused)) continue;
+    leaveGone(t, now);
+    n++;
+  }
+  try {
+    for (const { person, failure } of queuedRepairs()) if (person && !getPerson(person)) setRepair(person, failure.id, 'dropped', 'the chat’s owner is no longer on this server', now);
+  } catch (e) {
+    console.error(`care: ${(e as Error).message}`);
+  }
+  return n;
+}
+onPeopleRead(() => leaveGoneOwners());
+
 export async function removePerson(id: string, now = Date.now()): Promise<RemoveResult> {
   const person = getPerson(id);
   if (!person) return { ok: false, status: 404, error: 'This person is not on this server.' };
@@ -61,25 +95,23 @@ export async function removePerson(id: string, now = Date.now()): Promise<Remove
   if (requestWaiting() || (st.state === 'running' && now - (st.at ?? 0) < RUN_STALE_MS))
     return { ok: false, status: 409, error: 'Another change to the people on this server is running. Wait until it is done.' };
 
+  // What step 2 will stop and pause, for the answer.
+  const theirs = listTasks().filter((t) => t.owner === id);
+  const stopped = theirs.filter((t) => t.status === 'working' || t.busy).length;
+  const paused = theirs.reduce((n, t) => n + (t.workflow?.jobs?.filter((j) => !j.paused).length ?? 0), 0);
+
   // 1. Access first: from here on nothing signs in as them.
   if (!dropPerson(id)) return { ok: false, status: 500, error: 'Dreamshift could not change people.json.' };
 
-  // 2. Their tasks: working ones stop, scheduled jobs pause. Nothing is deleted.
-  let stopped = 0;
-  let paused = 0;
-  for (const t of listTasks()) {
-    if (t.owner !== id) continue;
-    if (t.status === 'working' || t.busy) {
-      stop(t.id);
-      stopped++;
-    }
-    const jobs = t.workflow?.jobs;
-    if (jobs?.some((j) => !j.paused)) {
-      paused += jobs.filter((j) => !j.paused).length;
-      updateTask(t.id, { workflow: { ...t.workflow, jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: now })) } });
-    }
-  }
+  // 2. Their chats leave them (people.json read again does it already; once more, as that runs in a hook). Nothing is
+  //    deleted.
   const notes: string[] = [];
+  try {
+    leaveGoneOwners(now);
+  } catch (e) {
+    notes.push(`Their chats: ${(e as Error).message}`);
+  }
+
   try {
     releaseChats((p) => p === id);
   } catch (e) {

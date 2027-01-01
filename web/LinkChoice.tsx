@@ -2,7 +2,7 @@
 // how long to remember it.
 // Used by the link chips on cards (Chat.tsx) and the link picker (L).
 import { escUsed } from "./typing.ts";
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -35,10 +35,11 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const n = numberKey(e);
       if (e.key === "Escape") (escUsed(e), onClose());
-      else if (e.key === "1" || e.key === "p") goRef.current("app");
-      else if (e.key === "2" || e.key === "b") goRef.current("server");
-      else if (e.key === "3" || e.key === "c") goRef.current("here");
+      else if (n === 1 || e.key === "p") goRef.current("app");
+      else if (n === 2 || e.key === "b") goRef.current("server");
+      else if (n === 3 || e.key === "c") goRef.current("here");
       else if (e.key === "r") setRemember((r) => (r === "once" ? "session" : r === "session" ? "forever" : "once"));
       else return;
       e.preventDefault();

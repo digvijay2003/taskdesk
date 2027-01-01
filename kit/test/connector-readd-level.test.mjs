@@ -30,6 +30,8 @@ process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const { addConnector, loadConnectors, saveConnectors, setLevel } = await import('../lib/connectors.mjs')
 const { defOf } = await import('../lib/credseal.mjs')
+const { readCache, writeCache } = await import('../lib/protected.mjs')
+const store = { dir: process.env.TASKDESK_KIT_HOME }
 
 const registered = () => JSON.parse(fs.existsSync(path.join(root, '.claude.json')) ? fs.readFileSync(path.join(root, '.claude.json'), 'utf8') : '{}').mcpServers ?? {}
 const add = (opts = {}) => addConnector('linear', { noPrompt: true, quiet: true, ...opts })
@@ -50,10 +52,12 @@ test('"Asks you" stays, and so does its sealed sign-in while the connector is th
   const all = loadConnectors()
   all.linear.sealed = { at: 1 }
   saveConnectors(all)
+  writeCache(store, 'linear', { tools: [{ name: 'list_issues' }] })
   await add()
   const c = loadConnectors().linear
   assert.equal(c.level, 'approval')
   assert.deepEqual(c.sealed, { at: 1 })
+  assert.deepEqual(readCache(store, 'linear'), { tools: [{ name: 'list_issues' }] }, 'its kept tool list too')
   assert.equal(registered().linear, undefined)
 })
 
@@ -71,8 +75,10 @@ test('a sealed sign-in does not stay for another account or another program or a
   Object.assign(all.linear, { email: 'b@example.com', sealed: { at: 2 }, url: 'https://old.example/mcp' })
   saveConnectors(all)
   assert.notEqual(defOf(all.linear), defOf({ type: 'http', url: 'https://mcp.linear.app/mcp' }))
+  writeCache(store, 'linear', { tools: [{ name: 'of_the_old_address' }] })
   await add({ email: 'b@example.com' })
   assert.equal(loadConnectors().linear.sealed, undefined, 'another address')
+  assert.equal(readCache(store, 'linear'), null, 'nor the tool list kept for the old address')
 })
 
 test('a level the add names wins, and "Fills at once" drops the seal', async () => {

@@ -13,10 +13,10 @@ import { Button, IconRow } from './ui/parts.tsx';
 import { Shimmer } from './ui.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
 import { TourChoice } from './TourChoice.tsx';
-import { useT } from './i18n.ts';
+import { plural, useT } from './i18n.ts';
 import type { Foot } from './SetupShell.tsx';
 import { ENGINE_LABEL, ago, batches, enginesFound, folderName, grouped, picksOf, rowsOf } from './sessionpick.ts';
-import { escUsed } from './typing.ts';
+import { escUsed, isTyping, ownEnter } from './typing.ts';
 
 type Choice = 'all' | 'pick' | 'none';
 
@@ -105,7 +105,7 @@ export function ImportSessions({ tour = false, initialSources, onDone, onSkip, o
 
   /** One key; true when it was this part's. */
   const onKey = useCallback((e: KeyboardEvent): boolean => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.metaKey || e.ctrlKey || e.altKey || ownEnter(e)) return false;
     const k = e.key;
     if (result) {
       if (tour && k === 'Enter') onDone?.(result.imported);
@@ -145,7 +145,7 @@ export function ImportSessions({ tour = false, initialSources, onDone, onSkip, o
     }
     const h = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (isTyping(e)) return;
       if (!box.current?.contains(el)) return;
       if (onKey(e)) {
         e.preventDefault();
@@ -178,9 +178,7 @@ export function ImportSessions({ tour = false, initialSources, onDone, onSkip, o
         <IconRow as="p" wrap className="imp-done" icon={<I.check />}>
           {result.imported === 0
             ? tr('Nothing was brought in.')
-            : result.imported === 1
-              ? tr('Brought in 1 chat. It waits in your chat list: write to it and it goes on where it stopped.')
-              : tr('Brought in {n} chats. They wait in your chat list: write to one and it goes on where it stopped.', { n: result.imported })}
+            : plural('Brought in 1 chat. It waits in your chat list: write to it and it goes on where it stopped.', 'Brought in {n} chats. They wait in your chat list: write to one and it goes on where it stopped.', result.imported)}
         </IconRow>
         {!!result.failed.length && <p className="imp-err">{tr('{n} could not be read: {why}', { n: result.failed.length, why: [...new Set(result.failed.map((f) => f.error))].join('; ') })}</p>}
         {onFoot ? null : tour ? (

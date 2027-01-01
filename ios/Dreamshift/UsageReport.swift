@@ -29,6 +29,7 @@ struct UsageSummary: Codable {
     }
     /// One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local.
     struct Provider: Codable, Identifiable { var kind: String; var label: String; var paidAs: String; var cost: Double; var share: Double; var calls: Double?; var value: Double?; var id: String { kind } }
+    /// COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson
     /// `byPerson`: the same work per person; `tokensByPerson`: each person's tokens that day (servers before 2026-12-14
     /// send neither: then Per person keeps the share rows).
     struct Day: Codable, Identifiable { var day: String; var cost: Double; var byProvider: [String: Double]; var byPerson: [String: Double]?; var tokensByPerson: [String: Double]?; var id: String { day } }
@@ -38,6 +39,7 @@ struct UsageSummary: Codable {
     struct Breakdown: Codable { var perDay: [Day]; var perPerson: [Share]; var perTask: [Share] }
 
     var days: Int
+    /// COMPAT-UNTIL 2027-07-12: servers before `today` in GET /api/usage
     /// Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none).
     var today: String?
     var scope: String?
@@ -45,7 +47,7 @@ struct UsageSummary: Codable {
     var fees: [Fee]?
     var feesEditable: Bool?
     var plans: [String: PlanList]?
-    // Older servers have no split: the page then shows only the total.
+    // COMPAT-UNTIL 2027-07-12: older servers with no split by provider (the page then shows only the total)
     var providers: [Provider]?
     var perDay: [Day]?
     var perPerson: [Share]?
@@ -92,8 +94,16 @@ enum UsageReport {
     static func waiting(_ s: UsageSummary, actual: Bool) -> Set<String> {
         guard actual else { return [] }
         // Older servers only flag the whole lookup. Mask costs, but add no speculative provider rows.
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading (the plansPending branch)
         if s.plansLoading == nil && s.plansPending == true { return Set(vendorRow.keys) }
         return Set(s.plansLoading ?? [])
+    }
+
+    /// Plans are still being read: some vendor is in plansLoading (web `plansPending`; cases in web/usageplans.cases.json).
+    static func plansPending(_ s: UsageSummary) -> Bool {
+        if let loading = s.plansLoading { return !loading.isEmpty }
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading flag only the whole lookup (plansPending)
+        return s.plansPending == true
     }
 
     /// A provider row whose cost is not known yet.
@@ -188,20 +198,8 @@ enum UsageReport {
         !people(s).isEmpty && (s.perDay ?? []).contains { $0.tokensByPerson != nil }
     }
 
-    /// Tokens short, like the web's compact numbers: 950, 1.2K, 12K, 3.4M, 1.2B (one decimal below 10 of a unit).
-    static func tokens(_ n: Double) -> String {
-        let units: [(Double, String)] = [(1e3, "K"), (1e6, "M"), (1e9, "B")]
-        guard n >= 999.5 else { return String(Int(n.rounded())) }
-        var i = units.lastIndex { n >= $0.0 } ?? 0
-        // 999,960 is "1M", not "1000K".
-        if i < units.count - 1, (n / units[i].0).rounded() >= 1000 { i += 1 }
-        let v = n / units[i].0
-        let one = (v * 10).rounded() / 10
-        if one < 10 && one != one.rounded() {
-            return String(format: "%.1f", one).replacingOccurrences(of: ".", with: L10n.shared.locale.decimalSeparator ?? ".") + units[i].1
-        }
-        return String(Int(v.rounded())) + units[i].1
-    }
+    /// Tokens short, the one rule of every count (ShortCount): 950, 1.2k, 12k, 3.4M, 1.2B.
+    static func tokens(_ n: Double) -> String { ShortCount.text(n) }
 
     /// The biggest day of any one person: one scale for everyone, so rows compare by eye.
     static func tokenMax(_ s: UsageSummary) -> Double {
@@ -225,20 +223,17 @@ enum UsageReport {
         return personPalette[Int(h % UInt32(personPalette.count))]
     }
 
-    /// "Mon 14 Dec" in the app's language (a cell's read-out).
+    /// "Mon 14 Dec" in the app's language (a cell's read-out), DateText's weekday and day as Android's UsageRules.dayName.
     static func dayName(_ d: String) -> String {
-        let f = DateFormatter()
-        f.locale = L10n.shared.locale
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        let utc = TimeZone(identifier: "UTC")!
         let p = DateFormatter()
         p.dateFormat = "yyyy-MM-dd"
         p.timeZone = TimeZone(identifier: "UTC")
         p.locale = Locale(identifier: "en_US_POSIX")
-        return p.date(from: d).map { f.string(from: $0) } ?? d
+        return p.date(from: d).map { "\(DateText.weekday($0, zone: utc)) \(DateText.day($0, zone: utc))" } ?? d
     }
 
-    /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12K tokens · $3.20 at API prices", or "…: nothing".
+    /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12k tokens · $3.20 at API prices", or "…: nothing".
     static func cellText(_ d: UsageSummary.Day, _ p: UsageSummary.Share, listPrice: Bool = true) -> String {
         let n = d.tokensByPerson?[p.id] ?? 0
         return n > 0
@@ -509,12 +504,12 @@ struct UsageReportView: View {
             try Task.checkCancellation()
             guard request == loadID else { return }
             withAnimation(.snappy) { summary = first; loading = false }
-            if first.plansPending == true {
+            if UsageReport.plansPending(first) {
                 let complete = try await api.usage(days: selectedDays, month: selectedMonth, waitPlans: true)
                 try Task.checkCancellation()
                 guard request == loadID else { return }
                 summary = complete
-                if complete.plansPending == true { error = tr("Subscription costs are still unavailable.") }
+                if UsageReport.plansPending(complete) { error = tr("Subscription costs are still unavailable.") }
             }
         } catch {
             if Task.isCancelled || request != loadID { return }

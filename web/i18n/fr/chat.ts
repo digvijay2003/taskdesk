@@ -229,7 +229,6 @@ export const FR_CHAT: Record<string, string> = {
   "The Claude account hit its usage limit. Switch the account and the chat goes on.": "Le compte Claude a atteint sa limite d’utilisation. Changez de compte pour que la discussion continue.",
   "{provider} could not finish the turn. Dreamshift goes on when another subscription has room.": "{provider} n’a pas pu terminer ce tour. Dreamshift continuera dès qu’un autre abonnement aura de la marge.",
   "{provider} was removed. Pick another model to go on.": "{provider} a été supprimé. Choisissez un autre modèle pour continuer.",
-  "Switched to {name}": "Basculé vers {name}",
   "Switching to {name}…": "Basculement vers {name}…",
   "Continue on {name}": "Continuer avec {name}",
   "Sign in again": "Se reconnecter",
@@ -524,6 +523,7 @@ export const FR_CHAT: Record<string, string> = {
   "Command not run": "Commande non exécutée",
   "{n} of {count} commands not run": "{n} commande(s) sur {count} non exécutée(s)",
   "The card was answered without running this command": "La carte a reçu une réponse sans exécuter cette commande",
+  "Offline: view only. Nothing is sent until Dreamshift is reachable again.": "Hors ligne : lecture seule. Rien n’est envoyé tant que Dreamshift n’est pas de nouveau joignable.",
   "Offline: your reply stays in the box. Send it once Dreamshift is reachable again.": "Hors ligne : votre réponse reste dans le champ. Envoyez-la dès que Dreamshift est à nouveau joignable.",
   "The chat did not load": "La discussion n’a pas pu se charger",
   "Try again": "Réessayer",
@@ -695,5 +695,6 @@ export const FR_CHAT: Record<string, string> = {
   "Type it in the reply box": "Écrivez-le dans le champ de saisie",
   "Field {n} of {of}": "Champ {n} sur {of}",
   "Sends when you are back online": "Envoyé dès que vous êtes de nouveau en ligne",
+  "Waits for Retry: you wrote again since": "En attente de « Réessayer » : vous avez réécrit depuis",
   "It did not reach the server (the connection dropped or Dreamshift restarted). It goes out by itself once the connection is back; Retry sends it now.": "Il n’a pas atteint le serveur (la connexion a été coupée ou Dreamshift a redémarré). Il part tout seul dès que la connexion revient ; Réessayer l’envoie maintenant.",
 };

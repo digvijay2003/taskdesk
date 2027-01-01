@@ -2,7 +2,7 @@
 // Tokens are shown once on creation and never retrievable afterwards.
 import { useEffect, useState } from "react";
 import { api, type WebhookItem } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Badge, Button, InfoTip, Notice, SkeletonRows } from "./ui.tsx";
@@ -22,7 +22,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   // Why the list could not load: shown in the list itself, so a failed load never reads as "no webhooks".
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
+  const [created, setCreated] = useState<{ id: string; name: string; url: string } | null>(null);
   // The form for a new webhook opens from the list's New webhook button.
   const [adding, setAdding] = useState(false);
   // The webhook address only a private network reaches (the Dreamshift network): CI cannot post to it.
@@ -55,7 +55,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     try {
       const res = await api.createWebhook({ name: trimmed, ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply });
       setItems((prev) => [res.webhook, ...prev]);
-      setCreated({ name: res.webhook.name, url: res.url });
+      setCreated({ id: res.webhook.id, name: res.webhook.name, url: res.url });
       setAdding(false);
       if (res.public === false) setPrivateBase(true);
       setName("");
@@ -88,6 +88,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     try {
       await api.revokeWebhook(item.id);
       setItems((prev) => prev.filter((w) => w.id !== item.id));
+      setCreated((c) => (c?.id === item.id ? null : c));
       onFlash(tr("Webhook “{name}” revoked", { name: item.name }));
     } catch (e) {
       onFlash((e as Error).message);
@@ -175,7 +176,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             <SetRow
               key={item.id}
               label={item.name}
-              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${item.useCount === 1 ? tr("1 use") : tr("{n} uses", { n: item.useCount })}`}
+              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${plural("1 use", "{n} uses", item.useCount)}`}
             >
               <Button
                 variant="outline"

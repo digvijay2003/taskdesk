@@ -19,6 +19,7 @@ export const kitBin = (): string => path.join(kitDir(), 'bin', KIT_COMMAND);
 /** The kit on its own, as a shell here runs it (`'…/bin/dreamshift'` on POSIX, `node …\bin\dreamshift` on Windows). */
 const kitPart = (): string => (process.platform === 'win32' ? `"${process.execPath}" "${kitBin()}"` : `'${kitDir()}/bin/${KIT_COMMAND}'`);
 
+// COMPAT-UNTIL 2027-07-01: installs from before the rename with only the taskdesk link (CLI_COMPAT_UNTIL)
 /** The kit's command on this user's PATH as install.sh links it: ~/.local/bin/dreamshift, else the old name's link
  *  (an install from before the rename), else null. */
 export function kitLink(home = os.homedir(), exists = fs.existsSync): string | null {

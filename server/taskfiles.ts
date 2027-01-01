@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const MAX_READ = 1024 * 1024;
 export const MAX_DIFF = 512 * 1024;
@@ -304,22 +305,13 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
     throw new FileError(400, 'Not a file you can open here.');
   }
   const fd = openRegular(real, fs.constants.O_RDONLY);
-  let mode: number;
   try {
     const st = fs.fstatSync(fd);
     if (sinceSec !== null && Math.floor(st.mtimeMs / 1000) !== sinceSec) throw new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
-    mode = st.mode & 0o7777;
   } finally {
     fs.closeSync(fd);
   }
-  const tmp = path.join(path.dirname(real), `.taskdesk-save.${process.pid}.${Date.now()}`);
-  try {
-    fs.writeFileSync(tmp, text, { mode, flag: 'wx' });
-    fs.renameSync(tmp, real);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeFileAtomic(real, text); // keeps the file's mode
   const after = fs.statSync(real);
   return { size: after.size, mtime: Math.floor(after.mtimeMs / 1000) * 1000 };
 }

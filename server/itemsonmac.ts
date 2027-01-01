@@ -70,6 +70,7 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
     return changeDone(person, grantId, { ok: r.ok === true, ...(typeof r.item === 'string' ? { item: r.item } : {}), ...(typeof r.error === 'string' ? { error: r.error } : {}) }) ?? after;
   }
   if (g.kind === 'change') {
+    // COMPAT-UNTIL 2027-07-05: iPhone builds before login_change (no signature)
     // iPhone builds before login_change send no signature (they try to open vault tokens instead).
     if (!signed) throw new Error('This phone sent no signed change. Update Dreamshift on the phone (TestFlight) and approve again; the Computer guard must be paired (Settings › Your computer).');
     // The Mac checks the phone's signature with the key of the iPhone it is paired with: a Mac without one (a new Mac,

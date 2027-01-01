@@ -69,6 +69,16 @@ class ConnMintTest {
     }
 
     @Test
+    fun casesRemintStart() {
+        for (c in list("remintStart")) {
+            val at = java.time.Instant.parse(c["at"]!!.jsonPrimitive.content).toEpochMilli()
+            val status = (c["status"] as? JsonPrimitive)?.intOrNull
+            val ok = (c["ok"] as? JsonPrimitive)?.booleanOrNull
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["expect"]!!.jsonPrimitive.booleanOrNull, ConnMint.remintStart(status, ok, at))
+        }
+    }
+
+    @Test
     fun casesRotate() {
         for (c in list("rotate")) {
             val next = ConnMint.rotate(c["bundle"]!!.jsonObject, ConnMint.RefreshResult("AT", 1, null, c["refreshToken"]!!.jsonPrimitive.content), c["clear"]!!.jsonPrimitive.booleanOrNull!!)

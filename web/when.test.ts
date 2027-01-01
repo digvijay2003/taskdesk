@@ -31,6 +31,8 @@ test('as a Chinese or Japanese keyboard types it: full-width digits, signs and t
   assert.equal(parseWhen('2 days　9am', NOW), d(2026, 11, 22, 9));
   assert.equal(parseWhen('2 days ９：００', NOW), parseWhen('2 days 9:00', NOW));
   assert.equal(parseWhen('2 days １７．３０', NOW), parseWhen('2 days 17.30', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３', NOW), suggestWhen('tomorrow 3', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３：３０', NOW), suggestWhen('tomorrow 3:30', NOW));
 });
 
 test('hours and minutes together, and half hours', () => {
@@ -511,4 +513,40 @@ test('the rows of a typed time are in the app\'s language and match its words (#
   assert.equal(rows('fr 3')[0], 'Freitag 15:00');
   // Each row keeps the time of its English reading.
   assert.equal(suggestWhen('morgen fr', NOW, 8, de, 'de-DE')[0].at, suggestWhen('tomorrow mo', NOW)[0].at);
+});
+
+test('a time with h minutes: "at 17h30" is on the clock, "1h30" is a duration', () => {
+  // With a day or "at"/"um" the h form is the clock time, as "17:30" and "17h" are.
+  for (const [query, time] of [
+    ['at 17h30', d(2026, 11, 20, 17, 30)],
+    ['um 17h30', d(2026, 11, 20, 17, 30)],
+    ['tomorrow 9h30', d(2026, 11, 21, 9, 30)],
+    ['morgen 9h30', d(2026, 11, 21, 9, 30)],
+    ['tomorrow at 9h30', d(2026, 11, 21, 9, 30)],
+    ['9h30 tomorrow', d(2026, 11, 21, 9, 30)],
+    ['fri 17h30', d(2026, 11, 27, 17, 30)],
+    ['9h30pm', d(2026, 11, 20, 21, 30)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // On its own or after "in" the compact form is a duration, like "1h 30m".
+  for (const [query, time] of [
+    ['1h30', NOW + 90 * 60_000],
+    ['in 1h30', NOW + 90 * 60_000],
+    ['2h45', NOW + (2 * 60 + 45) * 60_000],
+    ['17h30', NOW + (17 * 60 + 30) * 60_000],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // The neighbors keep their meaning, and a clock time past its range is no time.
+  assert.equal(parseWhen('at 17h', NOW), d(2026, 11, 20, 17));
+  assert.equal(parseWhen('17h', NOW), NOW + 17 * H);
+  assert.equal(parseWhen('1h 30', NOW), null);
+  for (const query of ['at 25h30', 'tomorrow 25h30', 'at 17h60', '17h5']) assert.equal(parseWhen(query, NOW), null, query);
+  // "tomorrow 9h30" offers the afternoon row with a label that names its time.
+  const rows = suggestWhen('tomorrow 9h30', NOW);
+  assert.deepEqual(rows.map((r) => r.at), [d(2026, 11, 21, 9, 30), d(2026, 11, 21, 21, 30)]);
+  for (const row of rows) assert.equal(parseWhen(row.label, NOW), row.at, row.label);
 });

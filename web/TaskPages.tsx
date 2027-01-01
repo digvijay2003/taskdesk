@@ -15,10 +15,10 @@ import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, ownEnter } from "./typing.ts";
 import { jobLabel } from "../shared/items/originsummary.ts";
 import { undoable } from "./undo.ts";
-import { Button, Dot, Empty, IconButton, StatusMark } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, SearchEmpty, StatusMark } from "./ui.tsx";
 import { TaskPageSkeleton } from "./skeletons.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { clipDots } from "../shared/text/clip.ts";
@@ -33,6 +33,9 @@ type Common = {
   onBack: () => void;
   /** The chat list is still on its way: the page shimmers instead of saying "Nothing …". */
   loading?: boolean;
+  /** The sidebar's chat search, which filters these pages too. */
+  query: string;
+  onClearSearch: () => void;
 };
 
 /** A row's StatusMark (rule `rowMark` in web/rowstatus.ts), named for screen readers and on hover. */
@@ -74,7 +77,11 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
       {c.loading ? (
         <TaskPageSkeleton label={tr("Loading")} />
       ) : rows.length === 0 ? (
-        <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
+        c.query.trim() ? (
+          <SearchEmpty page query={c.query} things={tr("chats")} onClear={c.onClearSearch} />
+        ) : (
+          <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
+        )
       ) : (
         <div className="tp-list">
           {rows.map((t) => (
@@ -180,7 +187,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       };
       if (k === "j" || e.key === "ArrowDown") go(() => setSel((s) => moveScheduledSelection(r.keys, s, 1)));
       else if (k === "k" || e.key === "ArrowUp") go(() => setSel((s) => moveScheduledSelection(r.keys, s, -1)));
-      else if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(cur.t));
+      else if (e.key === "Enter" && !ownEnter(e)) go(() => r.open(cur.t));
       else if (e.shiftKey) return;
       else if (k === "r") go(() => r.act(cur, "run"));
       else if (k === "p") go(() => r.act(cur, "pause"));
@@ -207,7 +214,11 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       {c.loading ? (
         <TaskPageSkeleton label={tr("Loading")} />
       ) : rows.length === 0 ? (
-        <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
+        c.query.trim() ? (
+          <SearchEmpty page query={c.query} things={tr("chats")} onClear={c.onClearSearch} />
+        ) : (
+          <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
+        )
       ) : (
         <div className="tp-list sch-list" role="list">
           <div className="sch-head" aria-hidden="true">

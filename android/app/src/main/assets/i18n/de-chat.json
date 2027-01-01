@@ -745,6 +745,7 @@
   "Show card": "Karte zeigen",
   "File not found on this server": "Datei auf diesem Server nicht gefunden",
   "Sends when you are back online": "Wird gesendet, sobald du wieder online bist",
+  "Waits for Retry: you wrote again since": "Wartet auf „Nochmal“: Du hast seitdem wieder geschrieben",
   "A message is still going out. Switch when it is sent.": "Eine Nachricht wird noch gesendet. Wechsle, wenn sie raus ist.",
   "Edit: back into the reply box": "Bearbeiten: zurück ins Antwortfeld",
   "Send it again": "Erneut senden",

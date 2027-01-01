@@ -92,8 +92,10 @@ unix_socket_permission: "0770"
 	must(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0o600))
 	relay := derpRelay(t)
 	must(t, os.WriteFile(filepath.Join(dir, "derp.yaml"), []byte(fmt.Sprintf("regions:\n  900:\n    regionid: 900\n    regioncode: t\n    regionname: T\n    nodes:\n      - name: 900a\n        regionid: 900\n        hostname: 127.0.0.1\n        ipv4: 127.0.0.1\n        stunport: -1\n        derpport: %d\n        insecurefortests: true\n", relay)), 0o600))
-	// The same rule as scripts/server/mesh.sh.
-	must(t, os.WriteFile(filepath.Join(dir, "policy.hujson"), []byte(`{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}`), 0o600))
+	// The rule every server has (scripts/server/mesh.sh writes it, mesh-auto.sh keeps it current).
+	policy, err := os.ReadFile(filepath.Join("..", "..", "deploy", "headscale-policy.hujson"))
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "policy.hujson"), policy, 0o600))
 	cmd := exec.Command(bin, "-c", filepath.Join(dir, "config.yaml"), "serve")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	must(t, cmd.Start())

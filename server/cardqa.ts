@@ -4,7 +4,7 @@
 // card keeps its buttons. A stack card with an open question moves to the end of the person's queue and comes back with
 // the answer (web/stack.ts queueOf). Pure functions here; the effects are in cardqaflow.ts. Tested in cardqa.test.ts.
 import crypto from 'node:crypto';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type CardQuestion = {
   id: string;

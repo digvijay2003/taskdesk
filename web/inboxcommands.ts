@@ -4,7 +4,7 @@
 // do itself (Reply, Star, Label, Trash, …) opens the conversation and runs there (`queueAct` / `takeAct`).
 // The command list is pure and tested (inboxcommands.test.ts).
 import { t } from "./i18n.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
 
 /** Runs one Inbox command in the list or the open thread: `detail` is the command's `act`. */

@@ -235,24 +235,22 @@ test('the phone reads and changes a vault itself: its keep copy opens the key, i
   // The cases the iPhone's own tests open with CryptoKit (ios/DreamshiftTests/PasswordVaultTests.swift).
 });
 
-test('pwfield.cases.json (opened by the iPhone tests): the keep box gives the token, its key opens the field', () => {
-  const file = path.join(import.meta.dirname, 'pwfield.cases.json');
-  if (!fs.existsSync(file)) {
-    // Made once (then fixed, like sealed.cases.json): a vault of its own, read the phone's way.
-    const Q = 'casey';
-    sl.setPhoneKey(Q, phonePub, undefined);
-    const v = pw.createVault(Q, { name: 'Cases', level: 'approval' });
-    const it = pw.putItem(Q, v.slug, { title: 'Example', urls: ['https://example.com'], username: 'casey', password: PASSWORD });
-    const shown = pw.phoneVaultsOf(Q).find((x) => x.slug === v.slug)!;
-    const item = shown.items.find((i) => i.id === it.id)!;
-    const cases = { person: Q, vault: v.slug, item: it.id, field: 'password', plain: PASSWORD, publicKey: shown.publicKey, phonePrivate: phone.getPrivateKey().toString('base64'), phonePublic: phonePub, keep: shown.keep, sealed: item.fields.password };
-    fs.writeFileSync(file, `${JSON.stringify(cases, null, 2)}\n`);
-  }
-  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const token = sealed.open(Buffer.from(c.phonePrivate, 'base64'), c.phonePublic, c.keep, sealed.aadFor('keep', c.person, c.vault));
+test('pwstore.cases.json (opened by both phones\' tests): the keep box gives the token, its key opens every field', () => {
+  // Made once by scripts/pwstore-cases.ts (the boxes are random); iOS PasswordVaultTests and Android PasswordsTest
+  // read this same file, so a change to the vault format shows on both phones at once.
+  const c = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'pwstore.cases.json'), 'utf8'));
+  const person = c.page.person;
+  const v = c.page.vaults[0];
+  const token = sealed.open(Buffer.from(c.d, 'hex'), c.publicKey, v.keep, sealed.aadFor('keep', person, v.slug));
   assert.match(token, /^tdv_/);
   const priv = Buffer.from(JSON.parse(Buffer.from(token.slice(4), 'base64url').toString('utf8')).k, 'base64url');
-  assert.equal(sealed.open(priv, c.publicKey, c.sealed, pw.fieldAad(c.person, c.vault, c.item, c.field)), c.plain);
+  const live = v.items.filter((i: { archived: boolean }) => !i.archived);
+  assert.deepEqual(live.map((i: { id: string }) => i.id).sort(), Object.keys(c.plain).sort());
+  for (const it of live) {
+    for (const [field, box] of Object.entries(it.fields)) {
+      assert.equal(sealed.open(priv, v.publicKey, box as never, pw.fieldAad(person, v.slug, it.id, field as Parameters<typeof pw.fieldAad>[3])), c.plain[it.id][field]);
+    }
+  }
 });
 
 test('a vault key with a leading zero byte still opens (node drops it in getPrivateKey)', () => {

@@ -190,6 +190,7 @@ struct ProviderUsage: Codable, Identifiable {
         var window: String
         var pct: Double
         var resetsAt: Double?
+        var oneModel: Bool? = nil
     }
 
     struct NamedWindow: Identifiable, Equatable {
@@ -273,6 +274,10 @@ struct ProviderUsage: Codable, Identifiable {
 
     /// The provider's usage grouped by model group (e.g. Antigravity's Gemini vs Claude and GPT), preserving order.
     func groups(now: Double = Date().timeIntervalSince1970 * 1000) -> [Group] {
+        Self.groups(of: usage, now: now)
+    }
+
+    private static func groups(of usage: [UsageWindow]?, now: Double) -> [Group] {
         guard let usage, !usage.isEmpty else { return [] }
         var order: [String] = []
         var byGroup: [String: [NamedWindow]] = [:]
@@ -291,10 +296,10 @@ struct ProviderUsage: Codable, Identifiable {
         }
     }
 
-    /// Provider-wide limit (runtime LimitBook, or every reported group at 100 %), and when it returns.
+    /// Provider-wide limit (runtime LimitBook, or every reported group at 100 %, without a meter of one model), and when it returns.
     func limit(now: Double = Date().timeIntervalSince1970 * 1000) -> LimitState? {
         if let until = limitedUntil, until > now { return LimitState(resetsAt: until) }
-        let g = groups(now: now)
+        let g = Self.groups(of: usage?.filter { $0.oneModel != true }, now: now)
         guard !g.isEmpty, g.allSatisfy(\.limited) else { return nil }
         let resets = g.compactMap(\.limitedUntil).filter { $0 > now }
         return LimitState(resetsAt: resets.count == g.count ? resets.min() : nil)
@@ -320,6 +325,7 @@ struct AIModelsView: View {
     @State private var adding = false
     /// GET /api/providers' other parts: the default model (`use`), the subscriptions and their order.
     @State private var use: ModelRows.Pick?
+    /// COMPAT-UNTIL 2027-07-12: older servers without ProvidersPage.inUse
     /// The one account new tasks take (ProvidersPage.inUse); `hasInUse` false on an older server.
     @State private var inUse: ProvidersPage.InUse?
     @State private var hasInUse = false
@@ -837,6 +843,8 @@ struct AIModelsView: View {
     private func saveProviderCap(_ p: ProviderUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        // The cap it has already: nothing to save, no Undo (the web's saveProviderCap).
+        if five == p.cap?.fiveHour && week == p.cap?.sevenDay { return }
         let name = p.email.flatMap { $0.isEmpty ? nil : $0 } ?? p.name
         Task {
             do {
@@ -844,6 +852,12 @@ struct AIModelsView: View {
                 let text = AccountMenu.capText(cap)
                 note = text.isEmpty ? tr("{name}: no usage cap", ["name": name]) : tr("{name}: chats stop using it at {cap}", ["name": name, "cap": text])
                 error = nil
+                // Undo (the web's Z) puts the cap before back.
+                let before = p.cap
+                store.undoable(tr("Changed the usage cap of {name}", ["name": name])) {
+                    _ = try await api.providerCap(p.id, fiveHour: before?.fiveHour, sevenDay: before?.sevenDay)
+                    await load(refresh: false)
+                }
             } catch {
                 self.error = error.localizedDescription
             }
@@ -1059,12 +1073,19 @@ struct AIModelsView: View {
     private func saveCap(_ a: AccountUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        if five == a.cap?.fiveHour && week == a.cap?.sevenDay { return }
         Task {
             do {
                 let cap = try await api.accountCap(a.id, fiveHour: five, sevenDay: week)
                 let text = AccountMenu.capText(cap)
                 note = text.isEmpty ? tr("{name}: no usage cap", ["name": a.displayName]) : tr("{name}: chats stop using it at {cap}", ["name": a.displayName, "cap": text])
                 error = nil
+                // Undo (the web's Z) puts the cap before back.
+                let before = a.cap
+                store.undoable(tr("Changed the usage cap of {name}", ["name": a.displayName])) {
+                    _ = try await api.accountCap(a.id, fiveHour: before?.fiveHour, sevenDay: before?.sevenDay)
+                    await load(refresh: false)
+                }
             } catch {
                 self.error = error.localizedDescription
             }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { CMD_MAX, STEP_NOTE_KEYS, stepNote, tokens, type StepNote } from './stepnote.ts';
+import { CMD_MAX, STEP_NOTE_KEYS, stepNote, type StepNote } from './stepnote.ts';
 import { KIND_WORDS } from '../feed/toolgroup.ts';
 import { toItems } from '../../web/chatitems.ts';
 import { translate } from '../../web/i18n.ts';
@@ -56,11 +56,6 @@ test('fuzz: never throws, a known key, vars are strings, the command cut without
     if (it.labelVars?.command) assert.ok(it.labelVars.command.length <= CMD_MAX);
     assert.equal(typeof line('de', it), 'string');
   }
-  assert.equal(tokens(999), '1k');
-  assert.equal(tokens(1_000_000), '1.0M');
-  assert.equal(tokens(999_499), '999k');
-  assert.equal(tokens(999_500), '1.0M');
-  assert.equal(tokens(999_999), '1.0M');
 });
 
 test('orchestrator notes and commands join the step group; the setup session leaves the notes out', () => {

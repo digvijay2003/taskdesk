@@ -412,7 +412,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
     val v = u?.version ?: s.version
     if (v?.commit == null) return
     item { Head(tr(SettingsTree.Care.UPDATE_SETTINGS)) }
-    item { InfoRow(tr("Running"), (ServerInfo.serverVersion(v.version, v.commit) ?: v.commit.take(7)) + (v.at?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong())) } ?: "")) }
+    item { InfoRow(tr("Running"), (ServerInfo.serverVersion(v.version, v.commit) ?: v.commit.take(7)) + (v.at?.let { at -> val d = java.time.Instant.ofEpochMilli(at.toLong()).atZone(java.time.ZoneId.systemDefault()); " · " + dev.taskdesk.mobile.DateText.day(d, d.year != java.time.LocalDate.now().year) } ?: "")) }
     item { appVersionLabel(androidx.compose.ui.platform.LocalContext.current)?.let { a -> InfoRow(tr("This app"), a) } }
     // A server without the update timer: no channel row in Updates, so its channel shows here.
     if (u?.installed != true) item { InfoRow(tr("Channel"), ServerInfo.channelName(u?.channel ?: v.channel)) }

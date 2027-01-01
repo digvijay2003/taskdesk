@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const SOUND_MAX = 1_000_000;
 export type Sound = { id: string; name: string; type: string; sha256?: string; by?: string; at: number };
@@ -48,10 +49,7 @@ export function listSounds(data?: string): Sound[] {
 }
 
 function save(list: Sound[], data?: string) {
-  fs.mkdirSync(dir(data), { recursive: true });
-  const tmp = `${indexFile(data)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
-  fs.renameSync(tmp, indexFile(data));
+  writeFileAtomic(indexFile(data), JSON.stringify(list, null, 2));
 }
 
 export function addSound(bytes: Buffer, name: string, by: string | undefined, data?: string): Sound {

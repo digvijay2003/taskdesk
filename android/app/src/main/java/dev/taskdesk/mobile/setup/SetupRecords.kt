@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import dev.taskdesk.mobile.WholeFile
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -64,9 +65,7 @@ object SetupRecords {
         c.init(Cipher.ENCRYPT_MODE, key())
         c.updateAAD(key.toByteArray())
         val out = c.iv + c.doFinal(json.toByteArray())
-        val tmp = File(f.parentFile, "$key.tmp")
-        tmp.writeText(Base64.encodeToString(out, Base64.NO_WRAP))
-        tmp.renameTo(f)
+        WholeFile.writeText(f, Base64.encodeToString(out, Base64.NO_WRAP))
     }
 
     /** A setup is being watched (its record is there). */

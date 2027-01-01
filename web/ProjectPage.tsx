@@ -12,7 +12,7 @@ import { projectChatSplit } from "./projects.ts";
 import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { ProjectSettings } from "./SideSort.tsx";
 import { TaskPageSkeleton } from "./skeletons.tsx";
-import { isTyping } from "./typing.ts";
+import { isTyping, ownEnter } from "./typing.ts";
 import { Badge, Button, Empty, IconButton, SkeletonRows, StatusMark } from "./ui.tsx";
 import { needsYou, viewOf } from "./view.ts";
 
@@ -86,7 +86,7 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
       else if (!r.rows.length) return;
       else if (k === "j" || e.key === "ArrowDown") go(() => setSel((i) => Math.min(r.rows.length - 1, i + 1)));
       else if (k === "k" || e.key === "ArrowUp") go(() => setSel((i) => Math.max(0, i - 1)));
-      else if (e.key === "Enter" && r.cur && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.onOpen(r.cur!));
+      else if (e.key === "Enter" && r.cur && !ownEnter(e)) go(() => r.onOpen(r.cur!));
     };
     const onSettings = () => setEditing(true);
     window.addEventListener("keydown", onKey, true);

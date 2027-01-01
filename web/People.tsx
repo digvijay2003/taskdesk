@@ -73,7 +73,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
   }, [confirming]);
 
   const load = useCallback(() => {
-    api
+    return api
       .peopleAdmin()
       .then((r) => {
         setData(r);
@@ -88,7 +88,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
       })
       .catch(fail);
   }, [flash, tr]);
-  useEffect(load, [load]);
+  useEffect(() => void load(), [load]);
   // While root sets someone up: look every second (it takes a few). While an invite link is valid: its time left.
   const busy = !!data?.people.some((p) => p.setup);
   const anyInvite = !!data?.people.some((p) => p.invite);
@@ -149,9 +149,9 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
     try {
       const r = await api.removePerson(id);
       setConfirming(null);
-      if (r.note) setError(serverText(r.note));
       flash(tr("{name} removed", { name }));
-      load();
+      await load(); // clears the error line
+      if (r.note) setError(serverText(r.note));
     } catch (e) {
       fail(e);
     } finally {

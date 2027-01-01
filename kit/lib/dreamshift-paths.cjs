@@ -28,6 +28,7 @@ const crypto = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 
 /** The old names stay links at least until this day. Nothing removes them by itself (see the header). */
+// COMPAT-UNTIL 2027-07-01: old taskdesk paths kept as links for people's scripts and older installs (LINKS_UNTIL)
 const LINKS_UNTIL = '2027-06-30'
 const OLD = 'taskdesk'
 const NEW = 'dreamshift'
@@ -378,7 +379,7 @@ function moveClaudeProjects(home, moves, opts = {}) {
     for (const { from, to } of moves) {
       const enc = projectName(from)
       if (name !== enc && !name.startsWith(`${enc}-`)) continue
-      const cwd = sessionCwds(path.join(dir, name), fsx).find((c) => (c === from || c.startsWith(`${from}/`)) && projectName(c) === name)
+      const cwd = sessionCwds(path.join(dir, name), fsx).find((c) => (c === from || c.startsWith(`${from}/`) || c.startsWith(`${from}\\`)) && projectName(c) === name)
       if (!cwd) continue
       const src = path.join(dir, name)
       const target = projectName(to + cwd.slice(from.length))
@@ -423,10 +424,13 @@ function moveAll(pairs, opts = {}) {
     // Physical paths, as Claude Code names its session folders. A pair moved at an earlier start counts too: a session
     // that was still writing then is moved now.
     const parent = realOf(path.dirname(pair.old), fsx)
-    const from = state === 'todo' || state === 'moved' ? (parent ? path.join(parent, path.basename(pair.old)) : null) : null
+    const from = pending(state) || state === 'moved' ? (parent ? path.join(parent, path.basename(pair.old)) : null) : null
     const r = moveOne(pair, opts)
     results.push(r)
-    if (from && (r.result === 'moved' || (state === 'moved' && r.result === 'kept'))) moves.push({ from, to: realOf(pair.new, fsx) })
+    if (from && (r.result === 'moved' || r.result === 'linked' || (state === 'moved' && r.result === 'kept'))) {
+      const to = realOf(pair.new, fsx)
+      if (to) moves.push({ from, to })
+    }
   }
   // Folders someone else moves (a server's /srv, /etc and /opt, moved by root): only their sessions follow here.
   for (const pair of opts.follow || []) {

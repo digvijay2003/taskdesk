@@ -24,3 +24,29 @@ test('clipDots: at most max characters, "…" last when cut, never half an emoji
   assert.equal(clipDots('🚀🚀🚀', 4), '🚀…');
   assert.equal(clipDots('hello world', 7), 'hello…');
 });
+
+// One character a person sees can be several code points: a family joined by ZWJ, a flag (two regional indicators),
+// an emoji with a skin tone, a letter with a combining accent, CR LF.
+const CLUSTERS = ['👨\u200d👩\u200d👧 family', '🇩🇪🇫🇷 flags', '👍🏽ok', 'cafe\u0301 au lait', 'a\r\nb', `${'x'.repeat(300)}🇩🇪🇫🇷${'漢'.repeat(300)}`];
+const boundaries = (s: string) => new Set([...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(s)].map((g) => g.index).concat(s.length));
+
+test('clip, clipEnd and clipDots cut only between whole clusters', () => {
+  assert.equal(clip('👨\u200d👩\u200d👧 family', 3), '');
+  assert.equal(clip('👨\u200d👩\u200d👧 family', 8), '👨\u200d👩\u200d👧');
+  assert.equal(clipDots('🇩🇪🇫🇷 flags', 4), '…');
+  assert.equal(clipDots('🇩🇪🇫🇷 flags', 6), '🇩🇪…');
+  assert.equal(clip('👍🏽ok', 3), '');
+  assert.equal(clip('👍🏽ok', 4), '👍🏽');
+  assert.equal(clip('cafe\u0301', 4), 'caf');
+  for (const s of CLUSTERS) {
+    const ok = boundaries(s);
+    for (let n = 0; n <= s.length + 1; n++) {
+      const head = clip(s, n);
+      assert.ok(head.length <= n && ok.has(head.length) && s.startsWith(head), `clip(${JSON.stringify(s)}, ${n})`);
+      const tail = clipEnd(s, n);
+      assert.ok(tail.length <= n && ok.has(s.length - tail.length) && s.endsWith(tail), `clipEnd(${JSON.stringify(s)}, ${n})`);
+      const dots = clipDots(s, n);
+      assert.ok(dots.length <= Math.max(n, 1), `clipDots(${JSON.stringify(s)}, ${n})`);
+    }
+  }
+});

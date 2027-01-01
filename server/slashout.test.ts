@@ -34,10 +34,11 @@ test('/status: branch and session', () => {
   assert.match(t, /Context: +168k of 400k \(42%\)/);
 });
 
-test('token counts read as in the chat steps (stepnote.ts tokens): a 1M window is "1.0M"', () => {
+test('token counts read as everywhere (kit/lib/count.mjs): a 1M window is "1M", a small count the number itself', () => {
   const t = slashOutput('context', { ...base, window: 1_000_000, contextUsed: 999_600 }, now);
-  assert.match(t, /Used: +1\.0M tokens/);
-  assert.match(t, /Compacts at: +1\.0M/);
+  assert.match(t, /Used: +1M tokens/);
+  assert.match(t, /Compacts at: +1M/);
+  assert.match(slashOutput('context', { ...base, window: 400_000, contextUsed: 300 }, now), /Used: +300 tokens/);
 });
 
 test('/usage: limits and this task', () => {

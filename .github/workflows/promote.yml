@@ -1,7 +1,8 @@
 name: Promote
 
-# Service and desktop promote on every release (docs/RELEASING.md). Manual betas can also opt into iPhone,
-# Android, or both. Stable inherits the exact phone builds and platform selection of its source beta.
+# Service and desktop promote on every release (docs/RELEASING.md). Betas take iPhone and Android too by default
+# (platforms=all); a narrower selection leaves phones out. Stable inherits the exact phone builds and platform selection
+# of its source beta.
 # No schedule: the release agent runs it (a standing OK for betas and stables whose gates hold, docs/RELEASING.md "Who promotes"). STABLE_PROMOTE holds stable.
 # Hotfixes for an older stable promote from release/X.Y via inputs.branch without touching edge.
 on:
@@ -22,10 +23,10 @@ on:
         required: false
         default: ''
       platforms:
-        description: 'Manual beta only. Service and desktop ship with every selection.'
+        description: 'Beta only (stable inherits its beta). Service and desktop ship with every selection; all = both phones too.'
         type: choice
-        options: ["server,desktop", ios, android, all]
-        default: 'server,desktop'
+        options: [all, "server,desktop", ios, android]
+        default: all
       older_desktop:
         description: 'Allow a desktop build older than the commit (only when nothing after it changed the app)'
         type: boolean
@@ -82,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Gate
         id: gate
         env:
@@ -104,7 +105,8 @@ jobs:
           TO: ${{ inputs.to || 'beta' }}
           BRANCH: ${{ inputs.branch }}
           COMMIT: ${{ inputs.commit }}
-          PLATFORMS: ${{ inputs.platforms || 'server,desktop' }}
+          # Betas take both phones unless a narrower selection is picked; a stable inherits its beta's, so it passes none.
+          PLATFORMS: ${{ (inputs.to || 'beta') == 'beta' && (inputs.platforms || 'all') || '' }}
           REVIEWED_TAG: ${{ inputs.reviewed_tag }}
           REVIEWED_NOTES: ${{ inputs.reviewed_notes }}
           PLAY_PROMOTE: ${{ vars.PLAY_PROMOTE }}
@@ -131,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plan
@@ -177,7 +179,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plan
@@ -222,7 +224,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Google Play sign-in set up?
         env:
           WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
@@ -300,7 +302,7 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: The extension on ${{ needs.plan.outputs.tag }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -321,7 +323,7 @@ jobs:
           ref: master
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plan

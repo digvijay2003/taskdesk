@@ -3,13 +3,15 @@
 //   - Per file, the newer one wins (mtime; a tie goes to the server). The one it replaces is copied to
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
 //   - MEMORY.md (the index) is merged instead: the server's lines in the server's order, a line for the same file
-//     from the newer side, then the lines only the Mac has, appended.
+//     from the side with the newer note (or from the newer index when the notes are the same), then the lines only the
+//     Mac has, appended; no line for a forgotten note (forgottenNames).
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
 //   - The server not reachable (no network, the desktop app not running): skipped quietly. The host is the server's
 //     name on the Dreamshift network, reached through the desktop app's loopback SSH forward (lib/meshlive.mjs).
-// The server side runs lib/memory-io.mjs's own text through `node -e` as that user, so it needs no kit update.
+// The server side runs lib/memory-io.mjs's own text (lib/writeatomic.cjs's text in place of its import, remoteSource)
+// through `node -e` as that user, so it needs no kit update.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -50,8 +52,14 @@ const lines = t => {
   return s ? s.split('\n') : []
 }
 
-/** MEMORY.md of both sides → one: server order; per file the newer side's line; Mac-only lines appended. */
-export function mergeIndex(serverText, macText, macNewer = false) {
+/** The names forgotten on either side (a tombstone) that no side has as a file any more: their index lines go. */
+export const forgottenNames = (tombstones, files) => new Set(tombstones.flatMap(t => Object.keys(t ?? {})).filter(n => !files.has(n)))
+
+/**
+ * MEMORY.md of both sides → one: server order; per file the line from the side with the newer note (or newer index
+ * when the notes are the same); Mac-only lines appended; no line for a forgotten name (forgottenNames).
+ */
+export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set(), { push = [], pull = [] } = {}) {
   const mac = lines(macText)
   const macBy = new Map()
   for (const l of mac) if (indexKey(l) && !macBy.has(indexKey(l))) macBy.set(indexKey(l), l)
@@ -61,16 +69,16 @@ export function mergeIndex(serverText, macText, macNewer = false) {
   for (let l of lines(serverText)) {
     const k = indexKey(l)
     if (k) {
-      if (keys.has(k)) continue
+      if (keys.has(k) || forgotten.has(k)) continue
       keys.add(k)
-      if (macNewer && macBy.has(k)) l = macBy.get(k)
+      if (macBy.has(k) && (push.includes(k) || (macNewer && !pull.includes(k)))) l = macBy.get(k)
     }
     out.push(l)
     seen.add(l)
   }
   for (const l of mac) {
     const k = indexKey(l)
-    if (k ? keys.has(k) : !l.trim() || seen.has(l)) continue
+    if (k ? keys.has(k) || forgotten.has(k) : !l.trim() || seen.has(l)) continue
     if (k) keys.add(k)
     out.push(l)
     seen.add(l)
@@ -114,9 +122,24 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
   return plan
 }
 
+const WRITER_IMPORT = "import { writeFileAtomic } from './writeatomic.cjs'\n"
+
+/**
+ * memory-io.mjs as one text for `node -e` on the server: its import of the one whole-file write is replaced by
+ * writeatomic.cjs itself, run as the CommonJS module it is (it needs only node: built-ins).
+ */
+export function remoteSource() {
+  const lib = path.dirname(fileURLToPath(import.meta.url))
+  const io = fs.readFileSync(path.join(lib, 'memory-io.mjs'), 'utf8')
+  if (!io.includes(WRITER_IMPORT)) throw new Error('memory-io.mjs no longer imports writeatomic.cjs as memsync expects')
+  const writer = fs.readFileSync(path.join(lib, 'writeatomic.cjs'), 'utf8')
+  const inline = `const { writeFileAtomic } = ((module, require) => {\n${writer}\nreturn module.exports\n})({ exports: {} }, (await import('node:module')).createRequire(import.meta.url))\n`
+  return io.replace(WRITER_IMPORT, () => inline)
+}
+
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */
 export function sshRemote(host, user, { live = null, run = spawnSync, config } = {}) {
-  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-io.mjs'), 'utf8')
+  const src = remoteSource()
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
 const input = op === 'list' ? null : JSON.parse(fs.readFileSync(0, 'utf8'))
@@ -217,11 +240,11 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   }
   if (removed.size) plan.index = true
   if (plan.conflicts.length) out.push(`changed on both sides, the newer one kept (the other in ~/.claude/backups/memory-sync/${stamp}): ${plan.conflicts.join(', ')}`)
+  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
   if (plan.index) {
     const s = server.read([INDEX])[INDEX]
     const m = mac.read([INDEX])[INDEX]
-    const merged0 = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS)
-    const merged = removed.size ? `${merged0.split('\n').filter(l => !removed.has(indexKey(l))).join('\n').replace(/\n*$/, '')}\n` : merged0
+    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after), plan)
     const file = expect => [{ name: INDEX, content: Buffer.from(merged).toString('base64'), mtimeMs: started.getTime(), expect }]
     const rs = server.write(file(s?.sha ?? null), stamp)[INDEX]
     const rm = mac.write(file(m?.sha ?? null), stamp)[INDEX]
@@ -235,7 +258,6 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
     logged.add(key)
     out.push(`deleted on the ${d.on === 'mac' ? 'Mac' : 'server'}, NOT deleted on the other side (delete it there by hand, or copy it back): ${d.name}`)
   }
-  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
   // A deletion logged before and since done on both sides (or copied back) is forgotten.
   const pending = new Set(plan.deleted.map(d => `${d.on}:${d.name}`))
   writeJson(stateFile, { target, lastSync: started.getTime(), known: [...after].sort(), logged: [...logged].filter(k => pending.has(k)).sort() })

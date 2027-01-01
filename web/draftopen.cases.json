@@ -1,0 +1,12 @@
+{
+  "about": "New chat takes the first waiting draft of the requested project (any project if none is requested), preserving the others in order. On the web the saved composer is first in this list; when it belongs to another project it waits instead of moving. Web chooseDraft, iPhone WaitingDraft.take, Android NewTaskRules.take.",
+  "cases": [
+    { "name": "Alpha draft opened in Beta", "project": "Beta", "drafts": [{ "id": "alpha", "text": "Alpha draft", "project": "Alpha" }], "take": null, "waiting": ["alpha"] },
+    { "name": "Alpha draft opened without a project", "project": null, "drafts": [{ "id": "alpha", "text": "Alpha draft", "project": "Alpha" }], "take": "alpha", "waiting": [] },
+    { "name": "no-project draft opened in Beta", "project": "Beta", "drafts": [{ "id": "none", "text": "No project draft", "project": null }], "take": null, "waiting": ["none"] },
+    { "name": "Beta draft opened in Beta", "project": "Beta", "drafts": [{ "id": "beta", "text": "Beta draft", "project": "Beta" }], "take": "beta", "waiting": [] },
+    { "name": "the requested project takes its own draft and leaves the others in order", "project": "Beta", "drafts": [{ "id": "alpha", "text": "Alpha draft", "project": "Alpha" }, { "id": "none", "text": "No project", "project": null }, { "id": "beta", "text": "Beta draft", "project": "Beta" }, { "id": "beta2", "text": "Other Beta draft", "project": "Beta" }], "take": "beta", "waiting": ["alpha", "none", "beta2"] },
+    { "name": "no project takes the first draft even if it has no project", "project": null, "drafts": [{ "id": "none", "text": "No project", "project": null }, { "id": "beta", "text": "Beta draft", "project": "Beta" }], "take": "none", "waiting": ["beta"] },
+    { "name": "blank without a waiting draft", "project": "Beta", "drafts": [], "take": null, "waiting": [] }
+  ]
+}

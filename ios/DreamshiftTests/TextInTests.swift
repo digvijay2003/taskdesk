@@ -8,6 +8,7 @@ final class TextInTests: XCTestCase {
         var number: [Number]
         var trigger: [Trigger]
         var slash: [Slash]
+        var spaces: [String]
     }
     struct Plain: Decodable { var `in`: String; var out: String; var why: String }
     struct Number: Decodable { var `in`: String; var out: Double? }
@@ -15,9 +16,13 @@ final class TextInTests: XCTestCase {
     struct Trigger: Decodable { var text: String; var sign: String; var max: Int; var out: Hit?; var why: String }
     struct Slash: Decodable { var `in`: String; var out: String? }
 
-    func testCases() throws {
+    private func load() throws -> Cases {
         let url = try XCTUnwrap(Bundle(for: TextInTests.self).url(forResource: "textin.cases", withExtension: "json"))
-        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
+        return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
+    }
+
+    func testCases() throws {
+        let cases = try load()
         XCTAssertGreaterThan(cases.plain.count, 10)
         for c in cases.plain { XCTAssertEqual(TextIn.plain(c.in), c.out, "\(c.in) (\(c.why))") }
         for c in cases.number { XCTAssertEqual(TextIn.parseNumber(c.in), c.out, c.in) }
@@ -27,5 +32,19 @@ final class TextInTests: XCTestCase {
             XCTAssertEqual(got, c.out, "\(c.text) \(c.sign) (\(c.why))")
         }
         for c in cases.slash { XCTAssertEqual(TextIn.slashDraft(c.in), c.out, c.in) }
+    }
+
+    /// TextIn.jsSpace holds exactly the code points of JavaScript's \s that the web checked.
+    func testSpaces() throws {
+        let want = try load().spaces.compactMap { UInt32($0, radix: 16) }
+        XCTAssertGreaterThan(want.count, 20)
+        let re = try NSRegularExpression(pattern: "[\(TextIn.jsSpace)]")
+        var got: [UInt32] = []
+        for cp in UInt32(0)...0xFFFF where !(0xD800...0xDFFF).contains(cp) {
+            guard let scalar = Unicode.Scalar(cp) else { continue }
+            let s = String(scalar)
+            if re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil { got.append(cp) }
+        }
+        XCTAssertEqual(got, want)
     }
 }

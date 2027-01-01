@@ -67,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -84,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -176,6 +178,7 @@ fun chatRows(events: List<ChatEvent>, dockCardId: String? = null, picks: Set<Str
 /** What the chat menu does for the open task. */
 class TaskActions(
     val later: (Long) -> Unit,
+    val unremind: () -> Unit,
     val archive: () -> Unit,
     val unarchive: () -> Unit,
     val stop: () -> Unit,
@@ -206,7 +209,7 @@ class TaskActions(
     val priority: (on: Boolean, minutes: Int?) -> Unit = { _, _ -> },
     /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
     val startNow: () -> Unit = {},
-    /** One call of the chat (compact, place, send-now, cancel-queued, unremind); the callback says whether it went through. */
+    /** One call of the chat (compact, place, send-now, cancel-queued); the callback says whether it went through. */
     val act: (name: String, body: Map<String, Any?>, done: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     /** Reads the places for "Runs on". */
     val loadPlaces: () -> Unit = {},
@@ -743,6 +746,18 @@ fun ChatScreen(
             if (atEnd) { kotlinx.coroutines.delay(1_000); dropEarlier() }
         }
     }
+    // The agent's text while it writes (the push stream's `delta`, AgentText.kt): the chat collects only whether one is
+    // on its way (its row comes and goes), the bubble collects the text itself.
+    val agentText = remember(boxId) { boxId.takeIf { it.isNotEmpty() }?.let { dev.taskdesk.mobile.AgentText.of(it) } }
+    val streaming by (agentText?.active ?: NoAgentText).collectAsState()
+    DisposableEffect(agentText) { onDispose { agentText?.slow = false } }
+    // While a text is on its way the chat follows it to the end when the person is at its newest part: its row comes
+    // below what shows, then it grows (after the layout, never in it: a scroll during the measure throws).
+    LaunchedEffect(list, agentText) {
+        snapshotFlow { streaming && list.canScrollForward }.collect { below ->
+            if (below && follow) list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1), Int.MAX_VALUE / 4)
+        }
+    }
     val lastMine = rows.lastOrNull()?.let { it.kind == "user" && it.id.startsWith("local-") } == true
     var scrolledFor by remember(taskId) { mutableStateOf("") }
     var cardFor by remember(taskId) { mutableStateOf<String?>(null) }
@@ -1100,6 +1115,9 @@ fun ChatScreen(
                                 }
                             }
                         }
+                    }
+                    if (agentText != null && streaming) {
+                        item(key = "streaming", contentType = "streaming") { StreamingBubble(agentText) }
                     }
                     if (task != null && !archived && (sending || task.busy || (task.status == "working" && !hasPrioritizeNotice))) {
                         item(key = "working") {
@@ -1474,7 +1492,7 @@ private fun ChatOverflowMenu(
         if (!archived) DropdownMenuItem(text = { Text(tr("Remind me later…")) }, onClick = { onDismiss(); onRemindAt() })
         if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
             text = { Text(tr("Unremind")) },
-            onClick = { onDismiss(); actions.act("unremind", emptyMap()) {} },
+            onClick = { onDismiss(); actions.unremind() },
         )
         if (!archived && task.channel == null) {
             val pinned = dev.taskdesk.mobile.Pins.isPinned(task, me.orEmpty())
@@ -1610,27 +1628,34 @@ private fun ChatBottomBar(
             ChatCommandMenu(ChatHistory.matches(draft.text, commands.orEmpty()), onPickCommand)
         }
         dictationError?.let { DictationFailedRow(it, onRetryDictation, onCloseDictation, Modifier.padding(start = 16.dp, end = 4.dp)) }
-        ChatReplyBox(draft) { text -> ReplyBox(
-            placeholder = if (cardTarget != null) tr("Your question or instructions for the card…")
-            else dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
-            text = text,
-            onText = onDraft,
-            files = files,
-            onFiles = onFiles,
-            canSend = !sending && !offline && task != null && !(slash && commands == null && slashError == null),
-            voice = voiceOn,
-            onSend = onSend,
-            onVoice = onVoice,
-            focus = boxFocus,
-            box = boxId,
-            onDictate = onDictate,
-            onFolderRef = onFolderRef,
-            onInsertRef = onInsertRef,
-            onRemoveImage = onRemoveImage,
-            modelTrigger = modelTrigger,
-        ) }
+        // While the reply box has the focus the agent's text on its way updates less often (AgentText.slow): each key
+        // needs the main thread free.
+        Box(Modifier.fillMaxWidth().onFocusChanged { f -> if (boxId.isNotEmpty()) dev.taskdesk.mobile.AgentText.of(boxId).slow = f.hasFocus }) {
+            ChatReplyBox(draft) { text -> ReplyBox(
+                placeholder = if (cardTarget != null) tr("Your question or instructions for the card…")
+                else dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
+                text = text,
+                onText = onDraft,
+                files = files,
+                onFiles = onFiles,
+                canSend = !sending && !offline && task != null && !(slash && commands == null && slashError == null),
+                voice = voiceOn,
+                onSend = onSend,
+                onVoice = onVoice,
+                focus = boxFocus,
+                box = boxId,
+                onDictate = onDictate,
+                onFolderRef = onFolderRef,
+                onInsertRef = onInsertRef,
+                onRemoveImage = onRemoveImage,
+                modelTrigger = modelTrigger,
+            ) }
+        }
     }
 }
+
+/** No chat open yet: no agent text. */
+private val NoAgentText = kotlinx.coroutines.flow.MutableStateFlow(false)
 
 /** The one place the chat's reply box reads its text: a keystroke recomposes this scope and the box, nothing above. */
 @Composable

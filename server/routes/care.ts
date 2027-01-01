@@ -21,7 +21,7 @@ import { versionInfo } from '../serverversion.ts';
 import { nightlyStatus, setNightly } from '../retro.ts';
 import { CARE_REPORTS, careReportsOf, loadCare, patchFailure, summary, withCare, type CareReports, type Failure } from '../care.ts';
 import { buildReport, closeOpenBugOffers, overLimit, previewOf, reportRepo, reportUrl, sendReport, type Report } from '../bugreport.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 /** The masked report of a failure: the task's state, steps and error, as a bug report would hold them. */
 function reportOf(person: string | null, f: Failure): Report {

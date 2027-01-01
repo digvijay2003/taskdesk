@@ -19,8 +19,8 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel, type InMsg } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's
@@ -151,8 +151,13 @@ export function discordStatus(person: string | null): DiscordStatus {
   };
 }
 
-/** Discord's locales for the app's other languages (Spanish has two: Spain and Latin America). */
-const LOCALES = { de: 'de', 'es-ES': 'es', 'es-419': 'es', fr: 'fr' } as const;
+/** The locales Discord knows (discord.com/developers/docs/reference#locales). */
+const DISCORD_LOCALES = ['id', 'da', 'de', 'en-GB', 'en-US', 'es-ES', 'es-419', 'fr', 'hr', 'it', 'lt', 'hu', 'nl', 'no', 'pl', 'pt-BR', 'ro', 'fi', 'sv-SE', 'vi', 'tr', 'cs', 'el', 'bg', 'ru', 'uk', 'hi', 'th', 'zh-CN', 'ja', 'zh-TW', 'ko'];
+/** Discord's locales for the app's other languages (shared/i18n/languages.json): the one of the same code, else each
+ *  of its regions (Spanish has two: Spain and Latin America). */
+const LOCALES = Object.fromEntries(
+  UI_LANGUAGES.filter((l) => l.code !== 'en').flatMap((l) => DISCORD_LOCALES.filter((d) => d === l.code || (!DISCORD_LOCALES.includes(l.code) && d.startsWith(`${l.code}-`))).map((d) => [d, l.code])),
+);
 
 /** The slash commands, for direct messages with the bot (context 1) of a bot added to a server (integration type 0). */
 const COMMANDS = [
@@ -248,7 +253,8 @@ async function waitUp(person: string | null) {
 
 type User = { id: string; username?: string; global_name?: string | null; bot?: boolean };
 type Attachment = { id: string; filename?: string; size?: number; url?: string; content_type?: string };
-type Message = { id: string; channel_id: string; guild_id?: string; author: User; mentions?: User[]; content?: string; flags?: number; attachments?: Attachment[]; referenced_message?: { content?: string } | null; type?: number; timestamp: string };
+/** `message_snapshots`: the message a forward carries (Discord sends one at most); its own `content` is empty then. */
+type Message = { message_snapshots?: { message?: Pick<Message, 'content' | 'attachments'> }[]; id: string; channel_id: string; guild_id?: string; author: User; mentions?: User[]; content?: string; flags?: number; attachments?: Attachment[]; referenced_message?: { content?: string } | null; type?: number; timestamp: string };
 type Interaction = { id: string; token: string; type: number; channel_id?: string; guild_id?: string; user?: User; member?: { user?: User }; data?: { name?: string; custom_id?: string }; message?: { id: string } };
 type Frame = { op: number; d?: unknown; s?: number | null; t?: string | null };
 
@@ -455,7 +461,9 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
   let lost: InMsg['lostFile'] = false;
-  for (const a of msg.attachments ?? []) {
+  const forwarded = msg.message_snapshots?.[0]?.message;
+  const said = fromDiscord(forwarded?.content ?? '', cfg.names).trim();
+  for (const a of [...(msg.attachments ?? []), ...(forwarded?.attachments ?? [])]) {
     if (overMaxFile(discordChannel, a.size)) {
       lost = 'big';
       continue;
@@ -474,7 +482,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     }
   }
   await inbound(person, 'discord', {
-    text: asCommand(text),
+    text: said ? `${text}\nForwarded: ${said}`.trim() : asCommand(text),
     audio,
     files: got,
     native: { channel: msg.channel_id, id: msg.id },

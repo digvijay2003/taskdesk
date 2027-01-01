@@ -3,7 +3,7 @@
 // - the person's paired computer (`computerName`): Mac, Windows PC or Linux computer, from what it said when it
 //   connected (macchannel.ts keeps `platform` per paired computer; missing = Mac, all older ones are Macs).
 // Pure apart from `clientOs()`, which reads navigator; the server imports the words from here too. Tested in device.test.ts.
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type ClientOs = 'mac' | 'windows' | 'linux' | 'ios' | 'android' | 'other';
 export type ComputerPlatform = 'mac' | 'windows' | 'linux';

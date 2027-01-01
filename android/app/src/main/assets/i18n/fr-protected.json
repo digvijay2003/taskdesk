@@ -1017,5 +1017,8 @@
   "Account name, like work": "Nom du compte, comme work",
   "Becomes {name}": "Devient {name}",
   "{name} is now {to}.": "{name} s’appelle maintenant {to}.",
-  "The sign-in changed since it was shown. Look at it again.": "La connexion a changé depuis son affichage. Regardez-la à nouveau."
+  "The sign-in changed since it was shown. Look at it again.": "La connexion a changé depuis son affichage. Regardez-la à nouveau.",
+  "1 key or connector sign-in": "1 clé ou connexion de connecteur",
+  "{n} keys or connector sign-ins": "{n} clés ou connexions de connecteurs",
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Pour voir ou retirer ses clés et connexions de connecteurs, ouvrez Paramètres › Mots de passe et clés › Clés ou Paramètres › Connecteurs. Le coffre pourra être supprimé une fois qu’il n’y en aura plus."
 }

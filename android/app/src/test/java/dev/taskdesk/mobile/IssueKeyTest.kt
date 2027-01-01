@@ -1,25 +1,26 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.TaskItem
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The same cases as web/issuekey.test.ts: an issue key at the start or end of a title stays out of the list's title. */
+/** The issue key rule (IssueKey.kt): every case of web/issuekey.cases.json, the same cases web/issuekey.test.ts and the
+ *  iPhone's IssueKeyTests run. */
 class IssueKeyTest {
-    @Test fun keyAtTheStartOrEndComesOff() {
-        assertEquals(IssueKey.Split("rebase, merge and deploy", "LIN-39"), IssueKey.split("LIN-39: rebase, merge and deploy"))
-        assertEquals(IssueKey.Split("Fix login", "ENG-7"), IssueKey.split("[ENG-7] Fix login"))
-        assertEquals(IssueKey.Split("new onboarding", "LIN-4"), IssueKey.split("LIN-4 – new onboarding"))
-        assertEquals(IssueKey.Split("Fix login", "LIN-12"), IssueKey.split("Fix login (LIN-12)"))
-        assertEquals(IssueKey.Split("Fix login", "LIN-12"), IssueKey.split("Fix login [LIN-12]"))
-        assertEquals(IssueKey.Split("call tests without caller history", "LIN-531"), IssueKey.split("LIN-531 call tests without caller history"))
-    }
-
-    @Test fun otherTitlesStayAsTheyAre() {
-        assertEquals(IssueKey.Split("Fix login (LIN-12]"), IssueKey.split("Fix login (LIN-12]"))
-        assertEquals(IssueKey.Split("Fix login [LIN-12)"), IssueKey.split("Fix login [LIN-12)"))
-        assertEquals(IssueKey.Split("Look at LIN-3 and LIN-4"), IssueKey.split("Look at LIN-3 and LIN-4"))
-        assertEquals(IssueKey.Split("LIN-39"), IssueKey.split("LIN-39"))
+    @Test fun everyCase() {
+        val text = javaClass.classLoader!!.getResource("issuekey.cases.json")!!.readText()
+        val cases = Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        assertTrue(cases.size > 0)
+        for (c in cases) {
+            val o = c.jsonObject
+            val input = o["in"]!!.jsonPrimitive.content
+            assertEquals(input, IssueKey.Split(o["title"]!!.jsonPrimitive.content, o["key"]?.jsonPrimitive?.content), IssueKey.split(input))
+        }
     }
 
     @Test fun theListRowShowsTheTitleWithoutTheKey() {

@@ -21,8 +21,8 @@
 # - Docker containers of the system daemon: taskdesk-docker.slice, DOCKER_MEMORY_HIGH / _MAX (default 40% / 50%), via
 #   "cgroup-parent" in /etc/docker/daemon.json. The same file gets safe defaults when they are not set yet: published
 #   ports on 127.0.0.1 (Docker bypasses ufw), rotated logs, a large pool of small networks (many compose projects),
-#   live-restore. Existing keys are never overwritten. Docker restarts only when the file changed (live-restore keeps
-#   the containers running).
+#   live-restore (not on a Swarm node). Existing keys are never overwritten. Docker restarts only when the file changed
+#   (live-restore keeps the containers running).
 # - Each person's own user slice (rootless Docker, lingering user services): user-<uid>.slice.d for every td-* user,
 #   PERSON_MEMORY_HIGH / _MAX (default 40% / 50%). add-person.sh runs this script again for a new person.
 #
@@ -34,7 +34,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
-[ $# = 0 ] || { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# = 0 ] || { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 need_root
 
 TD_HIGH="$(mem_share "${TASKDESK_MEMORY_HIGH:-55%}")"
@@ -117,19 +117,23 @@ MemoryMax=$DK_MAX
 EOF
   slice_changed=$CHANGED
   [ "$slice_changed" = 1 ] && reload=1
-  DJ=/etc/docker/daemon.json
+  DJ="${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}" # the override is for tests
   cur='{}'
   if [ -s "$DJ" ]; then cur="$(cat "$DJ")"; fi
   printf '%s' "$cur" | jq -e 'type == "object"' >/dev/null 2>&1 || die "$DJ is not a JSON object: fix it first"
-  # Our defaults first, the file's own values win (`*`: the right side wins).
-  printf '%s' "$cur" | jq --indent 2 '{
+  swarm="$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || true)"
+  # Our defaults first, the file's own values win (`*`: the right side wins). Docker does not start with max-size and
+  # max-file on a log driver that has no such options (journald, syslog), nor with live-restore on a Swarm node.
+  printf '%s' "$cur" | jq --indent 2 --arg swarm "$swarm" '(."log-driver" // "local") as $driver | ({
       "log-driver": "local",
       "log-opts": { "max-size": "20m", "max-file": "5" },
       "default-address-pools": [ { "base": "172.20.0.0/14", "size": 24 } ],
       "ip": "127.0.0.1",
       "live-restore": true,
       "cgroup-parent": "taskdesk-docker.slice"
-    } * .' | write_file "$DJ"
+    }
+    | if $driver == "local" or $driver == "json-file" then . else del(."log-opts") end
+    | if $swarm == "" or $swarm == "inactive" then . else del(."live-restore") end) * .' | write_file "$DJ"
   daemon_changed=$CHANGED
   if systemd_up && have docker && { [ "$daemon_changed" = 1 ] || [ "$slice_changed" = 1 ]; }; then
     run systemctl daemon-reload

@@ -4,7 +4,7 @@
 // of a repo in `dir` (`(file, roots) => text | null`), or null to read nothing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { commands, gitCall } from './shellcmd.mjs';
+import { commands, gitCall } from './shellwords.mjs';
 
 // A heavy command: a word of its own (start, after a separator, `npx`/`pnpm exec`, a path) and not only asking for
 // help or a version. Package scripts by their usual names count too (`pnpm typecheck`, `npm run lint`, `yarn test`).
@@ -117,11 +117,10 @@ export function heavyGitHook(command, cwd, readerFor) {
   // `~` is not followed: whose home it is, the service does not know (heavy slots run on a shared server).
   const opts = { cwd, home: null };
   for (const c of commands(command, opts)) {
-    if (c.run[0] !== 'git') continue;
-    const { verb, args, dir } = gitCall(c, opts);
-    if (!dir || (verb !== 'commit' && verb !== 'push')) continue;
-    if (args.includes('--no-verify') || (verb === 'commit' && args.some((a) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a)))) continue;
-    const text = hookText(dir, verb === 'commit' ? 'pre-commit' : 'pre-push', readerFor)
+    const { sub, args, dir } = gitCall(c, opts) ?? {};
+    if (!dir || (sub !== 'commit' && sub !== 'push')) continue;
+    if (args.includes('--no-verify') || (sub === 'commit' && args.some((a) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a)))) continue;
+    const text = hookText(dir, sub === 'commit' ? 'pre-commit' : 'pre-push', readerFor)
       .split('\n')
       .filter((l) => !/^\s*#/.test(l))
       .join('\n');

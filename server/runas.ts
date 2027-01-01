@@ -102,16 +102,20 @@ function wrapperKnows(file: string, mark: string): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --tmp
 /** The wrapper on this server knows `--tmp` (an older one refuses it: then every unit keeps a fresh private /tmp). */
 export const wrapperHasTaskTmp = (file = wrapperPath()) => wrapperKnows(file, '--tmp)');
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --no-copy
 /** The wrapper on this server removes an old copy of a shared Codex sign-in on brokered starts (`--no-copy`,
  *  codextokens.ts); an older one does not know the flag, so the token broker stays off there. */
 export const wrapperHasCodexNoCopy = (file = wrapperPath()) => wrapperKnows(file, '--no-copy)');
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --env TZ
 /** The wrapper on this server takes `--env TZ` (#2864; an older one refuses the key: then sessions keep its zone). */
 export const wrapperHasTz = (file = wrapperPath()) => wrapperKnows(file, 'valid_tz');
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --env BASH_ENV
 /** The wrapper on this server takes `--env BASH_ENV` with the kit's heavy-env (an older one refuses the key). */
 export const wrapperHasHeavyEnv = (file = wrapperPath()) => wrapperKnows(file, 'kit/bin/heavy-env');
 /** The one BASH_ENV the wrapper passes (same path as heavy.ts HEAVY_ENV; the wrapper checks it too). */
@@ -267,6 +271,7 @@ export function unitActive(unit: string): Promise<boolean> {
   });
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before the incognito modes
 /** The wrapper on this server knows the incognito modes (an older one refuses them). */
 export function wrapperHasIncognito(file = wrapperPath()): boolean {
   try {
@@ -276,6 +281,7 @@ export function wrapperHasIncognito(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --engine in the incognito box
 /** The wrapper's incognito box runs other agents too (`--engine`; an older one only Claude Code). */
 export function wrapperHasIncognitoEngines(file = wrapperPath()): boolean {
   try {
@@ -285,6 +291,7 @@ export function wrapperHasIncognitoEngines(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before Codex and agy under the relay
 /** The wrapper also runs Codex and agy under the relay (an older one has --relay only for mode claude). */
 /** The wrapper also runs ACP agents (modes acp-*) under the relay: their turns outlive a restart of the service. */
 export function wrapperHasAcpRelay(file = wrapperPath(), relay = relayPath()): boolean {
@@ -303,6 +310,7 @@ export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath())
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before agent API keys
 /** The wrapper takes an agent's own API key as a secret in the modes agy and acp-* (an older one refuses it, and the
  *  agent would not start at all): only then does a shared server offer and pass agent keys. */
 export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
@@ -313,6 +321,7 @@ export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --account
 /** The wrapper runs another sign-in of Codex or Antigravity (`--account`; an older one refuses the option). */
 export function wrapperHasAccounts(file = wrapperPath()): boolean {
   try {

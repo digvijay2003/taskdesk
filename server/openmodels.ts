@@ -7,6 +7,7 @@
 // an OpenRouter org may allow only ZDR endpoints for open models, so a model without one fails there), and
 // then updates OpenRouter's favourite models and the router's order. State in <data>/open-models.json.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { getProvider, listProviders, readKey, readKeyFor, updateProvider, type Provider } from './providers.ts';
@@ -189,9 +190,7 @@ export function refreshOpenModels(): Promise<OpenState> {
       // Never an empty best tier: keep the last good one, without postponing the next scheduled retry.
       const state: OpenState = { ...(next.best.length ? { best: next.best, cheap: next.cheap } : { best: cur.best, cheap: cur.cheap }), at: next.best.length ? Date.now() : cur.at, dropped: next.dropped, ...(tested ? { tested } : {}) };
       if (!tested) console.warn('[openmodels] no OpenRouter key to test the models with: the list is not tested');
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(state, null, 2));
-      fs.renameSync(`${FILE}.tmp`, FILE);
+      writeFileAtomic(FILE, JSON.stringify(state, null, 2));
       if (router) favourites(router, cur, state);
       console.log(`[openmodels] best ${state.best.join(', ')} · cheap ${state.cheap.join(', ')}${state.dropped?.length ? ` · dropped ${state.dropped.map((d) => d.id).join(', ')}` : ''}`);
       return state;

@@ -2,7 +2,7 @@
 // a group and a few labels from the ones in use, so the person only types a line. Nothing the person set is changed:
 // a group or labels given stay. Off with TASKDESK_ISSUE_TIDY=off.
 import { findIssue, listIssues, updateIssue, type Issue } from './issues.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { firstJsonObject } from './modeljson.ts';
 
 /** What the model answered, checked against what exists: a known group, labels (at most two new ones). */

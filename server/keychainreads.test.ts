@@ -23,6 +23,7 @@ else process.exit(1);
 `,
   { mode: 0o755 },
 );
+Object.defineProperty(process, 'platform', { value: 'darwin' });
 delete process.env.TASKDESK_MODE;
 process.env.HOME = path.join(root, 'home');
 process.env.TASKDESK_DATA = path.join(root, 'data');

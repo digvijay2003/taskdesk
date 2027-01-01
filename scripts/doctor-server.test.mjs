@@ -9,7 +9,7 @@ const file = new URL('./doctor-server.sh', import.meta.url);
 const sh = fs.readFileSync(file, 'utf8');
 
 test('doctor-server.sh: valid bash, the Dreamshift network section is required', () => {
-  execFileSync('bash', ['-n', file.pathname]);
+  execFileSync('bash', ['-n', fs.realpathSync(file)]);
   const mesh = sh.indexOf('echo "Dreamshift network"');
   assert.ok(mesh > 0);
   for (const k of ['taskdesk-headscale', 'taskdesk-mesh', '/run/taskdesk-mesh/tailscaled.sock', '.TCP["22"].TCPForward']) assert.ok(sh.includes(k), k);

@@ -397,6 +397,23 @@ func TestShareListenersAreIsolated(t *testing.T) {
 	}
 }
 
+// A page with `Referrer-Policy: no-referrer` posts its own forms with `Origin: null`.
+func TestShareTakesFormPostsOfANoReferrerPage(t *testing.T) {
+	var s seen
+	srv := fakeServer(t, &s)
+	p := previewFor(t, addrOf(srv))
+	base, ck := openShare(t, p, shareA)
+	for site, want := range map[string]int{"same-origin": 200, "same-site": 403, "cross-site": 403, "none": 403, "": 403} {
+		h := map[string]string{"Cookie": ck.Name + "=" + ck.Value, "Origin": "null", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+		if site != "" {
+			h["Sec-Fetch-Site"] = site
+		}
+		if res, _ := get(t, "POST", base+"/echo", h, "a=1"); res.StatusCode != want {
+			t.Errorf("Origin null, Sec-Fetch-Site %q: %d, want %d", site, res.StatusCode, want)
+		}
+	}
+}
+
 func TestShareKeepsCookiesWithPathSecureAndDomain(t *testing.T) {
 	var s seen
 	srv := fakeServer(t, &s)

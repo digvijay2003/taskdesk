@@ -15,7 +15,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { readTextSafe } from './safefile.ts';
 import { DATA_DIR, getEvents, listTasks, type ChatEvent } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { fold } from '../web/search.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
 

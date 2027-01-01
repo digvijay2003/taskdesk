@@ -1046,3 +1046,61 @@ data class ActivityItem(
     val title: String? = null,
     val where: String? = null,
 ) : ChatItem
+
+/** The fields every item has (ItemBase), the same on every item type: [base]. */
+data class ItemBaseFields(
+    val id: String,
+    val at: Double,
+    val status: ItemStatus,
+    val labelKey: String?,
+    val vars: Map<String, String>?,
+    val subs: Map<String, Part>?,
+    val label: String?,
+    val icon: String?,
+    val act: String?,
+    val source: Source?,
+    val startedAt: Double?,
+    val endedAt: Double?,
+    val keep: Boolean?,
+    val args: List<StepArg>?,
+    val cmd: String?,
+)
+
+/** The fields every item has; null for an item of a type this app does not know. */
+val ChatItem.base: ItemBaseFields?
+    get() = when (this) {
+        is UserMessageItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is AssistantMessageItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is ReasoningItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is CommandItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is FileChangeItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is SearchItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is WebItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is BrowserItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is ComputerItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is DynamicToolItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is SubagentItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is TodoListItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is RequestItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is NoticeItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is ErrorItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is CompactionItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is ActivityItem -> ItemBaseFields(id = id, at = at, status = status, labelKey = labelKey, vars = vars, subs = subs, label = label, icon = icon, act = act, source = source, startedAt = startedAt, endedAt = endedAt, keep = keep, args = args, cmd = cmd)
+        is UnknownItem -> null
+    }
+
+/** A tool step's output as the opened step shows it (the schema's `x-stepOutput`); null for an item that is no tool step. */
+val ChatItem.stepOutput: String?
+    get() = when (this) {
+        is ReasoningItem -> text
+        is CommandItem -> output
+        is FileChangeItem -> output
+        is SearchItem -> output
+        is WebItem -> output
+        is BrowserItem -> output
+        is ComputerItem -> output
+        is DynamicToolItem -> output
+        is SubagentItem -> output
+        is TodoListItem -> output
+        else -> null
+    }

@@ -1,7 +1,8 @@
 // Which Dreamshift service the Mac app opens. The environment wins for development; the saved address survives updates.
 const fs = require('node:fs');
-const path = require('node:path');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 const servers = require('./servers.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 const DEFAULT_URL = 'http://127.0.0.1:5270';
 
@@ -31,10 +32,7 @@ function readJson(file) {
 }
 
 function writeJson(file, json) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(json, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${JSON.stringify(json, null, 2)}\n`, { mode: 0o600 });
 }
 
 /** Save a server as the current one; it joins the saved servers (servers.cjs) or updates its entry there. */
@@ -118,8 +116,7 @@ function localBeside(mainUrl, mesh = false) {
   // A server on the Dreamshift network shows at 127.0.0.1 too (its proxy), but it is a server.
   if (mesh) return DEFAULT_URL;
   try {
-    const host = new URL(mainUrl).hostname;
-    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') return null;
+    if (isLoopbackName(new URL(mainUrl).hostname)) return null;
   } catch {
     return null;
   }
@@ -168,13 +165,20 @@ function switchSaved(file, id, opts = {}) {
   return true;
 }
 
-/** Forget the saved server `id`: {switched} when it was the current one (the next one, or none, is current now). */
+/**
+ * Forget the saved server `id`: {switched} when it was the current one (the next one, or none, is current now).
+ * `origin`: the address whose page storage in the app goes with it (drafts, an unsent mail, layout), or null while
+ * another saved server still opens at that address.
+ */
 function removeSaved(file, id, opts = {}) {
   const was = readJson(file);
   const entry = servers.listOf(was, opts).find((s) => s.id === id) || null;
   const r = servers.without(was, String(id), opts);
   if (r.json !== was) writeJson(file, r.json);
-  return { entry, switched: r.switched };
+  const originOf = (e) => (URL.canParse(e?.url) ? new URL(e.url).origin : null);
+  const origin = originOf(entry);
+  const shared = servers.listOf(r.json, opts).some((s) => originOf(s) === origin);
+  return { entry, switched: r.switched, origin: shared ? null : origin };
 }
 
 /** The current server's own name (the page tells it, GET /api/setup's hub), kept in its saved entry. */

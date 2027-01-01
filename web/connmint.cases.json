@@ -1,5 +1,5 @@
 {
-  "about": "A sealed connector's sign-in on the approving device (electron/connmint.cjs, the reference; ConnMint.swift and ConnMint.kt run the same cases): `rotate` puts a refresh token the provider rotated into the bundle, only into its mint part with a newer server (the kit writes the sign-in's files, kit/lib/credseal.mjs importCred), and with `clear` (a server from before the claim brought the sign-in, until compatUntil) also wherever the old one was in the clear, an encrypted Microsoft cache stays; file contents compare as JSON. `claimed`: which sign-in the device opens after its claim, the fresh one from the claim's answer when it is the request shown (the same item or the one it moved to, the same reveal), else refused (expect null).",
+  "about": "A sealed connector's sign-in on the approving device (electron/connmint.cjs, the reference; ConnMint.swift and ConnMint.kt run the same cases): `rotate` puts a refresh token the provider rotated into the bundle, only into its mint part with a newer server (the kit writes the sign-in's files, kit/lib/credseal.mjs importCred), and with `clear` (a server from before the claim brought the sign-in, until compatUntil) also wherever the old one was in the clear, an encrypted Microsoft cache stays; file contents compare as JSON. `claimed`: which sign-in the device opens after its claim, the fresh one from the claim's answer when it is the request shown (the same item or the one it moved to, the same reveal), else refused (expect null). `remintStart` (the phones only; a computer is asked over its live channel): whether a later refresh may run, from the server's answer to `remint-start` (status, ok).",
   "compatUntil": "2027-06-30T00:00:00Z",
   "clearRotate": [
     {
@@ -497,6 +497,46 @@
         "reveal": true
       },
       "expect": null
+    }
+  ],
+  "remintStart": [
+    {
+      "name": "the server still waits for this refresh",
+      "status": 200,
+      "ok": true,
+      "at": "2027-01-10T00:00:00Z",
+      "expect": true
+    },
+    {
+      "name": "the ask was answered or taken over (a late push or poll)",
+      "status": 200,
+      "ok": false,
+      "at": "2027-01-10T00:00:00Z",
+      "expect": false
+    },
+    {
+      "name": "a server from before the start check refreshes as before",
+      "status": 404,
+      "at": "2027-01-10T00:00:00Z",
+      "expect": true
+    },
+    {
+      "name": "after the compat date a missing check refreshes nothing",
+      "status": 404,
+      "at": "2027-07-01T00:00:00Z",
+      "expect": false
+    },
+    {
+      "name": "no answer (network): nothing",
+      "status": null,
+      "at": "2027-01-10T00:00:00Z",
+      "expect": false
+    },
+    {
+      "name": "an error answer: nothing",
+      "status": 500,
+      "at": "2027-01-10T00:00:00Z",
+      "expect": false
     }
   ]
 }

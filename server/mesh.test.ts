@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
@@ -259,8 +260,11 @@ const hasJq = (() => {
     return false;
   }
 })();
-const runNote = (kid: string, user: string) =>
-  execFileSync('bash', ['--norc', '-c', `set -euo pipefail\n${noteJoinKey}\nnote_join_key "$1" "$2"`, 'x', kid, user], { env: { ...process.env, TASKDESK_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+const runNote = (kid: string, user: string, env: Record<string, string> = {}) =>
+  execFileSync('bash', ['--norc', '-c', `set -euo pipefail\n. "$LIB"\n${noteJoinKey}\nnote_join_key "$1" "$2"`, 'x', kid, user], {
+    env: { ...process.env, TASKDESK_DATA: data, LIB: fileURLToPath(new URL('../scripts/server/lib.sh', import.meta.url)), ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
 test('a code root made for the person (mesh.sh --join) counts as their OK; the key itself is never kept', { skip: !hasJq && 'no jq' }, async () => {
   const rootFile = path.join(data, 'mesh-join-keys.json');
@@ -292,6 +296,27 @@ test('a code root made for the person (mesh.sh --join) counts as their OK; the k
   fs.writeFileSync(rootFile, JSON.stringify({ 42: { user: 'alice@taskdesk.invalid', kind: 'desktop', at: Date.now() - 31 * 24 * 3600_000 } }));
   assert.equal(await joinedWithOwnCode('alice', '2'), false);
   fs.rmSync(rootFile, { force: true });
+});
+
+// mesh.sh runs as root: the noted file gets the data folder's owner (chown --reference). Stand-ins for id (uid 0) and
+// chown (keeps its arguments) show the exact call; before, a `--` in front of it made chown read it as a user name.
+test('as root, note_join_key gives the file the data folder\'s owner and writes it', { skip: !hasJq && 'no jq' }, () => {
+  const rootFile = path.join(data, 'mesh-join-keys.json');
+  fs.rmSync(rootFile, { force: true });
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'td-note-root-'));
+  const log = path.join(bin, 'chown.log');
+  const realId = execFileSync('bash', ['-c', 'command -v id'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'id'), `#!/usr/bin/env bash\nif [ "$1" = -u ]; then echo 0; else exec ${realId} "$@"; fi\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'chown'), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >>"$CHOWN_LOG"\n`, { mode: 0o755 });
+  try {
+    runNote('45', 'alice@taskdesk.invalid', { PATH: `${bin}:${process.env.PATH}`, CHOWN_LOG: log });
+    assert.equal(fs.readFileSync(log, 'utf8'), `--reference=${data}\n--\n/proc/self/fd/3\n`);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(rootFile, 'utf8'))), ['45']);
+    assert.equal((fs.statSync(rootFile).mode & 0o777).toString(8), '600');
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.rmSync(rootFile, { force: true });
+  }
 });
 
 test('sshHostKeys: the server\'s public host keys (type + key, no comment), nothing else', async () => {

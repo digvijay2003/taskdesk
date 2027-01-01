@@ -226,6 +226,9 @@ object Approve {
             api.call("$path/approve", "POST", mapOf("rev" to (g.rev ?: 1)))
             Note(true, if (g.kind == "card") tr("Approved for one payment.") else tr("Approved."))
         } catch (e: Exception) { Note(false, e.message ?: tr("Failed.")) }
+        // A sealed sign-in this phone refreshed and sealed again: if the answer cannot be handed over, /fail carries it,
+        // so a rotated refresh token is never lost (server sitelogins.ts failLogin, keepResealed).
+        var resealed: Any? = null
         return try {
             val body = mutableMapOf<String, Any?>("rev" to (g.rev ?: 1))
             var afterChange = emptyList<String>()
@@ -265,6 +268,7 @@ object Approve {
                 val (mint, moved) = ConnMint.claimed(g.mint, fresh)
                 val minted = ConnMint.mintFromAsk(page.person, mint, if (moved) targetToken ?: "" else vaultToken, if (moved) null else targetToken, ConnMint.clearRotate(fresh == null))
                 if (minted.held != null) MintHolder.hold(g.id, minted.held, g.minutes)
+                resealed = minted.answer["resealed"]
                 body["tokens"] = tokens
                 body["mint"] = minted.answer
             } else {
@@ -311,7 +315,7 @@ object Approve {
             if (state == "active") Note(true, if (g.kind == "card") tr("Approved for one payment.") else (if (g.minutes < 60) tr("Approved for {n} min.", "n" to g.minutes) else plural("Approved for 1 hour.", "Approved for {n} hours.", g.minutes / 60)))
             else Note(false, if (g.kind == "card") tr("Approved, but the card could not be read.") else tr("Approved, but no login could be fetched."))
         } catch (e: Exception) {
-            failed(api, path, e.message ?: tr("Failed."))
+            failed(api, path, e.message ?: tr("Failed."), resealed)
         }
     }
 
@@ -417,8 +421,9 @@ object Approve {
 
     /** The approval passed but this phone could not do it: Dreamshift ends the request with why (never a denial) and
      *  returns the text to show (server/vaulterrors.ts). Offline, the phone's own error. */
-    suspend fun failed(api: Api, path: String, error: String): Note {
-        val o = runCatching { obj(api.call("$path/fail", "POST", mapOf("error" to error))) }.getOrNull() ?: return Note(false, error)
+    suspend fun failed(api: Api, path: String, error: String, resealed: Any? = null): Note {
+        val body = buildMap<String, Any?> { put("error", error); if (resealed != null) put("resealed", resealed) }
+        val o = runCatching { obj(api.call("$path/fail", "POST", body)) }.getOrNull() ?: return Note(false, error)
         return Note(false, (o["grant"] as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull ?: error,
             retryable = (o["retry"] as? JsonPrimitive)?.booleanOrNull == true)
     }

@@ -15,7 +15,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
-import { getPerson, type Person } from './people.ts';
+import { adminOnServer, getPerson, type Person } from './people.ts';
 
 export type Action =
   | 'read'
@@ -55,7 +55,7 @@ export function can(ctx: Ctx, task: { owner?: string; channel?: string; bot?: { 
     if (task.bot.manager === ctx.person || task.bot.team?.includes(ctx.person)) return true;
   }
   if (task.owner) return task.owner === ctx.person;
-  return getPerson(ctx.person)?.admin === true;
+  return adminOnServer(ctx.person);
 }
 
 /** The person who did something, for the event ("answered by …"). Undefined in single-user mode and for agents. */
@@ -75,7 +75,7 @@ export function actingPerson(ctx: Ctx): Person | undefined {
 /** The person behind a ctx (a person, or the owner of the agent's task). */
 export const ctxPerson = (ctx: Ctx): Person | undefined => (ctx.person ? getPerson(ctx.person) : undefined);
 
-export const isAdmin = (ctx: Ctx): boolean => ctx.person === null || ctxPerson(ctx)?.admin === true;
+export const isAdmin = (ctx: Ctx): boolean => ctx.person === null || adminOnServer(ctx.person);
 
 const VERBS: Partial<Record<Action, string>> = {
   'open-claude': 'open this chat in Claude Code',

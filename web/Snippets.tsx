@@ -6,14 +6,16 @@
 // - SaveSnippet: "Save as snippet" from a compose (a small dialog: the name).
 // - SnippetsPage (#/inbox/snippets): make, change and delete them.
 // ⌘K's Insert snippet goes to the compose the person typed in last (`activeBox`).
-import { escUsed } from "./typing.ts";
+import { escUsed, isTyping } from "./typing.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
+import { onUndone } from "./undo.ts";
 import { Button, Dialog, Empty, Highlight, IconButton, SearchEmpty, SearchField, Switch } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Page } from "./Page.tsx";
+import { ownEnter } from "./typing.ts";
 import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn, type Snippet } from "./snippets.ts";
 
 // ---- The person's snippets, read once and again after each change ----
@@ -35,6 +37,11 @@ export function reloadSnippets(): Promise<void> {
   ));
 }
 let readAt = 0;
+// Z of a snippet change (from anywhere): the shared copy reads the list again.
+onUndone("snippets", () => {
+  readAt = 0;
+  if (subs.size) void reloadSnippets();
+});
 function useSnippets(): State {
   const [s, setS] = useState(state);
   useEffect(() => {
@@ -413,13 +420,13 @@ export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m:
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector(".scrim")) return;
-      const typing = !!(document.activeElement as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true]");
+      const typing = isTyping(e);
       if (edit) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return e.preventDefault(), save();
         if (e.key === "Escape") return escUsed(e), setEdit(null);
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       const take = () => (e.preventDefault(), e.stopImmediatePropagation());
       if (k === "escape") return take(), onBack();

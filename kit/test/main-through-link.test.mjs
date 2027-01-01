@@ -2,6 +2,7 @@
 // /srv/taskdesk and ~/.taskdesk are links to their new names, and units, hooks and scripts still name the old paths.
 // Node resolves import.meta.url through the link, so a "am I the main module?" check against path.resolve(argv[1])
 // was false there: every kit hook did nothing and the server browser's host exited at once (#5168).
+// scans: server/* scripts/* scripts/server/* deploy/* kit/hooks/* kit/lib/* kit/bin/*
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -28,17 +29,19 @@ test('a hook started through a linked folder still runs (no-ai-attribution block
   }
 })
 
-test('no entry point compares argv[1] with import.meta.url without resolving links', () => {
-  const dirs = ['server', 'scripts/server', 'kit/hooks', 'kit/lib', 'kit/bin']
-  const bad = /path\.resolve\(process\.argv\[1\]\)\s*===\s*fileURLToPath\(import\.meta\.url\)|fileURLToPath\(import\.meta\.url\)\s*===\s*path\.resolve\(process\.argv\[1\]\)|import\.meta\.url\s*===\s*`file:\/\/\$\{process\.argv\[1\]\}`/
+test('entry points compare filesystem paths and resolve links where required', () => {
+  const linkDirs = ['server', 'scripts/server', 'kit/hooks', 'kit/lib', 'kit/bin']
+  const rawFileUrl = /import\.meta\.url\s*===\s*`file:\/\/\$\{process\.argv\[1\]\}`/
+  const unresolvedPath = /path\.resolve\(process\.argv\[1\]\)\s*===\s*fileURLToPath\(import\.meta\.url\)|fileURLToPath\(import\.meta\.url\)\s*===\s*path\.resolve\(process\.argv\[1\]\)/
   const hits = []
-  for (const d of dirs) {
+  for (const d of [...linkDirs, 'scripts', 'deploy']) {
     const dir = path.join(REPO, d)
     if (!fs.existsSync(dir)) continue
     for (const f of fs.readdirSync(dir)) {
       const p = path.join(dir, f)
       if (!fs.statSync(p).isFile() || !/\.(mjs|ts|cjs|js)$|^[a-z-]+$/.test(f)) continue
-      if (bad.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(REPO, p))
+      const source = fs.readFileSync(p, 'utf8')
+      if (rawFileUrl.test(source) || (linkDirs.includes(d) && unresolvedPath.test(source))) hits.push(path.relative(REPO, p))
     }
   }
   assert.deepEqual(hits, [], 'use fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)')

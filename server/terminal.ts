@@ -13,7 +13,7 @@ import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { runAsCommand, stopRunAs, tmpKeyForTask } from './runas.ts';
 import { currentPerson } from './settings.ts';
 import { getTask, onChange, type Task } from './store.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 import { stripAnsi } from '../web/ansi.ts';
 
 type Term = {

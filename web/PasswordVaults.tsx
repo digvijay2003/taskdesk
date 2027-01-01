@@ -19,15 +19,18 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
-import { isTyping, inOverlay, escUsed } from "./typing.ts";
-import { cardExp, cardProblem } from "./pwcard.ts";
+import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
+import { cardExp, cardProblem, withSaved } from "./pwcard.ts";
 import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
-import { t, uiLocale, useT, useTN } from "./i18n.ts";
+import { useAfterUndo } from "./useAfterUndo.ts";
+import { plural, t, useT, useTN, langLocale } from "./i18n.ts";
+import { quote, undoable } from "./undo.ts";
+import { stampText } from "./dayyear.ts";
 
 /** "1 older version kept" in the singular, as the phones' "1 earlier version kept in Dreamshift.". */
-const olderVersions = (tr: ReturnType<typeof useT>, n: number) => (n === 1 ? tr("1 older version kept") : tr("{n} older versions kept", { n }));
+const olderVersions = (tr: ReturnType<typeof useT>, n: number) => plural("1 older version kept", "{n} older versions kept", n, undefined, tr);
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
@@ -131,7 +134,7 @@ export const LOGINS = ["1 login", "{n} logins"] as const;
 const CARDS = ["1 card", "{n} cards"] as const;
 const PASSKEYS = ["1 passkey", "{n} passkeys"] as const;
 const NOTES = ["1 note", "{n} notes"] as const;
-export const countOf = (tr: Tr, [one, many]: readonly [string, string], n: number | null | undefined) => (n === 1 ? tr(one) : tr(many, { n: n ?? 0 }));
+export const countOf = (tr: Tr, [one, many]: readonly [string, string], n: number | null | undefined) => plural(one, many, n ?? 0, undefined, tr);
 
 
 /** The back link of a page inside Passwords, the same as Settings' own back to a parent section. */
@@ -358,7 +361,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
                 <>
                   {c.linked && c.toShare > 0 && (
                     <Button size="sm" disabled={busy || !c.online} onClick={() => share(c)} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
-                      {c.toShare === 1 ? tr("Give phone 1 vault") : tr("Give phone {n} vaults", { n: c.toShare })}
+                      {plural("Give phone 1 vault", "Give phone {n} vaults", c.toShare)}
                     </Button>
                   )}
                   {canBind(c) && (
@@ -447,8 +450,10 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
   const save = () => {
     const n = name.trim();
     if (!n || n === vault.name) return onDone();
-    api
-      .passwordRename(vault.slug, n)
+    // Z gives the vault its old name again; the vaults' page reloads on SITE_LOGINS_EVENT.
+    undoable(tr("Renamed {old} to {title}", { old: quote(vault.name), title: quote(n) }), () => api.passwordRename(vault.slug, n), () =>
+      api.passwordRename(vault.slug, vault.name).then(() => window.dispatchEvent(new Event(SITE_LOGINS_EVENT))),
+    )
       .then((r) => onDone(tr("{old} is now {name}.", { old: vault.name, name: r.vault.name })))
       .catch((e) => setError((e as Error).message));
   };
@@ -523,6 +528,8 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
     return () => window.removeEventListener("keydown", k);
   }, []);
   const after = () => (load(), reload());
+  // Z of an item put in the archive or restored (also from another page): the list and the vault's counts read again.
+  useAfterUndo("passwords", after);
   const level = (l: PwLevel) =>
     api
       .passwordLevel(vault.slug, l)
@@ -535,6 +542,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
       .then(() => (flash(tr("{name} deleted.", { name: vault.name })), onBack(), reload()))
       .catch((e) => flash((e as Error).message));
   };
+  const keys = vault.secrets ?? 0;
   const searching = terms(q).length > 0;
   const shown = filterBy((items ?? []).filter((i) => i.archived === archive), q, (i) => [i.title, ...i.hosts, i.user, i.folder]);
   const archived = (items ?? []).filter((i) => i.archived).length;
@@ -547,9 +555,12 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
           {tr("Rename")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => void del()}>
-          {tr("Delete vault")}
-        </Button>
+        {/* Not while it holds keys: no vault page lists them, and the server refuses it (pwstore.ts deleteVault). */}
+        {!keys && (
+          <Button variant="ghost" size="sm" onClick={() => void del()}>
+            {tr("Delete vault")}
+          </Button>
+        )}
         {confirmUi}
       </SetTitle>
       {renaming && (
@@ -568,9 +579,10 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         >
           <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         </SetRow>
+        {keys > 0 && <div className="pw-actions"><span className="small muted">{tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.")}</span></div>}
         {vault.level === "free" && suggestions.length > 0 && !splitting && (
           <div className="pw-actions">
-            <span className="small muted">{suggestions.length === 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", { n: suggestions.length })}</span>
+            <span className="small muted">{plural("1 item looks like banking, shopping or cards.", "{n} items look like banking, shopping or cards.", suggestions.length)}</span>
             <span className="mrow-fill" />
             <Button size="sm" onClick={() => setSplitting(true)}>
               {tr("Move to a protected vault…")}
@@ -621,7 +633,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
             )}
             {shown.length > 500 && <div className="muted small pw-pad">{tr("Showing 500 of {n}: search to find the rest.", { n: shown.length })}</div>}
           </div>
-          {archived > 0 && (
+          {(archived > 0 || archive) && (
             <Button variant="ghost" size="sm" className="pw-list-foot" onClick={() => setArchive(!archive)}>
               {archive ? `‹ ${tr("Back to the items")}` : tr("Archive ({n})", { n: archived })}
             </Button>
@@ -811,8 +823,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       .passwordReveal(vault.slug, item.id)
       .then((r) => {
         setSecrets(r.secrets);
-        const c = r.secrets.card;
-        setV({ ...v, username: r.secrets.username ?? "", password: r.secrets.password ?? "", otp: r.secrets.otp ?? "", notes: r.secrets.notes ?? "", ...(c ? { number: c.number, name: c.name ?? "", exp: c.expMonth && c.expYear ? `${c.expMonth}/${c.expYear}` : "", cvc: c.cvc ?? "", zip: c.zip ?? "" } : {}) });
+        setV(withSaved(v, touched, r.secrets));
       })
       .catch((e) => setError((e as Error).message));
   const save = () => {
@@ -1029,7 +1040,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
     } else if (e.key === "Enter" && !app && shown[0] && (e.target as HTMLElement).tagName === "INPUT") {
       e.preventDefault();
       choose(shown[0]);
-    } else if (e.key === "Enter" && app && preview && !busy && (e.target as HTMLElement).tagName !== "BUTTON" && (e.target as HTMLElement).tagName !== "SELECT") {
+    } else if (e.key === "Enter" && app && preview && !busy && !ownEnter(e.nativeEvent) && (e.target as HTMLElement).tagName !== "SELECT") {
       e.preventDefault();
       run();
     }
@@ -1203,7 +1214,7 @@ function GuidedSplit({
       .passwordMoveMany(fromSlug, [...picked], target)
       .then((r) => {
         const name = r.vault?.name ?? protectedVaults.find((v) => v.slug === r.to)?.name ?? r.to;
-        flash(r.moved === 1 ? tr("Moved 1 item to {name}.", { name }) : tr("Moved {n} items to {name}.", { n: r.moved, name }));
+        flash(plural("Moved 1 item to {name}.", "Moved {n} items to {name}.", r.moved, { name }));
         onDone(true);
       })
       .catch((e) => setError((e as Error).message))
@@ -1232,7 +1243,7 @@ function GuidedSplit({
         </div>
       </div>
       <div className="small muted">
-        {suggestions.length === 1 ? tr("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", { vault: fromName }) : tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", { n: suggestions.length, vault: fromName })}
+        {plural("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", "These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", suggestions.length, { vault: fromName })}
       </div>
       <div className="pw-split-list" role="list">
         {suggestions.map((s) => (
@@ -1282,7 +1293,7 @@ function GuidedSplit({
           {tr("Keep all here")}
         </Button>
         <Button variant="primary" size="sm" disabled={!canMove} onClick={move}>
-          {busy ? tr("Moving…") : (picked.size === 1 ? tr("Move 1 item") : tr("Move {n} items", { n: picked.size }))}
+          {busy ? tr("Moving…") : plural("Move 1 item", "Move {n} items", picked.size)}
         </Button>
       </div>
     </div>
@@ -1343,7 +1354,7 @@ export function SyncRows({ page, reload }: { page: PwOpenPage; reload: () => voi
         .filter((v) => v.from?.sync)
         .map((v) => (
           <SetRow key={v.slug} label={`${v.name} ← ${page.connected.find((c) => c.slug === v.from!.vault)?.name ?? v.from!.vault}`}>
-            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: new Date(v.from!.at).toLocaleString(uiLocale()) }) : ""}</span>
+            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: stampText(v.from!.at, Date.now(), langLocale()) }) : ""}</span>
             <Button variant="ghost" size="sm" onClick={() => void api.passwordStopSync(v.slug).then(reload)}>
               {tr("Stop syncing")}
             </Button>

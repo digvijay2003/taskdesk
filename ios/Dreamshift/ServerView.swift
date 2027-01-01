@@ -338,7 +338,7 @@ struct ServerUpdatesSections: View {
                     LabeledContent(tr("Running")) {
                         HStack(spacing: 6) {
                             Text(ServerInfo.serverVersion(v.version, commit: c) ?? String(c.prefix(7))).font(.body.monospaced())
-                            if let at = v.at { Text("· \(Date(timeIntervalSince1970: at / 1000), format: .dateTime.day().month())") } // i18n-ignore: a date only
+                            if let at = v.at { let d = Date(timeIntervalSince1970: at / 1000); Text("· \(DateText.day(d, year: Calendar.current.component(.year, from: d) != Calendar.current.component(.year, from: Date())))") } // i18n-ignore: a date only
                         }
                     }
                     if let app = ServerInfo.thisApp { LabeledContent(tr("This app"), value: app) }
@@ -630,6 +630,7 @@ struct ServerSecuritySections: View {
             let next = try await api.serverSecurity()
             security = next
             failed = nil
+            // COMPAT-UNTIL 2027-07-12: servers before Server Security (no `guard`)
             // A server from before Server Security answers without `guard`: nothing to show.
             hidden = next.guardInfo == nil
         } catch let APIError.http(code, _) where code == 403 || code == 404 {

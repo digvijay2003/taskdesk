@@ -6,9 +6,11 @@
 // with a log line, and a file that does not parse at all means multiplayer with nobody in it (every request is
 // refused until the file is fixed).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { GIT_EMAIL } from '../kit/lib/mailaddr.mjs';
 
 export type PersonId = string;
 export type Person = {
@@ -28,8 +30,6 @@ export const PEOPLE_FILE = path.join(DATA_DIR, 'people.json');
 
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const LINUX_USER = /^td-[a-z0-9-]+$/;
-// An email address (git.email): no whitespace, commas or control characters.
-const EMAIL = /^[^\s,\u0000-\u001f\u007f]+@[^\s,\u0000-\u001f\u007f]+$/;
 const COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const WAKE = ['yes', 'notify', 'no'] as const;
 // `logins` (sign-in names of an older version) is still in older files: allowed and ignored.
@@ -50,7 +50,7 @@ function invalid(p: unknown): string | null {
   if (p.color !== undefined && (typeof p.color !== 'string' || !COLOR.test(p.color))) return 'color must be a hex color like #3b82f6';
   if (!isObj(p.git) || Object.keys(p.git).some((k) => k !== 'name' && k !== 'email')) return 'git must be { name, email }';
   if (!line(p.git.name)) return 'git.name must be a non-empty string';
-  if (typeof p.git.email !== 'string' || !EMAIL.test(p.git.email)) return 'git.email must be an email address';
+  if (typeof p.git.email !== 'string' || !GIT_EMAIL.test(p.git.email)) return 'git.email must be an email address';
   if (!isObj(p.gateway) || Object.keys(p.gateway).some((k) => k !== 'port')) return 'gateway must be { port }';
   const port = p.gateway.port;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return 'gateway.port must be a port number';
@@ -134,6 +134,9 @@ export const getPerson = (id: PersonId): Person | undefined => current().byId.ge
 /** A phone's or browser's person may still get notifications: on a shared server only someone in people.json (a person
  *  removed there gets none, push.ts, webpush.ts). One without a person (saved before accounts) gets none until it signs in. */
 export const onServer = (person: PersonId | null): boolean => !isMultiplayer() || (person !== null && !!getPerson(person));
+/** The person is an admin of this server now (a server for one person: always). A job that acts for a chat's owner on the
+ *  whole server (Server Security's bot, the server browser's routes) checks it when it acts, not when it was set up. */
+export const adminOnServer = (person: PersonId | null | undefined): boolean => !isMultiplayer() || (!!person && getPerson(person)?.admin === true);
 /** The people as the app may see them (for owner names and colours): no Linux users, git or ports. */
 export const publicPeople = (): { id: PersonId; name: string; color?: string; admin: boolean }[] =>
   current().people.map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}), admin: p.admin }));
@@ -148,9 +151,32 @@ export function personByLogin(login: string): Person | undefined {
   const mesh = /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(login.toLowerCase());
   return mesh ? current().byId.get(mesh[1]) : undefined;
 }
+/** Called each time people.json was read again while the service runs (removeperson.ts: chats of someone no longer
+ *  in it leave them, also after a change by hand that only a later write or add brings in). */
+const readHooks: (() => void)[] = [];
+export function onPeopleRead(fn: () => void): void {
+  readHooks.push(fn);
+}
+function afterRead(): void {
+  for (const fn of readHooks) {
+    try {
+      fn();
+    } catch (e) {
+      console.error(`people: ${(e as Error).message}`);
+    }
+  }
+}
+/** A new list of people: everyone new in it gets what the service sets up per person at its start (onPersonAdded),
+ *  also when the service's own write (a rename, a role) reads the file first that root just added someone to. */
+function take(next: State): void {
+  const before = state;
+  state = next;
+  if (before) for (const p of next.people) if (!before.byId.has(p.id)) runHooks(addedHooks, p, `after adding ${p.id}`);
+}
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {
-  state = load();
+  take(load());
+  afterRead();
 }
 /** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
  *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
@@ -158,7 +184,8 @@ export function reloadPeople(): void {
 export function reloadPeopleLive(): boolean {
   const next = load();
   if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
-  state = next;
+  take(next);
+  afterRead();
   return true;
 }
 
@@ -210,16 +237,9 @@ function readPeopleFile(): ({ people: unknown[] } & Record<string, unknown>) | n
   }
 }
 
-/** Writes people.json whole (same mode, moved into place) and reads it again. */
+/** Writes people.json whole (it keeps its mode; a new one is 640) and reads it again. */
 function writePeopleFile(data: Record<string, unknown>): void {
-  let mode = 0o640;
-  try {
-    mode = fs.statSync(PEOPLE_FILE).mode & 0o777;
-  } catch {}
-  const tmp = `${PEOPLE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, PEOPLE_FILE);
+  writeFileAtomic(PEOPLE_FILE, `${JSON.stringify(data, null, 2)}\n`, fs.existsSync(PEOPLE_FILE) ? {} : { mode: 0o640 });
   reloadPeople();
 }
 
@@ -240,6 +260,28 @@ export function setAdmin(id: PersonId, admin: boolean): Person | null {
   return getPerson(id) ?? null;
 }
 
+/** One hook's callers: each runs even when one before it throws. */
+function runHooks<T>(hooks: ((v: T) => void)[], v: T, what: string): void {
+  for (const fn of hooks) {
+    try {
+      fn(v);
+    } catch (e) {
+      console.error(`taskdesk: ${what}: ${(e as Error).message}`);
+    }
+  }
+}
+
+/**
+ * Called with a person just added to people.json while the service runs (Settings › Team, read again by
+ * reloadPeopleLive): the one place where everything the service sets up per person at its start hangs, so an added
+ * person needs no restart (secretmigrate.ts their kit's link to the vaults, browser.ts their server browser, mobile.ts
+ * their phone pairing token).
+ */
+const addedHooks: ((p: Person) => void)[] = [];
+export function onPersonAdded(fn: (p: Person) => void): void {
+  addedHooks.push(fn);
+}
+
 /** Called with the id of a person just taken out of people.json (index.ts closes their open app windows). */
 const removedHooks: ((id: PersonId) => void)[] = [];
 export function onPersonRemoved(fn: (id: PersonId) => void): void {
@@ -257,12 +299,6 @@ export function dropPerson(id: PersonId): boolean {
   if (rest.length === data.people.length) return false;
   data.people = rest;
   writePeopleFile(data);
-  for (const fn of removedHooks) {
-    try {
-      fn(id);
-    } catch (e) {
-      console.error(`taskdesk: after removing ${id}: ${(e as Error).message}`);
-    }
-  }
+  runHooks(removedHooks, id, `after removing ${id}`);
   return true;
 }

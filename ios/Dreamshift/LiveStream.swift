@@ -130,6 +130,7 @@ struct DeltaQueue: Equatable {
     }
 }
 
+/// COMPAT-UNTIL 2027-07-12: older servers without the stream route (404 pause)
 /// The push stream (GET /api/stream on the phone listener, server/mobilestream.ts): the server says when the list or a
 /// chat changed, and the app loads it then (with its ETags) instead of polling every few seconds. While it is
 /// connected the polls only run as a fallback (`Store.listFallback`, `ChatModel.chatFallback`); while it is down they

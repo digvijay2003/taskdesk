@@ -129,7 +129,7 @@ struct DockPages: View {
             // The question, and where the person is in the corner ("2 / 3").
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(Markdown.inline(page.question)).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(idx + 1) / \(pages.count)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
                     .fixedSize()

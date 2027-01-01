@@ -29,6 +29,7 @@ case "$*" in "list --json") echo '{"connectors":[{"name":"linear","type":"http",
 process.env.TASKDESK_RUNAS_SUDO = sudo;
 const { callApi } = await import('./tools.ts');
 const { createTask } = await import('./store.ts');
+const { forgetPersonServers } = await import('./mcp.ts');
 const ctx = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
 
 test('a person\'s own connectors tick Connectors and Mail on a shared server', async () => {
@@ -47,4 +48,16 @@ test('chats in the home folder and in ~/Source itself do not tick Folders and re
   assert.equal((await folders())?.state, 'todo');
   fs.mkdirSync(path.join(home, 'Source', 'app', '.git'), { recursive: true });
   assert.equal((await folders())?.detail, '1 folder');
+});
+
+test('connectors set up by other checklist items do not tick Connectors, another service does', async () => {
+  const kit = fs.readFileSync(sudo, 'utf8');
+  const connectors = async (names: string[]) => {
+    const list = JSON.stringify(names.map((name) => ({ name, type: 'http', kind: 'login', state: 'registered' })));
+    fs.writeFileSync(sudo, kit.replace(/\[.*\](?=\})/, list));
+    forgetPersonServers('ann');
+    return ((await callApi(ctx, 'GET', '/api/setup-items')).body as { items: { id: string; state: string; detail?: string }[] }).items.find((i) => i.id === 'connectors');
+  };
+  assert.equal((await connectors(['github', 'chrome-devtools', 'cua-driver']))?.state, 'todo');
+  assert.equal((await connectors(['github', 'chrome-devtools', 'cua-driver', 'linear']))?.detail, '1 connector');
 });

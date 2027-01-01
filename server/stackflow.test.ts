@@ -66,6 +66,35 @@ test('picks reach the agent bundled after the grace time; undo before that sends
   assert.equal(flow.currentStack(t.id)!.cards[0].state, 'open');
 });
 
+test('a changed answer reaches the agent, also when it reports the old one as done first', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
+  const ev = flow.currentStack(t.id)!;
+  const now = Date.now();
+  flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 0, rev: 1 }, now - 20_000);
+  await flow.flushStacks(t.id, now);
+  await flow.undoCard(t.id, ev.id, 'pr-2', 'Janik');
+  assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 1, rev: 2, note: 'not this one' }, now).ok);
+  assert.ok(!flow.changeStack(t.id, { status: [{ id: 'pr-2', state: 'done' }] }).error);
+  assert.ok(flow.stackUnfinished(t.id).includes('[pr-2] decided, not sent to you yet'));
+  await flow.flushStacks(t.id, now + 10_000);
+  assert.equal(sent.length, 3);
+  assert.match(sent[2].text, /^Decisions: pr-2 Decline[\s\S]*note: not this one/);
+});
+
+test('a pick taken back while its card runs is asked about once, not sent after that', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
+  const ev = flow.currentStack(t.id)!;
+  flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 1, rev: 1 });
+  flow.changeStack(t.id, { status: [{ id: 'pr-2', state: 'running' }] });
+  await flow.undoCard(t.id, ev.id, 'pr-2', 'Janik');
+  await flow.flushStacks(t.id, Date.now() + 10_000);
+  assert.deepEqual(sent.map((m) => /wants to take back the decision on \[pr-2\]/.test(m.text)), [true]);
+});
+
 test('picks by two people in one bundle name each person with their own pick and note', async () => {
   sent.length = 0;
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });

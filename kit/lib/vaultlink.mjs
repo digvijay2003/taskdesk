@@ -4,6 +4,7 @@
 // gateway, export), so the request runs in a short child `node` and this process waits for it.
 import { spawnSync } from 'node:child_process'
 import { ownListener } from './loopowner.mjs'
+import { isLoopbackName } from './localaddr.mjs'
 
 export const LINK_NAME = 'TASKDESK_KIT_VAULT'
 
@@ -15,7 +16,7 @@ export function parseLink(raw) {
     if (j?.v !== 1 || typeof j.key !== 'string' || typeof j.url !== 'string') return null
     const u = new URL(j.url)
     // Loopback only: the key never goes anywhere else.
-    if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return null
+    if (u.protocol !== 'http:' || !isLoopbackName(u.hostname)) return null
     return { url: u.origin, key: j.key }
   } catch {
     return null

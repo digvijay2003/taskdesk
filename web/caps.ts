@@ -63,6 +63,7 @@ const ALL: ServerCaps = {
   bots: true,
 };
 
+// COMPAT-UNTIL 2027-07-12: older servers without caps or some of its fields
 /** The server's caps merged over "everything as before" (a field an older server leaves out stays on). */
 export function serverCaps(c: Partial<ServerCaps> | null | undefined): ServerCaps {
   return { ...ALL, ...(c ?? {}) };

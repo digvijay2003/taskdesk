@@ -17,6 +17,8 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
+// A message that reaches the chat starts no real agent.
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 // A fake test token, built from parts so secret scanners do not take it for a real one.
 const TOKEN = ['MTAwMDAwMDAwMDAwMDAwMDAw', 'GtEsTx', 'testtesttesttesttesttesttesttesttesttest'].join('.');
@@ -80,6 +82,7 @@ process.env.TASKDESK_DISCORD_API = `http://127.0.0.1:${port}/api`;
 process.env.TASKDESK_DISCORD_GATEWAY = `ws://127.0.0.1:${port}`;
 
 const dc = await import('./discord.ts');
+const { readChat } = await import('./chatlog.ts');
 
 after(() => {
   dc.discordUnlink(null);
@@ -219,6 +222,14 @@ test('a file that does not load is said so, and the message still counts', async
     const sent = (re: RegExp) => posted().some((c) => re.test((c.body as { content: string }).content));
     await until('both replies sent', () => sent(/could not load a file/) && sent(/fresh chat/), 3000);
   }
+});
+
+test('a forwarded message reaches the agent with its text and files (#9173)', async () => {
+  calls.length = 0;
+  const attachments = [{ id: '1', filename: 'log.txt', size: 150_000_000, url: 'http://127.0.0.1:1/big' }];
+  dm(ADA, '', { message_reference: { type: 1 }, message_snapshots: [{ message: { content: 'The build failed', attachments } }] });
+  await until('the forward is in the chat', () => readChat(null).some((e) => e.text === 'Forwarded: The build failed'), 3000);
+  await until('its files are read too', () => posted().some((c) => /could not load a file/.test((c.body as { content: string }).content)), 3000);
 });
 
 test('direct messages sent while Dreamshift was away run on the next session, in order and once', async () => {

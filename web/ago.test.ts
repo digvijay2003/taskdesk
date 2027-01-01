@@ -58,12 +58,12 @@ test("agoText date: just now, minutes, hours and locale-date fallback at >= 24h"
   assert.equal(agoText(NOW - 23 * HOUR, NOW, { date: true }), "23 h ago");
   // Rounded to 24 h: the date, as for a day ago.
   const almostADay = NOW - 86_399 * SEC;
-  assert.equal(agoText(almostADay, NOW, { date: true }), new Date(almostADay).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+  assert.equal(agoText(almostADay, NOW, { date: true }), new Date(almostADay).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
 
   const oneDayAgo = NOW - DAY;
-  assert.equal(agoText(oneDayAgo, NOW, { date: true }), new Date(oneDayAgo).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+  assert.equal(agoText(oneDayAgo, NOW, { date: true }), new Date(oneDayAgo).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
   const tenDaysAgo = NOW - 10 * DAY;
-  assert.equal(agoText(tenDaysAgo, NOW, { date: true }), new Date(tenDaysAgo).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+  assert.equal(agoText(tenDaysAgo, NOW, { date: true }), new Date(tenDaysAgo).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
 });
 
 test("agoText follows the UI language", async () => {
@@ -85,9 +85,9 @@ test("agoText follows the UI language", async () => {
 test("agoText date: a day of another year shows its year", () => {
   const jan2026 = Date.UTC(2026, 0, 5, 12);
   const jan2027 = Date.UTC(2027, 0, 3, 12);
-  assert.equal(agoText(jan2026, jan2027, { date: true }), new Date(jan2026).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
+  assert.equal(agoText(jan2026, jan2027, { date: true }), new Date(jan2026).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }));
   // The same year keeps the short date.
-  assert.equal(agoText(NOW - 10 * DAY, NOW, { date: true }), new Date(NOW - 10 * DAY).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+  assert.equal(agoText(NOW - 10 * DAY, NOW, { date: true }), new Date(NOW - 10 * DAY).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
 });
 
 test("dayMonth: a day of this year without its year, another year's with it", () => {

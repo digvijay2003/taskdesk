@@ -305,6 +305,7 @@ extension CareRules {
         )
     }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers that send no state of their own in the update answer
     /// The server's own state in the answer to Update now, or nil when it has none of it (an older server).
     static func serverBefore(_ s: ServerUpdate?) -> UpdateBefore? {
         guard let s, s.running != nil || s.checkedAt != nil || s.updatedAt != nil else { return nil }

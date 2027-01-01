@@ -30,6 +30,8 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { isServer } from './mode.ts';
 import { getProvider } from './providers.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
@@ -44,8 +46,8 @@ const PER_HOUR = 10;
 const OFFER_GAP = 24 * 3600_000;
 const RETRY_DAYS = 7;
 const KEEP_DAYS = 90;
-/** A client's performance lines in a report: a summary of the last day and a few hang stacks. */
-const PERF_LINES = 6;
+/** A client's performance lines in a report: the last day, two days of typing and of opening, a few hang stacks. */
+const PERF_LINES = 8;
 const PERF_LINE_MAX = 2000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -355,7 +357,7 @@ export function buildReport(input: BuildInput): Report {
   };
   if (input.summary?.trim()) report.summary = clip(m(input.summary.trim()), 500);
   const contact = input.contact?.trim();
-  if (contact && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact) && contact.length <= 254) report.contact = contact;
+  if (contact && isEmail(contact)) report.contact = contact;
   if (include.system) {
     report.app = { version: appVersion(), commit: commit(), mode: isServer() ? 'server' : 'mac', multiplayer: isMultiplayer() };
     report.system = { os: os.platform(), release: os.release(), arch: os.arch(), node: process.version, claude_code: claudeCodeVersion(), memory_gb: Math.round(os.totalmem() / 1e9) };
@@ -404,9 +406,7 @@ export const reportsDir = (dataDir = DATA_DIR) => path.join(dataDir, 'bug-report
 const fileOf = (id: string) => path.join(reportsDir(), `${id.replace(/[^a-z0-9_]/gi, '')}.json`);
 
 export function saveStored(s: Stored) {
-  fs.mkdirSync(reportsDir(), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(`${fileOf(s.id)}.tmp`, JSON.stringify(s), { mode: 0o600 });
-  fs.renameSync(`${fileOf(s.id)}.tmp`, fileOf(s.id));
+  writeFileAtomic(fileOf(s.id), JSON.stringify(s), { mode: 0o600, dirMode: 0o700 });
 }
 export function getStored(id: string): Stored | null {
   try {

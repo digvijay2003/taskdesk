@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
 import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
+import { unreadSent } from './outbox.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -46,6 +47,9 @@ test('a queued message matches the typed text though uploads added picked elemen
   assert.equal(R.messageBody(withFiles).trim(), typed);
   const withPicks = `${typed}\n\nElements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
   assert.equal(R.messageBody(withPicks).trim(), typed);
+  // Undo finds it, its files uploaded after Send (it knows the typed text) or before (it knows the whole one).
+  for (const text of [withFiles, withPicks]) for (const sent of [typed, text]) assert.ok(unreadSent([{ text, queued: true }], sent));
+  assert.equal(unreadSent([{ text: withFiles }], typed), undefined, 'the agent read it');
 });
 
 test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
@@ -54,6 +58,16 @@ test('Undo of a sent message puts its text into the box and its files back as ti
   R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
   assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
   assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
+test('Undo of "ok" while the box holds "look at the logs" puts "ok" back in front', () => {
+  const store = new Map<string, string>([['draft:u', 'look at the logs']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
+  // A second Undo of the same text does not add it twice.
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
 });
 
 test('refParts splits text around labels', () => {

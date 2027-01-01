@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { PassThrough } from 'node:stream';
 import type { Socket } from 'node:net';
 import { until } from './testuntil.ts';
-import { PipeTransport, SocketTransport } from './cdpmux.ts';
+import { PipeTransport, Redactor, SocketTransport } from './cdpmux.ts';
 
 test('the Chrome pipe preserves UTF-8 across arbitrary byte boundaries and multiple frames', () => {
   const input = new PassThrough();
@@ -116,4 +116,18 @@ test("an agent's auto-attach to an extension target is let to run before it is d
   const run = chrome.sent.findIndex((s) => s.method === 'Runtime.runIfWaitingForDebugger');
   const detach = chrome.sent.findIndex((s) => s.method === 'Target.detachFromTarget');
   assert.ok(run >= 0 && detach > run, `run (${run}) must come before detach (${detach})`);
+});
+
+test('Redactor.scrub drops request bodies while dropBodiesUntil is active even without string redactions', () => {
+  const r = new Redactor();
+  r.redact(['12345'], 60_000);
+  r.redactShort([undefined], 60_000);
+  assert.equal(r.active(), true);
+  const msg = JSON.stringify({
+    method: 'Network.requestWillBeSent',
+    params: { request: { url: 'https://example.com/login', postData: 'user=alice&pin=12345', postDataEntries: [{ bytes: 'dXNlcj1hbGljZSZwaW49MTIzNDU=' }] } },
+  });
+  const out = r.scrub(msg);
+  assert.ok(!out.includes('12345') && !out.includes('postData') && !out.includes('postDataEntries'), out);
+  assert.ok(out.includes('https://example.com/login'), out);
 });

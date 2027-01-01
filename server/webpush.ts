@@ -17,6 +17,7 @@ import { clipDots } from '../shared/text/clip.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { onServer } from './people.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). off: the kinds
  *  of notifications this browser does not want (push.ts `NOTIFY_KINDS`, Settings › Notifications › What reaches this
@@ -74,9 +75,7 @@ export function webSubscriptions(): WebSub[] {
 
 // Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveSubs(list: WebSub[]) {
-  const tmp = `${SUBS_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, SUBS_FILE);
+  writeFileAtomic(SUBS_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** A browser subscribed (on every start of the web app: the endpoint can change). One entry per endpoint. */
@@ -162,9 +161,7 @@ export function vapid(env: NodeJS.ProcessEnv = process.env): Vapid | null {
       const raw = ecdh.getPrivateKey();
       d = b64url(Buffer.concat([Buffer.alloc(32 - raw.length), raw])); // always 32 bytes (see vapidFrom)
       // Whole or not at all: a half-written key file reads as garbage later and would silently rotate the key.
-      const tmp = `${KEY_FILE}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ d }), { mode: 0o600 });
-      fs.renameSync(tmp, KEY_FILE);
+      writeFileAtomic(KEY_FILE, JSON.stringify({ d }), { mode: 0o600 });
     }
     cachedVapid = vapidFrom(d, subject);
   } catch (e) {

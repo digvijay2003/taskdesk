@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf } from './onepass.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli, scratchDir } from './pwmanagers.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const DEFAULT_SERVER = 'https://vault.bitwarden.com';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -43,7 +43,7 @@ class UnreadTest {
     }
 
     /** The open chat's task is marked read with every list load while it has news (#1106): a task the phone started
-     *  turned bold with its first answer although its chat stayed open. */
+     *  showed unread with its first answer although its chat stayed open. */
     @Test fun openChatIsSeen() {
         // Created on the phone: seen at the create, then the turn ended (news later) while the chat was open.
         val answered = t(seen = mapOf("" to later), viewAt = later + 10_000)

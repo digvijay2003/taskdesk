@@ -1,11 +1,14 @@
 // The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
+import { doneStands, movesOn, openDoneAt } from '../shared/items/chatitem.ts';
+export { movesOn };
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
 import { plainLines } from './headline.ts';
 import { isPagedAnswer } from './multiask.ts';
 import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
+import { plainInput } from './textin.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -27,21 +30,24 @@ export type Dock = {
 export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIsOpen(e);
 export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
 
-/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
- *  an Explain, not a question the agent only answered, and not a voice message in which nothing was said (the service
- *  gives it to nobody, as for the open question card: `closesCard`). Dreamshift's note of a person's act (`handover`: a
- *  merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task went back to its done card,
- *  server runner.ts). */
-export const movesOn = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator' || !!e.handover) && !e.explain && !e.asks && e.mode !== 'wait' && e.voice?.state !== 'empty';
-
-/** The newest done card when no person message moved on after it and none of its next steps was chosen. */
+/** The newest done card when no person message moved on after it and none of its next steps was chosen
+ *  (`openDoneAt`, the one rule of shared/items/chatitem.ts). */
 export function openDoneOf(events: ChatEvent[]): DoneEv | null {
+  const i = openDoneAt(events);
+  return i < 0 ? null : (events[i] as DoneEv);
+}
+
+/** What the priority peek (Peek.tsx) shows of a chat: its newest open question card (`askIsOpen`), done report or
+ *  error, whichever came last. Rewound events, a question still deciding and a done card that does not stand
+ *  (`doneStands`: still deciding, turned back) are passed over, so what came before them still shows. The phones' quick
+ *  answer (iOS `DockRules.peekAsk`, Android `Cards.peekAsk`) stops at the same rows; all three run the "peek" cases of
+ *  web/dock.cases.json. */
+export function peekEventOf(events: readonly ChatEvent[]): AskEv | DoneEv | Ev<'error'> | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.hidden) continue;
-    if (movesOn(e)) return null;
-    if (e.kind === 'done') return e.chosen === undefined && !e.chosenMany?.length && !e.closed ? e : null;
+    if (e.kind === 'ask' && askIsOpen(e)) return e;
+    if ((e.kind === 'done' && doneStands(e)) || e.kind === 'error') return e;
   }
   return null;
 }
@@ -52,7 +58,7 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
  *  which nothing was said (the service gives it to nobody). */
 const closesCard = (e: ChatEvent): e is Ev<'user'> => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
 
-/** Open bug-report offer cards (`proposal.kind === 'bug'`) superseded by a later `done` card or by a person's direct
+/** Open bug-report offer cards (`proposal.kind === 'bug'`) superseded by a later done report (`doneStands`) or by a person's direct
  *  message while no plain question card consumed that message, mapped to their close reason. */
 export function supersededBugOffers(events: readonly ChatEvent[]): Map<string, 'No longer needed.' | 'Closed with the done report.'> {
   const out = new Map<string, 'No longer needed.' | 'Closed with the done report.'>();
@@ -75,7 +81,8 @@ export function supersededBugOffers(events: readonly ChatEvent[]): Map<string, '
       else if (e.proposal?.kind === 'bug' && askIsOpen(e)) openBugs.push(e.id);
     } else if (e.kind === 'activity' && e.act === 'remind') {
       waitingPlain = waitingPlain.filter((a) => !a.answered);
-    } else if (e.kind === 'done') {
+    } else if (e.kind === 'done' && doneStands(e)) {
+      // Only the done report closes them (the service's report_done, once the orchestrator took it: `doneStands`).
       for (const id of openBugs) out.set(id, 'Closed with the done report.');
       openBugs = [];
       waitingPlain = [];
@@ -248,9 +255,10 @@ type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { p
 export const wantsText = (a: CardShape): boolean =>
   !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
 
-/** A question mark outside code and links: the message asks something (server asks.ts uses the same rule). */
+/** A question mark outside code and links, also the Persian and Arabic "؟" and the full-width one of a Chinese or
+ *  Japanese keyboard (plainInput): the message asks something (server asks.ts uses the same rule). */
 export function asksSomething(text: string): boolean {
-  return text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').includes('?');
+  return /[?؟]/.test(plainInput(text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '')));
 }
 
 /**

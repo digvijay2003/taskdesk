@@ -53,6 +53,14 @@ final class ConnMintTests: XCTestCase {
         }
     }
 
+    func testCasesRemintStart() throws {
+        let iso = ISO8601DateFormatter()
+        for k in try cases()["remintStart"] as! [[String: Any]] {
+            let at = try XCTUnwrap(iso.date(from: k["at"] as! String)).timeIntervalSince1970 * 1000
+            XCTAssertEqual(ConnMint.remintStart(status: k["status"] as? Int, ok: k["ok"] as? Bool, now: at), k["expect"] as! Bool, k["name"] as! String)
+        }
+    }
+
     func testCasesRotate() throws {
         for k in try cases()["rotate"] as! [[String: Any]] {
             let got = ConnMint.RefreshResult(accessToken: "AT", expiresAt: 1, scope: nil, refreshToken: k["refreshToken"] as? String)

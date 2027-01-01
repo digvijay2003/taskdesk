@@ -59,7 +59,7 @@ jobs:
         run: |
           # The nightly run builds only when something the app is built from changed on master since the last successful run of
           # this workflow on master (scheduled or by hand). A run by hand always builds.
-          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'scripts/chat-canary.scenarios.json' 'web/view.cases.json' 'web/connection.cases.json' 'web/outbox.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/unread.cases.json' 'web/dock.cases.json' 'web/chatrows.cases.json' 'web/search.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/mobile-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
+          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'scripts/chat-canary.scenarios.json' 'web/view.cases.json' 'web/chatwire.cases.json' 'web/connection.cases.json' 'web/outbox.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/unread.cases.json' 'web/dock.cases.json' 'web/chatrows.cases.json' 'web/search.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/phone-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'web/vaultslug.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' 'web/deeplink.cases.json' 'web/mailtext.cases.json' 'kit/lib/mailtext.mjs' '.github/workflows/ios.yml')
           if [ "$EVENT" = schedule ]; then
             if scripts/ran-tonight.sh ios.yml; then echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
             # The comparison point is the last run that passed on master (a failed run says nothing about that code
@@ -243,6 +243,19 @@ jobs:
           code=$?
           set -e
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
+          exit "$code"
+      - name: New chat draft UI test (a pushed page is not New chat closing)
+        if: steps.latest.outputs.superseded != 'true'
+        working-directory: ios
+        run: |
+          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+          rm -rf "$RUNNER_TEMP/newchat-tests.xcresult"
+          set +e
+          xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:DreamshiftUITests/NewChatDraftUITests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/newchat-tests.xcresult" -quiet
+          code=$?
+          set -e
+          [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/newchat-tests.xcresult" "New chat draft UI test"
           exit "$code"
       - name: Scroll measurement (ScrollPerfTests)
         if: steps.latest.outputs.superseded != 'true'

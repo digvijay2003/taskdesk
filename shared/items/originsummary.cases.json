@@ -31,6 +31,11 @@
     { "prompt": "Morning summary.", "name": "Morning summary" },
     { "prompt": "Check every open pull request in the repository and summarize the review state for the team", "name": "Check every open pull request in the…" },
     { "prompt": "  Watch the\n  news: every hour.", "name": "Watch the news" },
+    { "prompt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA😀 and more", "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…" },
+    { "prompt": "😀😀 Check every open pull request in the repo, then report", "name": "😀😀 Check every open pull request in the…" },
+    { "prompt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🇩🇪 and more", "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…" },
+    { "prompt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA👍🏽 and more", "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…" },
+    { "prompt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA👨‍👩‍👧 and more", "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…" },
     { "prompt": "", "name": "" }
   ],
   "jobTitleCases": [

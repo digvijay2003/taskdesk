@@ -15,6 +15,7 @@ import { TourChoice, TourMore } from './TourChoice.tsx';
 import { WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
+import { clipWritten } from './clipboard.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
 import { inOverlay, isTyping, escUsed } from './typing.ts';
@@ -23,6 +24,7 @@ import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupP
 import { QrCode } from './QrCode.tsx';
 import { DEMO_OPEN_URL, demoHere, tryKey } from './demolink.ts';
 import { keyStepStart, keyTaken } from './keystep.ts';
+import { numberKey } from './keys.ts';
 
 /** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each. */
 const HOSTS: { id: string; name: string; note: string }[] = [
@@ -63,7 +65,7 @@ const TIER: Record<string, { name: string; spec: string; about: string }> = {
 const PORTS = '443/tcp, 8444/tcp, 3478/udp and 41642/udp';
 const ENDED = ['joined', 'gone', 'tampered', 'expired', 'noreport'];
 const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
-const copyText = (text: string) => navigator.clipboard?.writeText(text).catch(() => {});
+const copyText = (text: string) => clipWritten(navigator.clipboard, text);
 
 export type ServerWizardProps = {
   flow: Flow;
@@ -150,6 +152,11 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   const didCopy = (k: string) => {
     setCopied(k);
     window.setTimeout(() => setCopied((x) => (x === k ? '' : x)), 2000);
+  };
+  /** Copies `text` and runs `done` only when the browser took it: a refused write (Chrome on a page without clipboard
+   *  permission) says so, and the button stays ready for a retry. */
+  const copyThen = (text: string, done: () => void) => {
+    void copyText(text).then((ok) => (ok ? done() : say(tr('The browser did not let Dreamshift copy. Select the text and copy it yourself, or try again.'))));
   };
 
   // The setup the desktop app watches and the rent under way: every change comes over IPC.
@@ -289,26 +296,22 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   }, [create, act]);
   const openCompany = useCallback(() => {
     if (!prov) return;
-    void copyText(prov.userData);
     if (prov.url) window.open(prov.url, '_blank', 'noopener');
-    say(prov.url ? tr('The setup text is on your clipboard, and {name} opened in your browser.', { name: prov.name }) : tr('The setup text is on your clipboard.'));
+    copyThen(prov.userData, () => say(prov.url ? tr('The setup text is on your clipboard, and {name} opened in your browser.', { name: prov.name }) : tr('The setup text is on your clipboard.')));
   }, [prov, tr]);
   const copySetupText = useCallback(() => {
     if (!prov) return;
-    void copyText(prov.userData);
-    didCopy('text');
+    copyThen(prov.userData, () => didCopy('text'));
   }, [prov]);
   const line = model?.line || providers.find((p) => p.kind === 'line')?.userData || '';
   const copyLine = useCallback(() => {
     if (!line) return;
-    void copyText(line);
-    didCopy('line');
+    copyThen(line, () => didCopy('line'));
   }, [line]);
   const prompt = model?.prompt || '';
   const copyPrompt = useCallback(() => {
     if (!prompt) return;
-    void copyText(prompt);
-    didCopy('prompt');
+    copyThen(prompt, () => didCopy('prompt'));
   }, [prompt]);
   const joinNow = useCallback(() => {
     const c = code.trim();
@@ -329,9 +332,10 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   const help = ended ? '' : helpPrompt(v);
   const copyHelp = useCallback(() => {
     if (!help) return;
-    void copyText(help);
-    didCopy('help');
-    say(tr('Copied. Paste it into Claude Code, Codex or another AI agent.'));
+    copyThen(help, () => {
+      didCopy('help');
+      say(tr('Copied. Paste it into Claude Code, Codex or another AI agent.'));
+    });
   }, [help, tr]);
   const startOver = useCallback(() => {
     void Promise.resolve(app?.serverSetupForget?.()).finally(() => {
@@ -380,8 +384,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
         other,
         companyId: who,
       });
-      await copyText(text);
-      didCopy('agent-top');
+      if (await copyText(text)) didCopy('agent-top');
+      else say(tr('The browser did not let Dreamshift copy. Select the text and copy it yourself, or try again.'));
     } catch (e: unknown) {
       say(String((e as Error)?.message || e));
     } finally {
@@ -395,7 +399,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   const pickKeys = <T extends string>(e: KeyboardEvent, list: T[], cur: T, set: (x: T) => void) => {
     if (!plain(e) || isTyping(e)) return false;
     const i = list.indexOf(cur);
-    const n = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : e.key === 'ArrowDown' || e.key.toLowerCase() === 'j' ? i + 1 : e.key === 'ArrowUp' || e.key.toLowerCase() === 'k' ? i - 1 : -2;
+    const digit = numberKey(e);
+    const n = digit ? digit - 1 : e.key === 'ArrowDown' || e.key.toLowerCase() === 'j' ? i + 1 : e.key === 'ArrowUp' || e.key.toLowerCase() === 'k' ? i - 1 : -2;
     if (n === -2 || !list[n]) return false;
     e.preventDefault();
     set(list[n]);
@@ -468,7 +473,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
       keys: (e) => {
         if (pickKeys(e, ['rent', 'existing'], where, setWhere)) return true;
         if (!plain(e) || isTyping(e)) return false;
-        if (e.key === '3') {
+        if (numberKey(e) === 3) {
           e.preventDefault();
           void copyAgentPrompt();
           return true;
@@ -795,6 +800,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
           <TourMore summary={tr('Show the setup text')} open={showText} onOpenChange={setShowText}>
             <pre className="ti-log wz-code">{p.userData}</pre>
           </TourMore>
+          {p?.id === 'hetzner' && <p className="tour-note">{inEurope(TZ) ? tr('Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.') : tr('Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.')}</p>}
+          {kind === 'line' && <p className="tour-note">{tr('The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.')}</p>}
           <p className="tour-note">{tr('This screen moves on by itself once your server starts the install.')}</p>
           {viaKey && (
             <p className="tour-note">
@@ -850,6 +857,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
           ) : (
             <Skeleton shape="block" />
           )}
+          <p className="tour-note">{tr('Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.')}</p>
         </>
       ),
       keys: (e) => (plain(e) && !isTyping(e) && e.key.toLowerCase() === 'c' ? (e.preventDefault(), copyLine(), true) : false),
@@ -1015,8 +1023,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
                         m = await app.serverSetupStart();
                         setModel(m);
                       }
-                      await copyText(troubleshootProgressPrompt(m, m?.view ?? v, create));
-                      didCopy('troubleshoot');
+                      if (await copyText(troubleshootProgressPrompt(m, m?.view ?? v, create))) didCopy('troubleshoot');
+                      else say(tr('The browser did not let Dreamshift copy. Select the text and copy it yourself, or try again.'));
                     } catch (e: unknown) {
                       say(String((e as Error)?.message || e));
                     } finally {
@@ -1210,3 +1218,4 @@ function HelpButton({ on, onClick }: { on: boolean; onClick: () => void }) {
     </Button>
   );
 }
+

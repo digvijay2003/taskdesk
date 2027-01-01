@@ -11,6 +11,9 @@ import dev.taskdesk.mobile.api.ConnectAnswer
 import dev.taskdesk.mobile.api.ConnectMissing
 import dev.taskdesk.mobile.api.ConnectRequest
 import dev.taskdesk.mobile.api.missingOf
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -22,6 +25,19 @@ import org.junit.Test
 /** Settings › Connectors' catalog (docs/connectors-catalog.md): the API's answer, neutral sources, the form, Connect. */
 class CatalogRulesTest {
     @Before fun reset() = Demo.reset()
+
+    /** The account name rule: every case of web/letters.cases.json, the same cases kit/test/letters.test.mjs and the
+     *  iPhone's ConnectorCatalogTests run. */
+    @Test fun accountNameSharedCases() {
+        val text = javaClass.classLoader!!.getResource("letters.cases.json")!!.readText()
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject["accountName"]!!.jsonArray
+        assertTrue(cases.size >= 20)
+        for (c in cases) {
+            val o = c.jsonObject
+            fun s(k: String) = o[k]!!.jsonPrimitive.content
+            assertEquals(s("name"), s("want"), CatalogRules.accountName(s("in")))
+        }
+    }
 
     @Test fun parsesTheCatalogAnswer() {
         val a = CatalogRules.parse(
@@ -81,15 +97,12 @@ class CatalogRulesTest {
         assertEquals(listOf("main" to listOf("x", "c", "d"), "registry" to listOf("r")), CatalogRules.groups(list, searching = true).map { it.id to it.entries.map { e -> e.id } })
         assertEquals(listOf("Results", "Official MCP Registry"), CatalogRules.groups(list, searching = true).map { it.title })
         assertEquals(listOf("Popular"), CatalogRules.groups(listOf(gh), searching = false).map { it.title })
-        assertEquals("1.2K", CatalogRules.stars(1234))
-        assertEquals("18.4K", CatalogRules.stars(18_400))
-        assertEquals("950", CatalogRules.stars(950))
         assertNull(CatalogRules.stars(null))
         // A row's second line is what it does (no source, no sign-in kind); the sheet says "950 on GitHub".
         assertEquals("Maps", CatalogRules.rowLine(gh.copy(about = "Maps", publisher = dev.taskdesk.mobile.api.CatalogPublisher("Example", "example.com"))))
         assertEquals("", CatalogRules.rowLine(gh.copy(publisher = dev.taskdesk.mobile.api.CatalogPublisher("Example", "example.com"))))
         assertEquals("950 on GitHub", CatalogRules.starsLine(950))
-        assertEquals("48.2K on GitHub", CatalogRules.starsLine(48_200))
+        assertEquals("48k on GitHub", CatalogRules.starsLine(48_200))
         assertEquals("Sign-in", CatalogRules.kindLabel("cimd"))
         assertEquals("Own app", CatalogRules.kindLabel("oauth-app"))
     }
@@ -118,17 +131,6 @@ class CatalogRulesTest {
         assertTrue(asked.id in CatalogRules.missingIds(m))
         assertEquals(listOf("docs-a"), kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(dev.taskdesk.mobile.api.ConnectMissing.serializer(), """{"keys":[],"vars":[],"account":["docs-a"]}""").account)
         assertFalse(CatalogRules.accountRequired(two.copy(accounts = false)))
-        assertEquals("big-client", CatalogRules.accountName(" Big Client "))
-        assertEquals("acme-gmbh", CatalogRules.accountName("Acme_GmbH!"))
-        // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
-        assertEquals("racuni", CatalogRules.accountName("Računi"))
-        assertEquals("dorde", CatalogRules.accountName("Đorđe"))
-        assertEquals("buro-sud", CatalogRules.accountName("Büro Süd"))
-        assertEquals("lodz", CatalogRules.accountName("Łódź"))
-        assertEquals("soren", CatalogRules.accountName("Søren"))
-        assertEquals("ali", CatalogRules.accountName("Əli"))
-        assertEquals("acmetm", CatalogRules.accountName("Acme™"))
-        assertEquals("", CatalogRules.accountName("★"))
         assertEquals("big-client", dev.taskdesk.mobile.api.ConnectRequest(id = "maps", account = "Big Client").body()["account"])
     }
 

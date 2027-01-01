@@ -19,7 +19,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
-import { CONFIG_DIR, expandKitPath, fill, readJson, writeFileAtomic, writeJson } from './util.mjs'
+import { CONFIG_DIR, expandKitPath, fill, readJson, writeJson } from './util.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 import { ms365EmailOf, tokenFile } from './signin.mjs'
 
 export const CRED_V = 1
@@ -314,7 +315,7 @@ function sealMs365(data, key, purpose) {
 function writeMs365(file, data, c, purpose, dir, sealed) {
   const key = sealed ? ms365Key(c, dir) : null
   if (!key) return writeJson(file, data, { indent: 0, mode: 0o600 })
-  writeFileAtomic(file, sealMs365(data, key, purpose))
+  writeFileAtomic(file, sealMs365(data, key, purpose), { mode: 0o600 })
 }
 
 /**

@@ -16,7 +16,7 @@ import { HARD_HELPERS, hardSiteOf } from './hardsites.ts';
 import { nearHost } from './providers.ts';
 import { siteOf } from './sitefilter.ts';
 import { addEvent, getEvents, getTask, patchEvent } from './store.ts';
-import { isMultiplayer, listPeople } from './people.ts';
+import { adminOnServer } from './people.ts';
 
 /** How a site refused the server: the service whose page it showed, `denied` a plain refusal, `agent` the agent said so. */
 export type BlockHow = 'cloudflare' | 'akamai' | 'human' | 'imperva' | 'datadome' | 'kasada' | 'denied' | 'agent';
@@ -82,13 +82,6 @@ export type SiteBlockedProposal = {
 
 type Card = { id: string; kind: string; answered?: boolean; closed?: string; proposal?: { kind: string; site?: string; state?: string }; tick?: { on: boolean } };
 
-/** Whether the task's owner may change the server browser's routes (an admin; single-user: always). */
-function ownerAdmin(taskId: string): boolean {
-  if (!isMultiplayer()) return true;
-  const owner = getTask(taskId)?.owner;
-  return !!owner && listPeople().some((p) => p.id === owner && p.admin);
-}
-
 function cardOf(site: string, host: string, how: BlockHow, state: State, admin: boolean) {
   const who = hardSiteOf(site)?.who ?? host;
   const seen = `${host} showed ${HOW_WORDS[how]} instead of the page`;
@@ -143,7 +136,7 @@ export function siteBlocked(taskId: string, url: string, how: BlockHow, env: Nod
   if (events.some((e) => e.kind === 'ask' && e.proposal?.kind === 'site-blocked' && e.proposal.site === site && e.proposal.state === state)) return null;
   // One open blocked-site card per site: a newer state replaces it.
   for (const e of events) if (e.kind === 'ask' && e.proposal?.kind === 'site-blocked' && e.proposal.site === site && !e.answered && !e.closed) patchEvent(taskId, e.id, { closed: 'The site changed how it refuses' });
-  const admin = ownerAdmin(taskId);
+  const admin = adminOnServer(getTask(taskId)?.owner);
   const card = cardOf(site, host, how, state, admin);
   const proposal: SiteBlockedProposal = { kind: 'site-blocked', site, host, how, exit, state };
   addEvent(taskId, { kind: 'ask', ...card, links: [], commands: [], proposal, tick: { label: 'Report to Dreamshift', on: true, hint: TICK_HINT } });

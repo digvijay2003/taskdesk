@@ -6,13 +6,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping, escUsed } from "./typing.ts";
+import { undoTopic } from "./undo.ts";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
-import { uiLocale, useT } from "./i18n.ts";
+import { plural, useT } from "./i18n.ts";
+import { dayMonth } from "./ago.ts";
 import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
+import { sizeText } from "./sizetext.ts";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -27,7 +31,6 @@ const TYPE_TIP: Record<MemoryType, string> = {
   reference: "Where something is: a URL, a dashboard, a ticket", // i18n-ignore: translated where shown
 };
 const upFirst = (t: string) => t.charAt(0).toLocaleUpperCase() + t.slice(1);
-const kb = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`);
 
 /** The notes that match the search words (all words, in name, description or type) and the type filter, newest first. */
 export function filterNotes(notes: MemoryNoteMeta[], q: string, type: TypeFilter = "all"): MemoryNoteMeta[] {
@@ -59,9 +62,12 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         setError(null);
       })
       .catch((e) => setError((e as Error).message));
-  useEffect(() => {
+  useEffect(() => void load(), []);
+  // Z on a note (forget, restore, save; undoapi.ts area "memory") changes the list: read it again.
+  useAfterUndo("memory", () => {
+    setGone(null);
     void load();
-  }, []);
+  });
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -93,7 +99,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .importMemory()
       .then((r) => {
         const n = r.imported.length + r.updated.length;
-        flash(n ? (n === 1 ? tr("{n} note imported from the models' own memories.", { n }) : tr("{n} notes imported from the models' own memories.", { n })) : tr("Nothing new in the models' own memories."));
+        flash(n ? plural("{n} note imported from the models' own memories.", "{n} notes imported from the models' own memories.", n) : tr("Nothing new in the models' own memories."));
         return load();
       })
       .catch((e) => flash((e as Error).message))
@@ -108,6 +114,13 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         void load();
       })
       .catch((e) => flash((e as Error).message));
+  // The row's Undo is Z's step of that forget (no second step in the history).
+  const undoForget = (name: string) =>
+    void undoTopic(`memory:forget:${name}`).then((r) => {
+      if (r.ok === false) flash(r.text);
+      else if (r.ok === null) return restore(name);
+      return load().then(() => flash(tr('"{name}" is back.', { name })));
+    });
   const restore = (name: string) =>
     void api
       .restoreMemoryNote(name)
@@ -130,7 +143,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     );
   const l = state.lint;
   const issues = [
-    l.duplicates.length && (l.duplicates.length === 1 ? tr("{n} pair that looks like duplicates", { n: 1 }) : tr("{n} pairs that look like duplicates", { n: l.duplicates.length })),
+    l.duplicates.length && plural("{n} pair that looks like duplicates", "{n} pairs that look like duplicates", l.duplicates.length),
     l.tooLong.length && tr("{n} too long", { n: l.tooLong.length }),
     l.gonePaths.length && tr("{n} with a path that is gone", { n: l.gonePaths.length }),
     l.secrets?.length && tr("{n} with a secret", { n: l.secrets.length }),
@@ -183,7 +196,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       )}
       <SetGroup
         title={q || type !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
-        tip={`${l.notes} · ${kb(l.bytes)} · ${tr("index {size}", { size: kb(l.indexBytes) })} · ${state.dir}`}
+        tip={`${l.notes} · ${sizeText(l.bytes)} · ${tr("index {size}", { size: sizeText(l.indexBytes) })} · ${state.dir}`}
         actions={<SearchField size="sm" ref={searchRef} className="mem-search-input" placeholder={tr("Search notes")} value={q} onChange={setQ} shortcut="/" />}
       >
         {state.notes.length > NOTES_PAGE && (
@@ -205,7 +218,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
               {tr("Forgot “{name}”.", { name: gone })}
             </span>
             <span className="mrow-fill" />
-            <Button variant="ghost" size="sm" onClick={() => (restore(gone), setGone(null))}>
+            <Button variant="ghost" size="sm" onClick={() => (undoForget(gone), setGone(null))}>
               {tr("Undo")}
             </Button>
           </div>
@@ -241,7 +254,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         {state.trash.length > 0 && <SetRow label={tr("Trash")} tip={tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")} />}
         {state.trash.slice(0, 8).map((t) => (
           <SetRow key={`${t.name}-${t.at}`} label={<span className="mem-trash-name">{t.name}</span>}>
-            <span className="muted">{new Date(t.at).toLocaleDateString(uiLocale())}</span>
+            <span className="muted">{shortDay(new Date(t.at))}</span>
             {!state.notes.some((n) => n.name === t.name) && (
               <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
                 {tr("Restore")}
@@ -260,9 +273,7 @@ const noteDay = (note: MemoryNoteMeta) => (note.updated ? (parseDay(note.updated
 
 /** A note's day, short for a long list: "12 Dec", with the year only when it is not this year. */
 function shortDay(d: Date): string {
-  if (Number.isNaN(d.getTime())) return "";
-  const thisYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(uiLocale(), thisYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : dayMonth(d.getTime(), Date.now());
 }
 
 function NoteRow({ note, query, open, onToggle, onForget, onSaved, flash }: { note: MemoryNoteMeta; query: string; open: boolean; onToggle: () => void; onForget: () => void; onSaved: () => void; flash: (t: string) => void }) {

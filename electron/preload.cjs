@@ -214,6 +214,7 @@ const calls = {
   setBrand: (brand) => ipcRenderer.send('app:brand', String(brand)),
   // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
   // The local browser shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
+  // COMPAT-UNTIL 2027-07-12: web apps that probe for older desktop apps without the local browser (webPreview: older servers)
   localBrowser: () => true,
   webPreview: () => true,
   setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
@@ -221,6 +222,6 @@ const calls = {
 
 const exposed = Object.fromEntries(Object.entries(calls).filter(([name]) => !ONLY_ON[name] || ONLY_ON[name].includes(process.platform)));
 contextBridge.exposeInMainWorld('dreamshiftApp', exposed);
-// Old name kept until 2027-06-30: a server from before the rename serves a page that reads only window.taskdeskApp
+// Old name kept. COMPAT-UNTIL 2027-07-01: a server from before the rename serves a page that reads only window.taskdeskApp
 // (the app connects to servers of other versions). Same calls under both names; preload.test.cjs checks it.
 contextBridge.exposeInMainWorld('taskdeskApp', exposed);

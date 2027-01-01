@@ -38,11 +38,19 @@ export const EXCEPTIONS = [
 
 /** True when an SPDX expression ("MIT", "(MPL-2.0 OR Apache-2.0)", "MIT AND Zlib") is allowed. */
 export function allowedExpr(expr) {
-  const s = String(expr || '').trim().replace(/^\((.*)\)$/, '$1').trim()
-  if (!s) return false
-  if (/\bOR\b/.test(s)) return s.split(/\s+OR\s+/).some(allowedExpr)
-  if (/\bAND\b/.test(s)) return s.split(/\s+AND\s+/).every(allowedExpr)
-  return ALLOWED.has(s.replace(/^\((.*)\)$/, '$1'))
+  const tokens = String(expr || '').match(/\(|\)|[^\s()]+/g)
+  if (!tokens) return false
+  let i = 0
+  const atom = () => {
+    if (tokens[i] !== '(') return tokens[i] && tokens[i] !== ')' && tokens[i] !== 'OR' && tokens[i] !== 'AND' ? ALLOWED.has(tokens[i++]) : null
+    i++
+    const v = or()
+    return v !== null && tokens[i++] === ')' ? v : null
+  }
+  const and = () => { let v = atom(); while (v !== null && tokens[i] === 'AND') { i++; const r = atom(); v = r === null ? null : v && r } return v }
+  const or = () => { let v = and(); while (v !== null && tokens[i] === 'OR') { i++; const r = and(); v = r === null ? null : v || r } return v }
+  const res = or()
+  return res !== null && i === tokens.length ? res : false
 }
 
 const matches = (pattern, name) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern)

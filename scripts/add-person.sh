@@ -53,7 +53,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 1 ] || usage
 case "$1" in -h | --help) usage ;; esac
 ID="$1"

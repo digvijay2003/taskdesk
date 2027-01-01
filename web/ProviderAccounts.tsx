@@ -48,6 +48,7 @@ export function ProviderAccounts({
 }: {
   provider: ProviderStatus;
   /** The one account across every agent that new tasks take (inuse.ts): only that row reads "In use". Undefined (an
+   *  COMPAT-UNTIL 2027-07-12: older servers without inUse (GET /api/providers)
    *  older server): the agent's first account with room. */
   inUse?: InUse | null;
   /** "Use for new chats" (a click, the menu): temporary manual pick across all providers until its limit. */

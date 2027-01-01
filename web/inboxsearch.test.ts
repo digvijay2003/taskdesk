@@ -187,6 +187,11 @@ test("snippetOf: the found word shows in the snippet after a long URL", () => {
   assert.match(snippetOf(t2, ["invoice"], 160)!, /invoice/);
 });
 
+test("snippetOf: the line reads as the message does, without character references or filler", () => {
+  const t = th("a", { messages: [{ id: "1", from: "J", at: 1, text: "\u200c\u200c Your order &rarr; shipped,&nbsp;the invoice &amp; receipt" }] });
+  assert.equal(snippetOf(t, ["invoice"]), "Your order → shipped, the invoice & receipt");
+});
+
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery('from:jane "next week" is:unread after:2026/01/01'), 'from:jane "next week" is:unread after:2026/01/01');
   assert.equal(gmailQuery("price in:done"), "price -in:inbox");

@@ -2,6 +2,7 @@
 // `TASKDESK_OPENAI_BASE_URL` points them at any OpenAI-compatible endpoint, e.g. a gateway that holds the real key and
 // gives each server a token of its own in `TASKDESK_SECRET_OPENAI_KEY`. Only https, or http to this machine itself;
 // anything else is ignored (logged once) and the calls go to OpenAI.
+import { isLoopbackName } from '../../kit/lib/localaddr.mjs';
 export const OPENAI_BASE = 'https://api.openai.com/v1';
 
 let warned = '';
@@ -16,7 +17,7 @@ export function openaiBaseOf(raw: string | undefined): string {
   } catch {
     return refuse(value, 'not an address');
   }
-  const local = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+  const local = isLoopbackName(u.hostname);
   if (u.protocol === 'https:' || (u.protocol === 'http:' && local)) return value;
   return refuse(value, 'only https, or http to 127.0.0.1/localhost');
 }

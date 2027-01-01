@@ -69,12 +69,12 @@ type NamedDay = { day: Day; rest: string };
 
 
 function readClock(s: string) {
-  const m = s.match(/^(?:(?:at|um) )?(\d{1,2})(?:[:.](\d{2}))?(?: ?(a\.m\.?|p\.m\.?|am|pm|a|p|uhr|h))?(?= |$)/);
+  const m = s.match(/^(?:(?:at|um) )?(\d{1,2})(?:[:.](\d{2})|h(\d{2}))?(?: ?(a\.m\.?|p\.m\.?|am|pm|a|p|uhr|h))?(?= |$)/);
   if (!m) return null;
   let h = Number(m[1]);
-  const min = Number(m[2] ?? 0);
-  if (h > 23 || min > 59 || (m[3] && /^[ap]/.test(m[3]) && (h < 1 || h > 12))) return null;
-  const ap = m[3]?.[0];
+  const min = Number(m[2] ?? m[3] ?? 0);
+  if (h > 23 || min > 59 || (m[4] && /^[ap]/.test(m[4]) && (h < 1 || h > 12))) return null;
+  const ap = m[4]?.[0];
   if (ap === 'p' && h < 12) h += 12;
   if (ap === 'a' && h === 12) h = 0;
   return {
@@ -86,7 +86,7 @@ function readClock(s: string) {
     uhr: ap === 'u' || ap === 'h',
     /** Said with am ("1am", "2 a.m."). */
     am: ap === 'a',
-    bare: !m[2] && !m[3],
+    bare: !m[2] && !m[3] && !m[4],
     rest: s.slice(m[0].length).trimStart(),
   };
 }
@@ -231,13 +231,18 @@ export function readReminder(text: string): Reminder | null {
   s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/(?<=\p{L})\.(?= |$)/gu, '').replace(/[,\s]+/g, ' ').trim()
     .replace(/(^| )end of (?:the )?day(?= |$)/g, '$1eod')
     .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight');
-  // "at 17h" is the time 17:00; "17h" and "in 17h" are 17 hours from now.
-  const clockFirst = /^(?:at|um) \d{1,2} ?h(?= |$)/.test(s);
+  // "at 17h" is the time 17:00; "17h" and "in 17h" are 17 hours from now. "at 17h30" is 17:30 the same way.
+  const clockFirst = /^(?:at|um) \d{1,2} ?h(?:\d{2})?(?= |$)/.test(s);
   s = s.replace(/^(?:at|um|on|am|in(?! the )) /, '');
   if (!s) return null;
   if (/^half (an )?hour$/.test(s)) return relativeReminder({ amount: 30, unit: 'minute' });
   const hm = s.match(hoursAndMinutes);
   if (hm) return relativeReminder({ amount: (NUMBERS[hm[1]] ?? Number(hm[1])) * 60 + (hm[2] ? 30 : Number(hm[3])), unit: 'minute' });
+  // "1h30" on its own or after "in" is an hour and a half, like "1h 30m". After "at" or "um" it is the clock time below.
+  if (!clockFirst) {
+    const compact = s.match(/^(\d+)h(\d{2})$/);
+    if (compact) return relativeReminder({ amount: Number(compact[1]) * 60 + Number(compact[2]), unit: 'minute' });
+  }
   let day: Day | undefined;
   let relative: Quantity | undefined;
   let clock: ReturnType<typeof readClock> = null;

@@ -4,6 +4,7 @@
 // before the next list load. Every list that names a model (the model picker, a task's label, the clean-up list)
 // asks `displayName`; an id it does not know keeps its old short form.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
@@ -39,9 +40,7 @@ export function learnNames(models: { id?: unknown; name?: unknown }[]): void {
   }
   if (!changed) return;
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(cur));
-    fs.renameSync(`${FILE}.tmp`, FILE);
+    writeFileAtomic(FILE, JSON.stringify(cur));
   } catch {
     // read-only data folder: the names stay in memory
   }

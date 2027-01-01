@@ -46,7 +46,7 @@ case "${1:-}" in
     [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)"
     case "${3:-}" in "") ;; --raw) RAW=1 ;; *) die "unknown option $3 (--join <person> [--raw])" ;; esac
     ;;
-  -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--join <person> [--raw], --dry-run)" ;;
 esac
 need_root
@@ -98,18 +98,16 @@ hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
 # note_join_key <key id> <headscale user>: keeps the id of a desktop invite link made here in the service's data
 # (mesh-join-keys.json, the format of mesh-keys.json; 30 days, far past a code's 30 minutes). Never the key itself.
 note_join_key() {
-  local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file tmp now
+  local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file now json
   printf '%s' "$kid" | grep -Eq '^[0-9]+$' || return 1
   [ -d "$data" ] || return 1
   file="$data/mesh-join-keys.json"
-  tmp="$file.tmp-$$"
   now=$(($(date +%s) * 1000))
-  { { [ -s "$file" ] && jq -ce 'objects' "$file" 2>/dev/null; } || echo '{}'; } |
+  json="$({ { [ -s "$file" ] && jq -ce 'objects' "$file" 2>/dev/null; } || echo '{}'; } |
     jq --arg id "$kid" --arg u "$user" --argjson now "$now" \
-      'with_entries(select(($now - (.value.at // 0)) < 2592000000)) + {($id): {user: $u, kind: "desktop", at: $now}}' >"$tmp" || { rm -f "$tmp"; return 1; }
-  chown --reference="$data" "$tmp" 2>/dev/null || true
-  chmod 0600 "$tmp"
-  mv -f "$tmp" "$file"
+      'with_entries(select(($now - (.value.at // 0)) < 2592000000)) + {($id): {user: $u, kind: "desktop", at: $now}}')" || return 1
+  # The service's own file in its folder: root gives it the folder's owner.
+  printf '%s\n' "$json" | write_whole "$file" 0600 "$([ "$(id -u)" = 0 ] && echo "--reference=$data")"
 }
 
 # --join: a one-time code for a person's first device (the app's Settings › Environments › Add makes the next ones).
@@ -221,16 +219,7 @@ hs_config
 CONF_CHANGED=$CHANGED
 
 step "3. Access rule: each device reaches only this server"
-write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
-// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Dreamshift server only (tag:taskdesk), never
-// one another. Tags come only from keys Dreamshift makes.
-{
-  "tagOwners": { "tag:taskdesk": [] },
-  "acls": [
-    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:taskdesk:*"] }
-  ]
-}
-EOF
+install_copy "$ROOT/deploy/headscale-policy.hujson" "$HS_ETC/policy.hujson" 0640 root:headscale
 [ "$CHANGED" = 1 ] && CONF_CHANGED=1
 install_copy "$ROOT/deploy/taskdesk-headscale.service" /etc/systemd/system/taskdesk-headscale.service
 if systemd_up; then

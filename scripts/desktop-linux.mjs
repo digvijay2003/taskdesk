@@ -218,6 +218,7 @@ Description: Dreamshift desktop app (formerly Taskdesk)
  * taskdesk-transitional_<arch>.deb: the package taskdesk of this version, empty, that only depends on dreamshift, so
  * `apt upgrade` of an installed taskdesk brings dreamshift. Null after linux.OLD_NAMES_UNTIL.
  */
+// COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
 export function debTransitional({ outRoot, version, arch = process.arch, oldNames = linux.oldNamesWanted() }) {
   if (!oldNames) return null;
   if (!has('dpkg-deb')) throw new Error('dpkg-deb is missing.');

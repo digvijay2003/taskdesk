@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeAtomic } from './writeatomic.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type PublishedVersion = { n: number; at: number; sha: string; /** the chat event it came from */ event: string };
 export type Published = { key: string; task: string; owner?: string; title: string; at: number; versions: PublishedVersion[] };
@@ -72,9 +72,9 @@ export function publishPage(dir: string, p: { task: string; owner?: string; titl
   const last = page.versions[page.versions.length - 1];
   if (last && last.sha === digest) return { page, version: last, added: false };
   const version: PublishedVersion = { n: (last?.n ?? 0) + 1, at: now, sha: digest, event: p.event };
-  writeAtomic(path.join(dir, page.key, `v${version.n}.html`), p.html, { mode: 0o640 });
+  writeFileAtomic(path.join(dir, page.key, `v${version.n}.html`), p.html, { mode: 0o640 });
   page = { ...page, at: now, versions: [...page.versions, version] };
-  writeAtomic(path.join(dir, page.key, 'meta.json'), JSON.stringify(page), { mode: 0o640 });
+  writeFileAtomic(path.join(dir, page.key, 'meta.json'), JSON.stringify(page), { mode: 0o640 });
   return { page, version, added: true };
 }
 

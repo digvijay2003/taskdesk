@@ -1,6 +1,7 @@
 import type { IBuffer, IBufferRange } from '@xterm/xterm';
 import { urlChar, urlEnd } from './urlfind.ts';
 import { stripAnsi } from './ansi.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 // What a sign-in in the embedded terminal asks the person to do in a browser: the link to open and, for a device
 // code sign-in (Codex's `login --device-auth` on a server, which has no browser of its own), the one-time code to type
@@ -74,11 +75,10 @@ const withoutCommands = (text: string) => text.split('\n').filter((l) => !/^\$ /
 /** A script to download (install.sh and the like) is never a sign-in page. */
 const isScript = (u: string) => /\.(sh|ps1|py|rb)(?:[?#]|$)/i.test(u);
 
-/** A loopback callback is not a sign-in page. URL normalizes host case and IPv6 address spelling. */
+/** A callback to this machine is not a sign-in page (kit/lib/localaddr.mjs isThisMachine). */
 function isSignInLink(link: string): boolean {
   try {
-    const host = new URL(link).hostname.replace(/\.$/, '');
-    return host !== 'localhost' && !host.endsWith('.localhost') && host !== '[::1]' && host !== '[::]' && host !== '0.0.0.0' && !/^127(?:\.\d{1,3}){3}$/.test(host);
+    return !isThisMachine(new URL(link).hostname);
   } catch {
     return false;
   }

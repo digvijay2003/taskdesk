@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMultiplayer } from './people.ts';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const SECURITY_STATUS = process.env.TASKDESK_SECURITY_STATUS ?? '/var/lib/taskdesk-security/status.json';
 export const SECURITY_DIR = path.join(DATA_DIR, 'security');
@@ -135,10 +136,7 @@ export function securityRequest(body: Record<string, unknown>): SecurityAction |
 
 /** Leaves the request for the root side (the path unit starts it at once). */
 export function requestSecurity(action: SecurityAction, dir = SECURITY_DIR): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
-  const tmp = path.join(dir, `.request.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, `${action}\n`, { mode: 0o640 });
-  fs.renameSync(tmp, path.join(dir, 'request'));
+  writeFileAtomic(path.join(dir, 'request'), `${action}\n`, { mode: 0o640, dirMode: 0o750 });
 }
 
 /** The setup item `security`: done once a run hardened this server and nothing reaches it from outside that should not. */

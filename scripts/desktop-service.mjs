@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -108,7 +109,7 @@ export const NODE_PIN = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'd
  * (server/agentready.ts requires electron/agentsready.cjs; without it the app's own service ends at its start).
  * desktop-service.test.mjs fails when server/ or kit/ requires another one that is not listed here.
  */
-export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/approval.cjs', 'electron/connmint.cjs', 'electron/cuadriver.cjs', 'electron/tokenretry.cjs'];
+export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/connmint.cjs', 'electron/cuadriver.cjs', 'electron/dreamshift-paths.cjs', 'electron/tokenretry.cjs'];
 
 /**
  * Whether a tracked file of the repository goes into the app's service (path relative to the repository, `/`).
@@ -175,7 +176,7 @@ export const keepPrebuild = (dir, platform, cpus) => dir.startsWith(`${platform}
 
 /**
  * The pnpm-workspace.yaml of the staging install: the repository's (supply-chain rules and overrides) plus the
- * platforms whose optional native packages go in (a universal Mac app needs darwin arm64 and x64, e.g. sharp's).
+ * platforms whose optional native packages go in (a Mac app of one architecture needs only that one's, e.g. sharp's).
  */
 export function stagedWorkspace(base, { os: osName, cpus }) {
   const text = String(base || '').replace(/\n*$/, '\n');
@@ -221,14 +222,10 @@ export async function fetchVerified(url, sha256, name = path.basename(new URL(ur
   fs.mkdirSync(dir, { recursive: true });
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  const tmp = `${file}.part-${process.pid}`;
-  fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-  const got = sha256File(tmp);
-  if (got !== sha256) {
-    fs.rmSync(tmp, { force: true });
-    throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
-  }
-  fs.renameSync(tmp, file);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const got = createHash('sha256').update(buf).digest('hex');
+  if (got !== sha256) throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
+  writeFileAtomic(file, buf);
   return file;
 }
 
@@ -282,8 +279,8 @@ function walk(dir, base = dir, out = []) {
 
 /**
  * Builds service/ into `dest`: the files, the web UI (vite build), the production dependencies for `platform` and
- * `cpus` (one install; a universal Mac app gets both arches' optional native packages), Node (`node(runtimeDir)`
- * puts the right one in, e.g. a universal binary on the Mac) and the kit wrapper.
+ * `cpus` (one install, with only these arches' optional native packages), Node (`node(runtimeDir)` puts the right one
+ * in) and the kit wrapper.
  */
 export async function stageService({ dest, platform, cpus, version, node, root = ROOT, buildWeb = true, log = console.log }) {
   fs.rmSync(dest, { recursive: true, force: true });

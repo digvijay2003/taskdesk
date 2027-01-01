@@ -57,15 +57,24 @@ final class ComposerExtrasTests: XCTestCase {
         XCTAssertNotNil(RepeatSchedule.cronProblem("0 9 15 6 *"))
     }
 
+    struct HomeCases: Decodable { var cases: [HomeCase] }
+    struct HomeCase: Decodable { var `in`: String; var out: String }
+
+    /// The home folder as ~: every case of shared/items/tildify.cases.json, the same cases shared/items/tildify.test.ts
+    /// and Android's ComposerExtrasTest run.
+    func testHomePathCases() throws {
+        let url = try XCTUnwrap(Bundle(for: ComposerExtrasTests.self).url(forResource: "tildify.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(HomeCases.self, from: Data(contentsOf: url)).cases
+        XCTAssertGreaterThan(cases.count, 0)
+        for c in cases { XCTAssertEqual(FolderRefRules.homePath(c.in), c.out, c.in) }
+    }
+
     func testFolderRefRules() {
         XCTAssertTrue(FolderRefRules.atTrigger("@"))
         XCTAssertTrue(FolderRefRules.atTrigger("check @"))
         XCTAssertTrue(FolderRefRules.atTrigger("看一下＠"))
         XCTAssertFalse(FolderRefRules.atTrigger("a@"))
         XCTAssertEqual(FolderRefRules.folderLabel("src/ui/"), "@src/ui/")
-        XCTAssertEqual(FolderRefRules.homePath("/home/alex/project"), "~/project")
-        XCTAssertEqual(FolderRefRules.homePath("/Users/alex/project"), "~/project")
-        XCTAssertEqual(FolderRefRules.homePath("/Users/Shared/projects/site"), "/Users/Shared/projects/site")
         XCTAssertEqual(FolderRefRules.insertFolder("check @", label: "@src/ui/", replaceTrailingAt: true), "check @src/ui/ ")
         XCTAssertEqual(FolderRefRules.insertFolder("check", label: "@src/ui/", replaceTrailingAt: false), "check @src/ui/ ")
         XCTAssertEqual(FolderRefRules.matchFolders(["docs/guide", "src/ui"], query: "ui"), ["src/ui", "docs/guide"])

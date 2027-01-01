@@ -2,7 +2,7 @@
 // Mac (server/vaultsdk.ts, Node) and the iPhone (ios/Dreamshift/OnePassword.swift, the same SDK in a WKWebView), so one
 // mapping serves both: the phone reports its raw error (POST /api/vault/logins/<id>/fail) and shows the text this
 // returns. Pure, tested in vaulterrors.test.ts.
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** A 1Password rate limit (service accounts: 1,000 reads a day on family accounts, more on business ones). */
 export const limited = (m: unknown) => /too many requests|rate.?limit|\b429\b/i.test(String((m as Error)?.message ?? m ?? ''));

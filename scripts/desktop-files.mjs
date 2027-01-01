@@ -24,6 +24,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { macFeed } from './mac-sign.mjs';
 
 export const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift';
@@ -34,6 +35,7 @@ export const ARTIFACT = 'desktop-build';
 // and the pointer releases desktop-beta / desktop-stable; electron/updater.cjs LEGACY_UNTIL, the same date). Until
 // then desktop-channel.yml keeps one release desktop-v<version> (the bridge) and the pointers' build lines. After it:
 // remove the bridge and pointer steps of desktop-channel.yml and this constant.
+// COMPAT-UNTIL 2027-04-01: apps before 0.5.0-beta.1 that read desktop-v<version> and the pointer releases (electron/updater.cjs LEGACY_UNTIL)
 export const LEGACY_UNTIL = '2027-03-31';
 
 // The files of one build, by platform. The macOS feeds are made per release (feedsFor), not listed here.
@@ -43,8 +45,7 @@ export const MAC = ['Taskdesk-arm64.dmg', 'Taskdesk-x64.dmg', 'Taskdesk-darwin-a
 export const MAC_ARCHS = ['arm64', 'x64'];
 /** The Mac files of one architecture: its dmg and its update zip. */
 export const macFiles = (arch) => [`Taskdesk-${arch}.dmg`, `Taskdesk-darwin-${arch}.zip`];
-// Until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in mac-sign.mjs) a build also has the universal zip for apps from before.
-export const MAC_ZIPS = { 'Taskdesk-darwin-arm64.zip': 'RELEASES-darwin-arm64.json', 'Taskdesk-darwin-x64.zip': 'RELEASES-darwin-x64.json', 'Taskdesk-darwin-universal.zip': 'RELEASES.json' };
+export const MAC_ZIPS = { 'Taskdesk-darwin-arm64.zip': 'RELEASES-darwin-arm64.json', 'Taskdesk-darwin-x64.zip': 'RELEASES-darwin-x64.json' };
 
 // The files a person downloads (the website's download page, a release's assets) also come under the name Dreamshift
 // (#5182): a copy of each, hard-linked next to it before the upload (addDownloadNames), on every release that gets the
@@ -349,7 +350,8 @@ export async function put({ release, tag, dir, replace = false, repo = REPO }) {
 
 // ---- command line -------------------------------------------------------------------------------------------------
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// desktop-release.yml imports this from `node -e … <args>`: argv[1] is no file there.
+if (fs.existsSync(process.argv[1] ?? '') && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [cmd, ...rest] = process.argv.slice(2);
   const opt = (name) => {
     const i = rest.indexOf(`--${name}`);

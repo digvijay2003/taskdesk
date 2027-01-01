@@ -37,32 +37,26 @@ final class BrowserToolsTests: XCTestCase {
         XCTAssertEqual(PreviewAddress.parse("v2.example.com"), "https://v2.example.com")
     }
 
-    func testBrowserPickVisibleRect() {
-        let pick = BrowserPick(name: "button", selector: "#save", component: "Toolbar", url: "https://example.com", rect: ["x": 0.25, "y": 0.5, "w": 0.5, "h": 0.25])
-        let visible = pick.visible(in: CGRect(x: 0, y: 0, width: 400, height: 800))
-        XCTAssertEqual(visible, CGRect(x: 100, y: 400, width: 200, height: 200))
-
-        let offscreen = BrowserPick(name: "div", selector: "div", component: nil, url: nil, rect: ["x": 2.0, "y": 2.0, "w": 0.2, "h": 0.2])
-        XCTAssertNil(offscreen.visible(in: CGRect(x: 0, y: 0, width: 400, height: 800)))
-
-        let zero = BrowserPick(name: "div", selector: "div", component: nil, url: nil, rect: ["x": 0.1, "y": 0.1, "w": 0, "h": 0.2])
-        XCTAssertNil(zero.visible(in: CGRect(x: 0, y: 0, width: 400, height: 800)))
+    func testPickCropIsTheVisiblePart() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 800)
+        XCTAssertEqual(BrowserPick.Box(x: 0.25, y: 0.5, width: 0.5, height: 0.25).visible(in: bounds), CGRect(x: 100, y: 400, width: 200, height: 200))
+        XCTAssertNil(BrowserPick.Box(x: 2, y: 2, width: 0.2, height: 0.2).visible(in: bounds))
+        XCTAssertNil(BrowserPick.Box(x: 0.1, y: 0.1, width: 0, height: 0.2).visible(in: bounds))
     }
 
     func testBrowserDraftMessage() {
-        let pick = BrowserPick(name: "button\nprimary", selector: "#go", component: "Header · at App.tsx:10", url: "https://example.com", rect: ["x": 0, "y": 0, "w": 1, "h": 1])
+        let pick = BrowserPick(server: ServerPick(url: "https://example.com", title: "Shop", name: "button.go", selector: "#go", text: "Go", html: "<button>Go</button>",
+                                                   rect: .init(x: 0, y: 0, w: 40, h: 20), viewport: .init(w: 400, h: 800)))
         let withImage = BrowserDraft(url: "https://example.com", image: Data([1, 2, 3]), pick: pick).message("Make it blue", path: "/tmp/shot.png")
-        XCTAssertTrue(withImage.hasPrefix("Make it blue\n\n\(PickedBlock.head)\n- [image #1]: button primary\n  selector: #go\n  page: https://example.com\n  react: Header · at App.tsx:10"))
+        XCTAssertTrue(withImage.hasPrefix("Make it blue\n\n\(PickedBlock.head)\n\(PickedBlock.lines(pick, n: 1).joined(separator: "\n"))\n\n"))
         XCTAssertTrue(withImage.hasSuffix("\(Attachments.marker)\n- /tmp/shot.png (image #1)"))
 
         let parsed = PickedBlock.split(Attachments.split(withImage).body)
         XCTAssertEqual(parsed.body, "Make it blue")
-        XCTAssertEqual(parsed.picks.count, 1)
-        XCTAssertEqual(parsed.picks[0].n, 1)
-        XCTAssertEqual(parsed.picks[0].selector, "#go")
+        XCTAssertEqual(parsed.picks, [PickedBlock.Shown(n: 1, what: "<button class=\"go\"> \"Go\"", source: "", selector: "#go", url: "https://example.com")])
 
         let noImage = BrowserDraft(url: "https://example.com", image: nil, pick: pick).message("Fix padding", path: nil)
-        XCTAssertTrue(noImage.contains("- element: button primary"))
+        XCTAssertTrue(noImage.contains("- element: <button class=\"go\">"))
         XCTAssertFalse(noImage.contains(Attachments.marker))
 
         let areaShot = BrowserDraft(url: "https://example.com", image: Data([9]), pick: nil).message("Check layout", path: "/tmp/area.png")

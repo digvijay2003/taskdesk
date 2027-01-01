@@ -261,6 +261,16 @@ test('cancel a message held behind a send now', async () => {
   stop(t.id);
 });
 
+test('Stop takes the waiting messages back from Claude Code, so a cancelled one never reaches the agent', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  stop(t.id);
+  await until('the session ended', () => events(unit, 0).includes('end'));
+  assert.deepEqual(events(unit, 0).filter((l) => l.startsWith('cancel:')), ['cancel:A', 'cancel:B', 'cancel:C']);
+  assert.deepEqual(store.getTask(t.id)?.unread?.map((u) => u.text), ['A', 'B', 'C'], 'they wait for the next turn');
+});
+
 test('send now right after a turn started waits for its first step, then stops it', async () => {
   const t = newTask();
   const unit = unitForTask(t.id);

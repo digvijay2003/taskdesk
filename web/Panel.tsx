@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
 import { collectOutputs, OutputsList, type OutputFilter } from './Artifacts.tsx';
 import { BentoSpendRing } from './BentoCharts.tsx';
-import { useT } from './i18n.ts';
+import { useT, plural } from './i18n.ts';
 import { I } from './icons.tsx';
-import { duration, kTok, Md, tildify } from './md.tsx';
+import { shortCount } from '../kit/lib/count.mjs';
+import { duration, Md, tildify } from './md.tsx';
 import { ModelLabel } from './Models.tsx';
 import { contextPct } from './panelorder.ts';
 import { placeName, usePlaces } from './Places.tsx';
@@ -91,8 +92,8 @@ function AgentDetails({ agents }: { agents: Subagent[] }) {
         const facts = [
           elapsed,
           agent.type && agent.type !== 'general-purpose' ? agent.type : null,
-          agent.toolUses ? (agent.toolUses === 1 ? tr('1 tool') : tr('{n} tools', { n: agent.toolUses })) : null,
-          agent.tokens ? tr('{n} tokens', { n: kTok(agent.tokens) }) : null,
+          agent.toolUses ? plural('1 tool', '{n} tools', agent.toolUses) : null,
+          agent.tokens ? tr('{n} tokens', { n: shortCount(agent.tokens) }) : null,
         ].filter(Boolean);
         const badgeTone = agent.status === 'running' || agent.status === 'completed' ? 'ok' : agent.status === 'failed' ? 'off' : '';
         const isOpen = !!summary && openIds.has(agent.id);
@@ -256,18 +257,18 @@ function ContextDetail({ context, onCompact, busy, sheet }: {
           <BentoSpendRing spent={used ?? 0} cap={capacity} size={112} stroke={10} />
           <span className="bento-ring-center">
             <b className="bento-ring-big">{pct === null ? '—' : `${pct}%`}</b>
-            <span>{used === undefined ? tr('None') : `${kTok(used)} / ${kTok(capacity)}`}</span>
+            <span>{used === undefined ? tr('None') : `${shortCount(used)} / ${shortCount(capacity)}`}</span>
           </span>
         </span>
       </section>
       <div className="bento-grid">
         <div className="bento-tile bento-static chat-env-tile">
           <TileLabel title={tr('Used')} icon={I.gauge} tone="blue" />
-          <span className="bento-big bento-big-sm">{used === undefined ? '—' : kTok(used)}</span>
+          <span className="bento-big bento-big-sm">{used === undefined ? '—' : shortCount(used)}</span>
         </div>
         <div className="bento-tile bento-static chat-env-tile">
           <TileLabel title={tr('Available')} icon={I.check} tone="green" />
-          <span className="bento-big bento-big-sm">{kTok(remaining)}</span>
+          <span className="bento-big bento-big-sm">{shortCount(remaining)}</span>
         </div>
       </div>
       {onCompact && (
@@ -503,7 +504,7 @@ export function Panel({ task, events, info, onPreview, onOpenFile, onCompact, on
                   <BentoSpendRing spent={context.used ?? 0} cap={context.capacity} size={42} stroke={4.5} />
                 </span>
                 <span className="chat-detail-meta chat-tile-foot">
-                  {context.used === undefined ? tr('None') : `${kTok(context.used)} / ${kTok(context.capacity)}`}
+                  {context.used === undefined ? tr('None') : `${shortCount(context.used)} / ${shortCount(context.capacity)}`}
                 </span>
               </Button>
             )}

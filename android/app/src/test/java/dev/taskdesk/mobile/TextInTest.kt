@@ -44,6 +44,25 @@ class TextInTest {
         }
     }
 
+    /** JsSpace (the class and isSpace) holds exactly the code points of JavaScript's \s that the web checked. */
+    @Test
+    fun spaces() {
+        val want = file["spaces"]!!.jsonArray.map { it.jsonPrimitive.content.toInt(16) }
+        assertTrue(want.size > 20)
+        // A shorthand class means something else on a phone (ICU) than here on the JVM, so the list spells out every sign.
+        for (short in listOf("\\s", "\\S", "\\h", "\\v", "\\p")) assertTrue("no $short in JsSpace.CLASS", short !in JsSpace.CLASS)
+        val cls = Regex("[${JsSpace.CLASS}]")
+        val inClass = mutableListOf<Int>()
+        val byIsSpace = mutableListOf<Int>()
+        for (cp in 0..0xFFFF) {
+            if (cp in 0xD800..0xDFFF) continue
+            if (cls.matches(String(Character.toChars(cp)))) inClass += cp
+            if (JsSpace.isSpace(cp)) byIsSpace += cp
+        }
+        assertEquals(want, inClass)
+        assertEquals(want, byIsSpace)
+    }
+
     @Test
     fun slashDrafts() {
         for (c in cases("slash")) assertEquals(str(c, "in"), strOrNull(c["out"]), TextIn.slashDraft(str(c, "in")))

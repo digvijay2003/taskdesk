@@ -247,6 +247,7 @@ export function register(router: Router) {
         ...report,
         total: { cost: split.work, perUse, subscriptions, paid: subscriptions + perUse, calls: rows.length },
         // Old apps: wait for the plans and say "Updating subscription costs…". plansLoading: the vendors not known yet.
+        // COMPAT-UNTIL 2027-07-05: apps before plansLoading read only plansPending
         plansPending: loading.length > 0,
         plansLoading: loading,
       });

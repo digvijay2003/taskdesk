@@ -1,0 +1,23 @@
+{
+  "about": "priorityBack (web/priority.ts, iPhone TaskItem.priorityBack, Android Priority.back; all three run every case): the call that puts back the priority a task had before a change (Undo). `before`: its priority then (null: none); `now`: the time of the Undo; `back`: on again with the minutes it still has left (rounded up, at least 1; 0: until turned off), or off.",
+  "now": 1000000000,
+  "cases": [
+    { "name": "no priority before", "before": null, "back": { "on": false, "minutes": 0 } },
+    { "name": "until turned off", "before": { "at": 999000000, "until": null }, "back": { "on": true, "minutes": 0 } },
+    { "name": "its time ran out", "before": { "at": 990000000, "until": 999999000 }, "back": { "on": false, "minutes": 0 } },
+    { "name": "it ends right now", "before": { "at": 990000000, "until": 1000000000 }, "back": { "on": false, "minutes": 0 } },
+    { "name": "minutes round up", "before": { "at": 990000000, "until": 1000090000 }, "back": { "on": true, "minutes": 2 } },
+    { "name": "a moment left is at least 1 minute", "before": { "at": 990000000, "until": 1000000010 }, "back": { "on": true, "minutes": 1 } },
+    { "name": "a whole hour left", "before": { "at": 990000000, "until": 1003600000 }, "back": { "on": true, "minutes": 60 } }
+  ],
+  "popupAbout": "The chat the priority pop-up shows (peekTop in web/priority.ts, iPhone PriorityCard.next, Android Priority.headsUp; all three run every case). `waiting`: the priority chats that wait, newest first; `seen`: those the phones already knew; `answering`: the chat whose quick answer has text or focus (null: none); `shows`: the chat in the pop-up (null: none); `left`: the newer chats that wait until the answer is done.",
+  "popup": [
+    { "name": "nothing typed: the newest", "waiting": ["b", "a"], "seen": ["a"], "answering": null, "shows": "b", "left": [] },
+    { "name": "a newer chat waits while one is answered", "waiting": ["b", "a"], "seen": ["a"], "answering": "a", "shows": "a", "left": ["b"] },
+    { "name": "two newer chats wait", "waiting": ["c", "b", "a"], "seen": ["a"], "answering": "a", "shows": "a", "left": ["c", "b"] },
+    { "name": "an older chat is not a newer one", "waiting": ["c", "b", "a"], "seen": ["b", "a"], "answering": "b", "shows": "b", "left": ["c"] },
+    { "name": "the newest is answered", "waiting": ["b", "a"], "seen": ["b", "a"], "answering": "b", "shows": "b", "left": [] },
+    { "name": "the answered chat is gone: the next one", "waiting": ["b"], "seen": ["a"], "answering": "a", "shows": "b", "left": [] },
+    { "name": "no chat waits", "waiting": [], "seen": ["a"], "answering": "a", "shows": null, "left": [] }
+  ]
+}

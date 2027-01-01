@@ -53,12 +53,17 @@ data class PwVault(
     val passkeys: Int = 0,
     val notes: Int = 0,
     val archived: Int = 0,
+    /** Keys and connector sign-ins in it (kind `secret`): only their number reaches the phone. */
+    val secrets: Int = 0,
     val onPhone: Boolean = false,
     val from: PwFrom? = null,
     val createdAt: Double = 0.0,
     val publicKey: String = "",
     val keep: Sealed? = null,
-)
+) {
+    /** Holds only keys for programs: the list shows their number in place of the logins. */
+    val onlyKeys get() = secrets > 0 && logins == 0 && cards == 0 && passkeys == 0 && notes == 0
+}
 
 @Serializable data class PwList(val available: Boolean = false, val person: String = "", val phone: String? = null, val vaults: List<PwVault> = emptyList())
 
@@ -91,6 +96,7 @@ data class PwItem(
     val publicKey: String = "",
     val keep: Sealed? = null,
     val from: PwFrom? = null,
+    val secrets: Int = 0,
     val items: List<PwItem> = emptyList(),
 )
 @Serializable data class PwPage(val person: String = "", val vaults: List<PwPageVault> = emptyList())
@@ -370,7 +376,7 @@ object Passwords {
             PwVault(
                 slug = v.slug, name = v.name, level = v.level,
                 logins = live.count { it.kind == "login" }, cards = live.count { it.kind == "card" }, passkeys = live.count { it.kind == "passkey" }, notes = live.count { it.kind == "note" },
-                archived = v.items.size - live.size, from = v.from, publicKey = v.publicKey,
+                archived = v.items.size - live.size, secrets = v.secrets, from = v.from, publicKey = v.publicKey,
                 keep = v.keep?.takeIf { mine != null && it.kid == mine },
             )
         }

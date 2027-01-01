@@ -77,33 +77,46 @@ android {
     sourceSets["test"].resources.srcDir("../../shared/contracts")
     // When a token refresh is tried again (shared/oauth/tokenretry.cases.json) for ConnMintTest.
     sourceSets["test"].resources.srcDir("../../shared/oauth")
+    // The UI languages (shared/i18n/languages.json) for I18n.kt's tests; the app has them as an asset (demoAssets below).
+    sourceSets["test"].resources.srcDir("../../shared/i18n")
     // Shared chat canary scenario catalog (scripts/chat-canary.scenarios.json) for ChatScenarioUiTest.
     sourceSets["test"].resources.srcDir("../../scripts")
     // The 1Password SDK for website logins (scripts/onepassword-sdk-android.sh fetches and checks it; not in git).
     sourceSets["main"].assets.srcDir("build/onepassword")
     testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all {
+        // Robolectric fetches its android-all jars itself at test time (not through Gradle), from repo1.maven.org by
+        // default, which answers busy CI runners 429: most tests of a run failed. Google's mirror of Maven Central has
+        // the same files (Robolectric checks each jar against its .sha512).
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+    }
 }
 
 /**
- * The demo tasks and the phone element picker, copied into generated assets
- * (the rest of web/ stays out of the APK). Unit tests read it from the test resources (web/ above).
+ * The demo tasks, the preview's element picker (web/phone-pick.js, pickInPage of web/picker.ts) and the UI language list (shared/i18n/languages.json, I18n.kt), copied
+ * into generated assets (the rest of web/ and shared/ stays out of the APK). Unit tests read them from the test
+ * resources (web/ and shared/i18n above).
  */
 abstract class DemoAssets : DefaultTask() {
     @get:InputFile abstract val picker: RegularFileProperty
     @get:InputFile abstract val source: RegularFileProperty
+    @get:InputFile abstract val languages: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @TaskAction fun copy() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
         out.mkdirs()
         source.get().asFile.copyTo(out.resolve("demo.json"), overwrite = true)
-        picker.get().asFile.copyTo(out.resolve("mobile-pick.js"), overwrite = true)
+        picker.get().asFile.copyTo(out.resolve("phone-pick.js"), overwrite = true)
+        languages.get().asFile.copyTo(out.resolve("languages.json"), overwrite = true)
     }
 }
 val demoAssets = tasks.register<DemoAssets>("demoAssets") {
     source.set(layout.projectDirectory.file("../../web/demo.json"))
-    picker.set(layout.projectDirectory.file("../../web/mobile-pick.js"))
+    picker.set(layout.projectDirectory.file("../../web/phone-pick.js"))
+    languages.set(layout.projectDirectory.file("../../shared/i18n/languages.json"))
 }
 androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(demoAssets, DemoAssets::outputDir) }

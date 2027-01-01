@@ -38,6 +38,12 @@ test('a learned key is never hinted again', () => {
   assert.equal(readState(s).per.archive?.used, LIMITS.learned);
 });
 
+test("a card's number key counts on AZERTY too, where the 1 key types &", () => {
+  const s = mem();
+  for (let i = 0; i < LIMITS.learned; i++) onKey(s, key('&', { code: 'Digit1' }));
+  assert.equal(onMouse(s, 'option', 0), false);
+});
+
 test('keys with a modifier do not count for a plain-key hint', () => {
   const s = mem();
   onKey(s, key('e', { metaKey: true }));

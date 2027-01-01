@@ -10,7 +10,7 @@
 // - the desktop app on Windows and Linux (electron/computeragent.cjs): its updater (electron/updater.cjs) directly. A
 //   Linux .deb or .rpm is updated by the system's package manager: the app only says so.
 // Pure parts, tested in computerupdate.test.ts.
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type FeedWhere = 'mac' | 'windows';
 export type ComputerFeed = { where: FeedWhere; phase: string; percent?: number; received?: number; total?: number; version?: string; message?: string; at: number };

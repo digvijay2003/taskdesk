@@ -70,11 +70,12 @@ fun activityIcon(icon: String): ImageVector = when (icon) {
     else -> Glyphs.Schedule
 }
 
-/** "14:05" today, else "3 Dec, 14:05" (the web's and the iPhone's activity time). */
-private fun activityTime(at: Double): String {
+/** "14:05" today, else "3 Dec, 14:05" ("3 Dec 2025, 14:05" in another year): the web's and the iPhone's activity time,
+ *  also a page card's (LinkCardRow). */
+internal fun activityTime(at: Double): String {
     val t = Instant.ofEpochMilli(at.toLong()).atZone(ZoneId.systemDefault())
     val time = t.format(DateTimeFormatter.ofPattern("HH:mm"))
-    return if (t.toLocalDate() == LocalDate.now()) time else "${dev.taskdesk.mobile.DateText.day(t)}, $time"
+    return if (t.toLocalDate() == LocalDate.now()) time else "${dev.taskdesk.mobile.DateText.day(t, t.year != LocalDate.now().year)}, $time"
 }
 
 /** What happened to a task, as one quiet line unified with NoteRow (server/activity.ts): icon, text, the task it points

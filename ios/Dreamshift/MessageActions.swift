@@ -373,10 +373,8 @@ enum ChatLinks {
 
     // A bracket is part of an address only in pairs, as in the chat: ".../wiki/Mercury_(planet)" is one link, and the ")" of
     // "(see https://example.com/a)" is text (web/panellinks.ts URL_RE). A bare one also ends at the punctuation of every
-    // other script, while letters and symbols stay in it (web/urlfind.ts urlChar).
-    private static let linkRe = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\((?:(?![\s\uFEFF()<>"'`\]])(?:[!-~]|\P{P}))*\)|(?:(?![\s\uFEFF)<>"'`\]])(?:[!-~]|\P{P})))+)"#)
-    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
-    private static let trailingPunct = try! NSRegularExpression(pattern: #"[.,;:!?*_~]+\z"#)
+    // other script and at invisible format marks, while letters and symbols stay in it (UrlFind, web/urlfind.ts urlChar).
+    private static let linkRe = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\("# + UrlFind.char(#"()<>"'`\]"#) + #"*\)|"# + UrlFind.char(#")<>"'`\]"#) + #")+)"#)
 
     /// Links the agent offered (newest card first), then web links from the agent's recent messages (web/LinkPicker.tsx taskLinks).
     static func extract(_ events: [ChatEvent]) -> [Item] {
@@ -405,7 +403,8 @@ enum ChatLinks {
             let ns = text as NSString
             for m in linkRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 let rawUrl = m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)) : ns.substring(with: m.range(at: 3))
-                let url = trailingPunct.stringByReplacingMatches(in: rawUrl, range: NSRange(location: 0, length: (rawUrl as NSString).length), withTemplate: "")
+                // Where the chat's Markdown ends a bare link (web/panellinks.ts trimLinkEnd, urlEnd in its Markdown form).
+                let url = UrlFind.end(rawUrl, md: true)
                 let label = m.range(at: 1).location != NSNotFound ? ns.substring(with: m.range(at: 1)) : ""
                 add(label: label, url: url)
             }

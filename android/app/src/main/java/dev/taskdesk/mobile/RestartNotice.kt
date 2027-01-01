@@ -3,7 +3,8 @@ package dev.taskdesk.mobile
 /**
  * The service restarts (an update installs, or someone restarted it): what the app says while it is away. Every answer
  * of the server says so while an update installs or the service stops (`X-Dreamshift-Restart`, server/serverupdate.ts
- * restartHeader; this app polls, it has no push stream). For a few minutes the offline line then reads "Updating your
+ * restartHeader), and right before it stops the push stream does (`event: restart`, server/mobilestream.ts,
+ * LiveStream.kt). For a few minutes the offline line then reads "Updating your
  * server…" or "Dreamshift is restarting…" calmly (ui/OfflineLine.kt) instead of "Offline · view only". The same rule
  * as the iPhone (LiveStream.swift RestartNotice) and the web (web/restartnotice.ts calmState). Pure but for the
  * remembered notice and the start of the outage; tested in RestartNoticeTest.

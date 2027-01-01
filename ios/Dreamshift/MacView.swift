@@ -119,6 +119,7 @@ struct MacView: View {
     private var computerSection: some View {
         Section {
             if let m = mac {
+                // COMPAT-UNTIL 2027-07-12: older servers that send only paired (no macs list)
                 // One row per paired computer (web/Mac.tsx); an older server sends only `paired` (one line).
                 let computers = m.macs ?? []
                 if computers.isEmpty {
@@ -200,6 +201,7 @@ struct MacView: View {
     /// display here, never about a grant).
     private func pairedHere(_ g: VaultMac) -> Bool { g.paired && g.phone != nil && g.phone == myKey }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers without the computer's platform (a Mac)
     /// The guard's computer's platform (/api/vault's `mac`, else /api/mac `macs`; older servers: a Mac).
     private var platform: String {
         if let p = guardState?.platform { return p }

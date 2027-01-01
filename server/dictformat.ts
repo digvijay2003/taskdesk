@@ -75,8 +75,8 @@ export function spokenMarks(text: string, languages: readonly string[]): string 
   );
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const cueBody = (cue: string) => cue.trim().split(/[\s-]+/).filter(Boolean).map(esc).join('[\\s-]*');
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const cueBody = (cue: string) => cue.trim().split(/[\s-]+/).filter(Boolean).map(escapeRegex).join('[\\s-]*');
 /** A cue as a pattern: case and the space or hyphen between its words do not matter, nor marks around it. */
 function cuePattern(cue: string) {
   return new RegExp(`^[\\s,.!?:;"„“]*${cueBody(cue)}[\\s,.!?:;"„“]*$`, 'iu');

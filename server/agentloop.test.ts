@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
+import { REPO_FILE_MAX } from './safefile.ts';
 import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-loop-'));
@@ -23,6 +24,7 @@ async function fakeServer(script: Reply[]) {
   const seen: { req: Req; auth: string | undefined; url: string }[] = [];
   let n = 0;
   const server = http.createServer((req, res) => {
+    req.setEncoding('utf8');
     let body = '';
     req.on('data', (d) => (body += d));
     req.on('end', () => {
@@ -84,6 +86,14 @@ test('endpoints: bearer key; a custom endpoint also gets x-api-key', () => {
   const custom = loopEndpoint({ id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://gw.example.com/', models: [] }, 'k2');
   assert.equal(custom.baseUrl, 'https://gw.example.com');
   assert.equal(custom.headers['x-api-key'], 'k2');
+});
+
+test('endpoints: a model server nearby is asked without the 5-minute limit of fetch, a remote one as before (#9114)', () => {
+  const fetchOf = (kind: 'lmstudio' | 'anthropic' | 'openrouter', baseUrl?: string) => loopEndpoint({ id: 'x', kind, name: 'X', baseUrl, models: [] }, null).fetch;
+  assert.equal(fetchOf('lmstudio'), patientFetch);
+  assert.equal(fetchOf('anthropic', 'http://192.168.1.20:8000'), patientFetch);
+  assert.equal(fetchOf('anthropic', 'https://gw.example.com'), undefined);
+  assert.equal(fetchOf('openrouter'), undefined);
 });
 
 test('a turn with tool calls: writes a file, streams text, reports usage, saves the session', async () => {
@@ -206,6 +216,18 @@ test('near the context window the older part is summarized (compaction), the cur
   assert.match((next[1] as { content: string }).content, /compacted\. Its summary:\nSUMMARY: six asks answered\./);
   assert.equal((next.at(-1) as { content: string }).content, 'New ask');
   assert.ok(!JSON.stringify(next).includes('Earlier ask 3'));
+});
+
+test('a compaction that cuts a long conversation still gives the summary call the first message', async () => {
+  const messages: Msg[] = [{ role: 'user', content: 'GOAL: write the handbook. Never name a customer.' }];
+  for (let i = 0; i < 6; i++) messages.push({ role: 'assistant', content: `Chapter ${i} ${'x'.repeat(800)}` }, { role: 'user', content: 'Next chapter' });
+  fs.writeFileSync(path.join(dir, 'goal.json'), JSON.stringify({ id: 'loop-g', updatedAt: 1, messages }));
+  const s = await fakeServer([{ plain: true, text: 'summary' }]);
+  await runLoop({ ...base(s.url, 'goal'), contextWindow: 1000 }, '/compact', 'loop-g');
+  await s.close();
+  const asked = s.seen[0].req.messages[1].content as string;
+  assert.match(asked, /GOAL: write the handbook\. Never name a customer\./);
+  assert.match(asked, /Chapter 5/);
 });
 
 test('a manual /compact only compacts; errors carry their status', async () => {
@@ -446,6 +468,44 @@ test('Stop ends a tool call that hangs', async () => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
+test('reasoning_content goes back with every answer, also in the next turn (DeepSeek and Kimi answer 400 without it)', async () => {
+  const s = await fakeServer([
+    { raw: [{ choices: [{ delta: { reasoning_content: 'I need ' } }] }, { choices: [{ delta: { reasoning_content: 'the date.' } }] }], calls: [{ name: 'Bash', args: { command: 'date' } }] },
+    { raw: [{ choices: [{ delta: { reasoning_content: 'Got it.' } }] }], text: 'Today.' },
+    { text: 'Bye.' },
+  ]);
+  await runLoop(base(s.url, 'reasoning'), 'what day is it?', 'loop-r');
+  await runLoop(base(s.url, 'reasoning'), 'thanks', 'loop-r');
+  await s.close();
+  const sent = s.seen[2].req.messages.flatMap((m) => (m.role === 'assistant' ? [m.reasoning_content] : []));
+  assert.deepEqual(sent, ['I need the date.', 'Got it.']);
+});
+
+test("a tool call's extra_content goes back with it (Gemini's thought signature: 400 without it)", async () => {
+  const extra_content = { google: { thought_signature: 'sig-a' } };
+  const s = await fakeServer([
+    { raw: [{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'g1', function: { name: 'Bash', arguments: '{"command":"date"}' }, extra_content }] } }] }], finish: 'tool_calls' },
+    { text: 'Today.' },
+  ]);
+  await runLoop(base(s.url, 'signature'), 'what day is it?', 'loop-g');
+  await s.close();
+  const sent = s.seen[1].req.messages.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []) : []));
+  assert.deepEqual(sent.map((c) => c.extra_content), [extra_content]);
+});
+
+test('parallel tool calls that all come with index 0 stay separate calls (#9171)', async () => {
+  const piece = (id: string | undefined, name: string | undefined, args: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name, arguments: args } }] } }] });
+  const s = await fakeServer([
+    // The last piece has a new id but no name: older vLLM sends the rest of a call like that.
+    { raw: [piece('a', 'Bash', '{"command":"echo a"}'), piece('b', 'Bash', '{"comm'), piece(undefined, undefined, 'and":"ec'), piece('c', undefined, 'ho b"}')], finish: 'tool_calls' },
+    { text: 'done' },
+  ]);
+  const outs: string[] = [];
+  await runLoop({ ...base(s.url, 'index0'), onTool: (_i, _n, _a, res) => res && outs.push(res.text) }, 'go', 'loop-i0');
+  await s.close();
+  assert.deepEqual(outs, ['a', 'b']);
+});
+
 test('answers: an empty one is not saved, a cut one says so, reasoning_details go back, index-less tool deltas', async () => {
   const s = await fakeServer([
     { raw: [
@@ -644,6 +704,58 @@ test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's w
   assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
 });
 
+test('loopWindow: a custom endpoint chat gets the context its server lists, else 128k (#9113)', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  const p = { id: 'custom-window', kind: 'anthropic', baseUrl: 'http://127.0.0.1:8000' } as never;
+  let model: Record<string, unknown> = {};
+  const f = (async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1:8000/v1/models');
+    return new Response(JSON.stringify({ data: [{ id: 'other', max_model_len: 4096 }, { id: 'm', ...model }] }));
+  }) as unknown as typeof fetch;
+  assert.equal(await loopWindow(p, 'm', null, f), 128_000, 'the server does not say: the default');
+  for (const field of ['max_model_len', 'context_length', 'context_window']) {
+    model = { [field]: 32_768 };
+    assert.equal(await loopWindow(p, 'm', null, f), 32_768, field);
+  }
+  model = { meta: { n_ctx: 32_768, n_ctx_train: 131_072 } };
+  assert.equal(await loopWindow(p, 'm', null, f), 32_768, 'llama.cpp: the context it runs with, not the trained one');
+});
+
+test('loopWindow: LM Studio chats get the context their model is loaded with, else 32k', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  const lm = { id: 'lm-window', kind: 'lmstudio', baseUrl: 'http://127.0.0.1:1234' } as never;
+  let loaded: { id: string; config: { context_length: number } }[] = [];
+  let status = 200;
+  const f = (async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1:1234/api/v1/models');
+    return new Response(JSON.stringify({ models: [{ key: 'acme/m', loaded_instances: loaded, max_context_length: 262_144 }] }), { status });
+  }) as unknown as typeof fetch;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'not loaded yet: the default, never the longest it could have');
+  loaded = [{ id: 'acme/m', config: { context_length: 131_072 } }];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072);
+  loaded = [];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'unloaded while idle: the default');
+  status = 500;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'no answer: the default');
+  status = 200;
+  loaded = [{ id: 'acme/m', config: { context_length: 16_384 } }];
+  t.mock.timers.tick(60_000);
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 16_384);
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);
@@ -669,7 +781,59 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.ok(text.indexOf('MY RULE') < text.indexOf('TEAM RULE') && text.indexOf('TEAM RULE') < text.indexOf('REPO RULE'));
   assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
   assert.ok(!text.includes('SUB RULE')); // the repository's file used the whole budget
-  assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
+  // Its own root: the walk up from a folder without .git stops at the home folder, never at a real one above os.tmpdir().
+  const bare = fs.mkdtempSync(path.join(dir, 'nohome-'));
+  fs.mkdirSync(path.join(bare, 'none'));
+  assert.equal(loopInstructions(path.join(bare, 'none'), bare), '');
+});
+
+test('hooks: the person\'s own settings are read whole past the repo limit; a settings file that cannot be used leaves a log line', (t) => {
+  const home = fs.mkdtempSync(path.join(dir, 'bighome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  const big = (command: string) => JSON.stringify({ pad: 'p'.repeat(REPO_FILE_MAX), hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command }] }] } });
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), big('mine'));
+  fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), big('theirs'));
+  fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), '{ not json');
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.deepEqual(preToolHooks(repo, home).map((h) => h.command), ['mine']);
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.equal(lines.length, 2);
+  assert.match(lines.find((l) => l.includes(path.join(repo, '.claude', 'settings.json'))) ?? '', /is left out: more than \d+ bytes/);
+  assert.match(lines.find((l) => l.includes('settings.local.json')) ?? '', /is left out: not JSON/);
+});
+
+test('instructions and hooks: a repo\'s named pipe or link to a device never blocks or fills the service', { skip: process.platform === 'win32' }, () => {
+  const home = fs.mkdtempSync(path.join(dir, 'pipehome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.mkdirSync(path.join(repo, '.taskdesk'));
+  assert.equal(spawnSync('mkfifo', [path.join(repo, 'CLAUDE.md'), path.join(repo, '.claude', 'settings.json')]).status, 0);
+  fs.symlinkSync('/dev/zero', path.join(repo, 'AGENTS.md'));
+  fs.symlinkSync('/dev/zero', path.join(repo, '.claude', 'settings.local.json'));
+  fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'REAL RULE');
+  fs.writeFileSync(path.join(repo, '.taskdesk', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command: 'true' }] }] } }));
+  // In a child: a read that blocks would hang this process for good, one of /dev/zero would fill its memory.
+  const code = `const { loopInstructions } = await import(${JSON.stringify(path.resolve('server/loopturn.ts'))}); const { preToolHooks } = await import(${JSON.stringify(path.resolve('kit/lib/pretool.mjs'))}); const [repo, home] = process.argv.slice(1); console.log(JSON.stringify({ text: loopInstructions(repo, home), hooks: preToolHooks(repo, home).map((h) => h.source) }));`;
+  const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, repo, home], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(r.signal, null, 'loopInstructions and preToolHooks came back');
+  const out = JSON.parse(r.stdout) as { text: string; hooks: string[] };
+  assert.match(out.text, /REAL RULE/);
+  assert.ok(!out.text.includes('repo/CLAUDE.md') && !out.text.includes('AGENTS.md'), 'the pipe and the device are left out');
+  assert.deepEqual(out.hooks, [path.join(repo, '.taskdesk', 'settings.json')]);
+});
+
+test('instructions: of a huge CLAUDE.md its start arrives, cut with the note', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'hugehome-'));
+  const repo = path.join(home, 'Source', 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), `HUGE RULE ${'z'.repeat(2 * 1024 * 1024)}`);
+  const text = loopInstructions(repo, home);
+  assert.match(text, /HUGE RULE z/);
+  assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
 });
 
 test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
@@ -813,11 +977,50 @@ test('Edit refuses Latin-1 without changing the file', async () => {
 test('Read, Write and Edit refuse a FIFO and never block the service', { skip: process.platform === 'win32' }, () => {
   const fifo = path.join(dir, 'fifo');
   assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
-  // In a child: a call that blocks would hang this process for good.
-  const code = `const { runBuiltin } = await import(${JSON.stringify(path.resolve('server/agentloop.ts'))}); for (const tool of ['Read', 'Write', 'Edit']) await runBuiltin(tool, { file_path: process.argv[1], content: 'x', old_string: 'a', new_string: 'b' }, { cwd: '/' }).catch((e) => console.log(tool, e.message));`;
+  // In a child: a call that blocks would hang this process for good. Once with nobody at the pipe's other end, once
+  // with a reader there (then opening it for writing works, and only the opened file's type refuses it).
+  const tools = `for (const tool of ['Read', 'Write', 'Edit']) await runBuiltin(tool, { file_path: process.argv[1], content: 'x', old_string: 'a', new_string: 'b' }, { cwd: '/' }).catch((e) => console.log(tool, e.message));`;
+  const code = `const fs = await import('node:fs'); const { runBuiltin } = await import(${JSON.stringify(path.resolve('server/agentloop.ts'))}); ${tools} const reader = fs.openSync(process.argv[1], fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); ${tools} fs.closeSync(reader);`;
   const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, fifo], { encoding: 'utf8', timeout: 10_000 });
   assert.equal(r.signal, null, `the tools came back (${r.stdout.trim() || 'none did'})`);
-  assert.equal(r.stdout, ['Read', 'Write', 'Edit'].map((tool) => `${tool} ${fifo} is not a regular file.\n`).join(''));
+  const refused = ['Read', 'Write', 'Edit'].map((tool) => `${tool} ${fifo} is not a regular file.\n`).join('');
+  assert.equal(r.stdout, refused + refused);
+});
+
+test('Read, Write and Edit keep Node\'s words for a missing file and a folder, follow links and write the whole file', async () => {
+  const at = fs.mkdtempSync(path.join(dir, 'files-'));
+  fs.mkdirSync(path.join(at, 'folder'));
+  const call = (tool: string, file: string, more: Record<string, unknown> = {}) => runBuiltin(tool, { file_path: path.join(at, file), ...more }, { cwd: at });
+  await assert.rejects(call('Read', 'missing'), /^Error: ENOENT: no such file or directory, open /);
+  await assert.rejects(call('Edit', 'missing', { old_string: 'a', new_string: 'b' }), /^Error: ENOENT/);
+  await assert.rejects(call('Read', 'folder'), /^Error: EISDIR: illegal operation on a directory, read$/);
+  await assert.rejects(call('Write', 'folder', { content: 'x' }), /^Error: EISDIR: illegal operation on a directory, open /);
+  // A shorter text replaces a longer file whole, through a link too, and a link to nothing makes its target.
+  fs.writeFileSync(path.join(at, 'long.txt'), 'a long first version\n');
+  fs.symlinkSync(path.join(at, 'long.txt'), path.join(at, 'link'));
+  assert.equal((await call('Write', 'link', { content: 'short\n' })).isError, undefined);
+  assert.equal(fs.readFileSync(path.join(at, 'long.txt'), 'utf8'), 'short\n');
+  assert.equal((await call('Edit', 'link', { old_string: 'short', new_string: 'x' })).isError, undefined);
+  assert.equal(fs.readFileSync(path.join(at, 'long.txt'), 'utf8'), 'x\n');
+  assert.match((await call('Read', 'link')).text, /^\s+1\tx$/);
+  fs.symlinkSync(path.join(at, 'target.txt'), path.join(at, 'dangling'));
+  await call('Write', 'dangling', { content: 'made' });
+  assert.equal(fs.readFileSync(path.join(at, 'target.txt'), 'utf8'), 'made');
+});
+
+test('Read and Edit refuse a file too big to hold in the service and say how to get at it with Bash', async () => {
+  const big = path.join(dir, 'big.log');
+  fs.writeFileSync(big, 'first line\n');
+  fs.truncateSync(big, 40 * 1024 * 1024); // sparse: no 40 MiB written
+  const args = { file_path: big, offset: 1, limit: 1, old_string: 'first', new_string: 'x' };
+  await assert.rejects(runBuiltin('Read', args, { cwd: dir }), /big\.log is 40 MiB: Read and Edit take files up to 32 MiB\. Read a part of it with Bash/);
+  await assert.rejects(runBuiltin('Edit', args, { cwd: dir }), /big\.log is 40 MiB: Read and Edit take files up to 32 MiB\. Change it with Bash instead/);
+  assert.equal(fs.readFileSync(big).subarray(0, 5).toString(), 'first', 'Edit left it as it was');
+  fs.rmSync(big);
+});
+
+test('Read reads a file whose size the system gives as 0 to its end', { skip: process.platform !== 'linux' }, async () => {
+  assert.match((await runBuiltin('Read', { file_path: '/proc/self/status' }, { cwd: dir })).text, /\tName:/);
 });
 
 test('a long command reports the whole omitted count in the text sent to the model', async () => {
@@ -900,6 +1103,14 @@ test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\
   fs.writeFileSync(f, 'a\r\nb\nc\r\n');
   await runBuiltin('Edit', { file_path: f, old_string: 'b', new_string: 'B' }, { cwd: dir });
   assert.equal(fs.readFileSync(f, 'utf8'), 'a\r\nB\nc\r\n');
+});
+
+test('mixed line ends (an LF line appended to a CRLF file): a multi-line Edit applies, the other lines keep theirs', async () => {
+  const f = path.join(dir, 'mixed.ini');
+  fs.writeFileSync(f, 'port=80\r\nhost=a\r\ntls=on\nlog=1\r\n');
+  const r = await runBuiltin('Edit', { file_path: f, old_string: 'port=80\nhost=a', new_string: 'port=81\nname=x\nhost=b' }, { cwd: dir });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'port=81\r\nname=x\r\nhost=b\r\ntls=on\nlog=1\r\n');
 });
 
 test('a cancelled Grep is not an empty successful search', async () => {

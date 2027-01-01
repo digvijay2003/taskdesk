@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import android.media.MediaPlayer
 import android.util.LruCache
 import android.widget.MediaController
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import androidx.compose.ui.window.DialogProperties
 import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.WholeFile
 import dev.taskdesk.mobile.api.Api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -132,18 +135,12 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
     }
 
     companion object {
-        /** Writes a download to `target` through a temp file of its own, so two loads of the same media at once never
-         *  write into one file (#5619), and moves it into place only once it is whole. A failed or empty download
-         *  leaves nothing behind. Null when nothing landed. */
+        /** Writes a download to `target` whole (WholeFile: a temp file of its own, so two loads of the same media at
+         *  once never write into one file, #5619). A failed or empty download leaves nothing behind. Null when nothing
+         *  landed; a load that lost the race to another whole one gets that one. */
         fun saveDownload(target: File, write: (java.io.OutputStream) -> Unit): File? {
-            val tmp = File.createTempFile("${target.nameWithoutExtension}.", ".part", target.parentFile)
-            try {
-                tmp.outputStream().use(write)
-                if (tmp.length() == 0L) return null
-                return if (tmp.renameTo(target) || (target.exists() && target.length() > 0)) target else null
-            } finally {
-                tmp.delete()
-            }
+            val landed = WholeFile.write(target) { out -> write(out); out.channel.position() > 0 }
+            return if (landed || (target.exists() && target.length() > 0)) target else null
         }
     }
 }
@@ -310,6 +307,7 @@ private fun VideoPage(path: String) {
 @Composable
 fun VoicePlay(id: String, seconds: Double?) {
     val p = LocalPalette.current
+    val context = LocalContext.current
     val loader = LocalMedia.current
     val scope = rememberCoroutineScope()
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -326,8 +324,18 @@ fun VoicePlay(id: String, seconds: Double?) {
                 scope.launch {
                     val f = loader.file("voice", id)
                     loading = false
-                    if (f != null) player = MediaPlayer().apply {
-                        setDataSource(f.path); prepare(); setOnCompletionListener { playing = false; seekTo(0) }; start()
+                    if (f == null) return@launch
+                    val loadedPlayer = MediaPlayer()
+                    try {
+                        loadedPlayer.setDataSource(f.path)
+                        loadedPlayer.prepare()
+                    } catch (e: Exception) {
+                        loadedPlayer.release()
+                        Toast.makeText(context, tr("Could not load this sound."), Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    player = loadedPlayer.apply {
+                        setOnCompletionListener { playing = false; seekTo(0) }; start()
                     }.also { playing = true }
                 }
             }

@@ -8,7 +8,7 @@
 // `account/login/start` (a shared sign-in, codextokens.ts) is answered at once and takes no recorded answer;
 // FAKE_LOGIN=refuse refuses it; FAKE_LOGIN=fail takes it, then says `account/login/completed` with success false.
 import fs from 'node:fs';
-import readline from 'node:readline';
+import { jsonLines } from '../../../kit/lib/jsonlines.mjs';
 
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 let at = 0;
@@ -19,7 +19,7 @@ const flush = () => {
   while (at < lines.length && lines[at].method !== undefined) send(lines[at++]);
 };
 
-readline.createInterface({ input: process.stdin }).on('line', (l) => {
+jsonLines(process.stdin).on('line', (l) => {
   const m = JSON.parse(l);
   log(m);
   if (m.id === undefined || m.method === undefined) return; // a notification or an answer to the fake's own request

@@ -14,7 +14,7 @@ PERSON=""
 for a in "$@"; do
   case "$a" in
     --motd) MOTD=1 ;;
-    -h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option $a (taskdesk-join [person] [--motd])" >&2; exit 2 ;;
     *) PERSON="$a" ;;
   esac

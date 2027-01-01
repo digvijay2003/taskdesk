@@ -1,12 +1,12 @@
 // Small helpers shared by the taskdesk commands.
 import { execFileSync, spawnSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { asciiFold } from './letters.mjs'
 import dreamshiftPaths from './dreamshift-paths.cjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 export const HOME = os.homedir()
 /**
@@ -54,30 +54,31 @@ export function readJson(file, fallback) {
   }
 }
 
-/** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
 /**
- * Writes a file whole or not at all: its own temp file next to it (parallel writers never share one), then a rename.
- * A link (a settings file or MEMORY.md kept in a dotfiles repo) stays a link: the new text goes to the file it points
- * at. `mtimeMs` gives the file a time of its own (an imported note keeps the time it had where it came from).
+ * A JSON file for a caller that writes it back (~/.claude/settings.json, config.json: people edit them by hand). No file
+ * or an empty one is {}; one that does not parse throws (code BAD_JSON), so it is never written over. Callers that only
+ * look use readJson.
  */
-export function writeFileAtomic(file, data, { mode = 0o600, mtimeMs = null } = {}) {
+export function readJsonForWrite(file) {
+  let text
   try {
-    file = fs.realpathSync(file)
-  } catch {}
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`)
-  try {
-    fs.writeFileSync(tmp, data, { mode })
-    if (mtimeMs) fs.utimesSync(tmp, new Date(mtimeMs), new Date(mtimeMs))
-    fs.renameSync(tmp, file)
+    text = fs.readFileSync(file, 'utf8')
   } catch (err) {
-    try {
-      fs.rmSync(tmp, { force: true })
-    } catch {}
+    if (err.code === 'ENOENT') return {}
     throw err
+  }
+  if (!text.trim()) return {}
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    // Only the place: the parser's own message can quote the file, which may hold keys (env).
+    const at = err.message.match(/line \d+ column \d+/)?.[0]
+    const shown = file.startsWith(`${HOME}/`) ? `~${file.slice(HOME.length)}` : file
+    throw Object.assign(new Error(`${shown} is not valid JSON${at ? ` (${at})` : ''}, so Dreamshift left it as it is. Correct the file, then run: dreamshift setup`), { code: 'BAD_JSON' })
   }
 }
 
+/** JSON written whole (writeatomic.cjs), mode 600 unless told otherwise. */
 export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
   writeFileAtomic(file, `${JSON.stringify(data, null, indent)}\n`, { mode })
 }

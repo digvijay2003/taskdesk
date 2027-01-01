@@ -48,6 +48,10 @@ struct TaskPatch {
             if let task, task.bot != nil, task.channel == nil, body["endJobs"] as? Bool != true { return task.status == "archived" ? nil : .backToBots }
             return .archive
         case "unarchive": return .unarchive
+        case "restore":
+            // Undo of Archive or of a reminder: the state to put back (Store.restoreBody).
+            guard let status = body["status"] as? String else { return nil }
+            return TaskPatch(status: status, setPending: true, pending: body["pending"] as? String, setRemind: true, remindAt: body["remindAt"] as? Double)
         case "unremind": return .unremind
         case "stop": return .stop
         case "resume": return .resume

@@ -56,3 +56,26 @@ test('Claude Code refuses the model (Ollama does not have it): which model and h
   await until('turn ended', () => !store.getTask(t.id)?.busy);
   assert.equal(store.getTask(t.id)?.pending, 'error');
 });
+
+test('a provider error on a model that is not Claude\'s is not told as an unknown model', async () => {
+  // Claude Code prints its notice for every such model; the provider is only overloaded.
+  const usual = fs.readFileSync(fake, 'utf8');
+  const answer = JSON.stringify({ type: 'assistant', error: 'server_error', parent_tool_use_id: null, session_id: 's1', uuid: 'u1', message: { id: 'm1', type: 'message', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: 529 Overloaded' }], usage: {} } });
+  fs.writeFileSync(fake, usual.replace('exit 1', `echo '${answer}'\nexit 1`));
+  try {
+    const t = store.createTask({ prompt: 'x', cwd: dir, provider: 'ollama', model: 'gemma4:e4b' });
+    void send(t.id, 'Fix the build', 'continue', 'person');
+    await until('the error row', () => errors(t.id).length > 0);
+    assert.doesNotMatch(errors(t.id)[0], /cannot run the model|unrecognized_model/);
+    await until('turn ended', () => !store.getTask(t.id)?.busy);
+  } finally {
+    fs.writeFileSync(fake, usual);
+  }
+});
+
+test('Automatic on a provider without a plan (Ollama set to Auto): the start pick gives the chat its model', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, provider: 'ollama', model: '', route: { pick: 'pending' } });
+  void send(t.id, 'Fix the build', 'continue', 'person');
+  await until('turn ended', () => errors(t.id).length > 0 && !store.getTask(t.id)?.busy);
+  assert.equal(store.getTask(t.id)?.model, 'gemma4:e4b');
+});

@@ -10,10 +10,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The Automation row's one-line summary (AutomationSummary in ui/NoteRow.kt): every case of
  *  shared/items/originsummary.cases.json, the same cases as shared/items/originsummary.test.ts and the iPhone's
- *  AutomationSummaryTests. */
+ *  AutomationSummaryTests. Robolectric: the job names cut at ICU's grapheme breaks (android.icu), which the plain JVM
+ *  test classes do not have. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AutomationSummaryTest {
     @Test
     fun everyCase() {

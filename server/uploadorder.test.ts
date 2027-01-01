@@ -170,6 +170,33 @@ test('the same with no hold at all: the copy is a process run as the owner, the 
   assert.deepEqual(first(read), ['Here is the error', 'Fix this one first']);
 });
 
+test('Stop while a file is copied: that message and the one after it stay Queued, and the next message brings both', async () => {
+  const { id, unit } = await working();
+  const file = upload('d3');
+  fs.writeFileSync(path.join(log, 'hold-upload'), '');
+  void send(id, `Here is the error: ${file}`, 'continue', 'person', undefined, SAM);
+  await until('the file is being copied to the owner', () => fs.existsSync(path.join(log, 'upload-held')));
+  void send(id, 'Fix this one first', 'continue', 'person', undefined, SAM);
+  await until('the text is in the chat', () => store.getEvents(id).some((e: { kind: string; text?: string }) => e.kind === 'user' && e.text === 'Fix this one first'));
+  stop(id);
+  await until('the turn ended', () => !isRunning(id));
+  fs.writeFileSync(path.join(log, 'release-upload'), '');
+  const queued = () => store.getEvents(id).flatMap((e) => (e.kind === 'user' && e.queued ? [e.text] : []));
+  await until('both messages wait', () => queued().length === 2);
+  for (const f of ['hold-upload', 'upload-held', 'release-upload']) fs.rmSync(path.join(log, f), { force: true });
+  assert.deepEqual(first(queued()), ['Here is the error', 'Fix this one first']);
+  assert.equal(isRunning(id), false, 'the agent started again after the Stop');
+  assert.equal(store.getTask(id)?.pending, 'stopped');
+  assert.equal(lines(unit, 'read').length, 1);
+  void send(id, 'Go on', 'continue', 'person', undefined, SAM);
+  await until('the agent reads again', () => lines(unit, 'read').length > 1);
+  const read = lines(unit, 'read').slice(1).join(' ');
+  const at = ['Here is the error', 'Fix this one first', 'Go on'].map((x) => read.indexOf(x));
+  assert.ok(at.every((n, i) => n >= 0 && n > (at[i - 1] ?? -1)), `read in the order they were sent: ${read}`);
+  stop(id);
+  await until('the turn ended', () => !isRunning(id));
+});
+
 test('exit', () => {
   // The runner keeps timers of its own (as in server/voicestop.test.ts).
   setTimeout(() => process.exit(0), 100);

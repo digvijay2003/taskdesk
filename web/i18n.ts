@@ -2,41 +2,27 @@
 // Call `useT()` in React components so they re-render immediately on language change, or `t(...)` in plain modules.
 // The choice is mirrored in localStorage (instant boot, no flash) and saved per person on the server (/api/settings).
 import { Fragment, createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react';
-import { DE } from './i18n/de.ts';
-import { ES } from './i18n/es.ts';
-import { FR } from './i18n/fr.ts';
-import { serverTextIn } from './i18n/server.ts';
+import { UI_DICTS, UI_LANGUAGES, langOf, serverTextIn, type Lang } from './i18n/server.ts';
+import { languageOf } from '../shared/i18n/languages.ts';
 import { whenText } from './when.ts';
 import { keyText } from './keys.ts';
 
-export type Lang = 'en' | 'de' | 'es' | 'fr';
+export type { Lang };
+export { langOf };
 
-export const LANGUAGES: readonly { code: Lang; name: string; native: string }[] = [
-  { code: 'en', name: 'English', native: 'English' },
-  { code: 'de', name: 'German', native: 'Deutsch' },
-  { code: 'es', name: 'Spanish', native: 'Español' },
-  { code: 'fr', name: 'French', native: 'Français' },
-];
+/** The UI languages, in the pickers' order: shared/i18n/languages.json, the list every app reads. */
+export const LANGUAGES = UI_LANGUAGES;
 
 export const LANG_KEY = 'taskdesk-lang';
 
-export const langOf = (v: unknown): Lang => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
-
-export const DICTS: Record<Lang, Readonly<Record<string, string>>> = {
-  en: {},
-  de: DE,
-  es: ES,
-  fr: FR,
-};
+export const DICTS = UI_DICTS;
 
 function readInitial(): Lang {
   try {
-    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null;
-    if (saved === 'en' || saved === 'de' || saved === 'es' || saved === 'fr') return saved;
+    return langOf(typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null);
   } catch {
-    // storage blocked
+    return 'en'; // storage blocked
   }
-  return 'en';
 }
 
 let current: Lang = readInitial();
@@ -56,6 +42,7 @@ function tellDesktop(lang: Lang) {
     const app = typeof window !== 'undefined' ? (window as Window & { dreamshiftApp?: { setLanguage?: (l: string) => void } }).dreamshiftApp : undefined;
     app?.setLanguage?.(lang);
   } catch {
+    // COMPAT-UNTIL 2027-07-06: desktop apps without setLanguage
     // an older desktop app without the call
   }
 }
@@ -88,7 +75,7 @@ export function subscribeLang(fn: () => void): () => void {
 }
 
 export function langLocale(lang: Lang = current): string {
-  return lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : 'en-GB';
+  return languageOf(lang).locale;
 }
 
 /** The locale for dates and numbers shown in the UI; undefined in English, so English keeps the system's format. */
@@ -124,6 +111,14 @@ export function translate(lang: Lang, key: string, vars?: Vars): string {
 
 export function t(key: string, vars?: Vars): string {
   return translate(current, key, vars);
+}
+
+/** A count in words: `one` for exactly 1, `other` for everything else (0 too), both t() keys with {n} filled (more
+ *  marks in `vars`). plural('1 reply', '{n} replies', n), never a hand-written `n === 1 ? … : …` branch. `tr`: the
+ *  translator when the caller has its own (useT's, a test's); the UI language's t() by default. The phones have the
+ *  same helper (plural() in I18n.swift, I18n.kt). */
+export function plural(one: string, other: string, n: number, vars?: Vars, tr: (key: string, vars?: Vars) => string = t): string {
+  return tr(n === 1 ? one : other, { n, ...vars });
 }
 
 export function useLang(): [Lang, (next: Lang) => void] {

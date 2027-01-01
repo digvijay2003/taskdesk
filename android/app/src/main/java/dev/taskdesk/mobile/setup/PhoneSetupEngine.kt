@@ -54,7 +54,8 @@ import java.util.concurrent.TimeUnit
  * The names the setup page finds the app's bridge under: `DreamshiftAndroid`, and the old `TaskdeskAndroid` that
  * electron/phoneloader.js (bundled into assets/phonesetup.bundle.js) called before the rename.
  */
-// Old name kept until 2027-06-30 (TaskdeskAndroid: a phoneloader.js bundle from before the rename still posts to it).
+// Old name kept (TaskdeskAndroid: a phoneloader.js bundle from before the rename still posts to it).
+// COMPAT-UNTIL 2027-07-01: the old bridge name TaskdeskAndroid
 internal val SETUP_BRIDGES = listOf("DreamshiftAndroid", "TaskdeskAndroid")
 
 object PhoneSetup {

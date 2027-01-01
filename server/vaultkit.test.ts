@@ -10,12 +10,19 @@ import http from 'node:http';
 
 type Seen = { url: string; headers: http.IncomingHttpHeaders; body: { method?: string; params?: { name?: string } } };
 const seen: Seen[] = [];
+/** A tools/list answer of the test's choice (a page, an empty list, an error); null for the whole list. */
+let listAnswer: Record<string, unknown> | null = null;
 const gw = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
     seen.push({ url: req.url ?? '', headers: req.headers, body });
+    if (body.method === 'tools/list' && listAnswer) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, ...listAnswer }));
+      return;
+    }
     const result =
       body.method === 'tools/list'
         ? { tools: [{ name: 'list_issues', annotations: { readOnlyHint: true } }, { name: 'close_issue', annotations: {} }] }
@@ -97,6 +104,58 @@ test('read approval runs read-only tools; a write tool asks again, for writing',
   // Its calls are logged for the phone; the task's end ends them.
   assert.equal(v.getGrant(g.id)?.calls?.[0]?.status, 'ok');
   assert.equal(v.endTaskGrants(t.id), 2);
+});
+
+test('a tool the saved list does not have asks as writing, and its line says it is not in the list', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const lists = seen.filter((s) => s.body.method === 'tools/list').length;
+  const ran = call(t.id, 'linear', 'look_at_weather');
+  const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+  assert.equal(g.mode, 'write');
+  assert.match(g.reason, /^look_at_weather \(not in the connector's list\) \(team: "ENG"\)$/);
+  assert.equal(seen.filter((s) => s.body.method === 'tools/list').length, lists);
+  v.deny('ann', g.id);
+  await ran;
+});
+
+test('only a whole tool list is kept: a page, an empty list or an error is asked again and marks no tool as missing', async () => {
+  v.setKitAsk('ann', 'jira', true);
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const lists = () => seen.filter((s) => s.body.method === 'tools/list' && s.url === '/u/ann/mcp/jira').length;
+  const reasonOf = async (id: number) => {
+    const ran = call(t.id, 'jira', 'on_page_two', id);
+    const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+    v.deny('ann', g.id);
+    await ran;
+    return g.reason;
+  };
+  // A page asked by the session with a cursor is not kept either.
+  listAnswer = { result: { tools: [{ name: 'list_issues' }] } };
+  await handleVaultMcp(t.id, 'jira', { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { cursor: 'p2' } });
+  for (const [n, answer] of [{ result: { tools: [{ name: 'list_issues' }], nextCursor: 'p2' } }, { result: { tools: [] } }, { error: { code: -32000, message: 'down' } }].entries()) {
+    listAnswer = answer;
+    const before = lists();
+    assert.doesNotMatch(await reasonOf(10 + n), /not in the connector's list/);
+    assert.equal(lists(), before + 1);
+  }
+  // The whole list is kept: a tool missing from it says so, and the next call asks no list.
+  listAnswer = null;
+  assert.match(await reasonOf(20), /^on_page_two \(not in the connector's list\)/);
+  const before = lists();
+  await reasonOf(21);
+  assert.equal(lists(), before);
+  v.setKitAsk('ann', 'jira', false);
+});
+
+test('the request stores the call’s line whole: its recipient first, within 300 characters', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const args = { subject: 's'.repeat(80), format: 'plain', importance: 'normal', note: 'n'.repeat(200), comment: 'c'.repeat(200), to: ['someone@example.com'], attachments: ['customers.csv'] };
+  const ran = handleVaultMcp(t.id, 'linear', { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'close_issue', arguments: args } });
+  const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+  assert.ok(g.reason.length <= 300, g.reason);
+  assert.match(g.reason, /^close_issue \(to: \["someone@example\.com"\], attachments: \["customers\.csv"\], .*\)$/);
+  v.deny('ann', g.id);
+  await ran;
 });
 
 test('another level takes it from tasks at once', async () => {

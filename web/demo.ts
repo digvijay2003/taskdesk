@@ -4,10 +4,11 @@
 // sample tasks are web/demo.json, the same file the phone apps' demo (ios/Dreamshift/Demo.swift, Android's Demo.kt)
 // and the welcome tour's practice (web/practice.ts) read, so the demo looks the same everywhere. Pure rules here
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
+import { chatWentOn, type ChatLike } from '../shared/items/chatwenton.ts';
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { cleanLabel, groupKeyFor, isGroupKey } from './issues.ts';
 import { cleanGroupName, nextColor } from './todos.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';
@@ -26,6 +27,9 @@ export type DemoState = {
   issueGroups: Obj[];
   issueLabels: Obj[];
   removedIssues: Record<string, Obj>;
+  /** Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it was
+   *  a to-do group (the To-dos page) or an issue group (Settings › To-dos). */
+  removedGroups: Record<string, { group: Obj; index: number; members: string[]; todo?: boolean }>;
   /** When a working task comes back with its done card. */
   workUntil: Record<string, number>;
   settings: Obj;
@@ -142,6 +146,7 @@ export function seed(now: number, d: DemoData = data): DemoState {
     issueGroups: clone(d.issueGroups),
     issueLabels: clone(d.issueLabels),
     removedIssues: {},
+    removedGroups: {},
     workUntil,
     settings: { name: d.person.name, onboardedAt: now - 30 * DAY, brandRevealed: true, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
@@ -377,9 +382,22 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       return ok(g);
     }
     if (p[2] === 'groups' && p.length === 4 && method === 'DELETE') {
-      s.issueGroups = s.issueGroups.filter((x) => x.id !== p[3]);
-      for (const i of s.issues) if (i.group === p[3]) i.group = null;
+      const index = s.issueGroups.findIndex((x) => x.id === p[3]);
+      const g = s.issueGroups[index];
+      s.issueGroups = s.issueGroups.filter((x) => x !== g);
+      const members = s.issues.filter((i) => i.group === p[3]);
+      for (const i of members) i.group = null;
+      if (g) s.removedGroups[p[3]] = { group: g, index, members: members.map((i) => String(i.id)) };
       return ok();
+    }
+    if (p[2] === 'restore' && p.length === 3 && method === 'POST' && typeof b.group === 'string') {
+      const kept = s.removedGroups[b.group];
+      if (!kept) return missing('Not in the demo');
+      delete s.removedGroups[b.group];
+      const list = kept.todo ? s.todoGroups : s.issueGroups;
+      list.splice(Math.min(kept.index, list.length), 0, kept.group);
+      for (const i of kept.todo ? s.todos : s.issues) if (!i.group && kept.members.includes(String(i.id))) i.group = b.group;
+      return ok(kept.group);
     }
     if (p[2] === 'restore' && p.length === 3 && method === 'POST') {
       const id = String((b.issue as Obj | undefined)?.id ?? b.id ?? '');
@@ -416,8 +434,44 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (p[1] === 'todos') {
     const id = p[2];
+    if (id === 'groups') {
+      if (method === 'DELETE' && p[3]) {
+        // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
+        const index = s.todoGroups.findIndex((x) => x.id === p[3]);
+        const g = s.todoGroups[index];
+        if (!g) return ok();
+        s.todoGroups = s.todoGroups.filter((x) => x !== g);
+        const members = s.todos.filter((t) => t.group === p[3]);
+        for (const t of members) t.group = null;
+        s.removedGroups[p[3]] = { group: g, index, members: members.map((t) => String(t.id)), todo: true };
+        return ok();
+      }
+      if (!p[3] && method === 'POST') {
+        const n = cleanGroupName(b.name);
+        if (!n) return bad('A group needs a name.');
+        const same = s.todoGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
+        if (same) return ok(same);
+        s.n += 1;
+        const color = typeof b.color === 'string' && COLOR.test(b.color) ? b.color.toLowerCase() : nextColor(s.todoGroups.map((x) => String(x.color)));
+        const g: Obj = { id: `g${s.n}`, name: n, color };
+        s.todoGroups.push(g);
+        return ok(g);
+      }
+      if (p[3] && method === 'POST') {
+        const g = s.todoGroups.find((x) => x.id === p[3]);
+        if (!g) return missing('No such group.');
+        if ('name' in b) {
+          const n = cleanGroupName(b.name);
+          if (!n) return bad('A group needs a name.');
+          if (s.todoGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) return bad(`There is a group "${n}" already.`);
+          g.name = n;
+        }
+        if (typeof b.color === 'string' && COLOR.test(b.color)) g.color = b.color.toLowerCase();
+        return ok(g);
+      }
+      return missing();
+    }
     if (method === 'DELETE') s.todos = s.todos.filter((t) => t.id !== id);
-    else if (id === 'groups') return ok({ id: `g${s.n + 1}`, name: cleanGroupName(b.name) ?? '', color: '#6b46c1' });
     else if (!id) {
       s.n += 1;
       s.todos.push({ id: `o${s.n}`, at: now, ...b });
@@ -481,7 +535,11 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     case 'restore':
       Object.assign(t, { status: 'input', pending: t.pending ?? 'done', archivedAt: null, remindAt: null });
       break;
+    case 'undo-create':
     case 'delete':
+      if (p[3] === 'undo-create' && chatWentOn(list as ChatLike[]))
+        return { status: 409, body: { error: tr('The chat has work in it now. Delete it from its menu.') } };
+      delete s.workUntil[id];
       s.tasks = s.tasks.filter((x) => x !== t);
       delete s.events[id];
       return ok();

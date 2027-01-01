@@ -40,6 +40,7 @@ enum TourModel {
     /// The name key of web/vendors.ts `nameKey`: lower case, no spaces.
     static func nameKey(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers without installable (offer it)
     /// An agent the tour may offer: on this machine, or one Dreamshift can install (an older server says nothing: offer it).
     static func offered(_ e: CatalogEntry) -> Bool { e.installed == true || e.installable != false }
 

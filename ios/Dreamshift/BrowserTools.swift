@@ -59,6 +59,7 @@ enum PreviewAddress {
     static func parse(_ raw: String) -> String? {
         let s = DeepLink.canonical(raw.trimmingCharacters(in: .whitespacesAndNewlines)) // `dreamshift://netshare/…` too
         guard !s.isEmpty else { return nil }
+        // The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
         if s.hasPrefix("taskdesk://netshare/") || s.hasPrefix("/local-browser/") || s.hasPrefix("/preview/") { return s }
         if s.hasPrefix("/") || s.hasPrefix("~/") { return nil }
         guard let address = Omnibox.addressOrSearch(s) else { return nil }
@@ -69,19 +70,82 @@ enum PreviewAddress {
     }
 }
 
-struct BrowserPick: Decodable {
-    let name: String
-    let selector: String
-    let component: String?
-    let url: String?
-    let rect: [String: CGFloat]
+/// One picked element: `Picked` of web/picker.ts, as the preview's script (web/phone-pick.js) gives it (its styles as
+/// [name, value] pairs, in their order) or made from a server browser pick (`init(server:)`, the web's pagePick).
+struct BrowserPick: Decodable, Equatable {
+    struct Box: Decodable, Equatable {
+        var x, y, width, height: Double
 
-    func visible(in bounds: CGRect) -> CGRect? {
-        guard let x = rect["x"], let y = rect["y"], let w = rect["w"], let h = rect["h"], w > 0, h > 0 else { return nil }
-        let box = CGRect(x: x * bounds.width, y: y * bounds.height, width: w * bounds.width, height: h * bounds.height)
-        let visible = box.intersection(bounds)
-        return visible.isEmpty ? nil : visible
+        /// This box as fractions of `bounds`, the part of it inside them (nil: none).
+        func visible(in bounds: CGRect) -> CGRect? {
+            guard width > 0, height > 0 else { return nil }
+            let box = CGRect(x: x * bounds.width, y: y * bounds.height, width: width * bounds.width, height: height * bounds.height)
+            let visible = box.intersection(bounds)
+            return visible.isEmpty ? nil : visible
+        }
     }
+    struct Size: Decodable, Equatable { var width, height: Double }
+    struct Component: Decodable, Equatable {
+        var framework: String
+        var chain: [String]
+        var file: String?
+        var line: Int?
+        var column: Int?
+        var compiled: String?
+    }
+    var url: String
+    var title: String
+    var tag: String
+    var id: String?
+    var classes: [String]
+    var selector: String
+    var path: String
+    var text: String
+    var html: String
+    var role: String?
+    var label: String?
+    var rect: Box
+    var visible: Box?
+    var viewport: Size
+    var dpr: Double
+    var styles: [[String]]
+    var component: Component?
+    var frame: String?
+    var comment: String?
+    var area: Box?
+    /// The element's box as fractions of the visible web view (what the snapshot is cropped to).
+    var crop: Box?
+}
+
+/// What the server browser's picker tells of an element (`info` of server/browser.ts PICK_JS, the web's PickInfo): its
+/// rect in page pixels.
+struct ServerPick: Decodable {
+    struct Rect: Decodable { var x, y, w, h: Double }
+    struct Size: Decodable { var w, h: Double }
+    var url: String
+    var title: String?
+    var name: String
+    var selector: String
+    var text: String?
+    var html: String?
+    var rect: Rect
+    var viewport: Size?
+}
+
+extension BrowserPick {
+    /// A server browser pick in the shape of a local one (web/picker.ts pagePick), for the same block.
+    init(server i: ServerPick) {
+        let m = i.name.firstMatch(of: #/^([a-zA-Z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/#)
+        self.init(
+            url: i.url, title: i.title ?? "", tag: m.map { String($0.1).lowercased() } ?? "element", id: m?.2.map { String($0) },
+            classes: (m.map { String($0.3) } ?? "").split(separator: ".").map(String.init), selector: i.selector, path: i.selector,
+            text: i.text ?? "", html: i.html ?? "", role: nil, label: nil, rect: Box(x: i.rect.x, y: i.rect.y, width: i.rect.w, height: i.rect.h),
+            visible: nil, viewport: Size(width: i.viewport?.w ?? 0, height: i.viewport?.h ?? 0), dpr: 1, styles: [],
+            component: nil, frame: nil, comment: nil, area: nil, crop: nil)
+    }
+
+    /// Where a note pinned to it sits in the server browser's page (its rect, as the server keeps pins).
+    var pinRect: [String: Double] { ["x": rect.x, "y": rect.y, "w": rect.width, "h": rect.height] }
 }
 
 struct BrowserDraft: Identifiable {
@@ -95,10 +159,7 @@ struct BrowserDraft: Identifiable {
         func clean(_ s: String) -> String { String(s.components(separatedBy: .newlines).joined(separator: " ").prefix(2048)) }
         var blocks = [note.trimmingCharacters(in: .whitespacesAndNewlines)]
         if let pick {
-            let label = path == nil ? "element" : "[image #1]"
-            var text = "\(PickedBlock.head)\n- \(label): \(clean(pick.name))\n  selector: \(clean(pick.selector))\n  page: \(clean(url))"
-            if let component = pick.component, !component.isEmpty { text += "\n  react: \(clean(component))" }
-            blocks.append(text)
+            blocks.append(([PickedBlock.head] + PickedBlock.lines(pick, n: path == nil ? 0 : 1)).joined(separator: "\n"))
         } else if image != nil {
             blocks.append("Screenshot of " + clean(url))
         }
@@ -197,12 +258,15 @@ extension PreviewWeb {
         let config = WKSnapshotConfiguration()
         var picked: BrowserPick?
         if mode == .element {
-            guard let scriptURL = Bundle.main.url(forResource: "mobile-pick", withExtension: "js") else { throw URLError(.fileDoesNotExist) }
+            guard let scriptURL = Bundle.main.url(forResource: "phone-pick", withExtension: "js") else { throw URLError(.fileDoesNotExist) }
             let script = try String(contentsOf: scriptURL, encoding: .utf8)
-            let result = try await view.evaluateJavaScript(script + "(\(end.x / bounds.width), \(end.y / bounds.height))")
-            guard let obj = result as? [String: Any], JSONSerialization.isValidJSONObject(obj) else { throw URLError(.cannotDecodeContentData) }
-            let pick = try JSONDecoder().decode(BrowserPick.self, from: JSONSerialization.data(withJSONObject: obj))
-            guard let rect = pick.visible(in: bounds) else { throw URLError(.cannotDecodeContentData) }
+            // The web's picker (web/picker.ts), at the tapped point. Its answer is a promise (it may read the page's source
+            // maps): callAsyncJavaScript waits for it. In the page's own world, where the frameworks mark the elements.
+            let result = try await view.callAsyncJavaScript("return await (\(script)\n)(x, y)", arguments: ["x": Double(end.x / bounds.width), "y": Double(end.y / bounds.height)], contentWorld: .page)
+            guard let json = result as? String else { throw URLError(.cannotDecodeContentData) }
+            var pick = try JSONDecoder().decode(BrowserPick.self, from: Data(json.utf8))
+            guard let rect = pick.crop?.visible(in: bounds) else { throw URLError(.cannotDecodeContentData) }
+            pick.url = url // the address as the person sees it, not the listener the preview loads from
             picked = pick
             config.rect = rect
         } else {
@@ -251,7 +315,7 @@ enum BrowserEvent {
             return .file((name as NSString).lastPathComponent, bytes)
         case "picked", "shot":
             let image = ((obj["shot"] ?? obj["data"]) as? String).flatMap { Data(base64Encoded: $0) }
-            return .capture(decode("info", BrowserPick.self), image)
+            return .capture(decode("info", ServerPick.self).map(BrowserPick.init(server:)), image)
         default: return nil
         }
     }

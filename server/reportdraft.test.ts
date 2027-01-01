@@ -11,7 +11,6 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
-delete process.env.TASKDESK_REPORT_URL;
 
 const br = await import('./bugreport.ts');
 const store = await import('./store.ts');

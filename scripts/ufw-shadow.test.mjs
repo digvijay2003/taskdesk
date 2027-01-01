@@ -67,6 +67,18 @@ test('ufw_clear_shadow_reject deletes catch-all INPUT REJECT ahead of ufw-before
   assert.match(r.stdout, /removed catch-all INPUT rule ahead of ufw.*icmp-host-prohibited/)
 })
 
+// Under pipefail, `printf | grep -q` fails when grep stops at the match and printf then dies of SIGPIPE. That needs lucky
+// timing with a short list; rules past the pipe's buffer make it happen every time.
+test('ufw_clear_shadow_reject finds the rule however many rules come after ufw-before-input', async () => {
+  const r = await runWithIptables('ufw_clear_shadow_reject', [
+    '-A INPUT -j REJECT --reject-with icmp-host-prohibited',
+    '-A INPUT -j ufw-before-input',
+    ...Array(10_000).fill('-A INPUT -s 198.51.100.10/32 -j DROP'),
+  ])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(r.calls, ['-D INPUT -j REJECT --reject-with icmp-host-prohibited'])
+})
+
 test('ufw_shadow_rules detects catch-all REJECT/DROP ahead of ufw-before-input and ignores clean or non-ufw chains', async () => {
   const dropShadow = [
     '-P INPUT ACCEPT',

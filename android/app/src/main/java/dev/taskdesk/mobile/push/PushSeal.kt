@@ -52,6 +52,7 @@ object PushSeal {
         return open(e, keys, Key.read(ctx, SHARED), oldServers(ctx))
     }
 
+    // COMPAT-UNTIL 2027-07-12: older servers whose pushes name no `sid` (or use the shared key)
     /**
      * The payload of a blob, as a notification of the server whose key opened it: a blob that names another server
      * (`sid`) is refused, one without `sid` (an older server) gets that server's. The key every server got before

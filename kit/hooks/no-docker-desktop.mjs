@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands } from '../lib/shellcmd.mjs'
+import { commands } from '../lib/shellwords.mjs'
 
 // Each on one command's words, quotes taken off.
 const RULES = [
@@ -26,7 +26,7 @@ const RULES = [
 /** The blocked commands found in one tool call, as short labels; empty when it may run. */
 export function check(call) {
   if (call?.tool_name !== 'Bash') return []
-  const runs = commands(call?.tool_input?.command).map(c => c.run.join(' '))
+  const runs = commands(call?.tool_input?.command).map(c => c.argv.join(' '))
   return RULES.filter(([re]) => runs.some(r => re.test(r))).map(([, label]) => label)
 }
 

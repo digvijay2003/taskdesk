@@ -8,6 +8,7 @@
 // with the service's connector logins.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -196,14 +197,10 @@ async function flushCacheAsync() {
       saveAgain = false;
       if (cache) pruneCache(cache);
       const data = JSON.stringify(cache ?? {});
-      const tmp = `${CACHE_FILE}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
       // A full disk (ENOSPC) or a read-only folder: the cache is only a speed-up, so it must not end the process.
       try {
-        await fs.promises.mkdir(DATA_DIR, { recursive: true });
-        await fs.promises.writeFile(tmp, data);
-        await fs.promises.rename(tmp, CACHE_FILE);
+        await writeFileAtomicAsync(CACHE_FILE, data);
       } catch (e) {
-        await fs.promises.rm(tmp, { force: true }).catch(() => {});
         console.error(`mcp-cache: ${(e as Error).message}`);
       }
     } while (saveAgain);

@@ -44,7 +44,8 @@ export function routeLink(raw: string, ctx: NetCtx): NetLink {
   // dreamshift:// is the same link as its taskdesk:// form (deeplink.ts).
   const s = canonicalLink(String(raw ?? '').trim());
   if (!s) return WEB;
-  // The app's deep link. `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's: not ours.
+  // The app's deep link; `share/<id>` is the older form of `netshare/<id>` and opens too, with no end date (links
+  // saved in chats). `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's: not ours.
   const deep = /^taskdesk:\/\/(netshare|share)\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(s);
   if (deep) {
     const id = deep[2].toLowerCase();

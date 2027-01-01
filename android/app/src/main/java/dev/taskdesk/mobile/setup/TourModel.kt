@@ -37,6 +37,7 @@ object TourModel {
     /** The name key of web/vendors.ts `nameKey`: lower case, no spaces. */
     fun nameKey(s: String): String = s.lowercase().filterNot { it.isWhitespace() }
 
+    // COMPAT-UNTIL 2027-07-12: older servers without `installable`
     /** An agent the tour may offer: on this machine, or one Dreamshift can install (an older server says nothing: offer it). */
     fun offered(e: CatalogEntry): Boolean = e.installed == true || e.installable != false
 

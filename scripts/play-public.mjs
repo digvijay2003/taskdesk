@@ -9,7 +9,9 @@
 // It also compares the result with PLAY_PUBLIC in web/phoneapp.ts (the apps send people to the store and the opt-in
 // page only when it is true): a mismatch exits 2, so .github/workflows/play-public.yml turns red and says which way
 // to flip it (and the website's Google Play badges with it, dreamshiftdev/website site.js, mobile.html, download.html).
-// Env: PLAY_PACKAGE (default dev.dreamshift.mobile). Prints JSON on the last line.
+// It reads those three pages on the live website too: their Google Play badges must link to the store (public) or say
+// "Coming soon" (not public), the same way as the store page; a mismatch also exits 2.
+// Env: PLAY_PACKAGE (default dev.dreamshift.mobile), WEBSITE (default https://dreamshift.dev). Prints JSON on the last line.
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -38,8 +40,55 @@ export function declaredPublic(source) {
   return m[1] === 'true'
 }
 
+/** The website's pages that carry the Google Play badges. */
+export const WEBSITE_PAGES = ['download.html', 'mobile.html', 'site.js']
+
+/**
+ * What one website page shows for Google Play: 'live' (a link to the store page), 'soon' (a "Coming soon" badge, or in
+ * site.js the Android entry without a link), or null when neither is found (the page changed shape).
+ */
+export function websitePageState(name, text, pkg) {
+  const store = `https://play.google.com/store/apps/details?id=${pkg}`
+  if (name.endsWith('.js')) {
+    const android = /android:\s*CH === 'beta'[\s\S]*?label: 'Get it on Google Play'[^}]*}/.exec(text)?.[0]
+    if (!android) return null
+    return android.includes(store) ? 'live' : /href:\s*''\s*}$/.test(android) ? 'soon' : null
+  }
+  if (/class="badge[^"]*\bsoon\b[^"]*"[^>]*>\s*<img[^>]*badge-google-play/.test(text)) return 'soon'
+  return text.includes(`href="${store}"`) ? 'live' : null
+}
+
+/** Reads the website's Google Play badges. → { public: true|false|null, pages: { name: state } } */
+export async function checkWebsite(pkg, deps = {}) {
+  const fetchImpl = deps.fetch ?? fetch
+  const base = (deps.website || 'https://dreamshift.dev').replace(/\/$/, '')
+  const pages = {}
+  for (const name of WEBSITE_PAGES) {
+    let text = null
+    try {
+      const r = await fetchImpl(`${base}/${name}`, { redirect: 'follow' })
+      if (r.ok) text = await r.text()
+    } catch { text = null }
+    pages[name] = text === null ? 'unreachable' : websitePageState(name, text, pkg)
+  }
+  const states = Object.values(pages)
+  if (states.includes('unreachable')) return { public: null, pages }
+  if (states.every((s) => s === 'live')) return { public: true, pages }
+  if (states.every((s) => s === 'soon')) return { public: false, pages }
+  return { public: 'mixed', pages }
+}
+
 /** What to tell people. → { ok, message } */
-export function verdict({ pkg, store, declared }) {
+export function verdict({ pkg, store, declared, website }) {
+  const app = appVerdict({ pkg, store, declared })
+  if (!app.ok || !website || store.public === null || website.public === null) return app
+  const list = Object.entries(website.pages).map(([n, s]) => `${n}: ${s ?? 'no Google Play badge found'}`).join(', ')
+  if (website.public === store.public) return { ok: true, message: `${app.message} The website's Google Play badges agree (${list}).` }
+  const want = store.public ? 'link to the store page and the open testing opt-in' : 'say "Coming soon"'
+  return { ok: false, message: `${app.message} But the website's Google Play badges disagree (${list}): they should ${want} (dreamshiftdev/website: site.js, mobile.html, download.html).` }
+}
+
+function appVerdict({ pkg, store, declared }) {
   if (store.public === null) return { ok: true, message: `Google Play answered ${store.status || 'nothing'} for ${pkg}; no verdict this time.` }
   if (store.public && declared) return { ok: true, message: `${pkg} is public on Google Play, and PLAY_PUBLIC is true.` }
   if (!store.public && !declared) return { ok: true, message: `${pkg} is not public on Google Play yet (store page 404); PLAY_PUBLIC stays false and the website shows "Coming soon".` }
@@ -51,9 +100,10 @@ async function main() {
   const pkg = process.env.PLAY_PACKAGE || 'dev.dreamshift.mobile'
   const store = await checkStore(pkg)
   const declared = declaredPublic(readFileSync(new URL('../web/phoneapp.ts', import.meta.url), 'utf8'))
-  const v = verdict({ pkg, store, declared })
+  const website = await checkWebsite(pkg, { website: process.env.WEBSITE })
+  const v = verdict({ pkg, store, declared, website })
   console.log(v.message)
-  console.log(JSON.stringify({ package: pkg, public: store.public, status: store.status, declared, ok: v.ok }))
+  console.log(JSON.stringify({ package: pkg, public: store.public, status: store.status, declared, website: website.pages, ok: v.ok }))
   if (!v.ok) { console.error(`::error::${v.message}`); process.exit(2) }
 }
 

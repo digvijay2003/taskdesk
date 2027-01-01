@@ -3,7 +3,7 @@
 // iOS asset-catalog SVGs (template images, tinted in code) plus ios/Dreamshift/Logos.swift, Android vector drawables plus
 // android/…/ui/Logos.kt. Run `node scripts/phone-logos.mjs` after a change to Logo.tsx; `--check` fails when the
 // generated files are out of date (scripts/phone-logos.test.mjs runs it in `pnpm test`).
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -115,7 +115,7 @@ ${logos.map((l) => `        "${l.key}" to R.drawable.${res(l.key)},`).join('\n')
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const want = files(readFileSync(join(root, 'web/Logo.tsx'), 'utf8'), readFileSync(join(root, 'web/styles.css'), 'utf8'));
   const check = process.argv.includes('--check');
   const stale = [];

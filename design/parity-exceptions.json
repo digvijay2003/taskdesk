@@ -36,7 +36,7 @@
       "web"
     ],
     "why": "The computer has a keyboard command palette. Each command must still be reachable on the phones.",
-    "reviewWhen": "The phones gain a command menu or keyboard shortcuts.",
+    "reviewWhen": "The phones gain a command menu (a palette or a searchable list of commands).",
     "watch": [
       "setPalette",
       "CommandPalette",
@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-19 (done card in the decision look): the iPhone done card adds hardware-keyboard shortcuts for buttons that are on screen on every app; the phones still have no command palette."
+    "review": "2026-12-28 (phone audit): the iPhone's hardware-keyboard shortcuts (.keyboardShortcut, the done card, the Inbox tab and others) only press buttons that are on screen on every app; neither phone has a command menu, so the palette stays on the computer."
   },
   "interface.chat.share": {
     "on": [
@@ -61,7 +61,7 @@
       "ShareLink"
     ],
     "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
   },
   "interface.approval.connector": {
     "on": [
@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (sealed sign-ins, one refresh per sign-in): the claim of a sealed connector sign-in now waits for another approval of the same sign-in and brings its current boxes, on the desktop app, iPhone and Android alike; the phones keep a held sign-in by the server's hold list; unlinked grants and which devices approve sealed credentials are unchanged."
+    "review": "2026-12-28 (one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
@@ -96,7 +96,7 @@
       "SmsRetriever"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms",
-    "review": "2026-12-19 (#5612): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
+    "review": "2026-12-19 (Android SMS consent): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
   },
   "interface.approval.mac": {
     "on": [
@@ -111,7 +111,7 @@
       "Pending.Mac"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
-    "review": "2026-12-22: a one-job approval is bound to the job it showed (the computer checks the grant against the job it receives); the phones sign the same request text, so which devices offer, sign or approve a guard grant is unchanged."
+    "review": "2026-12-28 (removed server data): the iPhone keeps the Mac guard's settings per server and deletes them with a removed server, as Android; which devices offer, sign or approve a guard grant is unchanged."
   },
   "interface.approval.ask-phone": {
     "on": [
@@ -153,7 +153,7 @@
       "todosBeside"
     ],
     "decision": "Parity closeout 2026-12-17, exc-todos-beside",
-    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client. 2026-12-20 (open-path): a file path in the chat opens in the local browser beside the chat on web, iPhone and Android alike; no to-do split view changed on any client."
+    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
+    "review": "2026-12-28 (phone audit): the reason still holds with today's names: ⇧I is a computer shortcut for the Dreamshift network's phone code, and the phones add another phone in Settings › Environments › Add › Add phone (the Taskdesk network section is gone). GET /api/mobile/pair and the ⇧I dialog are unchanged."
   },
   "settings.places.disconnect-web": {
     "on": [
@@ -210,7 +210,7 @@
       "Disconnect from server"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-26 (sign out for real): the desktop app's Sign out leaves the current server for real and the phones' Disconnect takes their device off the server's network; a plain browser shows its own server origin and has nothing to sign out of or forget."
+    "review": "2026-12-28 (removed server data): removing a server on the desktop app and iPhone now also deletes what its page or the app kept for it, as Android; a plain browser still shows its own server origin and has nothing to forget."
   },
   "settings.places.share-sheet": {
     "on": [
@@ -226,7 +226,7 @@
       "ActivityView"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
   },
   "settings.places.leave-demo": {
     "on": [
@@ -241,7 +241,7 @@
       "leaveDemo"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-20 (demo bar on iOS 26.1+): the iPhone shows Leave the demo as a tab bar accessory; only the phone apps pair with the built-in demo as a server entry and keep its Leave the demo row in Settings › Environments."
+    "review": "2026-12-28 (Duo test fixes): the iPhone now adds its tab bar accessory for Leave the demo only while in the demo, outside it the tab view has no accessory slot at all; the demo is still only in the phone apps, which keep its Leave the demo row in Settings › Environments."
   },
   "settings.care.update-computer": {
     "on": [
@@ -257,7 +257,7 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-28 (Linux AppImage download timeouts): only adds idle and overall download timeouts in electron/updater.cjs so stalled Linux AppImage downloads abort and clear busy; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
+    "review": "2026-12-28 (compat-until): electron/updater.cjs only drops the universal Mac bridge (MAC_ZIP, MAC_FEED) from its exports, and the phones' Care code only gains end-date markers on Update now's answer of older servers; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
   },
   "settings.notifications.system-sound": {
     "on": [

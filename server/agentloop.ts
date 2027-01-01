@@ -19,17 +19,18 @@ import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
-import { readSafe } from './safefile.ts';
+import { openNoWait, readUpTo } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
 
-export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string }; /** Gemini's thought signature: goes back with the call */ extra_content?: unknown };
 export type Msg =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[]; reasoning_content?: string }
   | { role: 'tool'; tool_call_id: string; content: string };
 
 export type Session = {
@@ -138,10 +139,7 @@ export function loadSession(file: string, id: string): Session {
 }
 
 export function saveSession(file: string, s: Session) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
@@ -176,10 +174,10 @@ export function repair(messages: Msg[]): Msg[] {
 
 // ---- the model call ----
 
-type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Ollama, LM Studio, vLLM): shown, never sent back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Kimi, Ollama, LM Studio, vLLM): shown; `reasoning_content` also goes back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[] };
 type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number }; error?: string | { message?: string; code?: number | string } };
 
-type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; refusal?: string };
+type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; /** the server's own `reasoning_content`, sent back with the message */ reasoningContent?: string; refusal?: string };
 
 /** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
  *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
@@ -433,7 +431,9 @@ export function thoughtText(ans: { reasoning?: string; reasoningDetails?: unknow
 /** Reads an SSE stream (or a plain JSON answer from a server that does not stream) into one answer. */
 async function readStream(res: Response, model: string): Promise<Answer> {
   const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [], reasoning: '' };
-  const calls: { id: string; name: string; args: string }[] = [];
+  const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
+  /** Where an index that came again for another call goes on in `calls`. */
+  const moved = new Map<number | undefined, number>();
   let id = '';
   let usedModel = model;
   const take = (c: Chunk) => {
@@ -448,16 +448,22 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       // Reasoning models (OpenRouter): reasoning_details go back with the assistant message, else some refuse the
       // next call (thought signatures) or lose their thread.
       if (Array.isArray(d?.reasoning_details)) for (const r of d.reasoning_details) mergeDetail(ans.reasoningDetails, r);
+      if (typeof d?.reasoning_content === 'string') ans.reasoningContent = (ans.reasoningContent ?? '') + d.reasoning_content;
       const plain = d?.reasoning ?? d?.reasoning_content;
       if (typeof plain === 'string' && ans.reasoning.length < 200_000) ans.reasoning += plain;
       for (const t of d?.tool_calls ?? []) {
         // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
         const last = calls.length - 1;
-        const i = t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        let i = moved.get(t.index) ?? t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        // Some servers number every parallel call 0: a new id that brings a name is a new call. A new id alone is not:
+        // older vLLM gives every piece of a call one.
+        if (t.id && t.function?.name && calls[i]?.name && t.id !== calls[i].id) moved.set(t.index, (i = calls.length));
         calls[i] ??= { id: '', name: '', args: '' };
         if (t.id) calls[i].id = t.id;
         if (t.function?.name) calls[i].name += t.function.name;
         if (t.function?.arguments) calls[i].args += t.function.arguments;
+        // Gemini signs its calls here and refuses the next request (400) when a signature is missing.
+        if (t.extra_content) calls[i].extra = t.extra_content;
       }
       if (ch.finish_reason) ans.finish = ch.finish_reason;
     }
@@ -508,7 +514,7 @@ async function readStream(res: Response, model: string): Promise<Answer> {
     if (!done && !ans.finish) throw new Error('Model stream ended before completion');
   }
   if (ans.usage) ans.usage = { ...ans.usage, id: ans.usage.id || id, model: usedModel };
-  ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
+  ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) }));
   return ans;
 }
 
@@ -657,11 +663,36 @@ function binaryKind(b: Buffer): string {
 
 let hasRg: boolean | null = null;
 
-/** Throws for a named pipe, socket or device: opening one can block the whole service (#7549). Gives `file` back. */
-function notSpecial(file: string): string {
-  const st = fs.statSync(file, { throwIfNoEntry: false });
-  if (st && !st.isFile() && !st.isDirectory()) throw new Error(`${file} is not a regular file.`);
-  return file;
+/** The largest file Read and Edit take whole: the loop runs inside the service, so a big log would sit in its memory
+ *  (Read keeps the whole file even for an offset and a limit). A part of a bigger one comes through Bash. */
+const TOOL_FILE_MAX = 32 * 1024 * 1024;
+
+const mib = (n: number) => Math.ceil(n / 1024 / 1024);
+
+/** The bytes of `file` for Read and Edit, opened with openNoWait (the one place that keeps the file tools off named
+ *  pipes, sockets and devices), up to TOOL_FILE_MAX: a bigger file is refused with how to get at it through Bash. Read
+ *  to the end, not by its size, which procfs and some FUSE files give as 0. */
+function readToolFile(file: string, tool: 'Read' | 'Edit'): Buffer {
+  const { fd, size } = openNoWait(file, fs.constants.O_RDONLY);
+  try {
+    const got = size > TOOL_FILE_MAX ? null : readUpTo(fd, TOOL_FILE_MAX, size);
+    if (got && !got.more) return got.bytes;
+    const how = tool === 'Read' ? 'Read a part of it with Bash (head, tail, sed -n, grep).' : 'Change it with Bash instead (sed -i, a short script).';
+    throw new Error(`${file} is ${got ? `over ${mib(TOOL_FILE_MAX)}` : mib(size)} MiB: Read and Edit take files up to ${mib(TOOL_FILE_MAX)} MiB. ${how}`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Writes `data` as the whole of `file` (made when missing), opened with openNoWait. */
+function writeToolFile(file: string, data: string) {
+  const { fd } = openNoWait(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+  try {
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 const GLOB_WORKER = `
@@ -715,7 +746,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Read');
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
       if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
@@ -746,14 +777,14 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (typeof a.content !== 'string') return { text: 'Write requires content as a string.', isError: true };
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(notSpecial(file), a.content);
+      writeToolFile(file, a.content);
       return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
       if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
       if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Edit');
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
       const raw = bytes.toString('utf8');
       // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
@@ -764,11 +795,15 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const old = lf(a.old_string);
       const neu = lf(a.new_string);
       if (!old) return { text: 'old_string is empty.', isError: true };
-      const count = text.split(old).length - 1;
+      // Mixed line ends (an LF line appended to a CRLF file): Read shows them all alike, so \n in old_string matches either
+      // one. The new text gets the line end found at its place; the rest of the file keeps its own.
+      const mixed = !crlf && raw.includes('\r\n') ? new RegExp(old.replace(/\r\n/g, '\n').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\n/g, '\\r?\\n'), 'g') : null;
+      const eolAt = (at: number) => /\r?\n/.exec(raw.slice(at))?.[0] ?? '\n';
+      const count = mixed ? [...raw.matchAll(mixed)].length : text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
-      const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
-      fs.writeFileSync(notSpecial(file), crlf ? out.replace(/\n/g, '\r\n') : out);
+      const out = mixed ? raw.replace(mixed, (_m, at: number) => neu.replace(/\r?\n/g, eolAt(at))) : a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
+      writeToolFile(file, crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }
     case 'Glob': {
@@ -828,16 +863,18 @@ function startSize(s: Session, fixed: number): number {
   return Math.max(all, s.counted.tokens + estimate(s.messages.slice(s.counted.messages)));
 }
 
-/** Messages as text for the summary, the oldest cut first when it does not fit. */
+/** Messages as text for the summary. Too long, it keeps the first message (the goal, or the summary of an earlier
+ *  compaction) and the newest part. */
 function asText(messages: Msg[], max: number): string {
   const parts = messages.map((m) => {
     if (m.role === 'tool') return `[tool result] ${cut(m.content, 2000)}`;
     if (m.role === 'assistant') return `[agent] ${m.content ?? ''}${m.tool_calls?.length ? ` ${m.tool_calls.map((c) => `[calls ${c.function.name} ${cut(c.function.arguments, 600)}]`).join(' ')}` : ''}`;
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
-  let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${clipEnd(text, max)}`;
-  return text;
+  const text = parts.join('\n\n');
+  if (text.length <= max) return text;
+  const first = cut(parts[0], Math.floor(max / 3));
+  return `${first}\n\n[… earlier part cut …]\n${clipEnd(text, max - first.length)}`;
 }
 
 /**
@@ -887,8 +924,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
  *  session and the call. */
 const uniqueUsage = (u: LoopUsage, call: string): LoopUsage => ({ ...u, id: `${u.id || 'call'}:${call}` });
 
-/** Races a promise against the abort: Stop ends a tool call that hangs (a connector that never answers). */
-function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
+/** Races a promise against the abort: Stop ends a tool call or a tool list that hangs (a connector that never answers). */
+export function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
   if (!signal) return p;
   if (signal.aborted) return Promise.resolve(stopped);
   return new Promise<T>((resolve, reject) => {
@@ -962,9 +999,9 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // A truncated completion is incomplete even if its tool arguments parse. Drop its calls from the session too.
     const toolCalls = wasCut ? [] : ans.toolCalls;
     const text = ans.content.trim() + (wasCut ? CUT_NOTE : '');
-    // OpenRouter's reasoning_details (thought signatures) go back with the message; plain reasoning text does not
-    // (servers that do not know the field may refuse it).
-    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : {};
+    // OpenRouter's reasoning_details (thought signatures) go back with the message, else the reasoning_content of a server
+    // that sent one: DeepSeek and Kimi refuse the next call without it. Others never get a field they may not know.
+    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : ans.reasoningContent !== undefined ? { reasoning_content: ans.reasoningContent } : {};
     // An empty answer without tool calls is not kept: APIs refuse an assistant message without content.
     if (toolCalls.length) s.messages.push({ role: 'assistant', content: ans.content || null, tool_calls: toolCalls, ...reasoning });
     else if (ans.content) s.messages.push({ role: 'assistant', content: ans.content, ...reasoning });

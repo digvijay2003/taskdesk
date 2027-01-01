@@ -6,8 +6,10 @@
 import Foundation
 
 /// One row of the chat (the event's `item`). An item of a type this app does not know, or one that does not read,
-/// is `.unknown`: skip it.
-enum ChatItem: Codable, Equatable {
+/// is `.unknown`: skip it. `indirect`: every case is boxed, so `ChatItem?` is one pointer in each `ChatEvent`.
+/// Inline it took the size of the largest item, and every copy of an event in `ChatModel.compute` took that much of
+/// a worker thread's 512 KB stack (ChatStackTests).
+indirect enum ChatItem: Codable, Equatable {
     case userMessage(UserMessageItem)
     case assistantMessage(AssistantMessageItem)
     case reasoning(ReasoningItem)
@@ -1451,6 +1453,86 @@ extension ChatItem {
             url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil
             title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
             `where` = (try? c.decodeIfPresent(String.self, forKey: .`where`)) ?? nil
+        }
+    }
+}
+
+/// The fields every item has (ItemBase), the same on every item type.
+protocol ItemBaseFields {
+    var id: String { get }
+    var at: Double { get }
+    var status: ChatItem.ItemStatus { get }
+    var labelKey: String? { get }
+    var vars: [String: String]? { get }
+    var subs: [String: ChatItem.Part]? { get }
+    var label: String? { get }
+    var icon: String? { get }
+    var act: String? { get }
+    var source: ChatItem.Source? { get }
+    var startedAt: Double? { get }
+    var endedAt: Double? { get }
+    var keep: Bool? { get }
+    var args: [ChatItem.StepArg]? { get }
+    var cmd: String? { get }
+}
+
+extension ChatItem.UserMessageItem: ItemBaseFields {}
+extension ChatItem.AssistantMessageItem: ItemBaseFields {}
+extension ChatItem.ReasoningItem: ItemBaseFields {}
+extension ChatItem.CommandItem: ItemBaseFields {}
+extension ChatItem.FileChangeItem: ItemBaseFields {}
+extension ChatItem.SearchItem: ItemBaseFields {}
+extension ChatItem.WebItem: ItemBaseFields {}
+extension ChatItem.BrowserItem: ItemBaseFields {}
+extension ChatItem.ComputerItem: ItemBaseFields {}
+extension ChatItem.DynamicToolItem: ItemBaseFields {}
+extension ChatItem.SubagentItem: ItemBaseFields {}
+extension ChatItem.TodoListItem: ItemBaseFields {}
+extension ChatItem.RequestItem: ItemBaseFields {}
+extension ChatItem.NoticeItem: ItemBaseFields {}
+extension ChatItem.ErrorItem: ItemBaseFields {}
+extension ChatItem.CompactionItem: ItemBaseFields {}
+extension ChatItem.ActivityItem: ItemBaseFields {}
+
+extension ChatItem {
+    /// The fields every item has; nil for an item of a type this app does not know.
+    var base: ItemBaseFields? {
+        switch self {
+        case .userMessage(let x): return x
+        case .assistantMessage(let x): return x
+        case .reasoning(let x): return x
+        case .command(let x): return x
+        case .fileChange(let x): return x
+        case .search(let x): return x
+        case .web(let x): return x
+        case .browser(let x): return x
+        case .computer(let x): return x
+        case .dynamicTool(let x): return x
+        case .subagent(let x): return x
+        case .todoList(let x): return x
+        case .request(let x): return x
+        case .notice(let x): return x
+        case .error(let x): return x
+        case .compaction(let x): return x
+        case .activity(let x): return x
+        case .unknown: return nil
+        }
+    }
+
+    /// A tool step's output as the opened step shows it (the schema's `x-stepOutput`); nil for an item that is no tool step.
+    var stepOutput: String? {
+        switch self {
+        case .reasoning(let x): return x.text
+        case .command(let x): return x.output
+        case .fileChange(let x): return x.output
+        case .search(let x): return x.output
+        case .web(let x): return x.output
+        case .browser(let x): return x.output
+        case .computer(let x): return x.output
+        case .dynamicTool(let x): return x.output
+        case .subagent(let x): return x.output
+        case .todoList(let x): return x.output
+        default: return nil
         }
     }
 }

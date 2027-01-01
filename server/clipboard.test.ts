@@ -48,6 +48,8 @@ test('clipProblem: text only, a size limit, never a vault secret or something th
   assert.equal(clip.clipProblem('Call me at 4829 13', ['482913'], none), null);
   assert.match(clip.clipProblem('ghp_abcdefghijklmnopqrstuvwxyz0123456789', [], secretIn) ?? '', /GitHub token/); // private-scan: allow fake token for the secret check
   assert.match(clip.clipProblem('-----BEGIN OPENSSH PRIVATE KEY-----\nabc', [], secretIn) ?? '', /private key/); // private-scan: allow fake key header for the secret check
+  assert.match(clip.clipProblem(['sk', 'Ab3_Cd4-Ef5_Gh6-Ij7_Kl'].join('-'), [], secretIn) ?? '', /API key/, 'a LiteLLM proxy key: sk- and 22 characters');
+  assert.equal(clip.clipProblem('pip install sk-learn-style-estimators-everywhere', [], secretIn), null, 'prose with sk- and no digit');
 });
 
 test('maskClip never shows the text: short text nothing, longer text its first four characters', () => {

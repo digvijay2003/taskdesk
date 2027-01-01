@@ -3,7 +3,7 @@
 // (web/InboxCalendar.tsx): the day's bounds in the person's time zone, one event's shape, the join link of a meeting,
 // the merge and sort. Tests web/inboxcalendar.test.ts.
 import { instantOf, wallOf } from './wallclock.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { urlChar, urlEnd } from './urlfind.ts';
 
 /** One event as the kit reads it from the Calendar API (kit/lib/inboxsync.mjs `readAgenda`), trimmed. */
@@ -209,6 +209,7 @@ export function mergeAgenda(lists: CalEvent[][], range: [number, number]): CalEv
     for (const e of list) {
       if (!onDay(e, range)) continue;
       // Copies of an invite share its iCalUID; each occurrence of a series has its own time.
+      // COMPAT-UNTIL 2027-07-06: older kits that send calendar events without iCalUID
       // Older kits omit the UID, so retain their title/time/link comparison.
       const key = e.iCalUID ? JSON.stringify([e.iCalUID, e.allDay, e.start, e.end]) : `${e.allDay ? "d" : "t"}|${e.start}|${e.end}|${e.title.toLowerCase()}|${e.join?.url ?? ""}`;
       const occurrence = counts.get(key) ?? 0;

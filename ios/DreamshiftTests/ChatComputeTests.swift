@@ -68,6 +68,13 @@ final class ChatComputeTests: XCTestCase {
         XCTAssertEqual(ChatTaskInfo(later).turnStartedAt, 3)
     }
 
+    /// An older server sends no `createdAt`: the prompt shows at the task's `updatedAt`.
+    func testTaskInfoOfAnOlderServerWithoutCreatedAt() {
+        let t = TaskItem(id: "t", title: "a", cwd: "/", status: "input", busy: false, pending: nil, updatedAt: 7)
+        XCTAssertNil(t.createdAt)
+        XCTAssertEqual(ChatTaskInfo(t).at, 7)
+    }
+
     func testHoldEndsAfterFiveSecondsAlsoWhileKeysGoOn() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let typing = now.addingTimeInterval(-0.01)

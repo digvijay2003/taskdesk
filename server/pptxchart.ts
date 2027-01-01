@@ -4,7 +4,8 @@
 // a title and a legend. Other kinds (3D surfaces, radar, bubble, stock) draw what they can as columns or say so.
 // Pure: the file's text only goes into the SVG escaped, colours only through the caller's checked `color`.
 import { child, find, findAll, isOn, kids, type XmlNode } from './officezip.ts';
-import { clip as cutAt } from '../web/imagerefs.ts';
+import { clip as cutAt } from '../shared/text/clip.ts';
+import { shortCount } from '../kit/lib/count.mjs';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -130,28 +131,17 @@ const places = (s: number) => {
 };
 
 /**
- * A short number for an axis label: 1,200 / 1.5k / 2.3M / 0.25. `step` is the axis' tick step: the label then
- * keeps enough decimals to tell two ticks apart (122.5k, not 123k). Pure.
+ * A short number for an axis label: 0.25 / 1,200 / 1.5k / 2.3M. From 10,000 on it is the one rule of every count
+ * (kit/lib/count.mjs shortCount); below that an axis writes the number out, so ticks like 1,012.5 hPa or a price near
+ * 2,000 stay readable. `step` is the axis' tick step: the label then keeps enough decimals to tell two ticks apart
+ * (122.5k, not 123k). Pure.
  */
 export function shortNum(v: number, pct = false, step?: number): string {
   if (pct) return `${Math.round(v)}%`;
   const a = Math.abs(v);
   if (a < 1000) return String(Number(v.toFixed(step ? places(step) : a >= 10 ? 1 : 2)));
   if (a < 1e4) return step ? Number(v.toFixed(places(step))).toLocaleString('en-US', { maximumFractionDigits: 12 }) : Math.round(v).toLocaleString('en-US');
-  const units = [1e3, 1e6, 1e9];
-  let u = a >= 1e9 ? 2 : a >= 1e6 ? 1 : 0;
-  const label = () => {
-    const x = v / units[u]!;
-    const d = step ? places(step / units[u]!) : Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 10 ? 1 : 2;
-    return Number(x.toFixed(d));
-  };
-  let text = label();
-  // A value that rounds to 1000 reads in the next unit: 999,500 is 1M, not 1000k.
-  if (Math.abs(text) >= 1000 && u < 2) {
-    u++;
-    text = label();
-  }
-  return `${text}${['k', 'M', 'B'][u]}`;
+  return shortCount(v, step ? { places: (unit) => places(step / unit) } : {});
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${cutAt(s, n - 1)}…` : s);

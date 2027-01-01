@@ -26,3 +26,13 @@ test('an agent cannot change the computer update channel; the owner can', async 
   assert.equal((await callApi(owner, 'POST', '/api/update-channel', { channel: 'beta' })).status, 200);
   assert.equal(su.computerChannel(), 'beta');
 });
+
+test('a phone build that sends no device id gets one row per platform; its newer build with an id replaces it', async () => {
+  process.env.TASKDESK_VERSION_CHECK = 'off';
+  const { seenDevices } = await import('./devices.ts');
+  const owner = { person: null, actor: { kind: 'system' as const } };
+  assert.equal((await callApi(owner, 'GET', '/api/track?platform=ios&build=150&version=0.5.0')).status, 200);
+  assert.deepEqual(seenDevices(null).filter((d) => d.kind === 'iphone').map((d) => [d.id, d.name, d.build]), [['ios', 'iPhone', 150]]);
+  assert.equal((await callApi(owner, 'GET', '/api/track?platform=ios&build=160&device=iphone-a1&name=Ann%E2%80%99s%20iPhone')).status, 200);
+  assert.deepEqual(seenDevices(null).filter((d) => d.kind === 'iphone').map((d) => [d.id, d.name, d.build]), [['iphone-a1', 'Ann’s iPhone', 160]]);
+});

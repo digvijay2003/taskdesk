@@ -1,6 +1,5 @@
 package dev.taskdesk.mobile
 
-import dev.taskdesk.mobile.vault.Slug
 import dev.taskdesk.mobile.vault.SmsCode
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,14 +21,5 @@ class SmsCodeTest {
             "Hallo, wie geht's?" to null,
         )
         for ((text, want) in cases) assertEquals(text, want, SmsCode.extract(text))
-    }
-
-    /** server/onepass.ts slugOf: the sealed box's AAD names it, so it must match the server's exactly. */
-    @Test
-    fun vaultSlugs() {
-        assertEquals("privat-geschutzt", Slug.of("Privat (geschützt)"))
-        assertEquals("linedesk", Slug.of("  Linedesk  "))
-        assertEquals("vault", Slug.of("!!!"))
-        assertEquals("a".repeat(40), Slug.of("a".repeat(50)))
     }
 }

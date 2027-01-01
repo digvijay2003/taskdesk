@@ -707,13 +707,16 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   only when its own list has that slug once, with that name and account. Two vaults of the same name in two accounts
   would share a slug (the server knows vaults by slug): the setup refuses the second one, and a list that has both
   anyway uses neither. The Keychain entry is `<account>/<slug>` (older setups: `<slug>`).
+  A slug comes from the vault's name by one rule on the server, the desktop app, the iPhone and Android, checked by
+  the same cases (`web/vaultslug.cases.json`). The rule does not change: the slug seals the vault's token, so a new
+  spelling would lock out every vault already set up.
 - **Changes.** `login_change` proposes one change (create, edit, delete or archive, move: a copy in the other vault,
   then the original goes to 1Password's Archive with its files and password history, never deleted). The person sees it as old →
   new (`changeLines`, never a password) and approves it; the phone signs the change itself (`changeText` v2: the
   canonical JSON of the change with a given password and one-time-code secret only as SHA-256 hashes, the item as it
   was (title, website, username), the vaults with their accounts, chat and reason; valid 24 h so a sleeping Mac can
   still run it) and draws its lines from that text (`ShownChange` in `WebLogins.swift`, the same lines as
-  `changeLinesOf`; `server/shown.cases.json` holds cases both test). The Mac checks it like a release, takes the
+  `changeLinesOf`; `server/shown.cases.json` holds cases the server, the iPhone (`ShownTests`) and Android (`ShownTest`) all test). The Mac checks it like a release, takes the
   password and code the server hands along only when they hash to the signed ones, reads the item live and refuses
   when its title, website or username is not the signed old one (a server that shows "Archive Canva" while the id is the bank's gets nothing),
   and runs it through the SDK (no value on any command line or in any file); a new password with `generate` is made

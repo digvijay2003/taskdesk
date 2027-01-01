@@ -8,7 +8,7 @@ import { watchDictationEdits } from "./dictlearn.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton, Dot } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type MicProblem, type Recording } from "./voice.ts";
-import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, retryFailed, showBox, watch as watchDictation, working } from "./voicetext.ts";
+import { clearError, dictate, dropWorking, errorOf, insertDictated, previewOf, retryFailed, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import * as recorder from "./recorder.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, LivePreview } from "./livetext.ts";
@@ -519,9 +519,9 @@ export function useDictationBox(box: string, ref: React.RefObject<HTMLTextAreaEl
       const el = ref.current;
       const value = el?.value ?? "";
       const at = el && document.activeElement === el ? el.selectionStart : null;
-      const { text, caret } = insertAt(value, at ?? value.length, said);
+      const { text, caret } = insertDictated(value, at ?? value.length, said);
       // Commit the text and advance the selection before another result reads the same cursor.
-      flushSync(() => setText((cur) => (cur === value ? text : insertAt(cur, at ?? cur.length, said).text)));
+      flushSync(() => setText((cur) => (cur === value ? text : insertDictated(cur, at ?? cur.length, said).text)));
       if (!el || ref.current !== el || el.value !== text) return;
       if (document.activeElement === el) el.setSelectionRange(caret, caret);
       stopLearn?.();

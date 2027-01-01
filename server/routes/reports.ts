@@ -10,14 +10,14 @@
 //   POST /api/settings/bug-offers      {on}: Dreamshift's offers on errors, each person's own
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { agentTask, byAgent, type Ctx } from '../ctx.ts';
 import { can } from '../authz.ts';
 import { getEvents, getTask, patchEvent, updateTask } from '../store.ts';
 import { closeAsk, openAsks } from '../runner.ts';
 import { waitsForComputer } from '../macchannel.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { getSettings, saveSettings, userName } from '../settings.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';
@@ -63,7 +63,7 @@ export function register(router: Router) {
       const body = await readBody(req);
       const raw = String(body.task ?? '');
       // "self": the asking agent's task; in single-user mode the actor is 'system' and `via` names the task.
-      const taskId = raw === 'self' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
+      const taskId = raw === 'self' ? (agentTask(ctx) ?? '') : raw;
       const task = getTask(taskId);
       if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such chat.' });
       // Only the task's own agent (or the person): another task's agent must not put a report card into this chat.

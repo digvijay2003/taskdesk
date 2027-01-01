@@ -8,6 +8,7 @@
 // expires? } }. The invite link is a secret for 30 minutes (whoever uses it joins as that person), like the status file
 // root writes; it goes only to admins (GET /api/people-admin).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { PEOPLE_DIR, PEOPLE_STATUS, addStatus, type AddStatus } from './addperson.ts';
 import { getPerson, reloadPeopleLive } from './people.ts';
@@ -54,10 +55,7 @@ function read(): Record<string, Invited> {
 function write(all: Record<string, Invited>): void {
   cache = all;
   try {
-    fs.mkdirSync(PEOPLE_DIR, { recursive: true });
-    const tmp = `${FILE()}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, FILE());
+    writeFileAtomic(FILE(), `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
   } catch (e) {
     console.error(`taskdesk: could not write ${FILE()} (${(e as Error).message})`);
   }

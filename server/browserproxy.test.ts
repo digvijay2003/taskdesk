@@ -187,6 +187,8 @@ test('the exit per host: default, env routes, the routes file (subdomains too), 
     assert.equal(p.upstreamFor('nowhere.test'), SOCKS, 'an exit that is not configured has no effect');
     assert.equal(p.upstreamFor('localhost'), '');
     assert.equal(p.upstreamFor('100.64.0.12'), '');
+    // The narrower rule (kit/lib/localaddr.mjs staysDirect): the cloud's metadata service and names like it take the exit.
+    for (const h of ['169.254.169.254', '[fe80::1]', '[fd00::1]', 'metadata.google.internal', 'nas.lan']) assert.equal(p.upstreamFor(h), SOCKS, h);
     // Sites on a non-Latin domain: routes name them in Unicode or punycode, Chrome asks for the punycode host.
     writeRoutes({ 'госуслуги.рф': 'careful', 'xn--80abap1arsf.xn--p1ai': 'careful', 'a.xn--': 'careful' });
     p.configure({ ...config(), routes: [{ proxy: CAREFUL, sites: ['*.gov.cn.xn--fiqs8s'] }] });

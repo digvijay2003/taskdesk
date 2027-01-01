@@ -4,6 +4,7 @@
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { dateText } from "./dayyear.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer } from "./ui.tsx";
@@ -68,10 +69,9 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const range = dayRange(day, tz);
   const noon = (range[0] + range[1]) / 2;
   const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: tz }).format(noon);
-  const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: tz }).format(noon);
-  const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(noon);
-  const hm = (t: number) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(t);
   const rel = relativeDay(day, today);
+  const date = dateText(noon, now, { weekday: rel ? "short" : undefined, day: "numeric", month: rel ? "short" : "long", timeZone: tz }, locale);
+  const hm = (t: number) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(t);
 
   const events = data?.events ?? [];
   const many = (data?.accounts.length ?? 0) > 1;
@@ -173,7 +173,7 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
       <header className="ib-cal-head">
         <div className="ib-cal-day">
           <strong>{rel ? tr(rel) : weekday}</strong>
-          <span className="muted">{rel ? short : date}</span>
+          <span className="muted">{date}</span>
         </div>
         <span className="ib-sp" />
         {busy && data && <Shimmer className="muted">{tr("Loading…")}</Shimmer>}

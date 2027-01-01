@@ -132,6 +132,7 @@ struct ModelPicker: View {
         var fresh: [ModelItem]?
         do { fresh = try await m } catch { if models == nil { failed = tr("Could not load the models: {error}", ["error": error.localizedDescription]) } }
         let freshProviders = try? await p
+        // COMPAT-UNTIL 2027-07-12: older servers without the favourites route
         // An older server has no favourites route: the picker works without them.
         let freshFavs = try? await f
         if let rm = (try? await personal)?.routeMode { loadedPersonMode = rm }

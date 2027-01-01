@@ -67,7 +67,7 @@ function fileDelete(service, account) {
 /** { "<service>": { "<account>": { updatedAt, check?: { ok, at, detail } } } }, 600 next to the store. */
 export const META = path.join(CONFIG_DIR, 'secrets-meta.json')
 export const readMeta = () => readJson(META, {})
-/** patch null: forget the entry; else merge it in (updatedAt now when the patch has no check). */
+/** patch null: forget the entry; else merge it in (updatedAt now when the patch has no check; a new value drops the old value's check). */
 export function touchMeta(service, account, patch = {}) {
   const all = readMeta()
   if (patch === null) {
@@ -75,7 +75,9 @@ export function touchMeta(service, account, patch = {}) {
     delete all[service][account]
     if (!Object.keys(all[service]).length) delete all[service]
   } else {
-    all[service] = { ...all[service], [account]: { ...all[service]?.[account], ...(patch.check ? {} : { updatedAt: new Date().toISOString() }), ...patch } }
+    const prev = { ...all[service]?.[account] }
+    if (!patch.check) delete prev.check
+    all[service] = { ...all[service], [account]: { ...prev, ...(patch.check ? {} : { updatedAt: new Date().toISOString() }), ...patch } }
   }
   fs.mkdirSync(path.dirname(META), { recursive: true, mode: 0o700 })
   writeJson(META, all)

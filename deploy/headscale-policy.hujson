@@ -1,0 +1,16 @@
+// Written by Dreamshift's scripts/server/mesh.sh and kept current by every update (scripts/server/mesh-auto.sh).
+// Edit deploy/headscale-policy.hujson in the repository, not this copy.
+// People's devices reach the Dreamshift server only (tag:taskdesk), never one another. Tags come only from keys
+// Dreamshift makes.
+// cache-network-maps: each device keeps its last network map in its own state folder and is connected again at once
+// when it starts (an app coming back to the front), instead of waiting about 4 s for the server's map and a network
+// check first (docs/mesh.md, "Starting fast").
+{
+  "tagOwners": { "tag:taskdesk": [] },
+  "acls": [
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:taskdesk:*"] }
+  ],
+  "nodeAttrs": [
+    { "target": ["autogroup:member"], "attr": ["cache-network-maps"] }
+  ]
+}

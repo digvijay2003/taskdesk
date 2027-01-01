@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { slugOf } from './onepass.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { type Sealed, SEALED_V, aadFor, open, seal } from './sealed.ts';
 import { cardLine, loginLine, secretLine, sourceOf } from './macprompt.ts';
 import { homeData } from './datahome.ts';

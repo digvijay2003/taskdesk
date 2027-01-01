@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -173,13 +173,6 @@ test("givenBackText: a send's text back in the reply box keeps what is there now
   assert.equal(givenBackText("", "A newer draft"), "A newer draft");
 });
 
-test("givenBackText: the service's copy of a Slack reply, in Slack's form, is not a newer draft", () => {
-  assert.equal(
-    givenBackText("Sure @Ana, Bo & I take it.", "Sure <@U1>, Bo &amp; I take it.", "Sure <@U1>, Bo &amp; I take it."),
-    "Sure @Ana, Bo & I take it.",
-  );
-});
-
 test("Undo while the send is in flight cancels at once, retries once after the send settled, and fails honestly", async () => {
   const run = async (answers: ("ok" | "no")[], sent: boolean) => {
     let calls = 0;
@@ -234,4 +227,12 @@ test("Undo of Send later gives a new mail back without replacing a newer draft",
   assert.equal(restoreOnScheduleUndo(mail, () => null), true);
   assert.equal(restoreOnScheduleUndo(mail, () => '{"text":"Another mail"}'), false);
   assert.equal(restoreOnScheduleUndo(item({ undo: false, state: "cancelled" }), () => null), false);
+});
+
+test("editing a send later after a reload keeps its reminder, and Slack's also-to-channel choice (#7772)", () => {
+  const remind = { after: 3 * DAY };
+  const mail = item({ kind: "compose", thread: undefined, body: { to: "jane@example.com", subject: "Offer", text: "Hello" }, remind });
+  assert.deepEqual(mailSnapshotOf(mail), { source: mail.source, to: "jane@example.com", cc: "", bcc: "", subject: "Offer", text: "Hello", extra: false, remind });
+  const reply = replySnapshotOf(item({ body: { text: "hi", msg: "m1", broadcast: true }, remind }));
+  assert.deepEqual(reply, { compose: { mode: "all", msg: "m1" }, text: undefined, fwdText: undefined, remind, broadcast: true });
 });

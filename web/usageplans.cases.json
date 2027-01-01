@@ -1,0 +1,12 @@
+{
+  "_": "Whether the AI cost page still waits for plan prices (web/usageplans.ts, iPhone UsageReport.plansPending/waiting, Android UsageRules.plansPending/waiting). `summary` holds only the two fields; `waiting` is for Actual cost (List price never waits).",
+  "cases": [
+    { "name": "nothing sent: nothing waits", "summary": {}, "pending": false, "waiting": [] },
+    { "name": "one vendor still loading", "summary": { "plansPending": true, "plansLoading": ["claude"] }, "pending": true, "waiting": ["claude"] },
+    { "name": "two vendors loading", "summary": { "plansPending": true, "plansLoading": ["openai", "google"] }, "pending": true, "waiting": ["google", "openai"] },
+    { "name": "all read", "summary": { "plansPending": false, "plansLoading": [] }, "pending": false, "waiting": [] },
+    { "name": "plansLoading wins over plansPending", "summary": { "plansPending": true, "plansLoading": [] }, "pending": false, "waiting": [] },
+    { "name": "a server before plansLoading still reading: every vendor waits", "summary": { "plansPending": true }, "pending": true, "waiting": ["claude", "google", "openai"] },
+    { "name": "a server before plansLoading, done", "summary": { "plansPending": false }, "pending": false, "waiting": [] }
+  ]
+}

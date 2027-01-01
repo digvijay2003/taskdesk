@@ -7,6 +7,29 @@ final class IssueRulesTests: XCTestCase {
         Issue(id: id, key: id.uppercased(), text: text ?? id, status: status, priority: priority, labels: [], assignee: assignee, creator: "me", due: due, order: order, doneAt: doneAt, at: at, updatedAt: updatedAt ?? at)
     }
 
+    /// web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
+    /// open with the typed title.
+    func testAddThenCloseKeepsThePageWhenAddingFails() {
+        var closed = false
+        let failed = IssueRules.addThenClose("Not connected", close: { closed = true })
+        XCTAssertFalse(failed)
+        XCTAssertFalse(closed, "a failed add keeps the page and its title")
+        let added = IssueRules.addThenClose(nil, close: { closed = true })
+        XCTAssertTrue(added)
+        XCTAssertTrue(closed)
+    }
+
+    func testHandingOffAfterARefreshOnlyAddsANoteTypedHere() {
+        var opened = issue("1", "todo", nil)
+        opened.notes = "Monday"
+        var refreshed = opened
+        refreshed.notes = "Tuesday"
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: "Monday"))
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: " Tuesday "))
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: " "))
+        XCTAssertEqual(IssueRules.handOffNote(opened: opened, current: refreshed, notes: "Use the PDF"), "Use the PDF")
+    }
+
     func testLaneOf() {
         XCTAssertEqual(IssueRules.lane(issue("a", "done", "me")), .done)
         XCTAssertEqual(IssueRules.lane(issue("b", "canceled", nil)), .done)
@@ -161,6 +184,7 @@ final class IssueRulesTests: XCTestCase {
             Issue(id: "m\(k)", key: "M\(k)", text: "m\(k)", status: r["status"] as! String, priority: 0, labels: [], group: r["group"] as? String,
                   assignee: r["assignee"] as? String, creator: "me", due: nil, order: 0, doneAt: mgNow - (r["doneAgoDays"] as! NSNumber).doubleValue * 86_400_000, at: 0, updatedAt: 0)
         }
+        for (id, n) in try XCTUnwrap(mg["open"] as? [String: Int]) { XCTAssertEqual(IssueRules.groupOpenCount(mgRows, id), n, "open in \(id)") }
         for c in try XCTUnwrap(mg["cases"] as? [[String: Any]]) {
             let window = (c["windowDays"] as? NSNumber).map { $0.doubleValue * 86_400_000 } ?? .infinity
             let made = c["made"] as? [String] ?? []

@@ -29,7 +29,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/lib.sh"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 
 # wireproxy (github.com/whyvl/wireproxy): one pinned release, its SHA-256 checked. A newer one: change the version and
 # both sums (it must be out for 3 days, CLAUDE.md "Supply chain"; the sums are on the release page as "digest", or

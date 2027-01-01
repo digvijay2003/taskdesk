@@ -76,7 +76,8 @@ internal fun vaultLevelTip(l: String): String = when (l) {
 
 /** What a vault holds, in one line. */
 internal fun counts(v: PwVault): String = listOfNotNull(
-    loginCount(v.logins),
+    loginCount(v.logins).takeUnless { v.onlyKeys },
+    v.secrets.takeIf { it > 0 }?.let { keyCount(it) },
     v.cards.takeIf { it > 0 }?.let { cardCount(it) },
     v.passkeys.takeIf { it > 0 }?.let { passkeyCount(it) },
     v.notes.takeIf { it > 0 }?.let { noteCount(it) },
@@ -87,6 +88,7 @@ internal fun loginCount(n: Int) = plural("1 login", "{n} logins", n)
 internal fun cardCount(n: Int) = plural("1 card", "{n} cards", n)
 internal fun passkeyCount(n: Int) = plural("1 passkey", "{n} passkeys", n)
 internal fun noteCount(n: Int) = plural("1 note", "{n} notes", n)
+internal fun keyCount(n: Int) = plural("1 key or connector sign-in", "{n} keys or connector sign-ins", n)
 
 /**
  * Settings › Passwords and keys: the person's Dreamshift vaults (docs/passwords.md). A tap opens one (its own page),
@@ -102,7 +104,9 @@ internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> U
             // (the words on a long press); the whole row opens it. Text under the name only when it is not on this phone.
             CellRow(v.name, Modifier.clickable { onOpen(v.slug) }.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 sub = if (v.keep == null) tr("not on this phone") else v.from?.error, bad = v.keep == null || v.from?.error != null) {
-                NumCell(v.logins.takeIf { it > 0 }?.toString(), loginCount(v.logins), LineIcons.Key)
+                // A vault with only keys for programs shows how many, never as an empty one.
+                if (v.onlyKeys) NumCell(v.secrets.toString(), keyCount(v.secrets), LineIcons.Key)
+                else NumCell(v.logins.takeIf { it > 0 }?.toString(), loginCount(v.logins), LineIcons.Key)
                 NumCell(v.cards.takeIf { it > 0 }?.toString(), cardCount(v.cards), LineIcons.Card)
                 NumCell(v.passkeys.takeIf { it > 0 }?.toString(), passkeyCount(v.passkeys), LineIcons.Passkey)
                 NumCell(v.notes.takeIf { it > 0 }?.toString(), noteCount(v.notes), LineIcons.Note)
@@ -221,10 +225,12 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                     OutlinedButton(onClick = { renaming = v.name }, enabled = busy == null) {
                         Text(tr("Rename"), modifier = Modifier.busy(busy == "pwrename:" + slug))
                     }
-                    OutlinedButton(onClick = { dropVault = true }, enabled = busy == null) {
+                    // Not while it holds keys: this page does not list them, and the server refuses it (deleteVault).
+                    if (v.secrets == 0) OutlinedButton(onClick = { dropVault = true }, enabled = busy == null) {
                         Text(tr("Delete vault"), color = p.danger, modifier = Modifier.busy(busy == "pwdropvault:" + slug))
                     }
                 }
+                if (v.secrets > 0) Text(tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 if (v.level == "free" && suggestions.isNotEmpty()) {
                     Text(plural("1 item looks like banking, shopping or cards.", "{n} items look like banking, shopping or cards.", suggestions.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     OutlinedButton(onClick = { splitting = true }, enabled = busy == null) { Text(tr("Move to a protected vault…")) }
@@ -239,7 +245,8 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
         }
         if (hits.isEmpty()) item {
             if (query.isNotBlank()) SearchEmpty(query, tr("passwords"), { query = "" })
-            else Foot(if (archive) tr("The archive is empty.") else tr("Nothing in this vault yet."))
+            else if (archive) Foot(tr("The archive is empty."))
+            else if (v.secrets == 0) Foot(tr("Nothing in this vault yet."))
         }
         hits.forEach { i ->
             item(key = "pwi-" + i.id) {

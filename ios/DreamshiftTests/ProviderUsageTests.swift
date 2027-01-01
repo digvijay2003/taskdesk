@@ -66,6 +66,12 @@ final class ProviderUsageTests: XCTestCase {
         ])
         XCTAssertEqual(codex.limit(now: now), .init(resetsAt: now + 5_400_000))
 
+        let codexSpark = provider("codex", kind: "codex", usage: [
+            .init(group: "Codex", window: "week", pct: 100, resetsAt: now + 5_400_000),
+            .init(group: "GPT-5.3 Spark", window: "week", pct: 0, resetsAt: now + 5_400_000, oneModel: true),
+        ])
+        XCTAssertEqual(codexSpark.limit(now: now), .init(resetsAt: now + 5_400_000))
+
         let runtime = provider("custom", kind: "anthropic", limitedUntil: now + 1_800_000)
         XCTAssertEqual(runtime.limit(now: now), .init(resetsAt: now + 1_800_000))
 

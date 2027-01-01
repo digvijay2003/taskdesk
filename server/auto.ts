@@ -7,7 +7,7 @@ import { listTasks } from './store.ts';
 import { userName } from './settings.ts';
 import { MAC, isRemote, listPlaces, placeStatus, type Place } from './places.ts';
 import { askSmall } from './runner.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { hubName, isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';

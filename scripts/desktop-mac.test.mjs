@@ -4,52 +4,7 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ID, BUNDLE_NAME, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
-
-const buf = (n) => {
-  const b = Buffer.alloc(4);
-  b.writeUInt32BE(n);
-  return b;
-};
-
-test('isMachO: thin and fat Mach-O in either byte order; not scripts or short files', () => {
-  for (const n of [0xfeedfacf, 0xcffaedfe, 0xfeedface, 0xcefaedfe, 0xcafebabe, 0xbebafeca]) assert.equal(isMachO(buf(n)), true, n.toString(16));
-  assert.equal(isMachO(Buffer.from('#!/b')), false);
-  assert.equal(isMachO(Buffer.from([0xfe, 0xed])), false);
-  assert.equal(isMachO(null), false);
-});
-
-test('mergePlan: equal files stay, two Mach-O files are joined, x64-only entries are added once', () => {
-  const f = (hash, macho = false) => ({ kind: 'file', hash, macho });
-  const arm = {
-    'Contents/Info.plist': f('p'),
-    'Contents/MacOS/Electron': f('a1', true),
-    'Contents/Frameworks/E.framework/E': f('a2', true),
-    'Contents/Resources/only-arm.txt': f('x'),
-    'Contents/Frameworks/E.framework/Current': { kind: 'link', target: 'Versions/A' },
-  };
-  const x64 = {
-    'Contents/Info.plist': f('p'),
-    'Contents/MacOS/Electron': f('b1', true),
-    'Contents/Frameworks/E.framework/E': f('b2', true),
-    'Contents/Frameworks/E.framework/Current': { kind: 'link', target: 'Versions/A' },
-    'Contents/Resources/x64': { kind: 'dir' },
-    'Contents/Resources/x64/a.bin': f('z'),
-    'Contents/Resources/x64/b.bin': f('y'),
-    'Contents/Resources/only-x64.txt': f('w'),
-  };
-  assert.deepEqual(mergePlan(arm, x64), {
-    lipo: ['Contents/Frameworks/E.framework/E', 'Contents/MacOS/Electron'],
-    add: ['Contents/Resources/only-x64.txt', 'Contents/Resources/x64'],
-    conflicts: [],
-  });
-});
-
-test('mergePlan: differing plain files, links or kinds are conflicts', () => {
-  const arm = { a: { kind: 'file', hash: '1', macho: false }, l: { kind: 'link', target: 'x' }, k: { kind: 'dir' }, m: { kind: 'file', hash: '1', macho: true } };
-  const x64 = { a: { kind: 'file', hash: '2', macho: false }, l: { kind: 'link', target: 'y' }, k: { kind: 'file', hash: '1' }, m: { kind: 'file', hash: '2', macho: false } };
-  assert.deepEqual(mergePlan(arm, x64).conflicts, ['a', 'k', 'l', 'm']);
-});
+import { APP_ID, BUNDLE_NAME, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, outName, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
 
 test('helperName and helperId: Electron Helper apps become Taskdesk Helper apps', () => {
   assert.equal(helperName('Electron Helper.app'), 'Taskdesk Helper.app');
@@ -99,15 +54,10 @@ test('helperPlistEdits: each helper is named after its bundle', () => {
 });
 
 test('outName: the app sits at depth 2 of the output, not under a folder named mac (scripts/mac-sign.mjs finds it)', () => {
-  assert.deepEqual(ARCHS.map(outName), ['Taskdesk-darwin-arm64', 'Taskdesk-darwin-x64', 'Taskdesk-darwin-universal']);
+  assert.deepEqual(ARCHS.map(outName), ['Taskdesk-darwin-arm64', 'Taskdesk-darwin-x64']);
   for (const a of ARCHS) assert.notEqual(outName(a), 'mac');
   assert.throws(() => outName('ppc'), /Unknown Mac architecture/);
-});
-
-test('cpusOf: one arch builds only that arch, universal both (arm64 first: it is the lipo base)', () => {
-  assert.deepEqual(cpusOf('arm64'), ['arm64']);
-  assert.deepEqual(cpusOf('x64'), ['x64']);
-  assert.deepEqual(cpusOf('universal'), ['arm64', 'x64']);
+  assert.throws(() => outName('universal'), /Unknown Mac architecture/, 'the universal bridge ended on 2026-12-20');
 });
 
 test('hostArch: this Mac\'s own CPU', () => {

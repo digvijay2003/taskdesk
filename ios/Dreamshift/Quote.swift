@@ -134,6 +134,12 @@ enum QuoteDrafts {
     static func set(_ taskId: String, _ saved: Saved?) {
         if let saved, let d = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(d, forKey: key(taskId)) } else { UserDefaults.standard.removeObject(forKey: key(taskId)) }
     }
+    /// A failed reply's quote, for the server `sid` it was sent on while another one shows (Drafts.restore), unless that
+    /// server keeps another quote there by now.
+    static func keep(_ taskId: String, _ saved: Saved, sid: String?) {
+        guard let sid, ServerFiles.kept(sid, key(taskId)) == nil, let d = try? JSONEncoder().encode(saved) else { return }
+        ServerFiles.keep(sid, key(taskId), d)
+    }
 }
 
 /// A quoted earlier message (web QuoteBlock): a bar on the left, whose ("Agent", "You", a name) and up to 3 lines. A tap

@@ -23,10 +23,11 @@ process.env.TASKDESK_SECURITY_STATE = state;
 const UNIT = path.join(dir, 'broker.path');
 process.env.TASKDESK_SECURITY_BROKER_UNIT = UNIT;
 const person = (id: string, admin: boolean) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false)] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false), person('cid', true)] }));
 
 const g = await import('./securityguard.ts');
 const store = await import('./store.ts');
+const { setAdmin } = await import('./people.ts');
 const { callApi } = await import('./tools.ts');
 // The root side's own rules, to check both sides agree (plain JS modules, no types).
 const rootSettings = (await import(new URL('../scripts/server/securitysettings.mjs', import.meta.url).href)) as { normalize: (raw: unknown, now: number) => unknown };
@@ -179,6 +180,35 @@ test('guardTick wakes the bot once per news, never while off or paused', async (
   assert.equal(await g.guardTick(wake), false, 'base layer only: no bot');
 });
 
+test('at its AI usage limit the bot is not woken, and its news waits until the limit is raised', async () => {
+  const { botFrom } = await import('./bots.ts');
+  const sent: string[] = [];
+  const wake = async (_id: string, text: string) => void sent.push(text);
+  await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  const id = g.botTaskId()!;
+  const bot = store.getTask(id)!.bot!;
+  const limit = (usd: number) => {
+    const next = botFrom({ aiLimit: { mode: 'spend', usd } }, bot, id);
+    if ('error' in next) throw new Error(next.error);
+    store.updateTask(id, { bot: next });
+  };
+  // It already spent $10 this month on a pay-per-use key.
+  const now = Date.now();
+  const usage = path.join(data, 'usage');
+  fs.mkdirSync(usage, { recursive: true });
+  fs.appendFileSync(path.join(usage, `${new Date(now).toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: now, task: id, k: 'workflow', m: 'claude-opus-4-1', metered: true, i: 2_000_000, o: 0, cr: 0, cw: 0 }) + '\n');
+  fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: now, ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('z')] }));
+  limit(5);
+  assert.equal(await g.guardTick(wake), false);
+  assert.equal(await g.guardTick(wake), false);
+  assert.deepEqual(sent, [], 'it waits at the limit');
+  limit(50);
+  assert.equal(await g.guardTick(wake), true);
+  assert.equal(sent.length, 1, 'it wakes once the limit is raised');
+  assert.match(sent[0]!, /HIGH z 1 in ubuntu/);
+  store.updateTask(id, { bot });
+});
+
 test('wantsUpdateOffer: a server from before Server Security is asked once, only while nobody chose (#5178)', () => {
   const off = g.normalizeSettings({});
   const base = { installed: true, settings: off, offered: false, setupDone: true, declined: false };
@@ -232,4 +262,19 @@ test('offerToUpdatedServer: the card goes into the admin\'s setup chat once, els
   fs.mkdirSync(sec4, { recursive: true });
   fs.writeFileSync(path.join(sec4, 'settings.json'), JSON.stringify({ mode: 'basic', chosenAt: Date.now() }));
   assert.equal(await g.offerToUpdatedServer(sec4), null);
+});
+
+test('the bot of someone who is no admin any more counts as missing: its news waits for the next admin\'s bot', async () => {
+  const woken: string[] = [];
+  const wake = async (id: string) => void woken.push(id);
+  await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  setAdmin('ann', false);
+  fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: Date.now(), ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('y')] }));
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [], 'it could not act');
+  await callApi(ctx('cid'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  const bot = g.botTaskId()!;
+  assert.equal(store.getTask(bot)!.owner, 'cid');
+  await g.guardTick(wake);
+  assert.deepEqual(woken, [bot]);
 });

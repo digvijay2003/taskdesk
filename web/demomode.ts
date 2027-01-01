@@ -131,11 +131,14 @@ export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
   state = seed(now, words);
   if (opts.still) seedPractice(state, now);
   // The app's own memory (the open task, drafts, the tab) stays in the page too: the demo never touches what the
-  // real app keeps on this device. Only the language comes along.
+  // real app keeps on this device. Only the initial language and appearance come along.
   const real = window.localStorage;
   const mem = new Map<string, string>();
   const lang = real.getItem(LANG_KEY);
   if (lang) mem.set(LANG_KEY, lang);
+  // Keep the key in sync with theme.ts, without loading its storage-reading side effects before the demo.
+  const theme = real.getItem('taskdesk-theme');
+  if (theme) mem.set('taskdesk-theme', theme);
   const storage: Storage = {
     get length() {
       return mem.size;

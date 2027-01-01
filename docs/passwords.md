@@ -175,7 +175,10 @@ A vault's page on the phone (iPhone and Android alike) has what the web's has: R
 `POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
 vault's Archive (n): archived items with Restore (`/api/vault/passwords/restore`) and Delete for good
 (`/api/vault/passwords/delete` with `archive: false`). Delete vault and Delete for good cannot be undone: each asks
-once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes.
+once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes. A vault that holds
+keys or connector sign-ins (docs/secrets.md) shows how many on the phone, and has no Delete vault until they are gone:
+`delete-vault` refuses it too, since no vault page lists them. The web leaves a vault with only keys out of its list; the
+phones keep it, because its page is where a phone lowers the level of keys that ask you.
 
 Items on the phone are the web's too: Add item makes a Login, a Card or a Note; a card's number, name, expiry, security
 code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, sealed on the phone; `last4` and `exp` go
@@ -200,7 +203,8 @@ which gets the passwords), verification codes (iOS 18+, below) and long-press a 
 sheet is on screen (`viewDidAppear`), and a failure never closes the sheet: the list stays with the reason on top, so
 a cancelled Face ID can be tried again. The sheet's view is pinned with constraints (a frame copied before iOS sized
 the sheet left it blank). Passkeys are not in the vaults yet. The crypto is tested on both
-ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/DreamshiftTests/PasswordVaultTests.swift`).
+ends with one file, `server/pwstore.cases.json` (made by `scripts/pwstore-cases.ts`; `server/pwstore.test.ts`,
+`ios/DreamshiftTests/PasswordVaultTests.swift` and Android's `PasswordsTest` all open it).
 
 Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
 same `GET /api/vault/passwords` and changes the level with the same `POST /api/vault/passwords/level`:

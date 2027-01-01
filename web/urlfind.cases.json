@@ -1,0 +1,279 @@
+{
+ "_": "Where a web address in running text ends: web/urlfind.ts (urlChar, urlEnd), ported to the iPhone (UrlFind.swift) and Android (UrlFind.kt). `found`: the first https address of a plain text, found with urlChar('<>') and cut with urlEnd. `ends`: urlEnd alone (`md`: Markdown also drops _ and ~). `markdown`: where a bare link in a message's Markdown ends (web markedLinkEnd, the phones' bareLinkEnd), `link` the linked text. Run by web/urlfind.test.ts and web/urlfind-md.test.ts, iOS UrlFindTests and AttachmentsTests, Android UrlFindTest and MarkdownTest.",
+ "found": [
+  {
+   "name": "a right-to-left mark after a meeting link in Arabic text",
+   "text": "انضم ‎https://us02web.zoom.us/j/123456789?pwd=a%2Bb‏، الآن",
+   "url": "https://us02web.zoom.us/j/123456789?pwd=a%2Bb"
+  },
+  {
+   "name": "a closing direction isolate, then a full stop",
+   "text": "⁦https://us02web.zoom.us/j/123456789?pwd=a%2Bb⁩.",
+   "url": "https://us02web.zoom.us/j/123456789?pwd=a%2Bb"
+  },
+  {
+   "name": "U+061C Arabic letter mark ends it",
+   "text": "see https://example.com/a/b?x=1؜next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+200B zero width space ends it",
+   "text": "see https://example.com/a/b?x=1​next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+200E left-to-right mark ends it",
+   "text": "see https://example.com/a/b?x=1‎next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+200F right-to-left mark ends it",
+   "text": "see https://example.com/a/b?x=1‏next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+202A left-to-right embedding ends it",
+   "text": "see https://example.com/a/b?x=1‪next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+202B right-to-left embedding ends it",
+   "text": "see https://example.com/a/b?x=1‫next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+202C pop directional formatting ends it",
+   "text": "see https://example.com/a/b?x=1‬next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+202D left-to-right override ends it",
+   "text": "see https://example.com/a/b?x=1‭next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+202E right-to-left override ends it",
+   "text": "see https://example.com/a/b?x=1‮next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+2066 left-to-right isolate ends it",
+   "text": "see https://example.com/a/b?x=1⁦next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+2067 right-to-left isolate ends it",
+   "text": "see https://example.com/a/b?x=1⁧next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+2068 first strong isolate ends it",
+   "text": "see https://example.com/a/b?x=1⁨next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+2069 pop directional isolate ends it",
+   "text": "see https://example.com/a/b?x=1⁩next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "U+FEFF zero width no-break space ends it",
+   "text": "see https://example.com/a/b?x=1﻿next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "Chinese full stop ends it",
+   "text": "see https://example.com/a/b?x=1。next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "fullwidth comma ends it",
+   "text": "see https://example.com/a/b?x=1，next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "fullwidth closing bracket ends it",
+   "text": "see https://example.com/a/b?x=1）next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "Japanese closing quote ends it",
+   "text": "see https://example.com/a/b?x=1」next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "Arabic comma ends it",
+   "text": "see https://example.com/a/b?x=1،next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "Hindi danda ends it",
+   "text": "see https://example.com/a/b?x=1।next",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "letters, digits and symbols of every script stay",
+   "text": "see https://example.com/路/é/ü/№5?x=€😀 next",
+   "url": "https://example.com/路/é/ü/№5?x=€😀"
+  },
+  {
+   "name": "a sentence's full stop",
+   "text": "see https://example.com/a/b?x=1.",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "plain-text bold around it",
+   "text": "*https://example.com/a/b?x=1*",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "quoted, then a full stop",
+   "text": "\"https://example.com/a/b?x=1\".",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "in brackets",
+   "text": "(see https://example.com/a/b?x=1).",
+   "url": "https://example.com/a/b?x=1"
+  },
+  {
+   "name": "balanced brackets stay",
+   "text": "https://en.wikipedia.org/wiki/Mercury_(planet)",
+   "url": "https://en.wikipedia.org/wiki/Mercury_(planet)"
+  },
+  {
+   "name": "an apostrophe right after the host",
+   "text": "https://example.com's pricing",
+   "url": "https://example.com"
+  },
+  {
+   "name": "an apostrophe in a path stays",
+   "text": "https://en.wikipedia.org/wiki/Schindler's_List",
+   "url": "https://en.wikipedia.org/wiki/Schindler's_List"
+  }
+ ],
+ "ends": [
+  {
+   "url": "https://example.com/?state=ab_",
+   "md": false,
+   "out": "https://example.com/?state=ab_"
+  },
+  {
+   "url": "https://example.com/a_~",
+   "md": true,
+   "out": "https://example.com/a"
+  },
+  {
+   "url": "https://example.com/a.,;:!?",
+   "md": false,
+   "out": "https://example.com/a"
+  },
+  {
+   "url": "https://example.com/a*`",
+   "md": false,
+   "out": "https://example.com/a"
+  },
+  {
+   "url": "https://example.com/a?ids[2]=3",
+   "md": false,
+   "out": "https://example.com/a?ids[2]=3"
+  },
+  {
+   "url": "https://example.com/a]",
+   "md": false,
+   "out": "https://example.com/a"
+  },
+  {
+   "url": "https://example.com/a)",
+   "md": true,
+   "out": "https://example.com/a"
+  }
+ ],
+ "markdown": [
+  {
+   "name": "a Chinese comma ends the address",
+   "md": "见 https://example.com/a，然后看",
+   "link": "https://example.com/a"
+  },
+  {
+   "name": "a Chinese full stop ends it, Chinese letters stay",
+   "md": "https://example.com/路径。",
+   "link": "https://example.com/路径"
+  },
+  {
+   "name": "a corner bracket ends a www address",
+   "md": "见 www.example.com」",
+   "link": "www.example.com"
+  },
+  {
+   "name": "the ASCII full stop before it goes too",
+   "md": "https://example.com/a.，b",
+   "link": "https://example.com/a"
+  },
+  {
+   "name": "a Hindi danda ends it",
+   "md": "ver https://example.com/x।",
+   "link": "https://example.com/x"
+  },
+  {
+   "name": "letters of every script stay in it",
+   "md": "https://ja.wikipedia.org/wiki/東京 ok",
+   "link": "https://ja.wikipedia.org/wiki/東京"
+  },
+  {
+   "name": "an ASCII full stop at the end goes",
+   "md": "See https://example.com.",
+   "link": "https://example.com"
+  },
+  {
+   "name": "a mail address ends at the Chinese comma",
+   "md": "mail name@example.com，谢谢",
+   "link": "name@example.com"
+  },
+  {
+   "name": "an apostrophe right after the host ends it",
+   "md": "see https://example.com's page",
+   "link": "https://example.com"
+  },
+  {
+   "name": "a backtick ends it",
+   "md": "https://example.com/a`",
+   "link": "https://example.com/a"
+  },
+  {
+   "name": "a path keeps its apostrophe",
+   "md": "https://example.com/Schindler's_List ok",
+   "link": "https://example.com/Schindler's_List"
+  },
+  {
+   "name": "a bracket pair stays, the closing one of the sentence goes",
+   "md": "(see https://en.wikipedia.org/wiki/Mercury_(planet))",
+   "link": "https://en.wikipedia.org/wiki/Mercury_(planet)"
+  },
+  {
+   "name": "bold marks around it are not in it",
+   "md": "open https://example.com/x*",
+   "link": "https://example.com/x"
+  },
+  {
+   "name": "an upper-case scheme links too",
+   "md": "see HTTPS://example.com/a，然后",
+   "link": "HTTPS://example.com/a"
+  },
+  {
+   "name": "a right-to-left mark ends it",
+   "md": "انضم ‎https://example.com/a‏، الآن",
+   "link": "https://example.com/a"
+  },
+  {
+   "name": "a zero width no-break space (U+FEFF) ends it",
+   "md": "see https://example.com/a﻿next",
+   "link": "https://example.com/a"
+  },
+  {
+   "name": "U+0085 stays in it, as in JavaScript's \\s",
+   "md": "see https://example.com/ab ok",
+   "link": "https://example.com/ab"
+  }
+ ]
+}

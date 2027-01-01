@@ -37,7 +37,8 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
-import { t, uiLocale, useT } from "./i18n.ts";
+import { plural, t, uiLocale, useT, langLocale } from "./i18n.ts";
+import { stampText } from "./dayyear.ts";
 import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
@@ -361,12 +362,7 @@ function GoalDetailView({
             <dd>{goal.metric}</dd>
             <dt>{tr("First check")}</dt>
             <dd>
-              {new Intl.DateTimeFormat(uiLocale(), {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: trackingPreview.timeZone,
-              }).format(trackingPreview.firstCheck)}{" "}
-              · {trackingPreview.timeZone}
+              {stampText(trackingPreview.firstCheck, Date.now(), langLocale(), trackingPreview.timeZone)} · {trackingPreview.timeZone}
             </dd>
             <dt>{tr("Repeats")}</dt>
             <dd>{tr("Daily")}</dd>
@@ -416,7 +412,7 @@ function GoalDetailView({
           )}
           <span className="bento-badge bento-outline">
             <I.history />
-            {valid.length === 1 ? tr("1 reading") : tr("{n} readings", { n: valid.length })}
+            {plural("1 reading", "{n} readings", valid.length)}
           </span>
         </div>
         <GoalDetailChart goal={goal} />
@@ -756,9 +752,9 @@ function EditGoalView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const parsedTarget = parseNumber(target);
   const save = async () => {
-    const parsedTarget = Number(target);
-    if (busy || !description.trim() || Number.isNaN(parsedTarget)) return;
+    if (busy || !description.trim() || parsedTarget === null) return;
     setBusy(true);
     setError("");
     try {
@@ -841,7 +837,7 @@ function EditGoalView({
         <Button variant="ghost" disabled={busy} onClick={onBack}>
           {tr("Cancel")}
         </Button>
-        <Button variant="primary" type="submit" busy={busy} disabled={busy || !description.trim()}>
+        <Button variant="primary" type="submit" busy={busy} disabled={busy || !description.trim() || parsedTarget === null}>
           {tr("Save")}
         </Button>
       </div>
@@ -1418,7 +1414,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
         <span className="bento-li-grow">
           <span className="bento-big bento-big-sm">
             {jobs.length}
-            <small>{tr(jobs.length === 1 ? "job" : "jobs")}</small>
+            <small>{plural("job", "jobs", jobs.length)}</small>
           </span>
           <span>
             {onCount > 0 ? (
@@ -1570,7 +1566,7 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats | null }) {
           <span className="bento-big bento-big-sm">
             {shipped}
             <small>
-              {tr(shipped === 1 ? "PR" : "PRs")} · {monthShort}
+              {plural("PR", "PRs", shipped)} · {monthShort}
             </small>
           </span>
         ) : stats === null ? "–" : (
@@ -1603,7 +1599,7 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats | null }) {
         ) : (
           <span className="bento-helper-text">
             {shipped > 0
-              ? tr("{n} pull requests merged in the last 7 days.", { n: shipped })
+              ? plural("1 pull request merged in the last 7 days.", "{n} pull requests merged in the last 7 days.", shipped)
               : tr("No pull requests shipped in the last 7 days.")}
           </span>
         )}
@@ -2487,7 +2483,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, onChannelSettings
               <span className="bento-small-bottom">
                 <span className="bento-big">
                   {jobs.length}
-                  <small>{tr(jobs.length === 1 ? "job" : "jobs")}</small>
+                  <small>{plural("job", "jobs", jobs.length)}</small>
                 </span>
                 {onJobs > 0 ? (
                   <span className="bento-badge sm ok">{tr("{n} on", { n: onJobs })}</span>
@@ -2526,7 +2522,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, onChannelSettings
                 {stats ? (
                   <span className="bento-big">
                     {shipped}
-                    <small>{tr(shipped === 1 ? "PR" : "PRs")}</small>
+                    <small>{plural("PR", "PRs", shipped)}</small>
                   </span>
                 ) : stats === null ? "–" : (
                   <Skeleton shape="block" className="sk-bot-shipped" />

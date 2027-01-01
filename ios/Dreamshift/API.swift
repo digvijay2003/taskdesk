@@ -96,6 +96,7 @@ extension ListDelta {
 struct ArchivePage: Decodable {
     var tasks: [TaskItem]
     var next: String?
+    /// COMPAT-UNTIL 2027-07-12: older servers without the archive total
     /// How many tasks the archive holds (newer servers; the Archived tile's count).
     var total: Int?
 }
@@ -147,6 +148,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var turnStartedAt: Double?
     var pending: String? // ask | done | reply | stopped | error | limit
     var updatedAt: Double
+    // COMPAT-UNTIL 2027-07-12: older servers without viewAt (then updatedAt)
     var viewAt: Double? // when it came into its current list (server store.ts); nil on old servers, then updatedAt
     var archivedAt: Double? // when it was archived (old archived tasks: nil, then updatedAt)
     var createdAt: Double?
@@ -190,8 +192,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var rank: Int?
     /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
     var pins: [String: Double]?
-    /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
+    /// The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-07-12: older servers with the one-for-all pin
     var pinned: Double?
+    /// COMPAT-UNTIL 2027-07-12: older servers without per-person seen
     /// When each person last looked at the task (web/unread.ts): -1 marks it unread. Nil on old servers.
     var seen: [String: Double]?
 
@@ -202,6 +205,14 @@ struct TaskItem: Codable, Identifiable, Equatable {
         return p.until.map { $0 > now } ?? true
     }
     var isPriority: Bool { isPriority(now: Date().timeIntervalSince1970 * 1000) }
+    /// What Undo of a priority change calls (web `priorityBack`, every case of web/priority.cases.json): on again with
+    /// the minutes it still has left (rounded up, at least 1; 0: until turned off), or off.
+    static func priorityBack(_ before: Priority?, now: Double) -> (on: Bool, minutes: Int) {
+        guard let before else { return (false, 0) }
+        guard let until = before.until else { return (true, 0) }
+        if until <= now { return (false, 0) }
+        return (true, max(1, Int(((until - now) / 60_000).rounded(.up))))
+    }
     /// A handover offered to `me` that they have not answered yet (web/takeover.ts offeredToMe; takeover.cases.json).
     func offered(to me: String?) -> Bool { Takeover.offered(ownerOffer, status: status, me: me) }
     /// Time left of a priority with an end, for the list: "42 min", "2 h", "2 h 15 min"; nil without an end.
@@ -218,6 +229,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var systemFix: Bool?
     /// The pages an agent opened in the local browser (`ui` open_local_browser), newest first (LocalBrowser.swift).
     var localBrowserPages: [TaskPreview]?
+    /// COMPAT-UNTIL 2027-07-12: servers before localBrowserPages (legacy previews key)
     /// Legacy key from servers before `localBrowserPages`; kept so older servers still decode.
     var previews: [TaskPreview]?
     /// All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`.
@@ -352,6 +364,7 @@ struct TodoGroup: Codable, Hashable, Identifiable { var id: String; var name: St
 struct OwnTodo: Codable, Hashable, Identifiable {
     var id: String; var text: String; var notes: String?; var group: String?; var due: String?; var remind: [Int]?
     var done: Bool?; var doneAt: Double?; var taskId: String?; var agentTask: String?; var at: Double
+    /// COMPAT-UNTIL 2027-07-12: older servers without to-do priority
     /// 0 none, 1 urgent … 4 low (the issue's; older servers leave it out).
     var priority: Int? = nil
 }
@@ -405,6 +418,7 @@ struct PersonalSettings: Decodable, Equatable {
     var fullContext: Bool
     /// A path in the person's home (`~/…`), nil: none (their projects folder).
     var defaultFolder: String?
+    /// COMPAT-UNTIL 2027-07-12: older servers without routeMode and fallback
     /// Settings › AI providers: how Automatic picks (economy, balanced, quality) and the order of the subscriptions
     /// (`by`: order or room). Optional: a server before them does not send them.
     var routeMode: String?
@@ -414,6 +428,7 @@ struct PersonalSettings: Decodable, Equatable {
     var useMac: String?
     var macTasks: Int?
     var captchaOnComputer: Bool?
+    /// COMPAT-UNTIL 2027-07-12: older servers without memory and the feature switches
     /// Settings › Memory and the side products' switches (FeatureSwitch, each on its domain's page): how agents remember
     /// (taskdesk, native, off), the person's own feature switches (a missing one is automatic), and what turns
     /// Developer tools and the Inbox on by themselves. Optional: a server before them does not send them.
@@ -423,9 +438,11 @@ struct PersonalSettings: Decodable, Equatable {
     var inboxUsed: Bool?
     /// Cua Driver is already there for agents (server/routes/settings.ts `cuaUsed`): Computer use shows on by itself.
     var cuaUsed: Bool?
+    /// COMPAT-UNTIL 2027-07-12: older servers without the clipboard switch
     /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
     /// `setClipboard`. nil: a server before it, the switch stays hidden.
     var clipboard: Bool?
+    /// COMPAT-UNTIL 2027-07-12: older servers without the to-do settings (todoStyle, doneWindow, agentTodos)
     /// Settings › To-dos › To-do style: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
     /// web/issues.ts todoStyleOf). nil: a server before it, the To-dos tab stays simple and the row hidden.
     var todoStyle: String?
@@ -444,6 +461,7 @@ struct DictationPrefs: Decodable, Equatable {
         var languages: [String]
         var words: [SpeechWord]
         var snippets: [SpeechSnippet]
+        /// COMPAT-UNTIL 2027-07-12: older servers without the speech engine fields
         /// Where speech becomes text (auto, local, apple, cloud, off) and with what; the Advanced switches. Optional: a
         /// server before them does not send them.
         var engine: String?
@@ -637,6 +655,10 @@ extension KeyedDecodingContainer {
     }
 }
 
+/// One row of a task's chat as the server serves it. Every field costs in every row: `ChatModel.compute` copies events on
+/// a worker thread's 512 KB stack (ChatStackTests holds the size). The fields only cards use sit in one box (`card`,
+/// ChatEventCoding.swift), and the decode and encode are written out there: a new field goes into `CodingKeys` and
+/// both switches, a new card-only field into `CardFields` (.claude/rules/chat-items.md).
 struct ChatEvent: Codable, Identifiable, Equatable {
     let id: String
     let at: Double
@@ -660,12 +682,12 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
     var browser: String?
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
-    var approval: ApprovalInfo?
+    var approval: ApprovalInfo? { get { cardFields.approval } set { cardFields.approval = newValue } }
     var media: [String]?
     /// Questions on an ask card's options or a done card's next steps, and the agent's answers (server/cardqa.ts).
     var qa: [CardQuestion]?
     /// A person's question on a card (server/cardqa.ts): the card shows it with its answer, so the chat leaves the bubble out.
-    var cardQ: CardQRef?
+    var cardQ: CardQRef? { get { cardFields.cardQ } set { cardFields.cardQ = newValue } }
     var answered: Bool?
     /// The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift".
     var byOrchestrator: Bool?
@@ -706,10 +728,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// Dreamshift's note of a person's act (a merge): closes the done card like their message (web/dock.ts `movesOn`).
     var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
-    var proposal: Proposal?
+    var proposal: Proposal? { get { cardFields.proposal } set { cardFields.proposal = newValue } }
     /// A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts): the person's
     /// own tap sets it (`card-tick`), the pick sends the report only when it is on.
-    var tick: Tick?
+    var tick: Tick? { get { cardFields.tick } set { cardFields.tick = newValue } }
     struct Tick: Codable, Equatable { var label: String; var on: Bool; var hint: String? }
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
     var act: String?
@@ -764,6 +786,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A server-folded finished turn placeholder (GET /api/tasks/:id/events?folded=1): loads on demand via `?fold=<foldId>`.
     var foldId: String?
     var ms: Double?
+    /// A fold row's times: when the earliest and the latest of its steps happened (server foldEventsForWire), for the
+    /// poll's deltas (ChatDelta.foldChanged). Only a fold row has them.
+    var start: Double?
+    var end: Double?
     var stopped: Bool?
     var count: Int?
     var from: String?
@@ -843,7 +869,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// More questions on the same card (ask_user `more`): one page each, answered together (MultiAsk.swift).
     var more: [AskPage]?
     /// ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet.
+    /// report_done: it still decides whether the work is done (no done report yet, `DockRules.doneStands`).
     var deciding: Bool?
+    /// report_done: the orchestrator turned it back ("Not done yet"): no done report (`DockRules.doneStands`).
+    var turnedBack: Bool?
     /// Tool events use `input` for a string (the tool's input): that decodes as an empty spec instead of failing the whole chat.
     struct AskInputSpec: Codable, Equatable {
         var placeholder: String?
@@ -854,10 +883,13 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     }
 
     /// The event as a typed item (shared/contracts/chatitem.schema.json, Gen/ChatItem.swift). The events page sends each
-    /// field once (`item=1`, server/phoneitems.ts): the fields above that the event leaves out are filled from it when
+    /// field once (`item=2`, server/phoneitems.ts): the fields above that the event leaves out are filled from it when
     /// it is decoded (ItemFields.swift), and some views read it directly (keep, a thought, an exit code, a file change,
     /// a notice's action, a message's origin). A broken or unknown item reads as `.unknown` and never fails the chat.
     var item: ChatItem?
+
+    /// The fields only cards use (approval, cardQ, proposal, tick above), boxed: nil for a row without a card.
+    var card: CardBox? = nil
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
@@ -875,6 +907,7 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var lastSeen: String?
     /// The place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.swift).
     var place: String?
+    /// COMPAT-UNTIL 2027-07-12: older servers without the device kind (nil: a computer)
     /// "phone", "computer" or "server" (newer servers; nil: a computer). Settings › Environments groups by it (EnvMap.swift).
     var kind: String? = nil
     /// The device that asked (`GET /api/mesh?self=<the phone's own network address>`): this phone.
@@ -1087,15 +1120,20 @@ struct Me: Codable, Equatable {
     var name: String?
     var admin: Bool?
     var multiplayer: Bool
+    // COMPAT-UNTIL 2027-07-12: older servers without addsAccounts (shared server only)
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
+    // COMPAT-UNTIL 2027-07-12: older servers without chatSteps (fold)
     var chatSteps: String? // "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); nil from an older server: fold
     var chatStepsSet: String? // the person's own choice; nil: the default (Hide steps while Developer tools are off)
+    // COMPAT-UNTIL 2027-07-12: older servers without the voice switch (on)
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
+    // COMPAT-UNTIL 2027-07-12: older servers without the person's UI language
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
     var brandRevealed: Bool? // v0.6.0 rebrand reveal completion (BrandReveal.swift)
+    // COMPAT-UNTIL 2027-07-12: servers before caps
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     var hub: String? // this server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; nil off a server or from an older one
     var meshSwitch: MeshSwitchFacts? // admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice)
@@ -1112,6 +1150,7 @@ struct Me: Codable, Equatable {
     }
 }
 
+/// COMPAT-UNTIL 2027-07-12: older servers without a caps field (show as before)
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
 struct MeCaps: Codable, Equatable {
     var vault: Bool? // protected connectors are configured (TASKDESK_VAULT_*_CLIENT_ID)
@@ -1158,12 +1197,10 @@ struct BotTrackingPreview: Decodable {
     let firstCheck: Double
     let timeZone: String
 
+    /// The first check in the Bot's own zone, as DateText.stamp writes a time that may be days away ("Tue 09:00 ·
+    /// Europe/Berlin"), the same as the web's and Android's.
     var firstCheckText: String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.timeZone = TimeZone(identifier: timeZone)
-        return formatter.string(from: Date(timeIntervalSince1970: firstCheck / 1000)) + " · " + timeZone
+        DateText.stamp(Date(timeIntervalSince1970: firstCheck / 1000), zone: TimeZone(identifier: timeZone) ?? .current) + " · " + timeZone
     }
 }
 
@@ -1336,6 +1373,7 @@ struct Pairing: Equatable {
     static var oldCodeText: String {
         tr("This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Add › Add phone on a device that is in already.")
     }
+    /// COMPAT-UNTIL 2027-07-12: older servers' taskdesk://pair Tailscale links
     /// A `taskdesk://pair?…` link of older servers (a pairing over Tailscale): no longer accepted (`oldCodeText`).
     /// `dreamshift://` is the same link (DeepLink).
     static func isOldCode(_ url: URL) -> Bool {
@@ -1765,6 +1803,9 @@ struct API {
             ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")
             throw APIError.http(code, msg)
         }
+        // Held for the owner's OK (a teammate's action in a shared chat, Held.swift): its text shows instead of the
+        // caller's "Sent", for every action in one place. The callers' own words come before the answer, so this one stays.
+        if method != "GET", let held = Held.text(data: data) { await Held.show(held) }
         return (data, etag, false)
     }
 
@@ -1858,8 +1899,7 @@ struct API {
     /// server, or one that no longer knows that list, answers with the whole list.
     func tasks(etag: String? = nil, since have: [TaskItem]? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
         let delta = etag != nil && have != nil
-        // `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask), about half the size.
-        let r = try await exchange("/api/tasks?archived=none&for=phone\(delta ? "&delta=1" : "")", timeout: 10, ifNoneMatch: etag)
+        let r = try await exchange(Self.listPath(delta: delta), timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") {
             if delta, let have, r.data.starts(with: ListDelta.prefix) {
@@ -1908,27 +1948,64 @@ struct API {
         let page = try Perf.interval("chat decode") { try Self.chatPage(r.data) }
         return (page.events, r.etag, page.older, page.from)
     }
-    static func eventsPath(_ id: String, folded: Bool, limit: Int?, before: String? = nil) -> String {
+    /// The list without the archive. `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask),
+    /// about half the size. The cases of web/chatwire.cases.json (ChatPageTests; server/mobilewire.test.ts holds the
+    /// answer to its byte budget).
+    static func listPath(delta: Bool) -> String {
+        "/api/tasks?archived=none&for=phone" + (delta ? "&delta=1" : "")
+    }
+    /// The steps of one folded turn (`foldEvents`), a case of web/chatwire.cases.json.
+    static func foldPath(_ id: String, fold: String) -> String {
+        "/api/tasks/\(id)/events?fold=\(API.queryPart(fold))&\(API.itemShape)"
+    }
+    static func eventsPath(_ id: String, folded: Bool, limit: Int?, before: String? = nil, since: String? = nil) -> String {
         let b = limit == nil ? nil : before.map { "before=" + API.queryPart($0) }
-        let q = [folded ? "folded=1" : nil, limit.map { "limit=\($0)" }, b, API.itemShape].compactMap { $0 }
+        let q = [folded ? "folded=1" : nil, limit.map { "limit=\($0)" }, b, API.itemShape, since.map { "since=" + API.queryPart($0) }].compactMap { $0 }
         return "/api/tasks/\(id)/events" + (q.isEmpty ? "" : "?" + q.joined(separator: "&"))
     }
-    /// The app reads each event's item (ItemFields.swift): the server sends every field once (server/phoneitems.ts).
-    static let itemShape = "item=1"
+    /// The app reads each event's item (ItemFields.swift): the server sends every field once (server/phoneitems.ts;
+    /// `item=2`, builds before it sent `item=1`, which keeps a few small values on the event too). A server from before
+    /// `item=2` answers the older shape, which the app reads as well.
+    static let itemShape = "item=2"
+    /// The open chat's poll (ChatModel.load): the chat's end like `events(_:etag:)`, and with `since` (the version of
+    /// the chat the model has) only what changed after it (server eventsroute.ts): `delta` then, not a page. A server
+    /// that does not know `since`, or that cannot answer from that version (it restarted, or more changed than a page),
+    /// answers the page: the model starts again from it. The page's `version` is what the next poll sends.
+    func chatPoll(_ id: String, etag: String?, folded: Bool, limit: Int, since: String?) async throws -> ChatPoll {
+        let r = try await exchange(Self.eventsPath(id, folded: folded, limit: limit, since: since), ifNoneMatch: etag)
+        if r.notModified { return ChatPoll(etag: r.etag ?? etag) }
+        return try Perf.interval("chat decode") { try Self.chatPoll(r.data, etag: r.etag) }
+    }
+    /// A poll's answer: a delta (`{events, removed, version}`), a reset (`{reset}`: start again without `since`) or a
+    /// page (`{events, older, from, version}`, or the plain list of a server from before pages).
+    static func chatPoll(_ data: Data, etag: String?) throws -> ChatPoll {
+        struct Answer: Decodable { var events: [ChatEvent]?; var removed: [String]?; var reset: Bool?; var version: String?; var older: Int?; var from: String? }
+        guard data.first == UInt8(ascii: "{") else {
+            let page = try chatPage(data)
+            return ChatPoll(events: page.events, etag: etag, older: page.older, from: page.from, version: page.version)
+        }
+        // One decode for every form (a page is ~1 MB for a Bot).
+        let a = try JSONDecoder().decode(Answer.self, from: data)
+        if a.reset == true { return ChatPoll(etag: etag, reset: true) }
+        let rows = a.events ?? []
+        if let removed = a.removed { return ChatPoll(etag: etag, version: a.version, delta: .init(events: rows.map { $0.filledFromItem() }, removed: removed)) }
+        return ChatPoll(events: rows.map { $0.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
+    }
+    /// COMPAT-UNTIL 2027-07-12: servers before chat pages (a plain list)
     /// A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
-    static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?) {
-        struct Page: Decodable { var events: [ChatEvent]; var older: Int?; var from: String? }
+    static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?, version: String?) {
+        struct Page: Decodable { var events: [ChatEvent]; var older: Int?; var from: String?; var version: String? }
         if data.first == UInt8(ascii: "{") {
             let p = try JSONDecoder().decode(Page.self, from: data)
-            return (p.events.map { $0.filledFromItem() }, p.older ?? 0, p.from)
+            return (p.events.map { $0.filledFromItem() }, p.older ?? 0, p.from, p.version)
         }
-        return (try JSONDecoder().decode([ChatEvent].self, from: data).map { $0.filledFromItem() }, 0, nil)
+        return (try JSONDecoder().decode([ChatEvent].self, from: data).map { $0.filledFromItem() }, 0, nil, nil)
     }
     /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
-        let q = API.queryPart(fold)
-        return try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events?fold=\(q)&\(API.itemShape)")).map { $0.filledFromItem() }
+        try JSONDecoder().decode([ChatEvent].self, from: await send(Self.foldPath(id, fold: fold))).map { $0.filledFromItem() }
     }
+    /// COMPAT-UNTIL 2027-07-12: older servers without /api/projects (404)
     /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
     func projects() async throws -> ProjectsInfo? {
         do { return try JSONDecoder().decode(ProjectsInfo.self, from: await send("/api/projects", timeout: 6)) }
@@ -2454,13 +2531,15 @@ struct API {
     /// `voice`: the id of a recording from `voice(wav:)`; `text` is then only the typed part (may be empty).
     /// `voiceText`: the recording is dictated text sent before it was ready (a plain message, no audio).
     /// `key`: the reply's own Idempotency-Key, the same on every try (MessageOutbox); nil: `perform` picks one (SendKeys).
-    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false, key: String? = nil) async throws {
+    /// The server's answer comes back for the callers that word their own note after it (Held: a held one has its own).
+    @discardableResult
+    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false, key: String? = nil) async throws -> Data {
         var body: [String: Any] = ["text": text, "mode": mode]
         if let askId { body["askId"] = askId }
         if let note, !note.isEmpty { body["note"] = note }
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
-        _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body, key: key)
+        return try await send("/api/tasks/\(id)/reply", method: "POST", body: body, key: key)
     }
 
     func previewGoalTracking(_ id: String, goalId: String) async throws -> BotTrackingPreview {
@@ -2506,6 +2585,11 @@ struct API {
             request(path, method: "POST", body: body)
         }, key: key, keyedAlways: key != nil) { try await API.session.data(for: $0) }
         let code = http.statusCode
+        // Held for the owner's OK: its text shows, and the caller treats it as nothing decided yet (Held.Waits).
+        if (200 ..< 300).contains(code), let held = Held.text(data: data) {
+            await Held.show(held)
+            throw Held.Waits()
+        }
         if (200 ..< 300).contains(code) || code == 409 {
             let decoded = (try? JSONDecoder().decode(StackActionReply.self, from: data)) ?? {
                 let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String

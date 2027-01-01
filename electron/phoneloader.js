@@ -19,7 +19,8 @@
   if (old && old !== T && old.files) for (const k of Object.keys(old.files)) if (!(k in T.files)) T.files[k] = old.files[k];
   if (old && old !== T && typeof old.post === 'function' && typeof T.post !== 'function') T.post = old.post;
   root.DreamshiftPhone = T;
-  // Old name kept until 2027-06-30 (the iPhone and Android apps call TaskdeskPhone.receive; electron/phonesetup.test.cjs).
+  // Old name kept (the iPhone and Android apps call TaskdeskPhone.receive; electron/phonesetup.test.cjs).
+  // COMPAT-UNTIL 2027-07-01: the old bridge name TaskdeskPhone
   root.TaskdeskPhone = T;
 
   // ---------- the little of Node the files use ----------

@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +105,28 @@ class CardTarget(
     var had: String? = null
 }
 
+/** The pure rules of a form's field and the reply box (web/cardtarget.ts carriedHad, fieldText, holdsMessageIn; the
+ *  iPhone's CardTarget): all three run the cases of web/cardtarget.cases.json (CardTargetTest). */
+object CardTargetRule {
+    /** What a target remembers as the box's text when a form points it at a field: what the box holds now, but the
+     *  form's next field keeps what is known. A target without a field remembers nothing; one that knows it keeps it. */
+    fun carriedHad(prev: CardTarget?, t: CardTarget, box: String): String? {
+        if (t.field == null || t.had != null) return t.had
+        return if (prev?.card == t.card && prev.field != null) prev.had else box.trim()
+    }
+
+    /** The box's text as the value of the field the target points at: what was typed for it, never the message that
+     *  waited there before the form came in. Null: nothing for the field. */
+    fun fieldText(t: CardTarget?, box: String): String? {
+        val text = box.trim()
+        return if (t?.field != null && text.isNotEmpty() && text != t.had) text else null
+    }
+
+    /** The box holds the person's own message while a form points it at a field: Send sends it as a message, and a
+     *  field's value is not put over it. */
+    fun holdsMessage(t: CardTarget?, box: String): Boolean = t?.field != null && box.isNotBlank() && fieldText(t, box) == null
+}
+
 /** The chat's reply box as the stack's card sees it (state kept by the chat screen, in memory only): its target, and its
  *  text, which a pick on the target's card takes along as the note. */
 class ComposerLink(
@@ -127,22 +150,15 @@ class ComposerLink(
     /** Points the box at a form's field (`focus`: and gives it the keyboard). The text the box holds when the form first
      *  points it at a field is the person's own message (web/cardtarget.ts setCardTarget). */
     fun pointField(t: CardTarget, focus: Boolean) {
-        val prev = target()
-        t.had = if (prev?.card == t.card && prev.field != null) prev.had else peek()
+        t.had = CardTargetRule.carriedHad(target(), t, peek())
         if (focus) set(t) else point(t)
     }
 
-    /** The box's text as the value of the field the target points at: what was typed for it, never the message that
-     *  waited there before the form came in. Null: nothing for the field (web/cardtarget.ts `fieldText`). */
-    fun fieldText(): String? {
-        val t = target() ?: return null
-        val text = peek()
-        return if (t.field != null && text.isNotEmpty() && text != t.had) text else null
-    }
+    /** The box's text as the value of the field the target points at (CardTargetRule.fieldText). */
+    fun fieldText(): String? = CardTargetRule.fieldText(target(), peek())
 
-    /** The box holds the person's own message while a form points it at a field: Send sends it as a message, and a
-     *  field's value is not put over it. */
-    fun holdsMessage(): Boolean = target()?.field != null && peek().isNotEmpty() && fieldText() == null
+    /** The box holds the person's own message while a form points it at a field (CardTargetRule.holdsMessage). */
+    fun holdsMessage(): Boolean = CardTargetRule.holdsMessage(target(), peek())
 
     /** The value typed for the form `card` points at, and which field; it leaves the box (the person's message stays). */
     fun takeFieldDraft(card: String): Pair<Int, String>? {
@@ -485,7 +501,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (Stacks.asking(card)) Banner(tr("Waiting for the agent’s reply. You can decide the other cards now."), p.info.copy(alpha = 0.12f))
                 info?.let { (from, text) -> if (card.id != from) Banner(text, p.bubble) }
                 error?.let { Banner(it, p.danger.copy(alpha = 0.14f)) }
-                Markdown(card.question, card = true)
+                Markdown(card.question, Modifier.semantics(mergeDescendants = true) { heading() }, card = true)
                 stackCardText(card).takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
                 card.media?.takeIf { it.isNotEmpty() }?.let { MediaList(it, card.captions) }
                 card.links.orEmpty().forEach { l ->

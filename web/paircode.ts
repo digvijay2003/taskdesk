@@ -2,8 +2,9 @@
 // that shows it also shows the server's address and a short one-time code (Settings › Environments › Add ›
 // Add phone, ⇧I). The phone app asks the server's own public sign-in address (server/signinreturn.ts, GET /pair/<code>)
 // for the invite link behind the code (server/paircodes.ts) and pairs with it as if it had scanned it.
-// The rules here are shared: the server and the web make and show the code, the Android app (PairCode in Pairing.kt)
-// reads what the person typed; both run web/paircode.cases.json (web/paircode.test.ts, PairCodeTest).
+// The rules here are shared: the server and the web make and show the code, the phone apps (Android PairCode in
+// Pairing.kt, iPhone PairCode.swift) read what the person typed; all run web/paircode.cases.json (web/paircode.test.ts,
+// Android PairCodeTest, iPhone PairCodeTests).
 import { plainInput } from "./textin.ts";
 
 /** Crockford's base32: no I, L, O or U, so nothing reads as another sign. 12 signs are 60 random bits. */

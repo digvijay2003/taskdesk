@@ -37,7 +37,7 @@ export type LiveAccess = {
   by?: 'phone' | 'mac';
 };
 
-const sitesText = (sites: string[]) => (sites.length > 3 ? `${sites.slice(0, 3).join(', ')} +${sites.length - 3}` : sites.join(', '));
+const sitesShort = (sites: string[]) => (sites.length > 3 ? `${sites.slice(0, 3).join(', ')} +${sites.length - 3}` : sites.join(', '));
 
 /** The person's accesses that are live now. `person`: '' on a single-user install. */
 export function liveAccesses(person: string): LiveAccess[] {
@@ -52,7 +52,7 @@ export function liveAccesses(person: string): LiveAccess[] {
   for (const g of loginGrantsOf(person))
     if (g.state === 'active') {
       const what = g.kind === 'card' ? 'card' : g.kind === 'secret' ? 'key' : g.kind === 'change' ? 'change' : 'logins';
-      out.push({ kind: 'login', id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, what, name: what === 'change' ? (g.lines?.[0] ?? '') : sitesText(g.sites), ...(g.amount ? { amount: g.amount } : {}), ...(g.kind === 'card' ? {} : { until: g.until }), ...(g.by ? { by: g.by } : {}) });
+      out.push({ kind: 'login', id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, what, name: what === 'change' ? (g.lines?.[0] ?? '') : sitesShort(g.sites), ...(g.amount ? { amount: g.amount } : {}), ...(g.kind === 'card' ? {} : { until: g.until }), ...(g.by ? { by: g.by } : {}) });
     }
   for (const g of macGrantsOf(person || null))
     if (g.state === 'active')

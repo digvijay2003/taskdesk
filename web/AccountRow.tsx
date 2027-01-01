@@ -27,7 +27,7 @@ export const AccountRow = memo(function AccountRow({ person, name, admin, connec
   /** Opens the AI providers dialog (⇧A). */
   onModels: () => void;
   onShortcuts: () => void;
-  onTour: () => void;
+  onTour?: () => void;
   onReport: () => void;
   /** Only where signing out exists: the desktop app connected to a server (it leaves that server). */
   onSignOut?: () => void;
@@ -116,9 +116,11 @@ export const AccountRow = memo(function AccountRow({ person, name, admin, connec
                 <span className="acct-menu-label">{t('Docs')}</span>
                 <span className="acct-menu-more"><I.external /></span>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onTour}>
-                <span className="acct-menu-label">{t('Welcome tour')}</span>
-              </DropdownMenuItem>
+              {onTour && (
+                <DropdownMenuItem onSelect={onTour}>
+                  <span className="acct-menu-label">{t('Welcome tour')}</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onReport} aria-keyshortcuts={ariaKeys("⇧Q")}>
                 <span className="acct-menu-label">{t('Report a bug')}</span>
                 <Kbd hint>⇧Q</Kbd>

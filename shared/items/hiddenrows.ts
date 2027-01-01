@@ -11,6 +11,8 @@
 // 3. Redundant login-expired rows when the chat's login-expired banner already shows (`limitLogin`), and raw
 //    "Failed to authenticate…" assistant error echoes right before a login-expired notice or banner.
 // 4. Consecutive duplicate Dreamshift system/status notices (e.g. an automation or status row recorded twice in a row).
+// 5. "Dreamshift is choosing the folder…" / "Dreamshift is choosing where this chat runs…" once a later status row
+//    reports the outcome.
 // Dreamshift's own lines are recognised by their line in noteitem.ts (`noteLine`, the names in `NOTE_LINES`), which
 // already takes the wordings of older chats ("task", "Taskdesk"), not by a second copy of the sentence here.
 import { NOTE_LINES, noteLine } from './noteitem.ts';
@@ -91,16 +93,48 @@ export function hiddenRow(ev: Ev, prev?: Ev | null, opts: HiddenRowOpts = {}, ne
   return near && movedFrom(prev) === from;
 }
 
+/** "Is choosing…" status lines written before the folder or place is picked (routes/tasks.ts), and the note-table lines that end them. */
+const FOLDER_CHOICE_DONE = new Set<string>([
+  NOTE_LINES.choseFolder,
+  NOTE_LINES.madeFolder,
+  NOTE_LINES.restartedBeforeStart,
+]);
+const PLACE_CHOICE_DONE = new Set<string>([
+  NOTE_LINES.chosePlace,
+  NOTE_LINES.restartedBeforeStart,
+]);
+
+function choosingDoneKeys(ev: Ev): Set<string> | null {
+  if (ev.kind !== 'status') return null;
+  const key = lineOf(ev)?.key;
+  if (key === NOTE_LINES.choosingFolder) return FOLDER_CHOICE_DONE;
+  if (key === NOTE_LINES.choosingPlace) return PLACE_CHOICE_DONE;
+  return null;
+}
+
+function choiceEnded(doneKeys: Set<string>, list: readonly Ev[], after: number): boolean {
+  for (let j = after + 1; j < list.length; j++) {
+    const row = list[j];
+    if (row.kind === 'status' && doneKeys.has(lineOf(row)?.key ?? '')) return true;
+  }
+  return false;
+}
+
 /** The list without the rows the chat leaves out (the same list when it has none). */
 export function shownRows<E extends object>(list: E[], opts: HiddenRowOpts = {}): E[] {
   let out: E[] | null = null;
   let lastShown: Ev | null = null;
+  const rows = list as readonly Ev[];
   for (let i = 0; i < list.length; i++) {
-    const ev = list[i] as Ev;
-    const prev = i > 0 ? (list[i - 1] as Ev) : null;
-    const next = i + 1 < list.length ? (list[i + 1] as Ev) : null;
+    const ev = rows[i];
+    const prev = i > 0 ? rows[i - 1] : null;
+    const next = i + 1 < list.length ? rows[i + 1] : null;
+    const doneKeys = choosingDoneKeys(ev);
     // Compare against both immediate stored prev (for activity+move pairs) and lastShown (for chains of duplicate notes).
-    const hide = hiddenRow(ev, prev, opts, next) || (lastShown !== prev && hiddenRow(ev, lastShown, opts, next));
+    const hide =
+      hiddenRow(ev, prev, opts, next) ||
+      (lastShown !== prev && hiddenRow(ev, lastShown, opts, next)) ||
+      (doneKeys !== null && choiceEnded(doneKeys, rows, i));
     if (hide) {
       out ??= list.slice(0, i);
     } else {

@@ -5,6 +5,7 @@
 // settings.ts asPerson). The runner does not run tasks on other places in multiplayer yet (SSH would go out as the
 // service with its keys), so those lists only matter once it does.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -12,8 +13,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
+import { TELEMETRY_OFF } from './env.ts';
 import { setAside } from './setaside.ts';
-import { slug as folderSlug } from './folderpick.ts';
+import { folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { currentPerson, personDir } from './settings.ts';
@@ -23,7 +25,7 @@ import { uploadMayGo, writeUnique } from './routes/media.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { downloadsRoot } from './browserdownloads.ts';
 import { taskVoiceFiles } from './voice.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type Place = {
   id: string;
@@ -87,10 +89,7 @@ function readFile(file = placesFile()): Place[] {
 }
 
 function writeFile(file: string, places: Place[]) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(places, null, 2));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(places, null, 2));
 }
 
 /** The person's Mac as a place (macplace.ts registers it; server mode only). Without a paired Mac: none. */
@@ -120,7 +119,7 @@ export const isRemote = (p: Place) => !!p.ssh;
 /** A new place's id from its name: the folder slug (lowercase letters, digits and dashes; "Büro" → "buro"), cut to 30.
  *  A name with none of those (Cyrillic, Greek, Japanese, …) gets "place-" and a short hash of the name: two such
  *  places get two ids, the same name the same one (so it still counts as taken). */
-const slug = (s: string) => folderSlug(s).slice(0, 30).replace(/-+$/, '') || `place-${createHash('sha1').update(s).digest('hex').slice(0, 8)}`;
+const placeSlug = (s: string) => folderSlug(s).slice(0, 30).replace(/-+$/, '') || `place-${createHash('sha1').update(s).digest('hex').slice(0, 8)}`;
 
 export function savePlace(input: { id?: string; name: string; ssh: string; home?: string; claude?: string }): Place {
   const name = clip(input.name.trim(), 40);
@@ -128,7 +127,7 @@ export function savePlace(input: { id?: string; name: string; ssh: string; home?
   if (!name || !ssh || /\s/.test(ssh) || ssh.startsWith('-')) throw new Error('A place needs a name and an SSH host (an alias from ~/.ssh/config or user@host).');
   const file = placesFile();
   const list = readFile(file);
-  const id = input.id && input.id !== 'mac' && input.id !== 'my-mac' ? input.id : slug(name);
+  const id = input.id && input.id !== 'mac' && input.id !== 'my-mac' ? input.id : placeSlug(name);
   if (!input.id && (id === 'mac' || id === 'my-mac' || list.some((x) => x.id === id))) throw new Error(`A place with the name "${name}" is already there. Pick another name.`);
   const home = input.home?.trim() || '';
   if (list.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`A place with the name "${name}" is already there. Pick another name.`);
@@ -248,8 +247,15 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
 }
 
 // Environment of a Claude Code process on the place: only what the SDK and Dreamshift set, never the Mac's own
-// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner).
-const FORWARD = /^(CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_ENABLE_TODO_TOOLS|CLAUDE_CODE_SDK_READS_SESSION_STATE|CLAUDE_CODE_MAX_OUTPUT_TOKENS|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_BOT_LEVEL|TZ)$/;
+// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner). Every
+// telemetry switch goes along, read from the one list (env.ts TELEMETRY_OFF), so Claude Code there sends no usage
+// data either and a new switch reaches SSH places too.
+export const FORWARD: ReadonlySet<string> = new Set([
+  'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',
+  'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_ENABLE_TODO_TOOLS', 'CLAUDE_CODE_SDK_READS_SESSION_STATE', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+  'MAX_THINKING_TOKENS', 'TASKDESK_SESSION', 'TASKDESK_BOT_LEVEL', 'TZ',
+  ...Object.keys(TELEMETRY_OFF),
+]);
 
 /** Claude Code on the place reads this config folder: a copy of this Mac's ~/.claude (syncMirror), so it works the same. */
 export const MIRROR = '.taskdesk-mirror/claude';
@@ -275,7 +281,7 @@ const inNewSession = (cmd: string) =>
 export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onStderr?: (d: string) => void) {
   return (o: SpawnOptions): SpawnedProcess => {
     const env = Object.entries(o.env)
-      .filter(([k, v]) => v != null && FORWARD.test(k))
+      .filter(([k, v]) => v != null && FORWARD.has(k))
       .map(([k, v]) => `${k}=${sq(String(v))}`)
       .join(' ');
     const bin = p.claude ? sq(p.claude) : '"$HOME/.local/bin/claude"';
@@ -548,7 +554,8 @@ export async function sendUploadsTo(
   folder: () => Promise<string | null | undefined>,
   copy: (script: string, from: string, to: string) => Promise<void>,
 ): Promise<string> {
-  const files = uploadsIn(message, taskId, writers);
+  // Longest first: a path that starts another (a.pdf, a.pdf.zip) never cuts that one apart.
+  const files = uploadsIn(message, taskId, writers).sort((a, b) => b.length - a.length);
   if (!files.length) return message;
   let out = message;
   try {

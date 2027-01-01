@@ -1,6 +1,7 @@
 // Access to a person's account of a provider. The source stays fixed when ownership changes.
 // Grants govern account discovery and shared execution (auth token copied per run into the member's own unit).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { COMPANY, mayManage, mayUse, orderedAccounts, type RegPerson } from './serveraccounts.ts';
@@ -49,10 +50,7 @@ export class ProviderAccountSharing {
   }
 
   private write(entries: Entry[]) {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const temp = this.file + '.' + randomUUID() + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(entries), { mode: 0o600 });
-    fs.renameSync(temp, this.file);
+    writeFileAtomic(this.file, JSON.stringify(entries), { mode: 0o600, dirMode: 0o700 });
   }
 
   /** Record an actual account only after its own person checks its status. A new account starts private: its person owns

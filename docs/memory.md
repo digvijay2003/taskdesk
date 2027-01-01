@@ -25,7 +25,7 @@ A folder of plain Markdown files in the person's home, by default `~/.taskdesk/m
   ```
 
 - a note that exists keeps its own name: a `name` that is the file name of a note in the store (with or without `.md`, also one Claude Code wrote, such as `feedback_testing`, or an import's `<name>--<project>`) updates that note;
-- a new note's name is lower-case kebab, made from the `name` given or else the description; text with letters of another script (Bengali, Japanese, …) gets what is left of that, or `note`, then `-` and the first 8 hex of the sha1 of the text (case, Unicode form and spaces folded), so two different notes never share a name and the same text keeps its note, and its index line shows the original words as the title; a description whose name is already another note's (the same first 60 characters) gets such a hashed name too;
+- a new note's name is lower-case kebab, made from the `name` given or else the description; text with letters of another script (Bengali, Japanese, …) gets what is left of that, or `note`, then `-` and the first 8 hex of the sha1 of the text (case, Unicode form and spaces folded), so two different notes never share a name and the same text keeps its note, and its index line shows the original words as the title; a description whose name is already another note's (the same first 60 characters) gets such a hashed name too, and so does a `name` given that is longer than 60 characters in its slug (two long names with one beginning stay two notes, the same name again updates its note);
 - `MEMORY.md`, the index: one line per note, `- [Title](name.md) — hook`.
 
 This is exactly the format of Claude Code's own auto memory, so Claude Code uses the folder natively and nothing has to be converted.
@@ -59,7 +59,7 @@ A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200
 Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Dreamshift imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import the models' own memories (Settings › Memory, `POST /api/memory/import`), together with Codex's and Antigravity's (below):
 
 - a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); an import that updates a note also updates its index line (keeping the line's title); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
-- two folders with a note of the same name (two projects' `user_role.md`) keep both: the second one comes in as `<name>--<project>`;
+- two items of the same name keep both, in every import (Claude Code, Codex, Antigravity): the second one comes in as `<name>--<project>` (two projects' `user_role.md`, two Codex groups `Deployment` of two folders) or `<name>--<item>` (two Antigravity items of one title), with a number after it when that is taken too; each item keeps its name on every later import;
 - the newer copy wins when the store has the same name from the same place (the older one goes to the trash); a note the store forgot after it last changed stays forgotten;
 - a note with a secret (a key, token or password written out) never comes in: the store goes to every model, Claude Code's own folder only to Anthropic. `lint.secrets` names such notes in the store (Claude Code can write them natively), and the nightly run takes the secret out;
 - Claude Code outside Dreamshift (a terminal) is pointed at the store too: `~/.claude/settings.json` gets `autoMemoryDirectory: ~/.taskdesk/memory` (or `TASKDESK_MEMORY_DIR`), only when it was unset or one of Claude Code's own folders (never a folder the person chose; the file before is kept as `settings.json.before-taskdesk-memory`; a settings file that is a link stays a link, the change goes to the file it points at). Only the service does this, by the person's mode; the sync from the computer only imports.
@@ -97,11 +97,11 @@ The nightly retro (server mode, `kit/retro/NIGHTLY.md` step 5) works on the memo
 
 ## Sync between the person's computer and the server
 
-`taskdesk memory sync` (kit, every 10 minutes from the computer's sync job; `kit/docs/server.md` "Memory") keeps the computer's store and the server's the same: the newer file wins, `MEMORY.md` is merged, and a forgotten note goes to the trash on the other side too (its tombstone).
+`taskdesk memory sync` (kit, every 10 minutes from the computer's sync job; `kit/docs/server.md` "Memory") keeps the computer's store and the server's the same: the newer file wins, `MEMORY.md` is merged, and a forgotten note goes to the trash on the other side too (its tombstone). A forgotten note's line stays out of the merged `MEMORY.md`, in the sync and in the import from the computer alike.
 
 ## Where it is in the code
 
-- `kit/lib/memstore.mjs`: the store and its rules (no dependencies; also the command `taskdesk memory list|get|search|brief|save|forget|restore|reindex|lint|import --json`). Tests `kit/test/memstore.test.mjs`.
+- `kit/lib/memstore.mjs`: the store and its rules (no dependencies; also the command `taskdesk memory list|get|search|brief|save|forget|restore|reindex|lint|import|adopt|unadopt --json`). Tests `kit/test/memstore.test.mjs`.
 - `server/memory.ts`: the mode, what a Claude Code session gets, the index for other engines, the import timer; on a shared server every operation runs as the person (`taskdesk memory <op> --json` through the wrapper), since only they may read their home. Tests `server/memory.test.ts`.
 - `server/routes/memory.ts`: `/api/memory` (list, search, notes, day, import, reindex), the person's own or their agents'.
 - `server/memoryday.ts`: the day's messages for the curator.

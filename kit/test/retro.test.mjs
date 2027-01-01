@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { extract as extractEpisodes } from '../retro/extract.mjs'
+import { extract as extractEpisodes, readData } from '../retro/extract.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'retro')
 const T0 = Date.parse('2026-11-20T10:00:00Z')
@@ -78,6 +78,62 @@ test('extract: long replies keep requests before and after pasted context', () =
   assert.ok(episodes[1].reply.startsWith('Try again '))
   assert.equal(episodes[2].reply, 'a'.repeat(99) + ' … ' + 'b'.repeat(496))
   assert.equal(episodes[3].reply, 'c'.repeat(598) + ' d')
+})
+
+test('extract: a done card the orchestrator turned back is no done report, the next message no correction', () => {
+  const events = [
+    { kind: 'user', text: 'Fix the build' },
+    { kind: 'done', summary: 'Fixed?', closed: 'Not done yet.', turnedBack: true },
+    { kind: 'user', text: 'Also the tests' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  const { episodes, metrics } = extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => events, since: T0, until: at(10) })
+  assert.deepEqual(episodes.map((e) => e.type), ['interjection'])
+  assert.equal(metrics.dones, 0)
+})
+
+test('extract: a question the orchestrator answered is no card for the person, the next message no reply to it', () => {
+  const events = [
+    { kind: 'user', text: 'Fix the build' },
+    { kind: 'ask', question: 'Run the tests too?', answered: true, byOrchestrator: true },
+    { kind: 'user', text: 'Also update the readme' },
+    { kind: 'ask', question: 'Push the branch?', answered: true, byOrchestrator: true },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  const { episodes, metrics } = extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => events, since: T0, until: at(10) })
+  assert.deepEqual(episodes.map((e) => e.type), ['interjection'])
+  assert.equal(metrics.asks, 0)
+  assert.equal(metrics.waitMinutes, 0)
+})
+
+test('extract: closed or answered question cards and standing done cards are not reported as ask-open (#8877)', () => {
+  const closedAsk = [
+    { kind: 'user', text: 'Ship it' },
+    { kind: 'ask', question: 'Need a token?', answered: true, closed: 'Solved another way.' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  assert.deepEqual(extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => closedAsk, since: T0, until: at(10) }).episodes, [])
+
+  const doneAfterAsk = [
+    { kind: 'user', text: 'Ship it' },
+    { kind: 'ask', question: 'Need a token?' },
+    { kind: 'done', summary: 'Shipped.' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  assert.deepEqual(extractEpisodes({ tasks: [{ id: 'b' }], eventsOf: () => doneAfterAsk, since: T0, until: at(10) }).episodes, [])
+})
+
+test('readData: patch lines delete keys listed in unset (#8877)', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-unset-'))
+  try {
+    fs.mkdirSync(path.join(d, 'events'))
+    fs.writeFileSync(path.join(d, 'tasks.json'), JSON.stringify([{ id: 'a', owner: 'bob' }]))
+    fs.writeFileSync(path.join(d, 'events', 'a.jsonl'), [
+      { id: '1', at: at(0), kind: 'user', by: 'person', person: 'bob', text: 'Check' },
+      { id: '2', at: at(5), kind: 'ask', question: 'Approve?', answered: true },
+      { patch: '2', fields: {}, unset: ['answered'] },
+    ].map((e) => JSON.stringify(e)).join('\n') + '\n')
+    const ask = readData(d).eventsOf('a').find((e) => e.id === '2')
+    assert.equal(ask.answered, undefined)
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
 })
 
 test('extract: a copied events folder adds events once (dedupe by id)', () => {

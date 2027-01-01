@@ -187,6 +187,7 @@ export const ES_LOGINS: Record<string, string> = {
   "{name} deleted.": "Se ha eliminado {name}.",
   "A new name; agents, login_fill and your phone keep using the vault · R": "Un nuevo nombre; los agentes, login_fill y tu móvil siguen usando la bóveda · R",
   "Delete vault": "Eliminar bóveda",
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Para ver o quitar sus claves e inicios de sesión de conectores, abre Ajustes › Contraseñas y claves › Claves o Ajustes › Conectores. La bóveda se puede eliminar cuando ya no quede ninguno.",
   "Search title, site, username · /": "Buscar título, sitio, usuario · /",
   "Add a login, card or note": "Añadir un inicio de sesión, tarjeta o nota",
   "Add item": "Añadir elemento",

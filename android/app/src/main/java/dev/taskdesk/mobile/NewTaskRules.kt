@@ -15,12 +15,37 @@ object NewTaskRules {
         return if (i < 0) null else waiting[i] to waiting.filterIndexed { j, _ -> j != i }
     }
 
-    /** New task closed without Start after it took this waiting draft: what waits again (iPhone WaitingDraft.back,
-     *  #3123), with the text and files the box holds then, its error and project kept. A cleared box drops it. */
-    fun back(took: Store.Shared, text: String, files: List<android.net.Uri>): Store.Shared? {
-        val t = text.trim()
-        return if (t.isEmpty() && files.isEmpty()) null else took.copy(text = t, uris = files)
+    /** What New chat holds when it closes without Start: the words and files, the folder (`auto`: Automatic) and the
+     *  place the person picked (null: none of their own), whether it is incognito, and whether Developer is on. */
+    data class Box(val text: String, val files: List<android.net.Uri>, val folder: String?, val place: String?, val incognito: Boolean, val developer: Boolean)
+
+    /** New chat closed without Start after it took this waiting draft: what waits again (#3123). One rule on every app,
+     *  web/draftback.cases.json (web backDraft, iPhone WaitingDraft.back): a cleared box (no words, no files) keeps
+     *  nothing; else the words and files, the folder picked (not Automatic, none while Developer is off or incognito),
+     *  the place picked (never the one New chat worked out, none incognito), its project; never the failed start's
+     *  error. The same words keep their task id through Store's `keptIds`. */
+    fun back(took: Store.Shared, box: Box): Store.Shared? {
+        val t = box.text.trim()
+        if (t.isEmpty() && box.files.isEmpty()) return null
+        val folder = box.folder.takeIf { !box.incognito && box.developer && !it.isNullOrEmpty() && it != dev.taskdesk.mobile.ui.NewTask.AUTO }
+        val place = box.place.takeIf { !box.incognito && !it.isNullOrEmpty() }
+        return took.copy(text = t, uris = box.files, why = null, folder = folder, place = place)
     }
+
+    /** Where a New chat runs: the draft's place, else the last chat's, while it is in the list; while the list is not
+     *  loaded (or empty) the draft's own; else the default place, else the first. null: none (the server's default).
+     *  One rule on every app: web/draftplace.cases.json (web/newdraft.ts draftPlace, iPhone DraftPlace.pick). */
+    fun place(picked: String?, last: String?, places: List<Pair<String, Boolean>>): String? {
+        if (places.isEmpty()) return picked
+        val want = picked ?: last
+        if (want != null && places.any { it.first == want }) return want
+        return (places.firstOrNull { it.second } ?: places.first()).first
+    }
+
+    /** The place a start keeps when it comes back under New chat (Undo, a failed start): the one it started on,
+     *  incognito none. The reopened draft holds it as its own pick. web/draftplace.cases.json `undo` (web undoPlace,
+     *  iPhone DraftPlace.undo). */
+    fun undoPlace(place: String?, incognito: Boolean): String? = place?.takeIf { !incognito && it.isNotBlank() }
 
     private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""[ \t]+""")

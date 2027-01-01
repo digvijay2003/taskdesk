@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sidebar } from './api.ts';
-import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, removeFolder, sectionize, sidebarEntries, sidebarOf } from './sidesort.ts';
+import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, projectNamed, removeFolder, sectionize, sidebarEntries, sidebarOf } from './sidesort.ts';
 import { PINNED_HEAD } from './pins.ts';
 
 const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
@@ -40,6 +40,14 @@ test('folders: no duplicates, unknown folder ignored, null moves out', () => {
   assert.deepEqual(s.taskProjects, {});
   s = moveToFolder(moveToFolder(s, 'a', 'X'), 'a', null);
   assert.deepEqual(s.taskProjects, {});
+});
+
+test('a new project name differing only in case still files the chat in the existing project', () => {
+  const s = addFolder(DEFAULT_SIDEBAR, 'Alpha');
+  const next = moveToFolder(addFolder(s, 'alpha'), 'new-chat', 'alpha');
+  assert.equal(projectNamed(s.projects, 'alpha')?.id, s.projects[0].id);
+  assert.equal(next.taskProjects['new-chat'], s.projects[0].id);
+  assert.equal(next.projects.length, 1);
 });
 
 test('groups: a task in no group goes last, under No group', () => {

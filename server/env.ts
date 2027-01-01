@@ -31,15 +31,17 @@ export function serviceNodeDir(execPath = process.execPath): string[] {
 }
 
 /**
- * Telemetry off for every tool a session, terminal or command starts. Claude Code: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
- * covers telemetry, error reporting, feedback and auto-updates (https://code.claude.com/docs/en/env-vars), DISABLE_TELEMETRY
- * and DISABLE_ERROR_REPORTING name the two directly. DO_NOT_TRACK is the cross-tool convention many CLIs honor; the
- * CUA driver also reads its own switch. `extra` of cleanEnv wins, so one flow can still opt a tool back in.
+ * Telemetry off for every tool a session, terminal or command starts. Claude Code: DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING
+ * and DISABLE_FEEDBACK_COMMAND (https://code.claude.com/docs/en/env-vars), one by one and not the umbrella
+ * CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: that one also stops auto-updates, and a person's own install (a computer,
+ * ~/.local/bin) must keep updating itself. The server's shared one is pinned and moves with a deploy (the run-as wrapper
+ * sets its updater off and these switches itself). DO_NOT_TRACK is the cross-tool convention many CLIs honor; the CUA
+ * driver also reads its own switch. `extra` of cleanEnv wins, so one flow can still opt a tool back in.
  */
 export const TELEMETRY_OFF: Readonly<Record<string, string>> = Object.freeze({
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   DISABLE_TELEMETRY: '1',
   DISABLE_ERROR_REPORTING: '1',
+  DISABLE_FEEDBACK_COMMAND: '1',
   DO_NOT_TRACK: '1',
   CUA_DRIVER_RS_TELEMETRY_ENABLED: '0',
 });

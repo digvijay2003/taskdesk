@@ -29,6 +29,7 @@ const { createCipheriv, createDecipheriv, createECDH, createHash, createPublicKe
 const { t: L } = require('./i18n.cjs');
 const connmint = require('./connmint.cjs');
 const { clip } = require('./clip.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 // ---------- sealed boxes and the pairing code (the same as server/sealed.ts and server/macguardsig.ts) ----------
 
@@ -113,6 +114,8 @@ function readUnpairOf(keyB64, mac, text, signatureB64) {
   }
 }
 
+// server/onepass.ts slugOf, the same rule: a vault's slug is stored and seals its token, so it keeps leaving the
+// letters NFKD does not split (ø, ł, ß) out instead of spelling them like an account name (kit/lib/letters.mjs).
 const slugOf = (name) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
 
 // ---------- the request, checked (the same as server/loginsmac.ts readAsk / askText / readShare) ----------
@@ -304,16 +307,9 @@ function pickPasswordStore({ env = process.env, argv = process.argv, names }) {
   return null;
 }
 
+/** Windows keeps only the read-only bit of the mode: the user's own profile folder protects it there. */
 function writePrivate(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try {
-    fs.chmodSync(file, 0o600);
-  } catch {
-    // Windows: the user's own profile folder protects it
-  }
+  writeFileAtomic(file, text, { mode: 0o600 });
 }
 
 /**

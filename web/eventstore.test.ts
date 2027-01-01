@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changesFold, chatOf, endSync, finishSync, hasChat, setOlder, liveEvent, loadedChats, loadedVersion, patchStackEvent, resetChats, setChat, startSync, updateChat, versionOf, withLiveEvent } from './eventstore.ts';
+import { changesFold, chatOf, endSync, finishSync, hasChat, setOlder, liveEvent, loadedChats, loadedVersion, onOverCap, patchStackEvent, resetChats, setChat, startSync, updateChat, versionOf, withLiveEvent } from './eventstore.ts';
+import { chatsToTrim, trimChat } from './chatload.ts';
 import type { ChatEvent } from './api.ts';
 
 const ev = (id: string, text = id): ChatEvent => ({ id, at: 1, kind: 'assistant', text });
@@ -136,4 +137,27 @@ test("a chat's version moves with its load, its live events and a sync's answer"
   const again = startSync('v', 'p.9');
   finishSync('v', again, { events: [ev('d')], removed: [], version: 'p.10' });
   assert.equal(versionOf('v'), 'p.10');
+});
+
+test('live events past the memory cap cut the chats back, also when no chat loads', () => {
+  resetChats();
+  // Like App.tsx trimRef: the chat not shown is cut back to its end once all loaded chats hold more than 4 events.
+  const stop = onOverCap(4, () => {
+    for (const id of chatsToTrim(loadedChats().map((id) => ({ id, size: chatOf(id)!.length, seen: id === 'open' ? 2 : 1 })), new Set(['open']), 4, 1)) {
+      setChat(id, trimChat(chatOf(id)!, 1)!.events);
+    }
+  });
+  setChat('open', [ev('o1')]);
+  setChat('bg', [ev('b1'), ev('b2')]);
+  liveEvent('bg', ev('b3'));
+  assert.equal(chatOf('bg')?.length, 3, 'under the cap nothing is cut');
+  liveEvent('bg', ev('b4'));
+  assert.deepEqual(chatOf('bg')?.map((e) => e.id), ['b4'], 'past the cap the chat not shown keeps its end');
+  liveEvent('open', ev('o2'));
+  liveEvent('open', ev('o3'));
+  liveEvent('open', ev('o4'));
+  assert.equal(chatOf('open')?.length, 4, 'a shown chat is never cut');
+  stop();
+  liveEvent('bg', ev('b5'));
+  assert.equal(chatOf('bg')?.length, 2, 'stopped: no more cuts');
 });

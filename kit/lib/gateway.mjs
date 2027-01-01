@@ -18,10 +18,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
+import { isLoopbackName } from './localaddr.mjs'
+import { readCapped } from './reqbody.mjs'
 import path from 'node:path'
 import readline from 'node:readline'
 import { Readable } from 'node:stream'
 import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.mjs'
+import { jsonLines } from './jsonlines.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
@@ -147,6 +150,9 @@ export const loginOf = (store, name, c) => {
   return l && (!l.serverUrl || sameUrl(l.serverUrl, c.url)) ? l : undefined
 }
 export const isOpen = (c, l) => c.login === 'open' && !c.sealed && !l?.accessToken && !l?.needsLogin
+/** The largest request body the gateway reads (an MCP call or a grant), as the server's MCP forward (mcpforward.ts). */
+export const MAX_BODY = 8 << 20
+const TOO_LARGE = 'The request is too large.'
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
   res.end(typeof body === 'string' ? body : JSON.stringify(body))
@@ -231,7 +237,7 @@ export async function authServer(serverUrl, f = fetch) {
 export function safeTokenEndpoint(u) {
   try {
     const x = new URL(u)
-    return !x.username && !x.password && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname)))
+    return !x.username && !x.password && (x.protocol === 'https:' || (x.protocol === 'http:' && isLoopbackName(x.hostname)))
   } catch {
     return false
   }
@@ -284,6 +290,12 @@ function ownClientSecret(c, secret) {
 }
 
 const refreshing = new Map()
+/** The login saved for `name` when it is no longer `was` (a new sign-in or another renewal wrote it) and still fresh. */
+function replacedLogin(store, name, c, was) {
+  const l = loginOf(store, name, c)
+  if (!l?.accessToken || (l.accessToken === was.accessToken && l.refreshToken === was.refreshToken)) return undefined
+  return !l.expiresAt || l.expiresAt - Date.now() > 60_000 ? l : undefined
+}
 /** A valid access token for this connector, refreshed here when it is (nearly) expired or `force`. */
 export function accessToken(store, name, c, { force = false, failedToken = null, f = fetch, sleep } = {}) {
   const e = loginOf(store, name, c)
@@ -310,12 +322,18 @@ export function accessToken(store, name, c, { force = false, failedToken = null,
       // An own OAuth app's secret is read from the key store each time (a rotated one counts), never from a copy.
       const own = ownClientSecret(c, store.secret)
       const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, own === undefined ? now : { ...now, clientSecret: own }, f, { sleep })
+      // The person signed in again while the endpoint answered: that login is newer than this renewal and stays.
+      const newer = replacedLogin(store, name, c, now)
+      if (newer) return newer.accessToken
       const { error: _e, errorAt: _a, ...clean } = now
       // A copy an older sign-in kept of the own app's secret goes.
       if (own !== undefined) delete clean.clientSecret
       store.saveLogin(name, { ...clean, accessToken: t.access_token, refreshToken: t.refresh_token ?? now.refreshToken, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, refreshedAt: Date.now() })
       return t.access_token
     } catch (err) {
+      // A failed renewal of a login that a new sign-in has since replaced says nothing about the new one.
+      const newer = replacedLogin(store, name, c, e)
+      if (newer) return newer.accessToken
       // The provider's own trouble (still there after the retries): the login is fine, so it is not marked broken
       // and nobody is sent to sign in again; the next call renews it.
       if (err.kind === 'temporary') throw new Error(`${name}: the login could not be renewed just now (${err.message}): the provider had a temporary problem, try again in a moment`)
@@ -349,7 +367,7 @@ export function botCheck(r) {
 export function validRedirect(u) {
   try {
     const x = new URL(u)
-    return !x.hash && !x.username && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname)))
+    return !x.hash && !x.username && (x.protocol === 'https:' || (x.protocol === 'http:' && isLoopbackName(x.hostname)))
   } catch {
     return false
   }
@@ -404,7 +422,8 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, clientId: ho
   const verifier = crypto.randomBytes(32).toString('base64url')
   const state = crypto.randomBytes(16).toString('base64url')
   const u = new URL(m.authorization_endpoint)
-  u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
+  // The address may carry a query of its own, which stays (RFC 6749 3.1).
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) })) u.searchParams.set(k, v)
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
   pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
@@ -564,7 +583,7 @@ class Local {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
     // A replaced child can still talk or exit while its successor starts: only the current one acts on this connector.
-    readline.createInterface({ input: p.stdout }).on('line', line => {
+    jsonLines(p.stdout).on('line', line => {
       if (this.proc === p) this.onLine(line)
     })
     const ended = err => {
@@ -721,6 +740,10 @@ class Streams {
   }
 }
 
+/** A tools/list result that is the whole list: its tools, and no further page after it (`nextCursor`). Only such a
+ *  list is kept for a connector at "Asks you": a client then gets every tool, and a tool missing from it is not there. */
+export const wholeTools = result => Array.isArray(result?.tools) && !result.nextCursor
+
 /**
  * The tool list kept for a connector at "Asks you" (protected.mjs readCache: the answer without an approval) after its
  * server said the list changed: asked again from that process, or dropped when it does not answer, so no client gets
@@ -731,7 +754,7 @@ export async function renewKept(store, name, l, ms = 30_000) {
   let tools = null
   try {
     const r = await l.call('tools/list', undefined, ms)
-    if (Array.isArray(r?.result?.tools)) tools = r.result.tools
+    if (wholeTools(r?.result)) tools = r.result.tools
   } catch {}
   const { tools: _old, at: _at, ...rest } = readCache(store, name) ?? {}
   writeCache(store, name, tools ? { ...rest, tools, at: Date.now() } : rest)
@@ -803,7 +826,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     }
     const r = await slot.l.handle(m)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
-    if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
+    if (m.method === 'tools/list' && wholeTools(r?.result) && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
     return r
   }
   const answers = (await Promise.all(list.map(answer))).filter(Boolean)
@@ -934,7 +957,7 @@ function keepFree(store, name, body, text) {
   if (!ans?.result) return
   const cache = readCache(store, name) ?? {}
   if (msg.method === 'initialize') writeCache(store, name, { ...cache, init: ans.result })
-  else if (Array.isArray(ans.result.tools)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
+  else if (wholeTools(ans.result)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
 }
 
 /** For a connector at "Asks you" without an approval: the refusal of every message that is not initialize, ping,
@@ -979,10 +1002,10 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
     // A sealed connector's credential for one approval (Dreamshift, server/vaultmcp.ts), loopback only.
     if (m[2] === 'grant') {
       if (req.method !== 'POST' || !fromService(req)) return send(res, 403, { error: 'forbidden' })
-      const chunks = []
-      for await (const ch of req) chunks.push(ch)
+      const raw = await readCapped(req, res, MAX_BODY, TOO_LARGE)
+      if (!raw) return
       try {
-        const j = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const j = JSON.parse(raw.toString('utf8'))
         // The approval ended: its credential and its own server go now.
         if (j?.drop === true && typeof j.id === 'string') {
           creds.delete(`${store.name}/${j.id}`)
@@ -999,9 +1022,9 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
     if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
-    const chunks = []
-    for await (const ch of req) chunks.push(ch)
-    const body = Buffer.concat(chunks)
+    // Over the limit a 413 the client reads (lib/reqbody.mjs); every agent with the gateway key reaches this path.
+    const body = await readCapped(req, res, MAX_BODY, TOO_LARGE)
+    if (!body) return
     if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand, streams })
     // "Asks you" (asksFirst): without an approval's headers (loopback only, from Dreamshift) only initialize, ping and
     // tools/list (the tool names, no data); with them the call runs as usual, with the key or sign-in the kit keeps.

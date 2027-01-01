@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setAside } from './setaside.ts';
 import { homeData } from './datahome.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ServerAccount = { label: string; id: string; email: string; org: string; plan: string; token: string };
 /** What survives a restart (no tokens): the active account, limits until their reset, rejected tokens (account id to SHA-256 hash of the rejected token). */
@@ -154,10 +155,7 @@ export function loadState(): ServerState {
 }
 
 export function saveState(s: ServerState) {
-  const file = stateFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(stateFile(), JSON.stringify(s, null, 2));
 }
 
 /** A token was rejected by Claude: the text Claude Code shows for a bad or expired login. */
@@ -668,10 +666,7 @@ export function loadRegistry(): Registry {
 }
 
 export function saveRegistry(reg: Registry) {
-  const file = registryFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(reg, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(registryFile(), JSON.stringify(reg, null, 2));
 }
 
 // ---- A person's own account order: <DATA_DIR>/people/<id>/settings.json { accountOrder } ----
@@ -702,7 +697,5 @@ export function writePersonOrder(person: string, order: string[]) {
     setAside(file, e);
   }
   s.accountOrder = order;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(file, JSON.stringify(s, null, 2));
 }

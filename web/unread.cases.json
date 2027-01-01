@@ -1,5 +1,5 @@
 {
-  "about": "Which chats show bold (unread) for a person: web/unread.ts isUnread, iPhone Unread.swift, Android Unread.kt. Run by web/unread.test.ts, iOS UnreadTests and Android UnreadTest: change the three together. `from` is UNREAD_FROM (news older than that counts as read). `task`: the list's task (viewAt, updatedAt, seen by person id, -1 = marked unread, status, busy, channel); `who`: the person (\"\" in single-user mode); `unread`: the title shows bold.",
+  "about": "Which chats show unread (the dot at the row end) for a person: web/unread.ts isUnread, iPhone Unread.swift, Android Unread.kt. Run by web/unread.test.ts, iOS UnreadTests and Android UnreadTest: change the three together. `from` is UNREAD_FROM (news older than that counts as read). `task`: the list's task (viewAt, updatedAt, seen by person id, -1 = marked unread, status, busy, channel); `who`: the person (\"\" in single-user mode); `unread`: the row shows the unread dot.",
   "from": 1796742000000,
   "cases": [
     { "name": "news after the start is unread", "who": "", "task": { "viewAt": 1796742001000 }, "unread": true },
@@ -11,11 +11,11 @@
     { "name": "marked unread stays unread, also with old news", "who": "", "task": { "viewAt": 1, "seen": { "": -1 } }, "unread": true },
     { "name": "each person has their own", "who": "b", "task": { "viewAt": 1796742001000, "seen": { "a": 1796742001001 } }, "unread": true },
     { "name": "another person's unread mark is not mine", "who": "b", "task": { "viewAt": 1796742001000, "seen": { "a": -1, "b": 1796742001001 } }, "unread": false },
-    { "name": "a working chat is bold too", "who": "", "task": { "viewAt": 1796742001000, "busy": true, "status": "working" }, "unread": true },
-    { "name": "an archived chat is never bold", "who": "", "task": { "viewAt": 1796742001000, "status": "archived" }, "unread": false },
-    { "name": "an archived chat marked unread is not bold", "who": "", "task": { "viewAt": 1796742001000, "status": "archived", "seen": { "": -1 } }, "unread": false },
-    { "name": "a messenger chat (WhatsApp) is never bold", "who": "", "task": { "viewAt": 1796742001000, "channel": "whatsapp" }, "unread": false },
-    { "name": "a messenger chat marked unread is not bold", "who": "", "task": { "viewAt": 1796742001000, "channel": "telegram", "seen": { "": -1 } }, "unread": false },
-    { "name": "the inbox manager's chat is never bold", "who": "", "task": { "viewAt": 1796742001000, "channel": "inbox" }, "unread": false }
+    { "name": "a working chat is unread too", "who": "", "task": { "viewAt": 1796742001000, "busy": true, "status": "working" }, "unread": true },
+    { "name": "an archived chat never shows unread", "who": "", "task": { "viewAt": 1796742001000, "status": "archived" }, "unread": false },
+    { "name": "an archived chat marked unread does not show unread", "who": "", "task": { "viewAt": 1796742001000, "status": "archived", "seen": { "": -1 } }, "unread": false },
+    { "name": "a messenger chat (WhatsApp) never shows unread", "who": "", "task": { "viewAt": 1796742001000, "channel": "whatsapp" }, "unread": false },
+    { "name": "a messenger chat marked unread does not show unread", "who": "", "task": { "viewAt": 1796742001000, "channel": "telegram", "seen": { "": -1 } }, "unread": false },
+    { "name": "the inbox manager's chat never shows unread", "who": "", "task": { "viewAt": 1796742001000, "channel": "inbox" }, "unread": false }
   ]
 }

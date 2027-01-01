@@ -14,9 +14,8 @@
 // itself answers those). Turned on by a profile that lists "squash-on-base" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands, gitCall } from '../lib/shellcmd.mjs'
+import { commands, gitCall } from '../lib/shellwords.mjs'
 
 const git = (dir, args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 5000 })
 
@@ -26,20 +25,23 @@ export function check(call) {
   const cmd = String(call.tool_input?.command ?? '')
   if (!/\breset\b/.test(cmd) || !/\bgit\b/.test(cmd)) return ''
   let fetched = false
-  for (const c of commands(cmd, { cwd: call.cwd || process.cwd() })) {
-    if (c.run[0] !== 'git') continue
-    const { verb, args, dir } = gitCall(c)
-    if (verb === 'fetch' || verb === 'pull') fetched = true
-    if (verb !== 'reset' || !dir) continue
+  let known = call.cwd || process.cwd()
+  for (const c of commands(cmd, { cwd: known })) {
+    if (c.dir) known = c.dir // after a cd to a variable: the last folder known
+    const g = gitCall(c.dir ? c : { ...c, dir: known })
+    if (!g) continue
+    const { sub, args, dir: gdir } = g
+    if (sub === 'fetch' || sub === 'pull') fetched = true
+    if (sub !== 'reset' || !gdir) continue
     if (args.some(a => ['--hard', '--keep', '--merge', '-p', '--patch', '--'].includes(a))) continue
     const refs = args.filter(a => !a.startsWith('-'))
     if (refs.length !== 1) continue // no ref (HEAD) or paths
     const ref = refs[0]
     if (/[$`]/.test(ref)) continue // $(git merge-base …), a variable: cannot work it out here
-    const target = git(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+    const target = git(gdir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
     if (target.status !== 0) continue // not a repository, not a commit, a path: git answers itself
-    const below = git(dir, ['merge-base', '--is-ancestor', target.stdout.trim(), 'HEAD']).status === 0
-    const full = git(dir, ['rev-parse', '--symbolic-full-name', ref]).stdout.trim()
+    const below = git(gdir, ['merge-base', '--is-ancestor', target.stdout.trim(), 'HEAD']).status === 0
+    const full = git(gdir, ['rev-parse', '--symbolic-full-name', ref]).stdout.trim()
     const remote = full.startsWith('refs/remotes/')
     const how = `git reset ${args.join(' ')}`
     if (!below) {

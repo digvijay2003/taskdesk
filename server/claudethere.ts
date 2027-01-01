@@ -7,10 +7,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export type ClaudeThere = { cli: boolean; signedIn: boolean; email: string | null };
-
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 
 /** Claude Code's config file's text → signed in (an account named in it) and its email. Pure. */
 export function claudeOfConfig(text: string | null, cli: boolean): ClaudeThere {
@@ -21,7 +20,7 @@ export function claudeOfConfig(text: string | null, cli: boolean): ClaudeThere {
       const a = (JSON.parse(text) as { oauthAccount?: { emailAddress?: unknown; accountUuid?: unknown } | null })?.oauthAccount;
       if (a && typeof a === 'object' && (typeof a.accountUuid === 'string' || typeof a.emailAddress === 'string')) {
         signedIn = true;
-        email = typeof a.emailAddress === 'string' && EMAIL.test(a.emailAddress) ? a.emailAddress : null;
+        email = isEmail(a.emailAddress) ? a.emailAddress : null;
       }
     } catch {
       // not JSON (being written): not signed in as far as we know
@@ -30,12 +29,13 @@ export function claudeOfConfig(text: string | null, cli: boolean): ClaudeThere {
   return { cli, signedIn: cli && signedIn, email: cli && signedIn ? email : null };
 }
 
+// COMPAT-UNTIL 2027-07-06: computers whose app sends no Claude Code state
 /** What a computer sent (hello, stats), checked; null when it sent nothing usable (an older app). Pure. */
 export function claudeThereOf(v: unknown): ClaudeThere | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as { cli?: unknown; signedIn?: unknown; email?: unknown };
   if (typeof o.cli !== 'boolean' || typeof o.signedIn !== 'boolean') return null;
-  return { cli: o.cli, signedIn: o.cli && o.signedIn, email: o.cli && o.signedIn && typeof o.email === 'string' && EMAIL.test(o.email) ? o.email : null };
+  return { cli: o.cli, signedIn: o.cli && o.signedIn, email: o.cli && o.signedIn && isEmail(o.email) ? o.email : null };
 }
 
 /** Where Claude Code's config is (its own rule: CLAUDE_CONFIG_DIR, else the home folder). */

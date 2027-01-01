@@ -9,7 +9,6 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bugreport-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
-delete process.env.TASKDESK_REPORT_URL;
 
 const br = await import('./bugreport.ts');
 const store = await import('./store.ts');
@@ -190,12 +189,12 @@ test('buildReport: parts can be left out; preview hides the image bytes', () => 
 });
 
 test('buildReport: the phone\'s performance lines go after its errors, marked, only with errors', () => {
-  const perf = ['day 2026-12-10T00:00:00Z – 2026-12-11T00:00:00Z: scroll hitches 4.2 ms/s, no hangs', 'hang 2026-12-11T08:00:00Z 1200 ms: Dreamshift +0x1a2b < SwiftUI +0x99', ...Array.from({ length: 8 }, (_, i) => `hang ${i}`)];
+  const perf = ['day 2026-12-10T00:00:00Z – 2026-12-11T00:00:00Z: scroll hitches 4.2 ms/s, no hangs', 'hang 2026-12-11T08:00:00Z 1200 ms: Dreamshift +0x1a2b < SwiftUI +0x99', ...Array.from({ length: 10 }, (_, i) => `hang ${i}`)];
   const r = br.buildReport({ person: null, text: 'Slow', clientErrors: ['GET /api/tasks: offline'], clientPerf: perf });
   const client = r.errors?.client ?? [];
-  assert.equal(client.at(-7), 'GET /api/tasks: offline');
-  assert.equal(client.filter((l) => l.startsWith('perf: ')).length, 6, 'at most six lines');
-  assert.equal(client.at(-1), 'perf: hang 7');
+  assert.equal(client.at(-9), 'GET /api/tasks: offline');
+  assert.equal(client.filter((l) => l.startsWith('perf: ')).length, 8, 'at most eight lines');
+  assert.equal(client.at(-1), 'perf: hang 9');
   const off = br.buildReport({ person: null, text: 'Slow', clientPerf: perf, include: { errors: false } });
   assert.equal(off.errors, undefined);
 });

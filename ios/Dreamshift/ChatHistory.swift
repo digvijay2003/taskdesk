@@ -80,6 +80,8 @@ enum ChatHistory {
 extension API {
     func historyAction<T: Decodable>(_ id: String, _ action: String, _ body: [String: Any] = [:]) async throws -> T {
         let data = try await send("/api/tasks/\(API.pathPart(id))/\(action)", method: "POST", body: body)
+        // Held for the owner's OK: no chat to open yet (its text shows from API.exchange).
+        if Held.text(data: data) != nil { throw Held.Waits() }
         return try JSONDecoder().decode(T.self, from: data)
     }
     func slashCommands(_ id: String) async throws -> [ChatHistory.Command] {

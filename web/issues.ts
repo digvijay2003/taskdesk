@@ -126,6 +126,9 @@ export const quickAddHow = (who: Who, how: 'backlog' | 'me', simple = false): 'b
 export function myOpenCount(items: { status: string; assignee: string | null }[], me: string): number {
   return items.filter((i) => i.status !== 'done' && i.status !== 'canceled' && i.assignee === me).length;
 }
+/** How many open to-dos a group shows ("{n} open"), without the issues agents do. */
+export const groupOpenCount = (items: { status: string; assignee: string | null; group?: string }[], id: string): number =>
+  items.filter((i) => i.group === id && forPeople(i) && i.status !== 'done' && i.status !== 'canceled').length;
 
 /** The To-dos page's style (the person's `todoStyle` setting, Settings › Behavior › To-dos): simple, the default, is a
  *  plain checklist by due date; advanced is the Linear-like page (board, status, priority, labels, Display). */
@@ -184,6 +187,19 @@ export function addFieldsFor(target: AddTarget, me: string): { status: IssueStat
 export function addBodyFor(title: string, target: AddTarget, me: string, filter: string) {
   const { startAgent: _, ...fields } = addFieldsFor(target, me);
   return { title, tidy: true, ...(filter !== 'all' && filter !== 'none' ? { group: filter } : {}), ...fields };
+}
+
+/** An add field (the quick add, a column's or section's +) sends its text and is cleared only once the save went through:
+ *  a failed save keeps the typed title (its error shows), so nothing typed is lost. True when it was saved. The phone
+ *  apps' new to-do page does the same (`addThenClose`). */
+export async function addThenClear(save: () => Promise<unknown>, clear: () => void): Promise<boolean> {
+  try {
+    await save();
+  } catch {
+    return false;
+  }
+  clear();
+  return true;
 }
 
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */

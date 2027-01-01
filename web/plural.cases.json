@@ -1,0 +1,12 @@
+{
+  "about": "A count in words (web/i18n.ts plural, I18n.swift plural, I18n.kt plural): the text `one` for exactly 1, `other` for every other count, 0 too; {n} is filled in either, and the other marks from vars. The keys are no dictionary's, so every language shows them as they are. Run by web/i18n.test.ts, iOS I18nTests and Android I18nTest: change the three together.",
+  "cases": [
+    { "name": "exactly 1: the singular", "one": "1 zebra test", "other": "{n} zebra tests", "n": 1, "want": "1 zebra test" },
+    { "name": "2: the plural", "one": "1 zebra test", "other": "{n} zebra tests", "n": 2, "want": "2 zebra tests" },
+    { "name": "0 is the plural too", "one": "1 zebra test", "other": "{n} zebra tests", "n": 0, "want": "0 zebra tests" },
+    { "name": "a large count", "one": "1 zebra test", "other": "{n} zebra tests", "n": 1200, "want": "1200 zebra tests" },
+    { "name": "a singular that names the count as {n}", "one": "{n} zebra site", "other": "{n} zebra sites", "n": 1, "want": "1 zebra site" },
+    { "name": "more marks next to {n}", "one": "Moved 1 zebra to {name}.", "other": "Moved {n} zebras to {name}.", "n": 3, "vars": { "name": "Bank" }, "want": "Moved 3 zebras to Bank." },
+    { "name": "more marks in the singular", "one": "Moved 1 zebra to {name}.", "other": "Moved {n} zebras to {name}.", "n": 1, "vars": { "name": "Bank" }, "want": "Moved 1 zebra to Bank." }
+  ]
+}

@@ -71,7 +71,7 @@ object BugReports {
      * The body of `POST /api/bug-reports` and its preview. `task`: the report is about it (its steps only then).
      * `screenshot`: the path `/api/upload` answered. `offer`: the offered report it sends (an offer card's "See it first").
      */
-    fun body(form: Form, client: Map<String, String>, errors: List<String>, task: String?, screenshot: String?, offer: String?): Map<String, Any?> = buildMap {
+    fun body(form: Form, client: Map<String, String>, errors: List<String>, task: String?, screenshot: String?, offer: String?, perf: List<String> = emptyList()): Map<String, Any?> = buildMap {
         put("kind", if (form.kind == "idea") "idea" else "bug")
         put("text", form.text.trim())
         form.contact.trim().takeIf { it.isNotEmpty() }?.let { put("contact", it) }
@@ -80,6 +80,8 @@ object BugReports {
         put("include", mapOf("system" to form.system, "errors" to form.errors, "steps" to (form.steps && task != null), "screenshot" to shot))
         put("client", client)
         if (form.errors && errors.isNotEmpty()) put("clientErrors", errors)
+        // The phone's Performance lines (PerfStore) go with "Errors and logs", as on the iPhone.
+        if (form.errors && perf.isNotEmpty()) put("clientPerf", perf)
         if (shot) put("screenshot", screenshot)
         if (offer != null) put("offer", offer)
     }
@@ -88,9 +90,10 @@ object BugReports {
      * The body of `POST /api/bug-reports/github` ("Take it to GitHub"): the same as Send's, but the screenshot never
      * goes along (the issue is public; the agent writes it from the masked report and the person's words).
      */
-    fun githubBody(form: BugReports.Form, client: Map<String, String>, errors: List<String>, task: String?, offer: String?): Map<String, Any?> =
-        body(form.copy(screenshot = false), client, errors, task, null, offer)
+    fun githubBody(form: BugReports.Form, client: Map<String, String>, errors: List<String>, task: String?, offer: String?, perf: List<String> = emptyList()): Map<String, Any?> =
+        body(form.copy(screenshot = false), client, errors, task, null, offer, perf)
 
+    // COMPAT-UNTIL 2027-07-12: older servers without `repo` in GET /api/bug-reports
     /** The default repository when an older server does not name one (`repo` of GET /api/bug-reports). */
     const val REPO = "dreamshiftdev/dreamshift"
 

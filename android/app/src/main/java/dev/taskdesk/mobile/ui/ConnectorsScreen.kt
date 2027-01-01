@@ -274,7 +274,7 @@ fun ConnectorsScreen(
     // and `failed` finish a connector that was added but did not sign in. The server's error comes back to show.
     suspend fun doItForMe(e: CatalogItem, name: String? = null, failed: String? = null): String? =
         runCatching { api.newTask(api.connectPrompt(e.id, name, failed), "~", null) }
-            .fold({ sheet = null; finish = null; onOpenTask(it.id); null }, { it.message ?: tr("It did not start.") })
+            .fold({ sheet = null; finish = null; onOpenTask(it.id); dev.taskdesk.mobile.NewChatUndo.made(tr("Started a chat to connect {name}", "name" to e.title), it.id); null }, { it.message ?: tr("It did not start.") })
 
     // Remove a connector from the server (after the confirmation).
     fun remove(name: String) = scope.launch {

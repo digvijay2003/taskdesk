@@ -73,6 +73,7 @@ fun BugReportScreen(
     onIssue: (BugReports.Form, (String, String, String) -> Unit) -> Unit = { _, _ -> },
     repo: String? = null,
     github: String? = null,
+    perf: List<String> = emptyList(),
 ) {
     val p = LocalPalette.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -138,6 +139,11 @@ fun BugReportScreen(
             }
             Part(tr("Versions and system"), tr("This app, your phone and your Dreamshift's versions."), system) { system = it }
             Part(tr("Errors and logs"), tr("The last errors of this app and of your Dreamshift."), errors) { errors = it }
+            if (errors && perf.isNotEmpty()) {
+                Text(tr("Performance"), style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
+                perf.forEach { line -> Text(line, fontFamily = GeistMono, fontSize = 11.sp, lineHeight = 14.sp, color = p.inkFaint, maxLines = 4) }
+                Text(tr("Measured by this phone. Goes along with Errors and logs."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            }
             if (sheet.task != null) Part(tr("This chat's steps"), tr("Tool names, failed steps and statuses, never what you or the agent wrote."), steps) { steps = it }
             Text(tr("Keys, emails, phone numbers, addresses and names are masked before anything leaves."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)

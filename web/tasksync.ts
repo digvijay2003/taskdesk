@@ -3,7 +3,7 @@
 // back. Without it, one load that failed (or a message that never came) left the list wrong until a restart of the
 // app: tasks missing from Needs you, a finished task still under Working. Pure, tested in tasksync.test.ts.
 
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 type Synced = { id: string; createdAt: number; updatedAt: number; status?: string };
 

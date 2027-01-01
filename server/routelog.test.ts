@@ -7,6 +7,7 @@ import path from 'node:path';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-routelog-'));
 const { logRoute, readRoutes, routeOutcomes } = await import('./routelog.ts');
+const { ASKED_UP } = await import('./modelroute.ts');
 
 test('logRoute + readRoutes: by time and by person', () => {
   const t0 = Date.parse('2026-12-02T10:00:00Z');
@@ -20,7 +21,7 @@ test('logRoute + readRoutes: by time and by person', () => {
 
 test('routeOutcomes: under-picks, short Opus tasks to check, "you asked" is no under-pick, effort tracked', () => {
   const r = (task: string, event: 'pick' | 'up', model: 'opus' | 'sonnet', reason: string, mode: 'balanced' | 'quality' = 'balanced', effort?: 'low' | 'medium' | 'high') => ({ at: 1, task, event, model, ...(effort ? { effort } : {}), mode, reason });
-  const rows = [r('a', 'pick', 'sonnet', 'Small.', 'balanced', 'low'), r('a', 'up', 'opus', '2 errors in a row', 'balanced', 'medium'), r('b', 'pick', 'opus', 'Hard.', 'balanced', 'high'), r('c', 'pick', 'sonnet', 'Small.'), r('c', 'up', 'opus', 'you asked for Opus'), r('d', 'pick', 'opus', 'Hard.'), r('e', 'pick', 'opus', 'Quality.', 'quality', 'medium')];
+  const rows = [r('a', 'pick', 'sonnet', 'Small.', 'balanced', 'low'), r('a', 'up', 'opus', '2 errors in a row', 'balanced', 'medium'), r('b', 'pick', 'opus', 'Hard.', 'balanced', 'high'), r('c', 'pick', 'sonnet', 'Small.'), r('c', 'up', 'opus', ASKED_UP), r('d', 'pick', 'opus', 'Hard.'), r('e', 'pick', 'opus', 'Quality.', 'quality', 'medium')];
   const turns: Record<string, number> = { a: 5, b: 1, c: 3, d: 9, e: 1 };
   const outcomes = routeOutcomes(rows, (t) => turns[t]);
   const v = Object.fromEntries(outcomes.map((o) => [o.task, o.verdict]));

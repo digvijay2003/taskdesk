@@ -298,6 +298,11 @@ test('control-raw: native fields, dropdowns, details and hand-made scrims outsid
 test('ime-own-check: a web key handler leaves compositions to guardComposing', () => {
   assert.deepEqual(rules('web/x.tsx', 'onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) send() }}'), ['ime-own-check'])
   assert.deepEqual(rules('web/x.tsx', 'onKeyDown={(e) => { if (e.key === "Enter") send() }}'), [])
+  // A plain .ts key handler too, and only this rule there; the guard itself may read it.
+  assert.deepEqual(rules('web/keys.ts', 'const on = (e: KeyboardEvent) => { if (e.isComposing) return; el.style.color = "#fff" }'), ['ime-own-check'])
+  assert.deepEqual(rules('web/typing.ts', 'if (e.isComposing && !own) e.stopImmediatePropagation()'), [])
+  assert.equal(isLintedPath('web/keymap.ts'), true)
+  assert.equal(isLintedPath('web/keymap.test.ts'), false)
 })
 
 test('spinner: no turning spinners, in CSS or in a class', () => {
@@ -313,14 +318,17 @@ test('loading-static: empty Suspense fallbacks and static loading text are findi
     '<li className="fv-wait">{tr("Searching…")}</li>',
     '<SetRow label={tr("Loading…")} />',
     '<Badge>{tr("Checking…")}</Badge>',
+    '<span className="muted">…</span>',
   ].join('\n')
-  assert.deepEqual(rules('web/x.tsx', bad), ['loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static'])
+  assert.deepEqual(rules('web/x.tsx', bad), ['loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static'])
   const good = [
     '<Suspense fallback={<PageSkeleton />}><Page /></Suspense>',
     '<p className="muted"><Shimmer>{tr("Loading…")}</Shimmer></p>',
     '<span className="td-shimmer-text">{tr("Loading…")}</span>',
     '<Badge><Shimmer>{tr("Checking…")}</Shimmer></Badge>',
     '<SkeletonRows rows={3} label={tr("Loading…")} />',
+    '<Skeleton shape="block" className="sk-badge" />',
+    '<span className="muted">{name}…</span>',
   ].join('\n')
   assert.deepEqual(rules('web/x.tsx', good), [])
 })

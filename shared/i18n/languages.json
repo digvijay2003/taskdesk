@@ -1,0 +1,9 @@
+{
+  "_about": "The app's UI languages, the one list the web, the server, the desktop app, the iPhone and Android read (.claude/rules/ui-languages.md). In the order the language pickers show them. code: a BCP 47 tag, with a region only where the language needs one (zh-CN). name: in English (what agents are told to write in, search). native and switchTo: in the language itself. locale: dates and numbers. script: the font family it needs (latin, later cjk or arabic). fallback: the language a missing text is taken from before English (null for English).",
+  "languages": [
+    { "code": "en", "name": "English", "native": "English", "switchTo": "Switch to English", "locale": "en-GB", "script": "latin", "fallback": null },
+    { "code": "de", "name": "German", "native": "Deutsch", "switchTo": "Auf Deutsch umstellen", "locale": "de-DE", "script": "latin", "fallback": "en" },
+    { "code": "es", "name": "Spanish", "native": "Español", "switchTo": "Cambiar a español", "locale": "es-ES", "script": "latin", "fallback": "en" },
+    { "code": "fr", "name": "French", "native": "Français", "switchTo": "Passer en français", "locale": "fr-FR", "script": "latin", "fallback": "en" }
+  ]
+}

@@ -2011,6 +2011,8 @@ struct TaskChat: View {
                     model.closedStacks.removeValue(forKey: st.id)
                 }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
+            } catch is Held.Waits {
+                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -2458,7 +2460,7 @@ struct TaskChat: View {
             Section {
                 if let who = teammate { Text(tr("{name}'s chat", ["name": who.name])) }
                 // The folder is Developer detail (the web's Environment section is `dev-only`).
-                if store.developer { Text(t.cwd) }
+                if store.developer { Text(FolderRefRules.homePath(t.cwd)) }
             }
         }
     }
@@ -2466,7 +2468,7 @@ struct TaskChat: View {
     /// The clock in the top bar: Later (remind) with its times, or Unremind.
     @ViewBuilder private func laterButton(_ t: TaskItem) -> some View {
         if t.isReminded {
-            Button { Task { await store.run(taskId, "unremind") } } label: { Label(tr("Unremind"), systemImage: "bell.slash") }
+            Button { Task { await store.unremind(t) } } label: { Label(tr("Unremind"), systemImage: "bell.slash") }
         } else {
             Menu {
                 // A tap here may show H's hint (PhoneKeys.swift).
@@ -2599,14 +2601,8 @@ struct TaskChat: View {
     private func setPriority(_ minutes: Int?) {
         let id = taskId
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(id, minutes) }
     }
 
     /// Moves the task to another place; picking the current one does nothing.
@@ -2630,18 +2626,19 @@ struct TaskChat: View {
     }
 
     /// Remind me (a card or the ⋯ menu): hide the task until then. It goes to Reminders, so the chat closes and the
-    /// list says when it comes back (with Undo). nil removes the reminder.
-    private func setReminder(_ until: Double?) {
+    /// list says when it comes back (with Undo).
+    private func setReminder(_ until: Double) {
         let id = taskId
         let st = store
-        guard let until else { Haptics.selection(); Task { await st.run(id, "unremind") }; return }
+        let before = task
+        let note = tr("Reminder set · back {when}", ["when": RemindTime.text(until)])
         Haptics.decide()
         Task { await st.run(id, "remind", body: ["until": until]) }
         if next != nil {
-            decided(tr("Reminder set · back {when}", ["when": RemindTime.text(until)])) { Task { await st.run(id, "unremind") } }
+            decided(note, undo: st.reminderUndo(note, before: before))
             return
         }
-        st.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: id)
+        st.showReminder(note, before: before)
         close()
     }
 
@@ -2649,20 +2646,22 @@ struct TaskChat: View {
     private func remindFrom(_ from: [String: Any], at: String?, atMs: Double? = nil) {
         let id = taskId
         let st = store
+        let before = task
         var body = from
         let until = RemindTime.when(at, atMs: atMs)
         body["until"] = until ?? 0
+        let note = until.map { tr("Reminder set · back {when}", ["when": RemindTime.text($0)]) } ?? tr("Reminder set")
         Haptics.decide()
         if next != nil {
             Task { await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch()) }
-            decided(until.map { tr("Reminder set · back {when}", ["when": RemindTime.text($0)]) } ?? tr("Reminder set")) { Task { await st.run(id, "unremind") } }
+            decided(note, undo: st.reminderUndo(note, before: before))
             return
         }
-        st.show(until.map { tr("Reminder set · back {when}", ["when": RemindTime.text($0)]) } ?? tr("Reminder set"), undoTask: id)
+        st.showReminder(note, before: before)
         Task {
             await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch())
             // A time only the Mac reads ("mon 9:00"): the note gets it once the Mac has set the reminder.
-            if until == nil, let r = st.task(id)?.remindAt, st.flash?.reopen == id { st.show(tr("Reminder set · back {when}", ["when": RemindTime.text(r)]), undoTask: id) }
+            if until == nil, let r = st.task(id)?.remindAt, st.flash?.reopen == id { st.showReminder(tr("Reminder set · back {when}", ["when": RemindTime.text(r)]), before: before) }
         }
         close()
     }
@@ -2681,13 +2680,17 @@ struct TaskChat: View {
         if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: s.kind == "new" ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = Drafts.merge(box, draft) }
+                }
             }
             await load()
         }
@@ -2710,13 +2713,17 @@ struct TaskChat: View {
         if let n = given { body["note"] = n } else if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: allNew ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil, given == nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = Drafts.merge(box, draft) }
+                }
             }
             await load()
         }
@@ -2765,7 +2772,7 @@ struct TaskChat: View {
             if t.status == "archived" { Task { await store.run(taskId, "unarchive") } } else { archive() }
         case "task.remind":
             guard own, let t = task, t.status != "archived" else { return }
-            if t.isReminded { Task { await store.run(taskId, "unremind") } } else { laterByKey = true }
+            if t.isReminded { Task { await store.unremind(t) } } else { laterByKey = true }
         default: break
         }
     }
@@ -2776,13 +2783,15 @@ struct TaskChat: View {
         let s = store
         if let side = task, side.sideOf != nil { archiveSide(side); return }
         let note = task?.isStandingBot == true ? tr("Back in Bots") : task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
+        // Undo needs the chat's state from before; without it (not loaded yet) the archive goes out without an Undo.
+        let undo: (() -> Void)? = task.map { t in { Task { await s.undoArchive(t) } } }
         Haptics.decide()
         Task { await s.run(id, "archive") }
         if next != nil {
-            decided(note) { Task { await s.run(id, "unarchive") } }
+            decided(note, undo: undo)
             return
         }
-        s.show(note, undo: { Task { await s.run(id, "unarchive") } }, reopen: id, icon: "archivebox")
+        s.show(note, undo: undo, reopen: id, icon: "archivebox")
         close()
     }
 
@@ -2985,6 +2994,8 @@ struct TaskChat: View {
                 // In the task's send order: it waits for a voice message sent before it (SendOrder in VoiceOutbox.swift).
                 try await SendOrder.run(id) { try await st.mutate(id, .reply(mode)) { try await api.reply(id, text: reply, mode: mode, askId: askId, note: note, key: kept.key) } }
                 MessageOutbox.shared.remove(kept.id)
+                // A later message of mine went through: older "Not sent" ones of this task wait for Retry (#7396).
+                Outboxes.wentThrough(taskId: id, pressed: kept.at)
                 if let i = outbox.firstIndex(where: { $0.id == local.id }) { outbox[i].accepted = true }
                 await load()
                 await st.refresh()
@@ -3005,9 +3016,11 @@ struct TaskChat: View {
                 repliedCards.subtract(answers)
                 // Not sent: the text goes back into the box, in front of what was typed since (also when this
                 // screen is gone: the saved draft gets it).
-                if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                // Sent on a server that no longer shows: only its kept drafts get the text (Drafts.restore).
+                let here = kept.sid == ServerFiles.live
+                if fromBox { Drafts.restore(id, boxText, sid: kept.sid); if here { draft = Drafts.merge(boxText, draft) } }
                 // Its quote comes back above the box too, unless another one is there by now.
-                if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
+                if let sentQuote { if !here { QuoteDrafts.keep(id, sentQuote, sid: kept.sid) } else if quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) } }
                 files.putBack(takenFiles)
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -3063,12 +3076,13 @@ struct CompactRow: View {
 
     private func size(_ n: Int?) -> String {
         guard let n else { return "?" }
-        return n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : "\(Int((Double(n) / 1000).rounded()))k"
+        return ShortCount.text(Double(n), sep: ".")
     }
 
     private var line: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.caption2.weight(.medium))
+            // COMPAT-UNTIL 2027-07-12: older servers without labelKey/sizeKey on compact events
             // The server's item (web/stepnote.ts); an older server's event by its fields.
             Text(event.labelKey.map { tr($0, event.labelVars ?? [:]) } ?? (event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted"))).font(.body)
             Text(event.sizeKey.map { tr($0, event.sizeVars ?? [:]) } ?? (event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)]))).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -4059,10 +4073,29 @@ enum Drafts {
     private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
     static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }
     /// Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed).
-    static func restore(_ taskId: String, _ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), now = get(taskId)
-        guard !t.isEmpty, !now.contains(t) else { return }
-        set(taskId, now.isEmpty ? text : text + "\n\n" + now)
+    /// `sid`: the server it was sent on. Another server shows now (a switch meanwhile): it goes into that server's kept
+    /// drafts (ServerFiles), never this one's, and nowhere once that server was removed (as Android's restoreReply).
+    static func restore(_ taskId: String, _ text: String, sid: String? = nil) {
+        let elsewhere = sid.flatMap { $0 == ServerFiles.live ? nil : $0 }
+        let now = elsewhere.map { ServerFiles.kept($0, key(taskId)) as? String ?? "" } ?? get(taskId)
+        let merged = merge(text, now)
+        guard merged != now else { return }
+        if let elsewhere { ServerFiles.keep(elsewhere, key(taskId), merged) } else { set(taskId, merged) }
+    }
+    /// `back` in front of `now`, once: nothing changes when it is blank or already in the box as a paragraph of its own
+    /// (`holds`). Pure, tested.
+    static func merge(_ back: String, _ now: String) -> String {
+        if holds(now, back) { return now }
+        return now.isEmpty ? back : back + "\n\n" + now
+    }
+    /// Whether the box already holds `text` as a paragraph of its own: how a message comes back into it (`text`, a blank
+    /// line, what was typed since). Never a match inside other text: "ok" is not in "look at the logs", so a message
+    /// taken back or not sent is never dropped. The same rule as web/draftmerge.ts `holdsParagraph`, with the same cases
+    /// (web/draftmerge.cases.json).
+    static func holds(_ box: String, _ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), b = box.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return true }
+        return b == t || b.hasPrefix(t + "\n\n") || b.hasSuffix("\n\n" + t) || b.contains("\n\n" + t + "\n\n")
     }
     static func set(_ taskId: String, _ text: String) {
         if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(taskId)) } else { UserDefaults.standard.set(text, forKey: key(taskId)) }
@@ -4331,8 +4364,7 @@ private extension TaskChat {
         if let message {
             let text = takeBack(message, eventId: "")
             Drafts.restore(taskId, text)
-            if draft.isEmpty { draft = text }
-            else if !draft.contains(text) { draft = text + "\n\n" + draft }
+            draft = Drafts.merge(text, draft)
             focused = true
         }
         Task { await load(); await store.refresh(full: false) }
@@ -4343,7 +4375,7 @@ private extension TaskChat {
         Task {
             guard await store.run(side.id, "archive"), current == store.pairing else { return }
             if visible, taskId == side.id, let parent = side.sideOf { openTask(parent) }
-            store.show(tr("Archived"), undo: { Task { await store.run(side.id, "unarchive") } }, reopen: side.id, icon: "archivebox")
+            store.show(tr("Archived"), undo: { Task { await store.undoArchive(side) } }, reopen: side.id, icon: "archivebox")
         }
     }
 
@@ -4368,6 +4400,18 @@ private extension TaskChat {
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))
                 if visible { openTask(result.newTaskId) }
+                // Undo of a fork or a side chat (the web's Z): the fork goes, the side chat is archived; the chat they
+                // came from opens again only while the new one is still on screen (the person may be in another by now).
+                let from = taskId, open = openTask, made = result.newTaskId, st = store
+                if eventId != nil {
+                    store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
+                } else {
+                    store.undoable(tr("Opened a side chat"), gone: tr("The chat is gone already.")) {
+                        try await st.perform(made, "archive")
+                        if current == st.pairing, st.shownChat == made { open(from) }
+                    }
+                }
+            } catch is Held.Waits {
             } catch { self.error = error.localizedDescription }
         }
     }

@@ -213,8 +213,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .todo.done .todo-text { color: var(--ink-muted); text-decoration: line-through; }
 .step-kind { margin-left: auto; flex: none; align-self: flex-start; margin-top: 1px; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: var(--fs-2xs); font-weight: 500; background: var(--surface-strong); color: var(--ink-muted); }
 .step-kind svg { width: 12px; height: 12px; }
-/* The agent's own remind buttons on cards carry a bell + time tag. */
-.step-kind.kind-remind { color: var(--ink); }
 .links { display: flex; flex-wrap: wrap; gap: 6px; }
 .linkchip:hover { background: var(--surface-strong); }
 .linkchip svg { color: var(--ink-muted); }
@@ -1053,8 +1051,8 @@ div.out-row { cursor: default; }
 .msg-row:hover .msg-actions, .msg-actions:focus-within, .msg-actions.show { opacity: 1; }
 .msg-actions.agent { margin-top: -12px; }
 .msg-agent-wrap:hover > .msg-actions.agent, .msg-actions.agent:hover { opacity: 1; }
-.msg-act, .goal-card .icon-btn { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); }
-.msg-act:hover, .goal-card .icon-btn:hover { background: var(--surface-hover); color: var(--ink); }
+.msg-act { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); }
+.msg-act:hover { background: var(--surface-hover); color: var(--ink); }
 .msg-act.text { padding: 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
 
 /* Copy button on code blocks */
@@ -1772,7 +1770,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .chat-body { padding-block: 16px 20px; }
   .phone .chat-foot { padding: 6px 12px calc(env(safe-area-inset-bottom) + 6px); border-top: 0.5px solid var(--line); background: var(--bg); }
   .phone .chat-foot .composer-hint { display: none; }
-  .phone .chat-foot .composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+  .phone .chat-foot .composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; padding: 0; background: none; box-shadow: none; border: 0; border-radius: 0; }
   .phone .chat-foot .composer:focus-within { box-shadow: none; }
   .phone .chat-foot .composer > :not(textarea):not(.composer-bar) { flex-basis: 100%; }
   .phone .chat-foot .composer-bar, .phone .chat-foot .composer-meta { display: contents; }
@@ -1911,7 +1909,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bot-row-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 500; font-size: var(--fs-sm); }
 .bot-row-line { font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bot-row-line.bad, .bot-metric.bad, .bot-tile-v .bad { color: var(--danger); }
+.bot-row-line.bad, .bot-tile-v .bad { color: var(--danger); }
 .bot-bar { margin-top: 3px; }
 .bot-bar.big { margin-top: 8px; }
 
@@ -3015,9 +3013,10 @@ a.ib-at:hover { text-decoration: underline; }
 :root[data-dev="0"] .dev-only { display: none !important; }
 /* Right-click menu of a session row (web/RowMenu.tsx). */
 .row-menu-form { display: flex; flex-direction: column; gap: 2px; }
-/* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
-.srow.unread .srow-title { font-weight: 700; }
-.phone .srow.unread .srow-title { font-weight: 800; }
+/* Unread (web/unread.ts): a dot at the row's end like the Inbox's (.ib-udot); the title keeps its weight, so a medium title
+   only ever means the open chat. The hover actions take its place. */
+.srow-dot { flex: none; margin: 0 2px 0 4px; }
+.srow:hover .srow-dot { visibility: hidden; }
 
 /* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

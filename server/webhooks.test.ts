@@ -423,6 +423,34 @@ describe('HTTP trigger & management routes', () => {
     );
   });
 
+  test('a refused delivery runs again when it is redelivered, one that started a task does not', async () => {
+    let folder = false;
+    let started = 0;
+    const { token } = webhooks.createWebhook(null, { name: 'GitHub' });
+    await withServer(
+      (req, res) => {
+        void routes.handleIncomingWebhook(req, res, new URL(req.url ?? '/', 'http://127.0.0.1'), {
+          startTask: async () => (folder ? { status: 201, body: { ok: true, taskId: `task-${++started}` } } : { status: 400, body: { error: 'This folder does not exist.' } }),
+        });
+      },
+      async (baseUrl) => {
+        const send = async () =>
+          (
+            await fetch(`${baseUrl}/webhook/${token}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-github-event': 'issues', 'x-github-delivery': 'd0000000-0000-0000-0000-000000000021' },
+              body: JSON.stringify({ action: 'opened', issue: { title: 'Login fails' } }),
+            })
+          ).status;
+        assert.equal(await send(), 400);
+        folder = true;
+        assert.equal(await send(), 201);
+        assert.equal(await send(), 201);
+        assert.equal(started, 1);
+      },
+    );
+  });
+
   test('any sender: a retry with the same Idempotency-Key gets the first answer instead of a second task', async () => {
     const started: string[] = [];
     const { token } = webhooks.createWebhook(null, { name: 'CI' });
@@ -553,6 +581,8 @@ test('webhook base: a Dreamshift network name is never offered as public', () =>
   // The Dreamshift network: its name and its control host (Headscale holds 443) are private.
   assert.equal(pick({ server: true, publicHosts: ['taskdesk.mesh.internal', '192-0-2-7.sslip.io'], requestHost: 'taskdesk.mesh.internal', rawHost: null, mesh }).public, false);
   assert.equal(pick({ server: true, publicHosts: [], requestHost: '100.64.0.5', rawHost: null }).public, false);
+  // A server on the home or office network (192.168/16, 10/8, 172.16/12) is private too.
+  assert.equal(pick({ server: true, publicHosts: [], requestHost: '192.168.1.5', rawHost: null }).public, false);
   assert.deepEqual(pick({ server: false, publicHosts: [], requestHost: null, rawHost: '127.0.0.1:5270' }), { url: 'http://127.0.0.1:5270', public: false });
   assert.equal(pick({ server: true, publicHosts: [], requestHost: 'taskdesk.example.com', rawHost: null }).public, true);
 });

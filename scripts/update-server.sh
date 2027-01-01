@@ -40,6 +40,9 @@ esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
 if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
+# write_whole (status.json).
+# shellcheck source-path=SCRIPTDIR source=server/lib.sh
+. "$ROOT/scripts/server/lib.sh"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
 
 # The task that runs this (its unit td-task-<id>; sudo drops the environment): it does not count as working below.
@@ -112,19 +115,17 @@ ST_UNTIL=null
 status() {  # status <state> <message> [updated]
   STATE_SET=1
   [ -d "$STATE_DIR" ] || return 0
-  local running prev_updated updated tmp
+  local running prev_updated updated json
   running="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
   prev_updated="$(jq -r '.updatedAt // 0' "$STATUS_FILE" 2>/dev/null || echo 0)"
   updated="$prev_updated"
   [ "${3:-}" = updated ] && updated="$(date +%s)"
-  tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
-  jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
+  json="$(jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
     --arg state "$1" --arg message "$2" --argjson checked "$(date +%s)" --argjson updated "${updated:-0}" \
     --argjson working "$ST_WORKING" --argjson until "$ST_UNTIL" \
     '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}
-     + (if $working != null then {working: $working, waitUntil: $until} else {} end)' >"$tmp"
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$STATUS_FILE"
+     + (if $working != null then {working: $working, waitUntil: $until} else {} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS_FILE" 0644
 }
 on_exit() {
   local rc=$?
@@ -136,6 +137,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# COMPAT-UNTIL 2027-07-12: servers from before the Dreamshift network (mesh_auto)
 # A server from before its Dreamshift network (it used Tailscale, gone since TAS-298) switches over by itself after a
 # run that ended well: scripts/server/mesh-auto.sh decides whether it is due (once, then after a new version or a day,
 # at once with Update now) and notes the result for the app's admins. It never fails the update.
@@ -158,6 +160,7 @@ take() {  # take <name>: prints the word and removes the request
 NOW=0
 if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
   [ "$(take now)" = now ] && NOW=1
+  # COMPAT-UNTIL 2027-07-12: services from before the rename that ask for trunk
   # trunk: the old name of edge (a service from before the rename may still ask for it); the file gets the new word.
   case "$(take channel)" in
     stable) printf 'stable\n' >"$CHANNEL_FILE"; echo "Channel set to stable (asked in the app)." ;;
@@ -198,7 +201,7 @@ fi
 
 # The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026),
 # then to github.com/dreamshiftdev/dreamshift (18.12.2026, the rename to Dreamshift). GitHub forwards
-# the old address; this points the deploy checkout at the new one. Remove after 2027-06-30.
+# the old address; this points the deploy checkout at the new one. COMPAT-UNTIL 2027-07-01: checkouts cloned from the old repository addresses
 case "$(git_root remote get-url origin 2>/dev/null)" in
   https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git | https://github.com/taskdeskdev/taskdesk | https://github.com/taskdeskdev/taskdesk.git) git_root remote set-url origin https://github.com/dreamshiftdev/dreamshift.git ;;
   git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git | git@github.com:taskdeskdev/taskdesk.git) git_root remote set-url origin git@github.com:dreamshiftdev/dreamshift.git ;;
@@ -304,6 +307,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETR
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
   if [ "$AUTO" = 0 ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
+    # COMPAT-UNTIL 2027-07-12: servers from before automatic updates
     # A server from before automatic updates: install once more, which sets them up (later updates go through the app).
     echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
     "$ROOT/scripts/install-server.sh"

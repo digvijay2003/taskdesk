@@ -176,6 +176,7 @@ export function updateBody(e: CatalogEntry, email: string, v: Values): { email?:
 // ---- Sign in ----
 
 /** The sign-in methods this client can use, best first. OpenRouter's browser sign-in needs an address that can take
+ *  COMPAT-UNTIL 2027-07-12: older servers without loginMethods
  *  its answer (the app itself, or https), else only its key. Older servers: one method from `loginCommand`. */
 export function methodsFor(p: Pick<ProviderStatus, 'loginMethods' | 'loginCommand' | 'key' | 'kind'>, o: { openRouterBrowser: boolean }): LoginMethod[] {
   const list = p.loginMethods ?? [

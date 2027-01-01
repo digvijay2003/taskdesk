@@ -225,12 +225,13 @@ test('actually paid: calls paid per use at their list price; Claude accounts and
       { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', v: 'ollama', i: 1e6, o: 0, cr: 0, cw: 0 },
       { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', v: 'anthropic', i: 1e6, o: 0, cr: 0, cw: 0 },
     ];
+    assert.deepEqual(['ollama', 'lmstudio', 'openrouter'].map((v) => u.costOf({ ...rows[1], v })), [0, 0, 3], 'a local model is free, the same name on OpenRouter is not');
     assert.equal(u.paidPerUse(rows[0]), false);
     assert.equal(u.paidPerUse(rows[1]), true, 'an OpenRouter id from before the provider was recorded');
     assert.equal(u.paidPerUse(rows[2]), false, 'a local model');
     assert.equal(u.paidPerUse(rows[3]), true, 'an Anthropic API key');
     const s = u.summarize(rows, { from: t - 86_400_000, to: t + 1000, now: t + 1000 });
-    assert.equal(s.total.cost, 20 + 3 + 1 + 4);
+    assert.equal(s.total.cost, 20 + 3 + 4);
     assert.equal(s.total.paid, 3 + 4);
     assert.deepEqual(s.paid.map((p) => [p.id, p.cost]), [['claude-opus-5-5', 4], ['deepseek/deepseek-v4-pro', 3]]);
     assert.equal(s.daily[0].paid, 7);
@@ -316,6 +317,25 @@ test('classifier: answered tasks are saved; a task the model leaves out stays un
   fs.writeFileSync(path.join(u.usageDir(), 'categories.json'), JSON.stringify({ ...u.categories(), 'x1': { c: 'ops', at: 1 } }));
   fs.utimesSync(path.join(u.usageDir(), 'categories.json'), new Date(), new Date(Date.now() + 5000));
   assert.equal(u.categoryOf('x1'), 'ops');
+});
+
+test('classifier: Inbox, messenger and incognito chats are never sent to the model', async () => {
+  const store = await import('./store.ts');
+  let sent = '';
+  const fake = (async (_url: string, init: { body: string }) => {
+    sent += init.body;
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+  }) as typeof fetch;
+  const mail = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', channel: 'inbox', title: 'PRIVATE-MAIL-TITLE' });
+  const inc = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', incognito: true, title: 'PRIVATE-INCOGNITO-TITLE' });
+  // On a computer for one person chats have no owner: a listed Inbox conversation and a messenger chat stay private too.
+  const listed = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'inbox', title: 'PRIVATE-LISTED-MAIL-TITLE' });
+  store.updateTask(listed.id, { listed: true });
+  const chat = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'whatsapp', title: 'PRIVATE-MESSENGER-TITLE' });
+  const ids = [mail.id, inc.id, listed.id, chat.id];
+  await u.classifyMissing(ids, 'key', fake);
+  assert.equal(sent, '');
+  for (const id of ids) assert.equal(u.categoryOf(id), undefined);
 });
 
 test('classifier: the folder sent to the model hides the home user name on a Mac too', async () => {
@@ -455,7 +475,7 @@ test('the classifier answer: a brace in prose around the JSON still reads it', (
 test('a deleted chat leaves no title or category behind; chat titles kept by an older version are dropped', async () => {
   const store = await import('./store.ts');
   u.forgetDeletedChats();
-  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title', incognito: true });
+  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title' });
   const fake = (async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ [t.id]: 'assistant' }) } }] }))) as typeof fetch;
   await u.classifyMissing([t.id], 'key', fake);
   assert.equal(u.categoryOf(t.id), 'assistant');

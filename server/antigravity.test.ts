@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, acpErrorMessage, unwrapJsonError, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, stoppedLastTurn, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { randomPort } from './testport.ts';
+import { Acp, BRIDGE, acpErrorMessage, unwrapJsonError, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -345,11 +346,7 @@ test('Acp: the reason of an ended agent cut at 500 keeps a whole emoji', async (
 });
 
 test('the bridge waits for Dreamshift while it restarts: a refused connection and a 503 are tried again', async () => {
-  // A free port with nothing on it yet.
-  const probe = http.createServer();
-  await new Promise<void>((r) => probe.listen(0, '127.0.0.1', () => r()));
-  const port = (probe.address() as { port: number }).port;
-  await new Promise((r) => probe.close(r));
+  const port = randomPort();
   const def = bridgeServer(process.execPath, `http://127.0.0.1:${port}/mcp/task1`, null);
   const child = spawn(def.command, def.args, { stdio: ['pipe', 'pipe', 'inherit'] });
   let out = '';
@@ -665,17 +662,4 @@ test('acpErrorMessage reads the message out of an API error passed on as JSON (G
   assert.equal(unwrapJsonError('Rate limited'), 'Rate limited');
   assert.equal(unwrapJsonError('{"error": {"code": 403, "mess'), '{"error": {"code": 403, "mess');
   assert.equal(unwrapJsonError('{"error":{"code":500}}'), '{"error":{"code":500}}');
-});
-
-test('stoppedLastTurn: the turn before the current message ended with Stop', () => {
-  const u = { kind: 'user' };
-  const a = { kind: 'assistant' };
-  const stop = { kind: 'activity', act: 'stop' };
-  assert.equal(stoppedLastTurn([u, a, stop, u]), true);
-  assert.equal(stoppedLastTurn([u, a, stop, u, u]), true);
-  assert.equal(stoppedLastTurn([u, a, u]), false);
-  // A stop two turns back no longer counts.
-  assert.equal(stoppedLastTurn([u, stop, u, a, u]), false);
-  assert.equal(stoppedLastTurn([u]), false);
-  assert.equal(stoppedLastTurn([]), false);
 });

@@ -73,6 +73,18 @@ test('an older login with no pinned endpoint never sends its refresh token over 
   assert.equal(tokenCalls.length, before, 'nothing sent')
 })
 
+test('a query the authorization endpoint already has stays in the sign-in link', async () => {
+  const url = 'https://query.example.com/mcp'
+  const file = path.join(KIT, 'connectors.json')
+  const before = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, JSON.stringify({ connectors: { query: { type: 'http', url, oauthClient: { id: 'app' } } } }))
+  const s = await gw.startLogin('query', { f: async u => new URL(String(u)).pathname.startsWith('/.well-known/oauth-authorization-server') ? Response.json({ authorization_endpoint: 'https://query.example.com/authorize?p=signin', token_endpoint: 'https://query.example.com/token' }) : new Response('', { status: 404 }) })
+  fs.writeFileSync(file, before)
+  const q = new URL(s.url).searchParams
+  assert.equal(q.get('p'), 'signin')
+  assert.equal(q.get('client_id'), 'app')
+})
+
 test('safeTokenEndpoint: https anywhere, http on this machine only', () => {
   assert.equal(gw.safeTokenEndpoint('https://a.example.com/token'), true)
   assert.equal(gw.safeTokenEndpoint('http://127.0.0.1:8080/token'), true)
@@ -90,4 +102,16 @@ test('a refresh that fails before its first await does not leave the login stuck
   const c = { type: 'http', url: 'https://mcp.svc.example.com/mcp' }
   await assert.rejects(gw.accessToken(store, 'svc', c, { f }), /the login was removed/)
   assert.equal(await gw.accessToken(store, 'svc', c, { f }), 'at-2')
+})
+
+test('a renewal that ends after a new sign-in leaves that login alone (renewed or refused)', async () => {
+  const store = gw.storeAt(KIT, 'alice')
+  for (const [status, body] of [[200, { access_token: 'late-at', refresh_token: 'late-rt', expires_in: 3600 }], [400, { error: 'invalid_grant' }]]) {
+    const old = { clientId: 'own-cid', tokenEndpoint: 'https://auth.svc.example.com/token', accessToken: 'old-at', refreshToken: 'old-rt', expiresAt: Date.now() - 1000 }
+    store.saveLogin('svc', old)
+    // The person finishes a new sign-in while the token endpoint answers.
+    const late = async () => (store.saveLogin('svc', { ...old, accessToken: 'new-at', refreshToken: 'new-rt', expiresAt: Date.now() + 3600_000 }), new Response(JSON.stringify(body), { status }))
+    assert.equal(await gw.accessToken(store, 'svc', store.connectors().svc, { f: late }), 'new-at')
+    assert.deepEqual([store.logins().svc.refreshToken, store.logins().svc.error], ['new-rt', undefined])
+  }
 })

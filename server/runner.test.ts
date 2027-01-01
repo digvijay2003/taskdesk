@@ -1093,9 +1093,11 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     }
     fs.writeFileSync(compact ? path.join(home, 'app-server.cjs') : path.join(log, `${unitForTask(task.id)}.next-app-server`), `
       const reply = (data) => console.log(JSON.stringify(data));
+      let key;
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
         if (method === 'initialize') reply({id, result: {}});
+        if (method === 'account/login/start') { key = params.apiKey; reply({id, result: {type: 'apiKey'}}); }
         if (params?.threadId !== ${JSON.stringify(threadId)}) {
           if (params?.threadId && id != null) reply({id, error: {code: -32602, message: 'Unknown thread'}});
           return;
@@ -1106,7 +1108,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
         }
         if (method === 'thread/turns/list') reply({id, result: {data: [{id: ${JSON.stringify(turnId)}, status: 'completed'}]}});
         if (method === 'thread/compact/start') {
-          const turn = {id: ${JSON.stringify(turnId)}, status: 'completed'};
+          const turn = {id: ${JSON.stringify(turnId)}, status: key === 'oa-sam-secret' ? 'completed' : 'failed'};
           reply({method: 'turn/started', params: {threadId: params.threadId, turn}});
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 4}, modelContextWindow: 100}}});
           reply({method: 'turn/completed', params: {threadId: params.threadId, turn}});
@@ -1151,6 +1153,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
       store.updateTask(task.id, saved);
       recover();
       await until('the reattached Codex turn ended', () => !store.getTask(task.id)?.busy, 10_000);
+      assert.equal(store.getTask(task.id)?.unsent ?? null, null, 'drained after thread.started: the reattach saw Codex read the message');
       assert.equal(fs.readFileSync(path.join(log, `${unit}.attached`), 'utf8').trim(), '0');
       assert.equal(loadRows(started).filter(r => r.task === task.id).length, 2, 'the first attach recorded each response');
       flushUsage();
@@ -1184,6 +1187,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     const account = shared && op ? 'shared-td-kim-codex-2' : id;
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
     if (shared) assert.equal(args.includes('--shared-from\ntd-kim\n'), op === '', op || 'exec');
+    if (op === 'compact-') assert.match(args, /cli_auth_credentials_store="ephemeral"/, 'the key stays out of the Codex home');
   }
 });
 
@@ -1302,6 +1306,47 @@ test('Codex: a queued message whose turn fails to start on the reused app-server
   await run;
   assert.deepEqual(store.getTask(task.id)?.unread?.map((m) => m.text), ['second']);
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'user' && e.text === 'second' && e.queued), 'it shows Queued');
+});
+
+test('Codex app-server: a crash before turn/start took the message hands it over; once it took it, never', async (t) => {
+  const { notRead } = await import('./runner.ts');
+  codexFallback(t);
+  process.env.TASKDESK_CODEX_TRANSPORT = 'appserver';
+  t.after(() => { process.env.TASKDESK_CODEX_TRANSPORT = 'sdk'; });
+  // Given: an app-server that answers turn/start only once `release` exists, and ends the turn once `done` exists.
+  const home = path.join(log, 'td-sam');
+  const [appServer, asked, release, done] = ['app-server.cjs', 'turn-asked', 'turn-release', 'turn-done'].map((f) => path.join(home, f));
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(appServer, `
+    const fs = require('node:fs'), threadId = '${randomUUID()}', say = (m) => console.log(JSON.stringify(m));
+    const when = (file, go) => { const w = setInterval(() => { if (fs.existsSync(file)) { clearInterval(w); go(); } }, 20); };
+    require('node:readline').createInterface({input: process.stdin}).on('line', (line) => {
+      const {id, method} = JSON.parse(line);
+      if (id == null) return;
+      const answer = () => say({id, result: {userAgent: 'taskdesk/0.177.1', thread: {id: threadId}, turn: {id: 'turn-1'},
+        data: method === 'hooks/list' ? [{hooks: [{key: '/<session-flags>/config.toml:pre_tool_use:0:0', trustStatus: 'trusted'}]}] : []}});
+      if (method !== 'turn/start') return answer();
+      fs.writeFileSync(${JSON.stringify(asked)}, '');
+      when(${JSON.stringify(release)}, () => {
+        answer();
+        say({method: 'turn/started', params: {threadId, turn: {id: 'turn-1'}}});
+        when(${JSON.stringify(done)}, () => say({method: 'turn/completed', params: {threadId, turn: {id: 'turn-1', status: 'completed'}}}));
+      });
+    });
+  `);
+  t.after(() => { for (const f of [appServer, asked, release, done]) fs.rmSync(f, { force: true }); });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const run = send(task.id, 'rename the module', 'wait');
+  await until('Codex was asked to start the turn', () => fs.existsSync(asked));
+  const before = notRead(store.getTask(task.id)!, []).map((p) => p.text);
+  // When: turn/start takes it, and the turn still works.
+  fs.writeFileSync(release, '');
+  await until('Codex has the message', () => !store.getTask(task.id)?.unsent);
+  const after = notRead(store.getTask(task.id)!, []).map((p) => p.text);
+  fs.writeFileSync(done, '');
+  await run;
+  // Then: a crash before turn/start hands it to the next turn, one after it does not.
+  assert.deepEqual({ before, after }, { before: ['rename the module'], after: [] });
 });
 
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {
@@ -1441,6 +1486,19 @@ test('agent tools: the owner\'s Ctx, names in descriptions, in-process API calls
   assert.ok((r.body as { id: string }[]).some((p) => p.id === 'box'), 'Kim\'s places');
   const bad = await tools.find((t) => t.name === 'task_action')!.handler({ taskId: '../x', action: 'stop' });
   assert.equal(bad.isError, true);
+});
+
+test('list_tasks matches sidebar search terms across fields and keeps quoted phrases together', async () => {
+  const task = ownTask('kim');
+  task.title = 'Café ２０２６';
+  const list = dreamshiftTools(task.id, () => ({ ask: null, done: null })).find((t) => t.name === 'list_tasks')!;
+  const found = async (query: string) => (await list.handler({ query })).content[0].text.includes(task.id);
+  assert.equal(await found('cafe 2026'), true);
+  assert.equal(await found('cafe 2025'), false);
+  assert.equal(await found('2026 cafe'), true);
+  assert.equal(await found(`cafe ${task.id}`), true);
+  assert.equal(await found('"2026 cafe"'), false);
+  assert.equal(await found('"cafe 2026"'), true);
 });
 
 test('list_tasks: a reminder on the owner\'s clock, as agents write it, not a UTC time that reads as theirs', async () => {
@@ -1739,6 +1797,8 @@ test('waitingForRetry: a task between a lost session and its retry goes on after
   assert.equal(waitingForRetry(base), true);
   assert.equal(waitingForRetry({ ...base, lostSession: null }), false, 'never started: neverStarted starts it');
   assert.equal(waitingForRetry({ ...base, macWait: 1 }), false, 'waits for the computer on purpose');
+  // Only in Working: recover() reads every chat in Working at once, so this one is never left to the background pass.
+  assert.equal(waitingForRetry({ ...base, status: 'input' }), false);
 });
 
 test('cutBetweenTurns: a restart while the orchestrator decided (or the placement ran) does not leave the task working for good', async () => {
@@ -2461,4 +2521,25 @@ process.stdin.on('data', (c) => {
   assert.equal(t2.limitSignedOut, true);
   assert.ok(t2.googleVerificationAt, 'marks Google verification hold');
   assert.equal(evs2.filter((e) => e.kind === 'assistant').length, 0, 'verification warning is not saved as an assistant reply');
+});
+
+test('Automatic: a wish for the strong model comes from the small check beside the turn (#8193)', async () => {
+  const { routeWish } = await import('./runner.ts');
+  const said = (asked: boolean) => async () => JSON.stringify({ model: 'fast', asked, reason: 'r' });
+  const person = { person: true };
+  const cases: [string, 'sonnet' | 'opus' | null, typeof person & { explain?: boolean; command?: boolean }, () => Promise<string>, boolean, string][] = [
+    ['asked moves up', 'sonnet', person, said(true), true, 'opus'],
+    ['no wish stays fast', 'sonnet', person, said(false), true, 'sonnet'],
+    ['a failed call stays fast', 'sonnet', person, async () => { throw new Error('down'); }, true, 'sonnet'],
+    ['strong already: no call', 'opus', person, said(true), false, 'opus'],
+    ['picked by hand: no call', null, person, said(true), false, 'sonnet'],
+    ['explain: no call', 'sonnet', { person: true, explain: true }, said(true), false, 'sonnet'],
+    ['slash command: no call', 'sonnet', { person: true, command: true }, said(true), false, 'sonnet'],
+  ];
+  for (const [name, pick, turn, ask, calls, model] of cases) {
+    const t = store.createTask({ prompt: 'p', cwd: work, model: pick ?? 'sonnet', owner: 'sam', ...(pick ? { route: { pick, errors: 0, turns: 0 } } : {}) });
+    assert.equal(await routeWish(t.id, 'usa Opus per favore', [], turn, ask), calls, name);
+    assert.equal(store.getTask(t.id)?.model, model, name);
+    if (model === 'opus' && pick === 'sonnet') assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.includes('You asked for the strong model')), name);
+  }
 });

@@ -113,6 +113,21 @@ test('images: reachable when a container publishes publicly; known exploited alw
   assert.equal(r.counts.kev, 1);
 });
 
+test('a host program and package listening on two open ports name both in the finding', () => {
+  const r = buildReport(
+    base({
+      ufw: parseUfw('Status: active\n\nTo                         Action      From\n--                         ------      ----\n80/tcp                     ALLOW       Anywhere\n443/tcp                    ALLOW       Anywhere\n'),
+      listeners: parseListeners(
+        ['tcp\t80\t0.0.0.0\tnginx\t/usr/sbin/nginx\tnginx', 'tcp\t443\t0.0.0.0\tnginx\t/usr/sbin/nginx\tnginx'].join('\n'),
+      ),
+      trivy: [{ kind: 'host', data: { Results: [{ Target: 'usr/sbin/nginx', Vulnerabilities: [vuln('libssl3', '3.0.1', 'CVE-2026-3000', 'HIGH', '3.0.2')] }] } }],
+    }),
+  );
+  const f = r.findings[0];
+  assert.equal(f.exposed, true);
+  assert.equal(f.why, 'listens on 80/tcp (nginx), 443/tcp (nginx), open to the internet');
+});
+
 test('images: one image under two tags is reachable when either container publishes publicly', () => {
   const r = buildReport(
     base({

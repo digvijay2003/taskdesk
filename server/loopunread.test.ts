@@ -54,7 +54,7 @@ await new Promise<void>((r) => model.listen(0, '127.0.0.1', r));
 
 const store = await import('./store.ts');
 const providers = await import('./providers.ts');
-const { cancelQueued, isRunning, rewind, send, stop } = await import('./runner.ts');
+const { cancelQueued, isRunning, notRead, rewind, send, stop } = await import('./runner.ts');
 // LM Studio: an OpenAI-compatible local server (Ollama runs on its own native API, ollamaloop.test.ts).
 const p = providers.addProvider({ kind: 'lmstudio', name: 'Loop', baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}`, models: ['mock'] });
 
@@ -223,4 +223,56 @@ test('a /compact that gets no summary back says so in the chat', async () => {
   answer = 'ok';
   assert.equal(store.getTask(id)!.pending, 'error');
   assert.ok(store.getEvents(id).some((e) => e.kind === 'error' && e.text === 'Loop could not compact this conversation.'));
+});
+
+// The loop has the message once it saved it in its session, before it asks the model (engineGot): a crash before that
+// hands it to the next turn (Task.unsent, notRead), one after does not.
+test('a crash before the loop saved the message hands it over; once saved, never', async () => {
+  // Given: a new Ollama chat, whose context window lookup comes before the loop saves the message (a model whose
+  // window no earlier test looked up).
+  status = 200;
+  const ollama = providers.listProviders().find((x) => x.kind === 'ollama') ?? providers.addProvider({ kind: 'ollama', name: 'Ollama', baseUrl: p.baseUrl, models: ['mock'] });
+  const { id } = store.createTask({ prompt: 'count the files', cwd: dir, model: 'mock-count', provider: ollama.id });
+  const seen: [string, string[]][] = [];
+  // The model's answer is not needed: the turn stops at its call (this fake speaks only the OpenAI API).
+  const look = (q: http.IncomingMessage) => {
+    seen.push([q.url ?? '', notRead(store.getTask(id)!, []).map((m) => m.text)]);
+    if (q.url === '/api/chat') stop(id);
+  };
+  model.on('request', look);
+  // When: the turn runs up to the model's call.
+  try {
+    await send(id, 'count the files', 'wait', 'person');
+    await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  } finally {
+    model.off('request', look);
+  }
+  // Then: at the lookup a crash hands it over; at the model's call it is in the session.
+  assert.deepEqual(seen, [['/api/show', ['count the files']], ['/api/chat', []]]);
+});
+
+test('a Stop before the model answered a message taken in between tool calls leaves it Queued, out of the session', async () => {
+  const { id } = store.createTask({ prompt: 'list files', cwd: dir, model: 'mock', provider: p.id });
+  status = 200;
+  fine = 1; // the first call asks for a tool, so the loop takes the waiting message before its next call
+  let [first, second] = [() => {}, () => {}];
+  hold = new Promise((r) => (first = r));
+  const before = asked;
+  const turn = send(id, 'list files', 'wait', 'person');
+  await until('the model works on the first step', () => asked > before && isRunning(id));
+  await send(id, 'also count them', 'wait', 'person');
+  hold = new Promise((r) => (second = r));
+  first();
+  await until('the loop asks the model about the taken message', () => asked > before + 1);
+  stop(id);
+  await turn;
+  await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  (hold = null), second();
+  const row = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'also count them') as { queued?: boolean };
+  const file = path.join(process.env.TASKDESK_DATA!, 'loop', `${store.getTask(id)!.sessionId}.json`);
+  assert.deepEqual({ queued: !!row.queued, inSession: fs.readFileSync(file, 'utf8').includes('also count them') }, { queued: true, inSession: false });
+  read = '';
+  await send(id, 'what now', 'wait', 'person');
+  await until('the next turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.deepEqual([times('also count them'), /Stop was pressed[^)]*also count them/.test(read)], [1, false]);
 });

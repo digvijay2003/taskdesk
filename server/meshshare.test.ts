@@ -461,8 +461,52 @@ test('an open stream through a share ends when the share is deleted or its perso
     const more = aliceOnB.next();
     for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
     await more;
-    endShareConnections({ id: b.id });
+    assert.equal(pauseShare(b.id), true);
     await aliceOnB.ended;
+  } finally {
+    front.closeAllConnections();
+    front.close();
+    upstream.closeAllConnections();
+    upstream.close();
+  }
+});
+
+test('an open stream through a share ends for a person removed when re-sharing', { timeout: 5_000 }, async () => {
+  const streams: http.ServerResponse[] = [];
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hello\n\n');
+    streams.push(res);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(req.headers['x-share'] as string)!, '/', '', { prefix: false, person: req.headers['x-person'] as string }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const open = (share: string, person: string) =>
+    new Promise<{ ended: Promise<void>; next: () => Promise<void> }>((ready) =>
+      http.get({ host: '127.0.0.1', port: (front.address() as { port: number }).port, headers: { 'x-share': share, 'x-person': person } }, (res) => {
+        const ended = new Promise<void>((done) => res.on('close', done));
+        res.on('error', () => {});
+        res.once('data', () => ready({ ended, next: () => new Promise<void>((got) => res.once('data', () => got())) }));
+      }),
+    );
+  try {
+    const share = createShare({ port, label: 'Shared', owner: 'alice', people: ['bob', 'carol'] });
+    const alice = await open(share.id, 'alice');
+    const bob = await open(share.id, 'bob');
+    const carol = await open(share.id, 'carol');
+
+    createShare({ port, label: 'Shared', owner: 'alice', people: ['carol'] });
+    await bob.ended;
+
+    // The owner and remaining people keep their open streams.
+    const aliceMore = alice.next();
+    const carolMore = carol.next();
+    for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
+    await Promise.all([aliceMore, carolMore]);
+
+    endShareConnections({ id: share.id });
+    await Promise.all([alice.ended, carol.ended]);
   } finally {
     front.closeAllConnections();
     front.close();

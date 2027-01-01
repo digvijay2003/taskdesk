@@ -1,4 +1,4 @@
-// Every bash `run: |` block in .github/workflows parses (`bash -n`). A quote that closes too early (an apostrophe in
+// Every bash `run: |` block in .github/workflows and .github/actions parses (`bash -n`). A quote that closes too early (an apostrophe in
 // a single-quoted text) only showed when the step ran: the stable 0.6.1 desktop downloads stopped on it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,10 +37,17 @@ test('bashBlocks: finds run blocks and leaves out other shells', () => {
   assert.deepEqual(bashBlocks(wf).map((b) => b.text.trim()), ['echo "$(date)"', 'echo ok']);
 });
 
-for (const file of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
-  test(`${file}: every bash step parses`, () => {
+// The workflows and the composite actions they use (.github/actions/<name>/action.yml).
+const actions = path.resolve(import.meta.dirname, '../.github/actions');
+const files = [
+  ...readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => path.join(dir, f)),
+  ...readdirSync(actions).map((a) => path.join(actions, a, 'action.yml')),
+];
+
+for (const file of files) {
+  test(`${path.relative(path.dirname(dir), file)}: every bash step parses`, () => {
     const bad = [];
-    for (const b of bashBlocks(readFileSync(path.join(dir, file), 'utf8'))) {
+    for (const b of bashBlocks(readFileSync(file, 'utf8'))) {
       const r = spawnSync('bash', ['-n'], { input: b.text, encoding: 'utf8' });
       if (r.status !== 0) bad.push(`line ${b.line}: ${r.stderr.trim()}`);
     }

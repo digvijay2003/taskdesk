@@ -140,6 +140,7 @@
       "required": ["text"]
     },
     "Reasoning": {
+      "x-stepOutput": "text",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "reasoning" },
@@ -148,6 +149,7 @@
       }
     },
     "Command": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "command" },
@@ -162,6 +164,7 @@
       "required": ["command", "ranBy"]
     },
     "FileChange": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "file_change" },
@@ -176,6 +179,7 @@
       "required": ["path"]
     },
     "Search": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "search" },
@@ -186,6 +190,7 @@
       }
     },
     "Web": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "web" },
@@ -196,6 +201,7 @@
       }
     },
     "Browser": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "browser" },
@@ -206,6 +212,7 @@
       "required": ["tool"]
     },
     "Computer": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "computer" },
@@ -216,6 +223,7 @@
       "required": ["tool"]
     },
     "DynamicTool": {
+      "x-stepOutput": "output",
       "description": "Any other tool: an integration's (MCP) tool, a file read, a skill, Taskdesk's own tools.",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
@@ -229,6 +237,7 @@
       "required": ["tool"]
     },
     "Subagent": {
+      "x-stepOutput": "output",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {
         "type": { "const": "subagent" },
@@ -240,6 +249,7 @@
       }
     },
     "TodoList": {
+      "x-stepOutput": "output",
       "description": "The agent's step list bookkeeping (the list itself is Task.plan); never a row of its own.",
       "allOf": [{ "$ref": "#/$defs/ItemBase" }],
       "properties": {

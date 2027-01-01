@@ -182,7 +182,7 @@ test('a save is refused when the file changed since it was read, both sides; the
   await writePath(undefined, root, 'docs/c.md', 'two\n', Math.floor(now / 1000) * 1000);
   assert.equal(fs.readFileSync(f, 'utf8'), 'two\n');
   assert.equal(fs.statSync(f).mode & 0o777, 0o640);
-  assert.deepEqual(fs.readdirSync(path.join(root, 'docs')).filter((n) => n.startsWith('.taskdesk-save')), []);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'docs')).filter((n) => n.startsWith('.')), [], 'no temp file left');
   if (!gnu) return;
   // The person's script: the same check (exit 7) and the same mode.
   const r = spawnSync('/bin/bash', ['-c', SCRIPTS.write, 'td', root, 'docs/c.md', '1'], { input: 'three\n' });

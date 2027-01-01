@@ -63,7 +63,7 @@ build {
     ]
     inline = [
       "cloud-init status --wait || true",
-      "curl -fsSL https://taskdesk.dev/install.sh | bash",
+      "curl -fsSL https://dreamshift.dev/install.sh | bash",
       "chmod 0644 /etc/profile.d/taskdesk-first-login.sh",
       "printf '%s\\n' 'Dreamshift is installed. Log in as root over SSH once: it sets up the Dreamshift network and shows your invite link.' > /etc/taskdesk/motd",
       # Nothing of the build machine stays in the image: no tasks, people, sign-ins or tokens.

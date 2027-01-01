@@ -363,7 +363,10 @@ test('A done report the orchestrator sends back leaves no open done card', async
   const { openDoneOf } = await import('../web/dock.ts');
   const task = newTask();
   const report = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'report_done')!;
-  const r = (await report.handler({ summary: 'All fixed.' } as never)) as { content: { text: string }[] };
+  const r = (await report.handler({ summary: 'All fixed.', open_todos: ['Sign the lease'] } as never)) as { content: { text: string }[] };
   assert.match(r.content[0].text, /^Not done yet\. The orchestrator says:\nRun the tests\./);
   assert.equal(openDoneOf(store.getEvents(task.id) as never), null);
+  // Its to-dos never count: not on the to-do list (Task.openTodos), no issues.
+  const { openTodosOf } = await import('./now.ts');
+  assert.deepEqual(openTodosOf(store.getEvents(task.id)), []);
 });

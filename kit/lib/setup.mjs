@@ -15,7 +15,7 @@ import { rotationOn } from './context.mjs'
 import { cronFor, doctorLine as partnerLine, partnerConfig, validMinutes } from './partner.mjs'
 import { applyCoordinator, coordinatorSkills, restoreSkill, takeOverSkills } from './coordinator.mjs'
 import { agentStatus as launchdStatus, installAgent } from './launchd.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, OLD_BIN, UPDATING, has, readJson, tryRun, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, OLD_BIN, UPDATING, has, readJson, readJsonForWrite, tryRun, writeJson } from './util.mjs'
 import { CLI_COMPAT_UNTIL, today } from './cliname.mjs'
 import { availableProfiles, missingNote, profileDir, profileJson, profileRoots } from './profiles.mjs'
 
@@ -28,15 +28,14 @@ const WATCH = 'com.taskdesk.kit.watch'
 const LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-sync.log')
 const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-watch.log')
 
-export const loadConfig = () => {
-  const c = readJson(CONFIG, {}) ?? {}
-  return { ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false }
-}
+const configOf = c => ({ ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false })
+export const loadConfig = () => configOf(readJson(CONFIG, {}) ?? {})
 export { availableProfiles }
 const profile = name => profileJson(name, undefined, null)
 
 export async function setup({ profiles, profileDirs, strict, focus, awake, usage, usageThreshold, coordinator, coordinatorDir, coordinatorPort, ste, contextWindow, contextThreshold, rotate, partnerCheck, partnerName, partnerSlack, partnerDm, partnerInterval } = {}) {
-  const config = loadConfig()
+  // Setup writes config.json back: one that does not parse stops it here, before anything is changed.
+  const config = configOf(readJsonForWrite(CONFIG))
   // More folders with profiles (private ones that are not part of the kit), searched after the kit's own.
   if (profileDirs) config.profileDirs = [...new Set([...(config.profileDirs ?? []), ...profileDirs.map(d => path.resolve(d.replace(/^~(?=\/|$)/, HOME)))])]
   if (profiles) {
@@ -196,7 +195,14 @@ function sharedRules(profiles) {
 }
 
 function settings(strict, focus, awake, usage, profiles, strictChosen) {
-  const s = readJson(SETTINGS, {})
+  let s
+  try {
+    s = readJsonForWrite(SETTINGS)
+  } catch (err) {
+    // Like a connector that cannot be set up: this step is skipped, the rest of setup goes on.
+    if (err.code !== 'BAD_JSON') throw err
+    return console.log(`  ! ${err.message}`)
+  }
   // Transcripts are the sessions; Claude Code deletes them after 30 days by default.
   if ((s.cleanupPeriodDays ?? 0) < 3650) s.cleanupPeriodDays = 3650
   writeJson(SETTINGS, s, { mode: 0o644 })

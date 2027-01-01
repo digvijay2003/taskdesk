@@ -123,6 +123,7 @@ enum PushSeal {
         return open(sealed, keys: keys, shared: sharedKey(), oldServers: oldServers())
     }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers whose pushes carry no sid
     /// The payload of a blob, as a notification of the server whose key opened it: a blob that names another server
     /// (`sid`) is refused, one without `sid` (an older server) gets that server's. The shared key opens only for the
     /// servers in `oldServers` (nil: the move has not started, as before).

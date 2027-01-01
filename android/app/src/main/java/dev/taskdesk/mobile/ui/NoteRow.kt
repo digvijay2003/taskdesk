@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import android.icu.text.BreakIterator
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -256,8 +257,23 @@ object JobNames {
     private val cutTail = Regex("""[\s,;:(–—-]+$""")
     private val titleTail = Regex("""[\s,;:–—-]+$""")
 
+    /** The longest start of `text` within `units` UTF-16 units that ends between two whole characters as a person sees
+     *  them (ICU's grapheme breaks, like Intl.Segmenter on the web and Character on the iPhone): a flag, a skin tone or a
+     *  family emoji is kept whole or left out, never cut. */
+    private fun headWithin(text: String, units: Int): String {
+        val it = BreakIterator.getCharacterInstance()
+        it.setText(text)
+        var end = 0
+        var b = it.next()
+        while (b != BreakIterator.DONE && b <= units) {
+            end = b
+            b = it.next()
+        }
+        return text.substring(0, end)
+    }
+
     /** The prompt's first sentence, without its final period and, when long, without a trailing "(…)", cut at a word
-     *  (at most `max` characters, "…" when cut). */
+     *  (at most `max` UTF-16 units like the web, "…" when cut; a character across the cut goes whole, headWithin). */
     fun fromPrompt(prompt: String, max: Int = 48): String {
         val flat = prompt.replace(ws, " ").trim()
         val end = sentenceEnd.find(flat)
@@ -265,7 +281,7 @@ object JobNames {
         var name = first.replace(finalPunct, "")
         if (name.length > 40) name = name.replace(trailingParen, "").ifEmpty { name }
         if (name.length <= max) return name
-        val head = name.take(max - 1)
+        val head = headWithin(name, max - 1)
         val cut = head.replace(partialWord, "").replace(cutTail, "")
         return cut.ifEmpty { head } + "…"
     }

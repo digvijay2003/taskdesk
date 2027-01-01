@@ -30,7 +30,7 @@ import { extractLoginUrl, extractToken, isClaudeToken, lastOutputLine, setupCode
 import { PS_PATH, claudeStatus } from './computerimport.ts';
 import type { ClaudeThere } from './claudethere.ts';
 import type { ComputerPlatform } from '../web/device.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** POSIX sh, fed to `/bin/sh -s` on a Mac or Linux computer (any login shell starts it). Prints `td-auth<TAB><json>`
  *  (`claude auth status`: which account; no secret), then runs `claude setup-token` in a pseudo-terminal with a

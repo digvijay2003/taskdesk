@@ -5,7 +5,7 @@
 /** What the phone and the web know of a server's updates (GET /api/server-update, the fields the words need). */
 export type UpdateFacts = { installed?: boolean; state?: string; pending?: boolean; auto?: boolean };
 export type Tone = "ok" | "now" | "warn";
-import { t as tr } from "./i18n.ts";
+import { t as tr, plural } from "./i18n.ts";
 
 /** The update state as a badge: "Up to date", "Updating…", "New version waits", "Last update failed", … */
 export function updateLabel(s: UpdateFacts | null | undefined): { text: string; tone: Tone } | null {
@@ -36,7 +36,7 @@ function updateLabelEn(s: UpdateFacts | null | undefined): { text: string; tone:
 export function behindLabel(b: { commits?: number } | null | undefined): string | null {
   const n = b?.commits ?? 0;
   if (n <= 0) return null;
-  return n === 1 ? tr("{n} change behind", { n }) : tr("{n} changes behind", { n });
+  return plural("{n} change behind", "{n} changes behind", n);
 }
 
 /** The Updates row's badge: the update state, and when the server says it is up to date but a newer version of its

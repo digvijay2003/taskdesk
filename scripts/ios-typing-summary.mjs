@@ -3,7 +3,8 @@
 // keys: keys the app could type in its 10 s window out of 200 (a busy main thread skips some); field: characters that
 // reached the reply box; slow: frames over 25 ms; worst and p90: frame times in ms; hitch: the time beyond 16.7 ms
 // per frame, summed; shown: the chat's rows when the box first got the focus (its trim).
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export function parse(text) {
   const runs = [];
@@ -43,6 +44,6 @@ export function table(runs) {
   return out.join('\n') + '\n';
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.stdout.write(table(parse(readFileSync(process.argv[2], 'utf8'))));
 }

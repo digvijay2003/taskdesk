@@ -6,6 +6,7 @@ import path from 'node:path'
 import { importRefs, importTarget } from './claudeimports.mjs'
 import { autoCompactState } from './compact.mjs'
 import { compactWindow, scanTranscript } from './context.mjs'
+import { shortCount } from './count.mjs'
 import { HOOKS } from './hooks.mjs'
 import { mcpState } from './mcp.mjs'
 import { CONFIG_DIR, HOME, readJson } from './util.mjs'
@@ -101,7 +102,7 @@ export function budgetLines({ home = HOME, cwd = process.cwd(), transcripts } = 
   const md = claudeMdFiles(home)
   const total = md.reduce((a, f) => ({ lines: a.lines + f.lines, bytes: a.bytes + f.bytes }), { lines: 0, bytes: 0 })
   const kb = b => `${(b / 1024).toFixed(1)} KB`
-  lines.push(`CLAUDE.md: ${md.length ? `${md.length} file(s), ${total.lines} lines, ${kb(total.bytes)} (~${Math.round(total.bytes / 4 / 1000)}k tokens in every turn)` : 'none'}`)
+  lines.push(`CLAUDE.md: ${md.length ? `${md.length} file(s), ${total.lines} lines, ${kb(total.bytes)} (~${shortCount(total.bytes / 4)} tokens in every turn)` : 'none'}`)
   for (const f of md.filter(tooBig)) lines.push(`  ! ${f.file.replace(home, '~')}: ${f.lines} lines, ${kb(f.bytes)}; keep each under ${MAX_LINES} lines / ${kb(MAX_BYTES)} (move workflows into skills)`)
   if (total.lines > MAX_LINES || total.bytes > MAX_BYTES) lines.push(`  ! together over ${MAX_LINES} lines / ${kb(MAX_BYTES)}`)
   const mem = memoryFile(cwd, home)
@@ -125,7 +126,7 @@ export function budgetLines({ home = HOME, cwd = process.cwd(), transcripts } = 
       return st ? st.mtimeMs > since : false
     })
     const missed = missedCompactions(files, { pct: ac.pct, settings, config })
-    for (const x of missed) lines.push(`  ! ${path.basename(x.file, '.jsonl').slice(0, 8)} reached ${x.pct}% of ${Math.round(x.window / 1000)}k without compacting (expected by ${x.limit}%): the override seems ignored there (docs/token-budget.md, "Known limits")`)
+    for (const x of missed) lines.push(`  ! ${path.basename(x.file, '.jsonl').slice(0, 8)} reached ${x.pct}% of ${shortCount(x.window)} without compacting (expected by ${x.limit}%): the override seems ignored there (docs/token-budget.md, "Known limits")`)
     if (!missed.length) lines.push(`  ${files.length} recent session(s) checked: none went past ${Number(ac.pct) + 10}% without compacting`)
   }
   return lines

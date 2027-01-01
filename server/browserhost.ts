@@ -14,8 +14,9 @@
 //      new settings (each service start, each route change) apply at once, without a Chrome restart.
 //
 // Message ids are mapped (the host's own ids on the pipe), so an answer Chrome sends late to a service that is gone
-// never reaches the next one under a reused id. It imports nothing from the rest of server/: it changes rarely, and
-// only a change to this file, browserproxy.ts (the one module it uses) or its unit restarts it, which ends the browsers.
+// never reaches the next one under a reused id. It imports little from the rest of server/ (browserproxy.ts, datahome.ts)
+// and kit/lib/endprocess.cjs: it changes rarely, and only a change to this file, browserproxy.ts, localhosts.ts or its
+// unit restarts it (install-server.sh), which ends the browsers.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
@@ -23,6 +24,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteProxy, type ProxyConfig } from './browserproxy.ts';
+import { endProcess } from '../kit/lib/endprocess.cjs';
 import { homeData } from './datahome.ts';
 
 type Ensure = { op: 'ensure'; name: string; bin: string; dir: string; args: string[]; env?: Record<string, string>; xvfb?: string | null };
@@ -87,7 +89,7 @@ class Display {
 
   stop() {
     this.stopped = true;
-    this.proc?.kill('SIGTERM');
+    if (this.proc) void endProcess(this.proc, { graceMs: 5_000 });
   }
 }
 
@@ -304,10 +306,7 @@ export class Browser {
     // Browser.close quits like a person would: cookies and local storage are written to the profile first.
     this.call('Browser.close', {});
     if (await Promise.race([exited.then(() => true), sleep(5_000).then(() => false)])) return;
-    proc.kill('SIGTERM');
-    if (await Promise.race([exited.then(() => true), sleep(5_000).then(() => false)])) return;
-    proc.kill('SIGKILL');
-    await Promise.race([exited, sleep(2_000)]);
+    await endProcess(proc, { graceMs: 5_000 });
   }
 
   status() {

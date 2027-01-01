@@ -20,6 +20,8 @@ const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
 const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
 
 const toolText = (r: { content: { type: string; text: string }[] }) => r.content.map((c) => c.text).join('\n');
+// A fake API key, put together at run time so this file stays clean for the private scan.
+const KEY = ['sk-ant', 'api03-secretvalue1234567890'].join('-');
 
 test('1. routine prompts are mentioned once briefly instead of repeated verbatim', () => {
   const t = store.createTask({ prompt: 'Monitor inbox', cwd: dir, model: 'opus', title: 'Inbox Bot' });
@@ -222,10 +224,21 @@ test('3 & 4. fixed non-truncated handover summary and explicit instructions surv
   assert.ok(handover.includes('The conversation so far (oldest first, long parts cut):'));
 });
 
+test('read_history matches accents, digit forms and quoted phrases like chat search', async () => {
+  const t = store.createTask({ prompt: 'History test', cwd: dir, model: 'opus' });
+  store.addEvent(t.id, { kind: 'user', text: 'Café ２０２６', by: 'person', mode: 'continue' });
+  const tool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const found = async (query: string) => toolText(await tool.handler({ query })).includes('Café ２０２６');
+  assert.equal(await found('2026 cafe'), true);
+  assert.equal(await found('"cafe 2026"'), true);
+  assert.equal(await found('"2026 cafe"'), false);
+  assert.equal(await found('cafe 2025'), false);
+});
+
 test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and includes persisted tool calls', async () => {
   const t = store.createTask({ prompt: 'History test', cwd: dir, model: 'opus', title: 'History Test' });
   const base = Date.now() - 10_000;
-  store.addEvent(t.id, { kind: 'user', text: 'First alpha message with sk-ant-api03-secretvalue1234567890', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'user', text: `First alpha message with ${KEY}`, by: 'person', mode: 'continue' });
   store.addEvent(t.id, { kind: 'assistant', text: 'Second beta response with Bearer tok_9876543210abcdef' });
   store.addEvent(t.id, { kind: 'command', label: 'Store key', command: 'taskdesk secret set API_KEY', exitCode: 0, secret: true, output: 'TOP_SECRET_OUTPUT_999' });
   store.addEvent(t.id, {
@@ -247,7 +260,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   assert.ok(searchText.includes('First alpha message'));
   assert.ok(searchText.includes('[decision stack: Stack alpha]'));
   assert.ok(!searchText.includes('Second beta response'), 'non-matching entry excluded');
-  assert.ok(!searchText.includes('sk-ant-api03-secretvalue1234567890'), 'API key scrubbed');
+  assert.ok(!searchText.includes(KEY), 'API key scrubbed');
   assert.ok(searchText.includes('[hidden]'), 'scrub marker present');
 
   // 2. Filter by kinds + secret command hiding

@@ -15,7 +15,8 @@ import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -107,22 +108,7 @@ function loadRecords(): WebhookRecord[] {
 }
 
 function saveRecords(records: WebhookRecord[]): void {
-  const file = storePath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try {
-    fs.writeSync(fd, JSON.stringify(records, null, 2) + '\n');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.chmodSync(tmp, 0o600);
-  } catch {
-    // ignore on filesystems without POSIX modes
-  }
-  fs.renameSync(tmp, file);
+  writeFileAtomic(storePath(), JSON.stringify(records, null, 2) + '\n', { mode: 0o600 });
 }
 
 export function hasAnyWebhooks(): boolean {

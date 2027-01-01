@@ -118,3 +118,16 @@ test("a scheduled run without fresh carries its job while it works, and only the
   await until('the run ended', () => evs().some((e) => e.kind === 'assistant' && /Quiet: nothing new/.test(e.text)) && !store.getTask(task.id)!.busy, 30_000);
   assert.equal(store.getTask(task.id)!.runOn ?? null, null, 'an ended run leaves no job on the task');
 });
+
+test('a scheduled run of a chat archived with an open card still ends as its job\'s run', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam' });
+  store.updateTask(task.id, { status: 'archived', pending: null, workflow: { jobs: [{ id: 'j1', cron: '30 3 * * *', prompt: 'NIGHTLY: look at the day', nextRunAt: Date.now() + 3_600_000 }] } });
+  store.addEvent(task.id, { kind: 'ask', question: 'Merge the PR?', options: [{ label: 'Yes', reply: 'yes' }], links: [], commands: [] });
+  assert.equal(runJobNow(task.id, 'j1'), null);
+  await until('the run ended', () => store.getEvents(task.id).some((e) => e.kind === 'assistant' && /Quiet: nothing new/.test(e.text)) && !store.getTask(task.id)!.busy, 30_000);
+  // Its end counts for the job (a "Failed:" end the same way, countFailure), as on a chat that was not archived.
+  await until('the run counted for its job', () => store.getTask(task.id)!.workflow!.jobs[0].tally?.quiet === 1, 10_000);
+  const t = store.getTask(task.id)!;
+  assert.match(t.workflow!.jobs[0].last?.text ?? '', /Quiet: nothing new/);
+  assert.deepEqual([t.status, t.pending], ['input', 'ask'], 'the card still waits');
+});

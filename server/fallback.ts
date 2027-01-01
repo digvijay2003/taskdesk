@@ -11,6 +11,7 @@ import type { Engine } from './engines.ts';
 import type { Kind } from './providers.ts';
 import { providerRank } from '../web/vendors.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** How the next provider is picked: the person's own order, or the one with the most room left. */
 export type FallbackBy = 'order' | 'room';
@@ -98,10 +99,10 @@ import { roomOf } from '../web/suborder.ts';
  * time (ms) among the full windows, capped at `now + maxMs` (or `now + min(60_000, maxMs)` when no reset time is
  * reported). Returns null when the provider still has room or usage is unknown.
  */
-export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
+export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null; oneModel?: boolean }[] | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
   if (roomOf(windows, now) !== 0) return null;
   const resets = (windows ?? [])
-    .filter((w) => typeof w.pct === 'number' && w.pct >= 100 && typeof w.resetsAt === 'number' && w.resetsAt > now)
+    .filter((w) => !w.oneModel && typeof w.pct === 'number' && w.pct >= 100 && typeof w.resetsAt === 'number' && w.resetsAt > now)
     .map((w) => w.resetsAt as number);
   if (!resets.length) return now + Math.min(60_000, maxMs);
   return Math.min(Math.min(...resets), now + maxMs);
@@ -195,15 +196,17 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
 /** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
  *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. Codex with a
  *  ChatGPT sign-in says a clock time in its own zone `tz`: "try again at 3:04 PM" (today) or "try again at Dec 22nd,
- *  2026 1:57 AM"; a time not ahead of `now` is null. */
+ *  2026 1:57 AM". It leaves out the seconds, so the limit is surely over only when that minute has ended; one that has
+ *  ended already is null. */
 export function resetsIn(text: string, tz?: string, now = Date.now()): number | null {
-  const at = text.match(/try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
+  const at = text.match(/[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
   if (at) {
     const [, mon, day, year, h, min, ampm] = at;
     const today = new Date(wallOf(now, tz));
     const month = mon ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(mon) / 3 : today.getUTCMonth();
     const wall = Date.UTC(year ? Number(year) : today.getUTCFullYear(), month, day ? Number(day) : today.getUTCDate(), (Number(h) % 12) + (ampm === 'PM' ? 12 : 0), Number(min));
-    const t = instantOf(wall, now, tz);
+    // The end of the minute is taken before `instantOf`: it gives null for a time not ahead of `now`.
+    const t = instantOf(wall + 60_000, now, tz);
     return t === null ? null : t - now;
   }
   // Allow a following digit (4h55m), but don't read the first letter of an unknown unit as a duration.
@@ -215,6 +218,14 @@ export function resetsIn(text: string, tz?: string, now = Date.now()): number | 
     ms += Number(n) * { ms: 1, d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
   }
   return Math.round(ms) || null;
+}
+
+/** A usage limit as a turn's outcome holds it (`TurnOutcome.limit`): the provider's words cut to 300 (`clip`), and when
+ *  it resets, the time the engine gave (`resetsAt`, ms) or else the one its words name (`resetsIn`, in `tz` for a clock
+ *  time). The one rule for every engine and the settle (runner.ts). */
+export function limitOf(text: string, o: { tz?: string; resetsAt?: number } = {}, now = Date.now()): { text: string; resetsAt: number | null } {
+  const ms = o.resetsAt === undefined ? resetsIn(text, o.tz, now) : null;
+  return { text: clip(text, 300), resetsAt: o.resetsAt ?? (ms ? now + ms : null) };
 }
 
 /** A short text that says a quota or the credits are gone. The same words can be an agent's answer about something else

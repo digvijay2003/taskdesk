@@ -50,6 +50,7 @@ GitHub's build concurrency for the queue is 4: with 20 runners for the whole org
 - **Trunk health**: the newest push run of `ci.yml` on `master` whose `CI passed` job gives a result. The desktop jobs never hold the queue. The bot walks back through two hours of runs across GitHub pages, reading jobs in batches and checking attempt numbers. At the GitHub limit of 1,000 results it reports a hold and looks again on the next pass. On a quiet branch, an older green result still applies if it tested the current tip. Red, a pending re-run or no current result holds normal merges. Only `queue:hotfix` goes in while they wait. A red run is re-run once after it finishes. If GitHub cannot verify the result, the status shows the lookup error and the next pass tries again.
 - **CI capacity**: the bot counts commits on `master` since the last green core check, including pushes outside the queue and commits GitHub Actions has yet to list. It counts each squash merge in the current pass immediately. At 12 unchecked commits, normal merges and queue-triggered updates and approvals wait. PRs keep their place. As soon as a newer core check goes green the bot calculates the freed capacity and resumes automatically. `queue:hotfix` can still go first to repair the trunk.
 - **PRs from forks**: the same rules, plus two. The newest commit needs an approving review by someone with write access (an approval of an older commit, or one from an account outside the repository, is not enough; the queue's own update of an approved commit counts, by the commit it recorded in its state, never by a commit's message). And the queue pushes an update (a conflict, shared files) to the fork only when the author allows edits by maintainers; otherwise it takes the PR out with a comment asking for a rebase, and a maintainer puts it back after the push. GitHub holds a fork's CI runs until a maintainer approves them: the queue approves them for reviewed code (at most one look per PR and commit every 10 minutes).
+- **PR limit**: every 10 minutes, also while the queue is paused, the loop closes outside pull requests above the limit per person (CONTRIBUTING.md, "What we merge from outside") with `pr-limit.mjs` next to it, a dry run of which is `node scripts/merge-queue/pr-limit.mjs`. GitHub drops most short-interval scheduled runs, so it is not a schedule; `.github/workflows/pr-limit.yml` runs the same by hand while the bot is off.
 - **Not handled**: PRs whose head is this repository's `master`; merge those by hand.
 - **Status**: one GitHub issue labelled `merge-queue-status` ("Merge queue") shows what the bot holds and why, and each queued PR's step. `node scripts/merge-queue/merge-queue.mjs status` (read-only) and `inspect <n>` show the same from any checkout with a `gh` login.
 
@@ -64,14 +65,15 @@ core checks of PRs waiting, so the design audit runs every 3 hours instead (and 
 change), and by hand when someone needs it.
 The Android build (`android.yml`) works the same way: every 2 hours, skipped when the app and what it shares with
 the server did not change since the last run that passed.
-The desktop app (`desktop-release.yml`), TestFlight (`testflight.yml`) and the iOS simulator workflow with every
-screenshot (`ios.yml`) build the newest `master` once a night and skip a night without changes. Each has a start time
-every hour from 00 to 06 UTC, because GitHub starts scheduled runs late and drops most of them: the first that starts
-does the night's build (`scripts/ran-tonight.sh`). The Mac app's update check (`mac-update.yml`, 05:17) and the CodeQL
-scan (`codeql.yml`, 04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
-Android releases (`android-release.yml`) check master once an hour. TestFlight and Android releases can also be
-started by hand and serialize uploads without replacing waiting requests. The TestFlight decision also retries the next
-night when GitHub drops a run that never got a macOS runner (`scripts/testflight-decide.sh`).
+The desktop app (`desktop-release.yml`) and the iOS simulator workflow with every screenshot (`ios.yml`) build the
+newest `master` once a night and skip a night without changes. Each has a start time every hour from 00 to 06 UTC,
+because GitHub starts scheduled runs late and drops most of them: the first that starts does the night's build
+(`scripts/ran-tonight.sh`). The Mac app's update check (`mac-update.yml`, 05:17) and the CodeQL scan (`codeql.yml`,
+04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
+TestFlight (`testflight.yml`) and Android releases (`android-release.yml`) check master once an hour and build the
+newest change when needed. Both can also be started by hand and serialize uploads without replacing waiting
+requests. The TestFlight decision also retries the next hour when GitHub drops a run that never got a macOS runner
+(`scripts/testflight-decide.sh`).
 
 On a branch, a manual iOS or Android build checks for a newer manual request as soon as its runner starts. If one
 is already queued for the same branch and build scope, the older job returns the runner before checkout and

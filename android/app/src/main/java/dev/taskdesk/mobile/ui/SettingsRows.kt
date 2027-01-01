@@ -286,6 +286,7 @@ internal class SpeechSettings(
     val setKey: (suspend (String, String, String?) -> Boolean)? = null,
 ) {
     var state by mutableStateOf<SpeechState?>(null)
+    // COMPAT-UNTIL 2027-07-12: older servers without GET /api/speech
     /** null: an older server or the demo (only the choices). */
     var status by mutableStateOf<SpeechStatus?>(null)
     var note by mutableStateOf<Note?>(null)

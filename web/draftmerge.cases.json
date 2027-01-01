@@ -1,0 +1,18 @@
+{
+  "about": "A text that comes back into the reply box (Undo, a send that failed, a send later given back) goes in front of what the box holds, after a blank line, unless the box already holds it as a paragraph of its own: the whole box, or a part between blank lines. Only inside other text is no copy (\"ok\" in \"look at the logs\"), so a message is never dropped. `back`: the text that comes back; `box`: what the box holds; `holds`: whether the box already holds it; `want`: the box after. The web (holdsParagraph in web/draftmerge.ts, givenBackText in web/sendlater.ts; web/draftmerge.test.ts), the iPhone (Drafts.merge; DraftBoxTests) and Android (Drafts.merge; ListChatTest) run every case.",
+  "cases": [
+    { "name": "an empty box takes it", "back": "back", "box": "", "holds": false, "want": "back" },
+    { "name": "what the box holds stays, under it", "back": "back", "box": "now", "holds": false, "want": "back\n\nnow" },
+    { "name": "a blank text changes nothing", "back": "  ", "box": "now", "holds": true, "want": "now" },
+    { "name": "the box is the text: not twice", "back": "back", "box": "back", "holds": true, "want": "back" },
+    { "name": "put back once already, in front: not twice", "back": "back", "box": "back\n\nnow", "holds": true, "want": "back\n\nnow" },
+    { "name": "a paragraph at the end, spaces around the text", "back": " ok ", "box": "first\n\nok", "holds": true, "want": "first\n\nok" },
+    { "name": "a paragraph of several lines between others", "back": "fix it\nnow", "box": "a\n\nfix it\nnow\n\nb", "holds": true, "want": "a\n\nfix it\nnow\n\nb" },
+    { "name": "an edit under it keeps the box as it is", "back": "First reply", "box": "First reply\n\nP.S. one more thing", "holds": true, "want": "First reply\n\nP.S. one more thing" },
+    { "name": "inside a word is no copy", "back": "ok", "box": "look at the logs", "holds": false, "want": "ok\n\nlook at the logs" },
+    { "name": "the start of a word is no copy", "back": "yes", "box": "yesterday it worked", "holds": false, "want": "yes\n\nyesterday it worked" },
+    { "name": "a word in a sentence is no copy", "back": "go", "box": "let's go now", "holds": false, "want": "go\n\nlet's go now" },
+    { "name": "a word between others is no copy", "back": "back", "box": "x back y", "holds": false, "want": "back\n\nx back y" },
+    { "name": "the start of a longer line is no copy", "back": "fix the login test", "box": "fix the login test and the signup one", "holds": false, "want": "fix the login test\n\nfix the login test and the signup one" }
+  ]
+}

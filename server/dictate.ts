@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { caps, isServer } from './mode.ts';
 import { getSettings } from './settings.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { textWindow } from '../web/textwindow.ts';
 import { listProviders, readKeyFor } from './providers.ts';
 import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
+import { appleSpeechHelper } from './speech/apple.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { autoCleanupModels, providerCleanup } from './speech/llm.ts';
 import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, guessable, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
@@ -21,6 +22,7 @@ import { openaiUrl } from './speech/openaibase.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
 import { AMBIGUOUS_MARKS, applySnippets, spokenMarks } from './dictformat.ts';
 import { homeData } from './datahome.ts';
+import { SENTENCE_END, UNSPACED } from '../web/textin.ts';
 
 const MODELS = path.join(homeData(), 'models');
 const MODEL = path.join(MODELS, 'ggml-large-v3-turbo-q5_0.bin');
@@ -140,21 +142,15 @@ function localModelFor(p: SpeechPrefs): SpeechModel | null {
   return SPEECH_MODELS.find((m) => isReady(m) && !isSlow(m.id)) ?? null;
 }
 
-/** Apple's on-device speech on this Mac (speech/apple.ts). Loaded lazily: only a Mac has it. */
+/** Apple's on-device speech on this Mac (speech/apple.ts). Loaded lazily for transcription. */
 async function apple() {
   return import('./speech/apple.ts');
 }
-let appleHere = false;
-/** Whether Apple's speech helper is on this machine (refreshed by each status call; the helper check is a stat). */
-async function refreshApple() {
-  try {
-    appleHere = !!(await apple()).appleSpeechHelper();
-  } catch {
-    appleHere = false;
-  }
-  return appleHere;
+/** Whether Apple's speech helper is on this machine now (the helper check is a stat, looked up at each status call so
+ *  install.sh may build it while the service runs). */
+function appleHere(): boolean {
+  return appleSpeechHelper() !== null;
 }
-void refreshApple();
 
 const APPLE_LABEL = 'Apple Speech (on this computer)';
 
@@ -164,13 +160,13 @@ const APPLE_LABEL = 'Apple Speech (on this computer)';
 export function speechRoute(person?: string | null, opts: { noApple?: boolean } = {}): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel; /** too slow here (speech/bench.ts) */ slow?: boolean } {
   const p = speechPrefs(person);
   if (p.engine === 'off') return { engine: 'off', label: 'Off' };
-  if (p.engine === 'apple') return appleHere ? { engine: 'apple', label: APPLE_LABEL } : { engine: 'none', label: 'Apple speech is not available here' };
+  if (p.engine === 'apple') return appleHere() ? { engine: 'apple', label: APPLE_LABEL } : { engine: 'none', label: 'Apple speech is not available here' };
   if (p.engine === 'cloud') return p.cloud && cloudReady(p.cloud, person) ? { engine: 'cloud', label: `${CLOUD_LABELS[p.cloud.provider]} ${p.cloud.model || DEFAULT_MODELS[p.cloud.provider]}` } : { engine: 'none', label: 'The cloud service needs a key' };
   if (p.engine === 'local') {
     const m = localModelFor(p);
     return m ? { engine: 'local', label: m.name, model: m } : { engine: 'none', label: 'Download the model in Settings › Voice' };
   }
-  for (const e of automaticEngines({ apple: appleHere && !opts.noApple })) {
+  for (const e of automaticEngines({ apple: appleHere() && !opts.noApple })) {
     if (e === 'apple') return { engine: 'apple', label: APPLE_LABEL };
     if (e === 'local') {
       const m = localModelFor(p);
@@ -303,7 +299,7 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 /** Words by the spaces between them; a part in a script written without spaces (Chinese, Japanese, Thai, …) by its own words. */
 const wordCount = (t: string) =>
-  t.split(/\s+/).filter(Boolean).reduce((n, part) => n + (NO_SPACES.test(part) ? [...WORDS.segment(part)].filter((s) => s.isWordLike).length : 1), 0);
+  t.split(/\s+/).filter(Boolean).reduce((n, part) => n + (UNSPACED.test(part) ? [...WORDS.segment(part)].filter((s) => s.isWordLike).length : 1), 0);
 
 /** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
  *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
@@ -900,9 +896,8 @@ export async function cleanup(raw: string, person?: string | null, draft?: BoxDr
 // forbid it; this check makes sure in code, whatever the model does.
 // Words: letters with their marks (Hindi, Arabic, …) and digits; scripts written without spaces (Chinese, Japanese,
 // Thai, …) count each character as a word.
-const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const tokensOf = (s: string): string[] =>
-  s.normalize('NFC').toLowerCase().match(new RegExp(`${NO_SPACES.source}|(?:(?!${NO_SPACES.source})[\\p{L}\\p{M}\\p{N}])+`, 'gu')) ?? ([] as string[]);
+  s.normalize('NFC').toLowerCase().match(new RegExp(`${UNSPACED.source}|(?:(?!${UNSPACED.source})[\\p{L}\\p{M}\\p{N}])+`, 'gu')) ?? ([] as string[]);
 
 function editDistance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -962,6 +957,9 @@ function inOrder(a: string[], b: string[]): number {
   return prev[b.length];
 }
 
+/** A piece of a text: a sentence or line with its own end (". ", "。", ":\n\n", …), so the pieces join back unchanged. */
+const PIECE = new RegExp(String.raw`[^\n${SENTENCE_END}]*(?:[${SENTENCE_END}]+|\n+|$)\s*`, 'gu');
+
 /** The model's text with an intro or outro of its own cut off ("Hier ist die bereinigte Fassung:", "Ich hoffe, das
  *  hilft!"), or null when it still has words the speaker never said. `source` is what went in, `extra` names and
  *  terms the model may use (the vocabulary, the box's text). Pure. */
@@ -971,8 +969,7 @@ export function faithful(source: string, out: string, extra = ''): string | null
     const t = tokensOf(part);
     return { n: t.length, new: t.filter((w) => !known(w)).length };
   };
-  // Pieces: sentences and lines, each with its own end (". ", ":\n\n", …), so they join back unchanged.
-  const parts = (out.match(/[^\n.!?:。！？：]*(?:[.!?:。！？：]+|\n+|$)\s*/g) ?? []).filter(Boolean);
+  const parts = (out.match(PIECE) ?? []).filter(Boolean);
   // At either end, a piece mostly in the model's own words is its intro or outro.
   const own = (p: string, least: number) => {
     const c = count(p);

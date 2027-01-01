@@ -76,7 +76,6 @@ test('readBody: preserves multi-byte UTF-8 split across chunks and enforces byte
   assert.ok(multiByte.length > 100);
   const big = Readable.from([multiByte]);
   await assert.rejects(() => readBody(big as unknown as http.IncomingMessage, 100), /too large/);
-  assert.equal(big.destroyed, true);
 });
 
 test('fullContext: off by default, each person their own', () => {

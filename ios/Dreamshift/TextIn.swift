@@ -28,7 +28,10 @@ enum TextIn {
         if let re = try? NSRegularExpression(pattern: scx) { return re }
         return try! NSRegularExpression(pattern: "[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Thai}\\p{Lao}\\p{Khmer}\\p{Myanmar}\\u3005\\u30fc]")
     }()
-    private static let spaceOrSign = try! NSRegularExpression(pattern: "[\\s\\p{P}]")
+    /// JavaScript's `\s` spelled out, for inside a regex character class (web/textin.cases.json "spaces", the same list as
+    /// Android's JsSpace). ICU's own `\s` is Unicode White_Space: it takes U+0085 and leaves out U+FEFF.
+    static let jsSpace = "\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+    private static let spaceOrSign = try! NSRegularExpression(pattern: "[\(jsSpace)\\p{P}]")
     private static let name = "[\\p{L}\\p{M}\\p{N}\\u200c\\u200d_-]"
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {

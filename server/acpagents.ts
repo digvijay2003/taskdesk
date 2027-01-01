@@ -15,7 +15,7 @@
 // the service or a person gives. Pure, no imports with side effects. Tests: acpagents.test.ts.
 import type { LimitMark } from './fallback.ts';
 import { preferMedium, reasoningOf, type OptionChoice, type OptionDescriptor, type Traits } from '../web/modeloptions.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'cognition' | 'open';
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { promote, explain, isInReviewRefusal } from './play-promote.mjs'
-import { checkStore, declaredPublic, verdict } from './play-public.mjs'
+import { checkStore, checkWebsite, declaredPublic, verdict, websitePageState } from './play-public.mjs'
 
 const internal = { track: 'internal', releases: [{ name: '0.6.1 (build 459)', versionCodes: ['459'], status: 'completed', releaseNotes: [{ language: 'en-US', text: '- Fixes' }] }] }
 
@@ -86,4 +86,33 @@ test('PLAY_PUBLIC is read from web/phoneapp.ts and a mismatch with the store pag
   assert.match(verdict({ pkg, store: { public: true, status: 200 }, declared: false }).message, /set it to true/)
   assert.equal(verdict({ pkg, store: { public: false, status: 404 }, declared: true }).ok, false)
   assert.equal(verdict({ pkg, store: { public: null, status: 429 }, declared: true }).ok, true)
+})
+
+test('the website check reads the Google Play badges of download.html, mobile.html and site.js', async () => {
+  const pkg = 'dev.example'
+  const store = `https://play.google.com/store/apps/details?id=${pkg}`
+  const liveHtml = `<a class="badge" href="${store}" data-store><img src="media/badge-google-play.png" alt="Get it on Google Play"></a>`
+  const soonHtml = '<a class="badge soon" aria-disabled="true" data-store><img src="media/badge-google-play.png" alt="Google Play, coming soon"><em>Coming soon</em></a>'
+  const js = (href) => `android: CH === 'beta' ? { phone: 1, logo: 'android', label: 'Get the Android beta', short: 'Get the beta', href: '' }\n        : { phone: 1, logo: 'android', label: 'Get it on Google Play', short: 'Google Play', href: '${href}' }`
+  assert.equal(websitePageState('download.html', liveHtml, pkg), 'live')
+  assert.equal(websitePageState('mobile.html', soonHtml, pkg), 'soon')
+  assert.equal(websitePageState('download.html', '<p>nothing</p>', pkg), null)
+  assert.equal(websitePageState('site.js', js(store), pkg), 'live')
+  assert.equal(websitePageState('site.js', js(''), pkg), 'soon')
+  const site = (pages) => ({ fetch: async (url) => { const name = url.split('/').pop(); return name in pages ? { ok: true, text: async () => pages[name] } : { ok: false } }, website: 'https://example.com' })
+  const live = await checkWebsite(pkg, site({ 'download.html': liveHtml, 'mobile.html': liveHtml, 'site.js': js(store) }))
+  assert.equal(live.public, true)
+  const soon = await checkWebsite(pkg, site({ 'download.html': soonHtml, 'mobile.html': soonHtml, 'site.js': js('') }))
+  assert.equal(soon.public, false)
+  const mixed = await checkWebsite(pkg, site({ 'download.html': soonHtml, 'mobile.html': liveHtml, 'site.js': js(store) }))
+  assert.equal(mixed.public, 'mixed')
+  assert.equal((await checkWebsite(pkg, site({ 'download.html': liveHtml }))).public, null)
+  const pub = { public: true, status: 200 }
+  assert.equal(verdict({ pkg, store: pub, declared: true, website: live }).ok, true)
+  assert.match(verdict({ pkg, store: pub, declared: true, website: soon }).message, /website's Google Play badges disagree/)
+  assert.equal(verdict({ pkg, store: pub, declared: true, website: mixed }).ok, false)
+  assert.equal(verdict({ pkg, store: { public: false, status: 404 }, declared: false, website: soon }).ok, true)
+  assert.equal(verdict({ pkg, store: { public: false, status: 404 }, declared: false, website: live }).ok, false)
+  // An unreachable website gives no verdict on it.
+  assert.equal(verdict({ pkg, store: pub, declared: true, website: { public: null, pages: {} } }).ok, true)
 })

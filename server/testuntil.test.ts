@@ -35,3 +35,10 @@ test('until throws a clear message naming what it waited for on timeout', async 
     /timed out after 40 ms waiting for: the stop line\nseen: \[\]/,
   );
 });
+
+test('until: a system clock set forward does not end the wait early', async (t) => {
+  let calls = 0;
+  const realNow = Date.now;
+  t.mock.method(Date, 'now', () => realNow() + (calls ? 60_000 : 0));
+  assert.equal(await until('the third look', () => ++calls === 3, 5_000, { poll: 1 }), true);
+});

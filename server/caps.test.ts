@@ -5,7 +5,7 @@ import { uiCaps, type CapsInput } from './caps.ts';
 const base: CapsInput = {
   mode: 'mac',
   multiplayer: false,
-  person: null,
+  admin: true,
   linkedServer: null,
   mobileListening: false,
   pushConfigured: false,
@@ -43,7 +43,7 @@ test('keep awake: ready on a local computer when allowed; lid follows OS; a serv
 
 test('a shared server with everything set up (our own setup)', () => {
   const c = uiCaps({
-    ...base, mode: 'server', multiplayer: true, person: { admin: true }, linkedServer: 'https://x.example', mobileListening: true,
+    ...base, mode: 'server', multiplayer: true, admin: true, linkedServer: 'https://x.example', mobileListening: true,
     pushConfigured: true, dictationInstalled: true, loginVaults: true, vaultProviders: 2, incognito: true,
   });
   assert.deepEqual(c, {
@@ -53,8 +53,7 @@ test('a shared server with everything set up (our own setup)', () => {
 });
 
 test('multiplayer: only the admin is admin; logins and vault are server features', () => {
-  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, person: { admin: false } }).admin, false);
-  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, person: null }).admin, false);
+  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, admin: false }).admin, false);
   assert.equal(uiCaps({ ...base, loginVaults: true, vaultProviders: 1, incognito: true }).logins, false);
   assert.equal(uiCaps({ ...base, vaultProviders: 1 }).vault, false);
 });
@@ -68,7 +67,6 @@ test('voice input off: the person\'s own switch, next to whether transcription i
 test('Settings › Team: the admins of a shared server and the one person of a server for one person, never a computer', () => {
   assert.equal(uiCaps(base).team, false);
   assert.equal(uiCaps({ ...base, mode: 'server' }).team, true);
-  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, person: { admin: true } }).team, true);
-  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, person: { admin: false } }).team, false);
-  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, person: null }).team, false);
+  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, admin: true }).team, true);
+  assert.equal(uiCaps({ ...base, mode: 'server', multiplayer: true, admin: false }).team, false);
 });

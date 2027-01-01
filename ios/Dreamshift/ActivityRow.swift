@@ -17,6 +17,7 @@ enum Activities {
         return t(key, e.whoVars ?? [:])
     }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers that send no activity icon
     /// The icon of each act (web/activityitem.ts ACT_ICONS), for an older server that sends no `icon`.
     static let actIcons: [String: String] = [
         "page": "globe", "widget": "visual", "split": "split", "kept": "kept", "merge": "merge", "closed": "closed", "account": "account",
@@ -76,7 +77,7 @@ struct ActivityRow: View {
     private var expandable: Bool { !details && summaryKey == nil && (overflows || open) }
 
     private var time: String {
-        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date)), \(DateText.time(event.date))"
+        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date, year: Calendar.current.component(.year, from: event.date) != Calendar.current.component(.year, from: Date()))), \(DateText.time(event.date))"
     }
 
     private var line: AttributedString {

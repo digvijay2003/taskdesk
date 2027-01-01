@@ -7,6 +7,7 @@ ios/Dreamshift.xcodeproj
 ios-shots/
 ios/OnePasswordSDK
 ios/DreamshiftNet.xcframework
+# COMPAT-UNTIL 2027-07-01: clones that built before v0.6.0's rename (ios/Taskdesk*)
 # Their names before v0.6.0's rename (ios/Taskdesk*): clones that built before keep a clean tree. Remove after 2027-06-30.
 ios/Taskdesk.xcodeproj
 ios/TaskdeskNet.xcframework

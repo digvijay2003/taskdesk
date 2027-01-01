@@ -36,8 +36,14 @@ import dev.taskdesk.mobile.Pt
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import java.util.UUID
+import kotlin.coroutines.resume
 
 internal enum class Mark { Pick, Area }
 
@@ -77,7 +83,8 @@ internal fun MarkOverlay(mode: Mark, cancel: () -> Unit, finish: (Pt, Pt) -> Uni
     }
 }
 
-internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: CoroutineScope, done: (BrowserDraft?) -> Unit) {
+/** [shown]: the app's form of a page address (PreviewSession.toApp), for the page line the person sees. */
+internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: CoroutineScope, shown: (String) -> String, done: (BrowserDraft?) -> Unit) {
     val width = web.width
     val height = web.height
     val url = web.url
@@ -97,7 +104,7 @@ internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: Corou
                 val bytes = ByteArrayOutputStream()
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) bytes.toByteArray() else null
             }
-            done(image?.let { BrowserDraft(url, it, pick) })
+            done(image?.let { BrowserDraft.shown(url, it, pick, shown) })
         }
     }
     if (mode == Mark.Area) {
@@ -105,13 +112,43 @@ internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: Corou
         capture(if (box.w < 3 || box.h < 3) PickRect(0f, 0f, width.toFloat(), height.toFloat()) else box, null)
         return
     }
-    val script = web.context.assets.open("mobile-pick.js").bufferedReader().use { it.readText() }
-    web.evaluateJavascript(script + "(" + b.x / width + "," + b.y / height + ")") { result ->
-        val pick = runCatching { BrowserTools.json.decodeFromString(BrowserPick.serializer(), result) }.getOrNull()
-        val rect = pick?.rect?.crop(width, height)
+    scope.launch {
+        val pick = pickAt(web, b.x / width, b.y / height)
+        val rect = pick?.crop?.rect()?.crop(width, height)
         if (rect == null) done(null) else capture(rect, pick)
     }
 }
+
+/**
+ * The web's picker (web/phone-pick.js, pickInPage of web/picker.ts) at a point, as fractions of the web view. Its answer
+ * is a promise (it may read the page's source maps), and evaluateJavascript does not wait for one: the script puts the
+ * answer under a random key of the page's window (not enumerable), and a second evaluation takes it from there once it
+ * is in. No JavaScript interface, so the page gets no way to call into the app. Null: nothing there, the page moved on,
+ * or it took too long.
+ */
+private suspend fun pickAt(web: WebView, x: Float, y: Float): BrowserPick? {
+    val script = withContext(Dispatchers.IO) { web.context.assets.open("phone-pick.js").bufferedReader().use { it.readText() } }
+    val key = "__dreamshiftPick" + UUID.randomUUID().toString().replace("-", "")
+    val url = web.url
+    web.evaluate("(function(){var k='$key';function put(v){Object.defineProperty(window,k,{value:[v],configurable:true})}" +
+        "try{Promise.resolve(($script\n)($x,$y)).then(put,function(){put(null)})}catch(e){put(null)}})()")
+    repeat(PICK_POLLS) {
+        delay(PICK_POLL_MS)
+        if (web.url != url) return null
+        val got = web.evaluate("(function(){var r=window['$key'];if(!r)return null;delete window['$key'];return r})()")
+        if (got != "null") {
+            val json = runCatching { Json.parseToJsonElement(got).jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull }.getOrNull() ?: return null
+            return runCatching { BrowserTools.json.decodeFromString(BrowserPick.serializer(), json) }.getOrNull()
+        }
+    }
+    return null
+}
+
+/** How often and how long [pickAt] looks for the answer: 6 s, room for two source-map reads of 2 s each. */
+private const val PICK_POLL_MS = 50L
+private const val PICK_POLLS = 120
+
+private suspend fun WebView.evaluate(js: String): String = suspendCancellableCoroutine { c -> evaluateJavascript(js) { c.resume(it ?: "null") } }
 
 @Composable
 internal fun BrowserComment(draft: BrowserDraft, api: Api, taskId: String, close: () -> Unit, sent: (String) -> Unit = {}) {
@@ -186,13 +223,13 @@ internal fun LiveTools(browser: LiveBrowser, api: Api, taskId: String?, panel: T
         val c = capture ?: return@LaunchedEffect
         val image = withContext(Dispatchers.Default) { (c.shot ?: c.data)?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() } }
         if (c.info == null && image == null) browser.error.value = tr("Nothing to pick there.")
-        else draft = BrowserDraft(c.info?.url ?: page?.url.orEmpty(), image, c.info)
+        else draft = BrowserDraft(c.info?.url ?: page?.url.orEmpty(), image, c.info?.let(BrowserPick::fromServer))
         browser.capture.value = null
     }
     if (taskId != null) draft?.let { d ->
         BrowserComment(d, api, taskId, { draft = null }) { comment ->
             if (comment.isNotEmpty()) d.pick?.let { pick ->
-                browser.send(mapOf("t" to "pin", "task" to taskId, "url" to pick.url.ifBlank { d.url }, "selector" to pick.selector, "rect" to pick.rect.map(), "note" to comment))
+                browser.send(mapOf("t" to "pin", "task" to taskId, "url" to pick.url.ifBlank { d.url }, "selector" to pick.selector, "rect" to pick.pinRect(), "note" to comment))
             }
         }
     }

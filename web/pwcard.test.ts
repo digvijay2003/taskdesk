@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { cardExp, cardProblem } from "./pwcard.ts";
+import { cardExp, cardProblem, withSaved } from "./pwcard.ts";
 
 const cases: { exp: string; saved: string | null }[] = JSON.parse(fs.readFileSync(new URL("./cardexp.cases.json", import.meta.url), "utf8")).cases;
 
@@ -25,4 +25,9 @@ test("the expiry rule the phones share (cardexp.cases.json)", () => {
     assert.equal(e === null ? null : e === "" ? "" : `${e.expMonth}/${e.expYear}`, c.saved, JSON.stringify(c.exp));
     assert.equal(cardProblem({ number: "4111111111111111", exp: c.exp }, false), c.saved === null ? "expiry" : null, JSON.stringify(c.exp));
   }
+});
+
+test("Show keeps a password generated or typed before it", () => {
+  const saved = { username: "ann", password: "old", notes: "saved note" };
+  assert.deepEqual(withSaved({ title: "Example", password: "new" }, new Set(["password"]), saved), { title: "Example", username: "ann", password: "new", otp: "", notes: "saved note" });
 });

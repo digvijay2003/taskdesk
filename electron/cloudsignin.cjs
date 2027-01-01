@@ -19,8 +19,9 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const path = require('node:path');
 const { clip } = require('./clip.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 /** Dreamshift Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
 const CLOUD_URL = 'https://app.dreamshift.dev';
@@ -46,7 +47,7 @@ function cloudBase(env = process.env) {
   if (!raw) return CLOUD_URL;
   try {
     const u = new URL(raw);
-    const loop = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    const loop = isLoopbackName(u.hostname);
     if (u.protocol === 'https:' || (u.protocol === 'http:' && loop)) return u.origin;
   } catch {}
   return CLOUD_URL;
@@ -180,7 +181,7 @@ function decide(view) {
  * desktop: safeStorage's 'basic_text' backend) it is kept in memory only, never in plain text: the person signs in
  * again after a restart.
  */
-function tokenStore({ file, safeStorage, fsx = fs }) {
+function tokenStore({ file, safeStorage }) {
   let mem = null;
   const sealed = () => {
     try {
@@ -199,10 +200,10 @@ function tokenStore({ file, safeStorage, fsx = fs }) {
       if (mem) return mem;
       // No token file: nothing to open, so safeStorage is not asked. On a Mac its first use opens the Keychain (a
       // prompt for a person, a hang on a headless build machine), and the File menu asks this at every start.
-      if (!fsx.existsSync(file)) return null;
+      if (!fs.existsSync(file)) return null;
       if (!sealed()) return null;
       try {
-        const t = safeStorage.decryptString(fsx.readFileSync(file));
+        const t = safeStorage.decryptString(fs.readFileSync(file));
         return TOKEN_RE.test(t) ? (mem = t) : null;
       } catch {
         return null;
@@ -213,10 +214,7 @@ function tokenStore({ file, safeStorage, fsx = fs }) {
       mem = token;
       if (!sealed()) return false;
       try {
-        fsx.mkdirSync(path.dirname(file), { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fsx.writeFileSync(tmp, safeStorage.encryptString(token), { mode: 0o600 });
-        fsx.renameSync(tmp, file);
+        writeFileAtomic(file, safeStorage.encryptString(token), { mode: 0o600 });
         return true;
       } catch {
         return false;
@@ -225,7 +223,7 @@ function tokenStore({ file, safeStorage, fsx = fs }) {
     clear() {
       mem = null;
       try {
-        fsx.rmSync(file, { force: true });
+        fs.rmSync(file, { force: true });
       } catch {}
     },
     has() {

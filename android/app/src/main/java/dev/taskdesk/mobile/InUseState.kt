@@ -20,6 +20,7 @@ data class InUseState(val known: Boolean, val agent: String? = null, val account
     companion object {
         val UNKNOWN = InUseState(false)
 
+        // COMPAT-UNTIL 2027-07-12: older servers without `inUse` in GET /api/providers
         /** From the whole answer of GET /api/providers: `inUse` an object, null (none) or missing (an older server). */
         fun of(page: JsonElement?): InUseState {
             val o = page as? JsonObject ?: return UNKNOWN

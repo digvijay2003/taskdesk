@@ -14,8 +14,8 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel, type InMsg } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** The bot's command menu (setMyCommands); the app's other languages come from web/i18n/<language>/server.ts. */
 const TG_COMMANDS = [
@@ -183,6 +183,8 @@ type TgMsg = {
   photo?: (TgFile & { width: number })[];
   document?: TgFile;
   video?: TgFile;
+  /** A round video message; it comes without a caption. */
+  video_note?: TgFile;
   reply_to_message?: TgMsg;
 };
 type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: { id: string; from: TgUser; data?: string; message?: TgMsg } };
@@ -202,9 +204,10 @@ async function connect(person: string | null) {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
         await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
-        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own.
-        for (const lang of ['de', 'es', 'fr'] as const) {
-          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(lang, c.description) })), language_code: lang }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own
+        // (shared/i18n/languages.json; Telegram takes the two-letter code without a region).
+        for (const { code } of UI_LANGUAGES.filter((l) => l.code !== 'en')) {
+          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(code, c.description) })), language_code: code.split('-')[0] }).catch(() => {});
         }
         conn.state = 'connected';
         conn.error = undefined;
@@ -302,7 +305,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   for (const [f, name] of [
     [photo, `telegram-${m.message_id}.jpg`],
     [m.document, m.document?.file_name ?? 'telegram-file'],
-    [m.video, `telegram-${m.message_id}.mp4`],
+    [m.video ?? m.video_note, `telegram-${m.message_id}.mp4`],
   ] as const) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));
@@ -314,6 +317,26 @@ async function update(person: string | null, token: string, u: TgUpdate) {
 // ---------- the adapter ----------
 
 const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+/** The Bot API takes a photo up to 10 MB. */
+const PHOTO_MAX = 10_000_000;
+
+/** One file to the chat: a picture as a photo, or as a file when Telegram takes it as no photo (over 10 MB, width and
+ *  height together over 10,000 px, longer than 20 times its width: a full-page screenshot). */
+async function sendFile(token: string, chat: string, name: string, data: Buffer<ArrayBuffer>): Promise<void> {
+  const ext = path.extname(name).toLowerCase();
+  const post = (kind: 'photo' | 'video' | 'document') => {
+    const form = new FormData();
+    form.set('chat_id', chat);
+    form.set(kind, new Blob([data]), name);
+    return call(token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
+  };
+  if (!IMAGE.has(ext)) return void (await post(ext === '.mp4' ? 'video' : 'document'));
+  if (data.length > PHOTO_MAX) return void (await post('document'));
+  await post('photo').catch((e: Error & { status?: number }) => {
+    if (e.status !== 400 && e.status !== 413) throw e;
+    return post('document');
+  });
+}
 
 export const telegramChannel: Channel = {
   id: 'telegram',
@@ -347,13 +370,7 @@ export const telegramChannel: Channel = {
     }
     for (const f of msg.media) {
       const data = readMediaFor(person, f, MEDIA_MAX);
-      if (!data) continue;
-      const ext = path.extname(f).toLowerCase();
-      const kind = IMAGE.has(ext) ? 'photo' : ext === '.mp4' ? 'video' : 'document';
-      const form = new FormData();
-      form.set('chat_id', chat);
-      form.set(kind, new Blob([data]), path.basename(f));
-      await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
+      if (data) await sendFile(sec.token, chat, path.basename(f), data);
     }
   },
   typing(person) {

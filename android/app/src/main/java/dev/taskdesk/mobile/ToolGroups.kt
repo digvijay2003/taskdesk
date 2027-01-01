@@ -132,6 +132,7 @@ object ToolGroups {
             e.labelSub?.let { vars["sub"] = t(it.key, it.vars.orEmpty()) }
             return t(key, vars)
         }
+        // COMPAT-UNTIL 2027-07-12: older servers without step label keys
         // An older server: a command by its label, an orchestrator note by its action.
         if (e.kind == "orchestrator") return t(orchestratorKey(e.action), emptyMap())
         if (e.kind == "command") return e.label ?: e.command.orEmpty()

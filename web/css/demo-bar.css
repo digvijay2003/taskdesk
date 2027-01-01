@@ -1,20 +1,32 @@
-/* The demo's bar (web/demo.tsx): what this is and the way back, on top of the app on desktop and docked underneath the
-   app on narrow/phone viewports so it never covers the bottom tabs or chat composer. */
+/* The demo's bar (web/demo.tsx): what this is and the way back, docked underneath the app at every width so it never
+   covers the chat composer (its send button reaches the window's right edge on a laptop) or the bottom tabs. */
+html.demo:not(.practice) body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+html.demo:not(.practice) #root {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+html.demo:not(.practice) .app.phone,
+html.demo:not(.practice) .app.phone.with-panel,
+html.demo:not(.practice) .app.phone.with-preview {
+  height: 100%;
+}
 .demo-bar {
-  position: fixed;
-  bottom: 12px;
-  right: 12px;
-  z-index: var(--z-toast);
+  flex-shrink: 0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  padding: 5px 6px 5px 14px;
-  border-radius: var(--radius-full);
+  padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
   background: var(--pill-bg);
   color: var(--pill-ink);
   font: 500 var(--fs-sm) / 1.2 var(--font-sans);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
 }
 .demo-bar button {
   display: inline-flex;
@@ -22,9 +34,9 @@
   gap: 6px;
   border: 0;
   border-radius: var(--radius-full);
-  padding: 4px 10px;
-  background: var(--action);
-  color: var(--on-action);
+  padding: 5px 12px;
+  background: var(--pill-ink);
+  color: var(--pill-bg);
   font: inherit;
   cursor: pointer;
 }
@@ -33,36 +45,6 @@
   opacity: 0.8;
 }
 @media (max-width: 700px) {
-  html.demo:not(.practice) body {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    overflow: hidden;
-  }
-  html.demo:not(.practice) #root {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-  }
-  html.demo:not(.practice) .app.phone,
-  html.demo:not(.practice) .app.phone.with-panel,
-  html.demo:not(.practice) .app.phone.with-preview {
-    height: 100%;
-  }
-  .demo-bar {
-    position: static;
-    flex-shrink: 0;
-    justify-content: space-between;
-    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
-    border-radius: 0;
-    border-top: 1px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
-    box-shadow: none;
-  }
-  .demo-bar button {
-    padding: 5px 12px;
-    background: var(--pill-ink);
-    color: var(--pill-bg);
-  }
   .demo-bar kbd {
     display: none;
   }

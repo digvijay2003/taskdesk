@@ -26,7 +26,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands } from '../lib/shellcmd.mjs'
+import { commands } from '../lib/shellwords.mjs'
 
 export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 
@@ -128,26 +128,26 @@ export function check(call) {
   }
   const cwd = call?.cwd ?? process.cwd()
   for (const c of commands(call?.tool_input?.command, { cwd })) {
-    const [tool, a, b] = c.run
-    const rest = c.run.slice(2)
-    if (tool === 'npx') npx(c.run.slice(1), c.dir ?? cwd)
+    const [tool, a, b] = c.argv
+    const rest = c.argv.slice(2)
+    if (tool === 'npx') npx(c.argv.slice(1), c.dir ?? cwd)
     else if (/^(?:npm|pnpm|bun)$/.test(tool) && /^(?:i|install|add)$/.test(a)) {
       if (rest.includes('-g') || rest.includes('--global')) npm(tool === 'npm' ? 'npm install -g' : `${tool} add -g`, packages(rest))
       // Into a project without pnpm's guard: npm/yarn/bun add with a package name.
       else if (tool === 'npm' || (tool === 'bun' && a === 'add')) npm(tool === 'npm' ? 'npm install' : 'bun add', packages(rest))
-    } else if (tool === 'yarn' && a === 'global' && b === 'add') npm('yarn global add', packages(c.run.slice(3)))
+    } else if (tool === 'yarn' && a === 'global' && b === 'add') npm('yarn global add', packages(c.argv.slice(3)))
     else if (tool === 'yarn' && a === 'add') npm('yarn add', packages(rest))
-    else if (tool === 'uvx') py('uvx', c.run.slice(1), true)
-    else if (tool === 'uv' && a === 'tool' && /^(?:install|run)$/.test(b)) py('uv tool install', c.run.slice(3), true)
+    else if (tool === 'uvx') py('uvx', c.argv.slice(1), true)
+    else if (tool === 'uv' && a === 'tool' && /^(?:install|run)$/.test(b)) py('uv tool install', c.argv.slice(3), true)
     else if (tool === 'pipx' && /^(?:install|run)$/.test(a)) py('pipx', rest, true)
     else if (/^pip3?$/.test(tool) && a === 'install') py('pip install', rest, false)
-    else if (tool === 'uv' && /^pip3?$/.test(a) && b === 'install') py('pip install', c.run.slice(3), false)
-    else if (/^python3?$/.test(tool) && a === '-m' && b === 'pip' && c.run[3] === 'install') py('python -m pip install', c.run.slice(4), false)
+    else if (tool === 'uv' && /^pip3?$/.test(a) && b === 'install') py('pip install', c.argv.slice(3), false)
+    else if (/^python3?$/.test(tool) && a === '-m' && b === 'pip' && c.argv[3] === 'install') py('python -m pip install', c.argv.slice(4), false)
     // Install scripts piped straight into a shell, or into a python that runs them (`python3 -c …` only reads them).
-    const script = c.run.slice(1).find(w => !/^-[^cm]/.test(w))
+    const script = c.argv.slice(1).find(w => !/^-[^cm]/.test(w))
     if (/^(?:ba|z|da)?sh$/.test(tool) || (/^python3?$/.test(tool) && (!script || script === '-'))) {
       let source = c.from
-      while (source && !/^(?:curl|wget)$/.test(source.run[0])) source = source.from
+      while (source && !/^(?:curl|wget)$/.test(source.argv[0])) source = source.from
       if (source) loose.push('curl … | sh')
     }
   }

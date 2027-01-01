@@ -10,7 +10,7 @@
 //   POST /api/people-admin/:id {admin} → { id, admin }  a person's role (never your own, never the last admin)
 //   DELETE /api/people-admin/:id → { id, name, rid?, stopped, paused, devices, note? }  remove from the server
 //                                   (never yourself, never the last admin; removeperson.ts says what goes and stays)
-import { byAgent } from '../ctx.ts';
+import { byAgent, byHand } from '../ctx.ts';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import type { Router } from './router.ts';
@@ -59,7 +59,7 @@ export function register(router: Router) {
     if (!isAdmin(ctx) || byAgent(ctx)) return json(res, 403, { error: 'Only an admin adds people, with their own click.' });
     if (parts.length >= 3) {
       // A person's own click only: the rules below are about who clicks (never yourself), so a person must click.
-      if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person) return json(res, 403, { error: 'Only an admin changes people, with their own click.' });
+      if (!ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person) return json(res, 403, { error: 'Only an admin changes people, with their own click.' });
       const id = parts[2];
       if (parts.length === 4) {
         if (method !== 'POST') return false;

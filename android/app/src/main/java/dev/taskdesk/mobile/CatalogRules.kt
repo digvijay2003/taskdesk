@@ -62,7 +62,7 @@ object CatalogRules {
     fun asciiLower(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFKD).replace(MARKS, "").lowercase().map { SPELL[it] ?: it.toString() }.joinToString("")
     private val MARKS = Regex("\\p{M}+")
-    /** Letters NFKD does not split, as kit/lib/letters.mjs spells them. */
+    /** Letters NFKD does not split, as kit/lib/letters.mjs spells them; the cases in web/letters.cases.json hold the three to it. */
     private val SPELL = mapOf(
         'ı' to "i", 'ə' to "a", 'ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to "l", 'đ' to "d", 'ð' to "d", 'þ' to "th",
         'ß' to "ss", 'ħ' to "h", 'ŧ' to "t",
@@ -113,15 +113,10 @@ object CatalogRules {
     /** The same line under every entry, whatever its source. */
     fun noGuarantee(): String = tr("No guarantee: Dreamshift does not check connectors. Connect only what you trust.")
 
-    /** GitHub stars, short: 950, 1.2K, 18K (the web's compact number). */
-    fun stars(n: Int?): String? = when {
-        n == null || n < 0 -> null
-        n < 1000 -> "$n"
-        n < 1_000_000 -> "%.1fK".format(java.util.Locale.ROOT, n / 1000.0).replace(".0K", "K")
-        else -> "%.1fM".format(java.util.Locale.ROOT, n / 1_000_000.0).replace(".0M", "M")
-    }
+    /** GitHub stars, short, the one rule of every count (ShortCount): 950, 1.2k, 18k. */
+    fun stars(n: Int?): String? = if (n == null || n < 0) null else ShortCount.text(n.toDouble())
 
-    /** The stars for the sheet: "48.2K on GitHub". */
+    /** The stars for the sheet: "48k on GitHub". */
     fun starsLine(n: Int): String = tr("{n} on GitHub", "n" to (stars(n) ?: "$n"))
 
     /** How it signs in, in a word (the web's `KINDS`); an unknown kind counts as none. */

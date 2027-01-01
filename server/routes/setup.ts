@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Router } from './router.ts';
-import { DEMO, json, readBody, route } from './router.ts';
+import { DEMO, json, readBody, readOptionalBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
@@ -51,7 +51,7 @@ import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } 
 import { claudeBin } from '../runner.ts';
 import { isAdmin } from '../authz.ts';
 import { featuresOf } from '../../web/features.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { picksReady } from '../connectorpicks.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
@@ -65,6 +65,7 @@ import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { kitLink } from '../kitcmd.ts';
 import { personServerNames } from '../mcp.ts';
+import { CONNECTOR_NAME as GITHUB_CONNECTOR } from '../../kit/lib/github.mjs';
 
 /** The messenger item (id 'whatsapp'): WhatsApp's cheap summary of `GET /api/whatsapp` and every other messenger's
  *  `GET /api/channels/<id>`; done once any of them is linked with someone allowed. */
@@ -86,6 +87,10 @@ function mailState(person: string | null, connections: string[]): Detected {
   if (!open.length && !prot.length) return { ok: false };
   return { ok: true, detail: [...prot.map((e) => `${e} (protected)`), ...open].join(', ') };
 }
+const isChromeConnector = (c: string) => /chrome-devtools/i.test(c);
+const isCuaConnector = (c: string) => /cua/i.test(c);
+/** Dreamshift's own connector and those another checklist item sets up (GitHub, Chrome for agents, Cua Driver): they do not tick Connectors. */
+const setUpElsewhere = (c: string) => /^taskdesk$/i.test(c) || c === GITHUB_CONNECTOR || isChromeConnector(c) || isCuaConnector(c);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** The real checks. What has none (notifications: only the browser knows) stays on the stored marks. */
@@ -113,7 +118,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   // A shared server: the person's own connectors, from their kit (the service's ~/.claude.json holds none of them).
   const me = isMultiplayer() ? ctxPerson(ctx) : undefined;
   const names = me ? ((await personServerNames(me)) ?? []) : s.connections;
-  const conns = names.filter((c) => !/^taskdesk$/i.test(c));
+  const conns = names.filter((c) => !setUpElsewhere(c));
   const wa = messengersState(person);
   const phones = phonesOf(person);
   const ui = s.caps;
@@ -144,13 +149,13 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     // A Mac reports Cua Driver and its two switches (info.cua); a ready one counts first.
     const cuaMacs = mac.macs.flatMap((m) => (m.online && m.info?.cua ? [m.info.cua] : []));
-    const windows = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
-    out.cua = serverCuaState({ windows, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
+    const failed = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
+    out.cua = serverCuaState({ failed, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
   } else {
-    out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
+    out.chrome = s.chrome ? (s.connections.some(isChromeConnector) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
     // macOS attribute app access to Dreamshift, and its notice came in the middle of the first-start tour.
-    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
+    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some(isCuaConnector)) : { ok: false, detail: 'Waiting for your yes to computer use' };
   }
   return out;
 }
@@ -474,7 +479,7 @@ export function register(router: Router) {
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
-    const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
+    const star = (await readOptionalBody(req)).star === true;
     const person = ctx.person ?? null;
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
@@ -563,7 +568,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
-    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const body = await readOptionalBody(req);
     const preset = createServerPreset(body);
     const person = ctx.person ?? null;
     if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });

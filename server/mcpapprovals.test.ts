@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mcpappr-'));
 process.env.HOME = home;
@@ -72,4 +72,20 @@ test('an approval in ~/.claude.json still counts; a server approved nowhere stay
   assert.deepEqual(names(), []);
   claudeJson({ enabledMcpjsonServers: ['db'] });
   assert.deepEqual(names(), ['db']);
+});
+
+test('a folder\'s settings or .mcp.json as a named pipe or a link to a device never blocks the service', { skip: process.platform === 'win32' }, () => {
+  fs.writeFileSync(userSettings, JSON.stringify({ enabledMcpjsonServers: ['db'] }));
+  fs.symlinkSync('/dev/zero', local);
+  const above = path.join(home, 'Source', '.mcp.json');
+  assert.equal(spawnSync('mkfifo', [shared, above]).status, 0);
+  try {
+    // In a child: a read that blocks would hang this process for good.
+    const code = `const mcp = await import(${JSON.stringify(path.resolve('server/mcp.ts'))}); console.log(JSON.stringify(Object.keys(mcp.allServers(process.argv[1]))));`;
+    const r = spawnSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', code, proj], { encoding: 'utf8', timeout: 10_000, env: { ...process.env, HOME: home } });
+    assert.equal(r.signal, null, 'allServers came back');
+    assert.deepEqual(JSON.parse(r.stdout), ['db']);
+  } finally {
+    fs.rmSync(above, { force: true });
+  }
 });

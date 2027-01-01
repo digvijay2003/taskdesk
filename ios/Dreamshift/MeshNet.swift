@@ -172,12 +172,15 @@ enum MeshNet {
                 // interface that is gone and never reaches its server ("tsnet.Up: context deadline exceeded").
                 if let primary = currentPrimary() { MobileNetworkChanged(primary, "") }
                 var err: NSError?
+                let startedAt = ProcessInfo.processInfo.systemUptime
                 let json = MobileStart(server.control, key, dir.path, hostname, server.target, &err)
                 if let err {
                     if isRemovedError(err.localizedDescription) { return done(.failure(APIError.meshRemoved)) }
                     return done(.failure(APIError.mesh(joinProblem(err.localizedDescription))))
                 }
                 guard let e = endpoint(from: json) else { return done(.failure(APIError.mesh(tr("unexpected answer from the network")))) }
+                // How long the start took, for the bug report's Performance lines (PerfOpen).
+                PerfOpen.record(netMs: (ProcessInfo.processInfo.systemUptime - startedAt) * 1000)
                 let stopNow = lock.withLock { () -> Bool in
                     running = e; runningFor = server; failingSince = nil
                     // The app went to the background while it started and nothing waits for it: end it again.

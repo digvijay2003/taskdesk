@@ -10,8 +10,9 @@
 #                                                                        github-copilot-cli, grok-build, goose, qwen-code, devin
 # Layout: /usr/local/lib/taskdesk-agents/<agent> is a link to .store/<agent>-<version>-<stamp>; a new version is built
 # next to it and the link is swapped in one rename (atomic), one install at a time (flock).
-# A newer version: change its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or
-# the npm versions and integrity) once it is out for 3 days, and `checked` to the day you looked; acpagents.test.ts
+# A newer version: its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or the npm
+# versions and integrity) once it is out for 3 days, and `checked` to the day you looked; scripts/acp-pins.mjs does it
+# from the ACP registry (every Monday, .github/workflows/acp-pins.yml opens the pull request); acpagents.test.ts
 # checks the file.
 # ACP_AGENTS_DEST (a folder) installs somewhere else without root (tests); ACP_AGENTS_NOW (YYYY-MM-DD) is "today".
 set -euo pipefail

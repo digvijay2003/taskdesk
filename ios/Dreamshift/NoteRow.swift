@@ -17,6 +17,7 @@ enum Notes {
         return t(p.key, vars)
     }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers without the event tone
     /// The tone of a row: the server's, else by its kind (an older server).
     static func tone(_ e: ChatEvent) -> String {
         if let t = e.tone { return t }
@@ -315,18 +316,24 @@ struct AutomationRow: View {
 /// A scheduled job's short name (shared/items/originsummary.ts jobNameFromPrompt / tidyJobTitle, the same cases).
 enum JobNames {
     /// The prompt's first sentence, without its final period and, when long, without a trailing "(…)", cut at a word
-    /// (at most `max` characters, "…" when cut).
+    /// (at most `max` UTF-16 units like the web, so an emoji counts two; "…" when cut, an emoji across the cut goes whole).
     static func fromPrompt(_ prompt: String, max: Int = 48) -> String {
         let flat = prompt.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         var first = flat
         if let r = flat.range(of: #"[.!?:] "#, options: .regularExpression) { first = String(flat[..<flat.index(after: r.lowerBound)]) }
         var name = first.replacingOccurrences(of: #"[.!?:]+$"#, with: "", options: .regularExpression)
-        if name.count > 40 {
+        if name.utf16.count > 40 {
             let short = name.replacingOccurrences(of: #"\s*\([^)]*\)$"#, with: "", options: .regularExpression)
             if !short.isEmpty { name = short }
         }
-        if name.count <= max { return name }
-        let head = String(name.prefix(max - 1))
+        if name.utf16.count <= max { return name }
+        var head = ""
+        var units = 0
+        for ch in name {
+            units += ch.utf16.count
+            if units > max - 1 { break }
+            head.append(ch)
+        }
         let cut = head.replacingOccurrences(of: #"\s+\S*$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"[\s,;:(–—-]+$"#, with: "", options: .regularExpression)
         return (cut.isEmpty ? head : cut) + "…"

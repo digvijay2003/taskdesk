@@ -72,3 +72,33 @@ test('a job due while a repair starts waits for the repair', async () => {
     store.deleteTask(t.id); // before the repair's turn starts
   }
 });
+
+test('a queued repair waits while the Bot is at its AI usage limit', async () => {
+  const { countFailure, startRepairs } = await import('./runner.ts');
+  const { loadCare, saveCare } = await import('./care.ts');
+  const { botFrom } = await import('./bots.ts');
+  saveCare(null, { failures: [], repairs: {} });
+  const t = store.createTask({ prompt: 'watch', cwd: dir, model: 'sonnet' });
+  const limit = (usd: number) => {
+    const bot = botFrom({ name: 'Limited', job: 'j', aiLimit: { mode: 'spend', usd } }, null, t.id);
+    if ('error' in bot) throw new Error(bot.error);
+    store.updateTask(t.id, { bot });
+  };
+  store.updateTask(t.id, { pending: null, busy: false, workflow: { jobs: [{ id: 'watch', cron: '0 * * * *', prompt: 'check', nextRunAt: Date.now() + 3_600_000 }] } });
+  // It already spent $10 this month on a pay-per-use key.
+  const now = Date.now();
+  const usage = path.join(dir, 'data', 'usage');
+  fs.mkdirSync(usage, { recursive: true });
+  fs.appendFileSync(path.join(usage, `${new Date(now).toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: now, task: t.id, k: 'workflow', m: 'claude-opus-4-1', metered: true, i: 2_000_000, o: 0, cr: 0, cw: 0 }) + '\n');
+  countFailure(t.id, 'watch', 'Failed: unavailable');
+  const sent: string[] = [];
+  const repair = () => {
+    startRepairs(Date.now(), async (id) => { sent.push(id); });
+    return [sent.length, loadCare(null).failures.find((f) => f.task === t.id)?.repair?.state];
+  };
+  limit(5);
+  assert.deepEqual(repair(), [0, 'queued'], 'it waits at the limit');
+  limit(50);
+  assert.deepEqual(repair(), [1, 'started'], 'it starts once the limit is raised');
+  store.deleteTask(t.id);
+});

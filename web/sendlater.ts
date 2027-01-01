@@ -5,6 +5,8 @@
 // One send that waits is an OutItem: the person's exact send (the text, recipients, mode), when it goes out (`sendAt`)
 // and where it is (waiting → sending → sent | failed; waiting → cancelled). It never goes from `sending` back to
 // `waiting`: a send that was in the middle when the service stopped is failed "Not sure it went out", never sent again.
+import type { MailDraft } from "./mailcompose.ts";
+import { holdsParagraph } from './draftmerge.ts';
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -42,6 +44,13 @@ export function replyComposeOf(body: OutBody): ReplyCompose {
   };
 }
 
+/** What the reply box held at Send. Every key is required, so a rebuild that leaves one out fails the typecheck. */
+export type ReplySnapshot = { compose: ReplyCompose; /** Undefined: the box reads the body's text (Slack's form decoded). */ text: string | undefined; fwdText: string | undefined; remind: Remind | null; broadcast: boolean };
+type SavedSend = { source?: string; body: OutBody; remind?: Remind };
+/** The reply box and New mail, rebuilt from the saved send when the in-memory snapshot is gone (after a reload). */
+export const replySnapshotOf = ({ body: b, remind }: SavedSend): ReplySnapshot => ({ compose: replyComposeOf(b), text: undefined, fwdText: undefined, remind: remind ?? null, broadcast: !!b.broadcast });
+export const mailSnapshotOf = ({ source, body: b, remind }: SavedSend): Required<MailDraft> => ({ source: source ?? null, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc), remind: remind ?? null });
+
 /** Remind me if no reply: `after` the send (1 day, 3 days, 1 week), or at a time the person typed. */
 export type Remind = { after?: number; at?: number };
 export type OutItem = {
@@ -49,6 +58,8 @@ export type OutItem = {
   kind: OutKind;
   /** The reply's conversation (reply), or the new mail's once it went out (compose). */
   thread?: string;
+  /** What the reply answers: the conversation's newest message from someone else when it was written (`InboxMessage.upTo`). */
+  upTo?: number;
   source: string;
   body: OutBody;
   createdAt: number;
@@ -263,11 +274,12 @@ export function restoreOnScheduleUndo(item: OutItem, read: () => string | null):
 }
 
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
- *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts).
- *  `sent`: the text as it went to the service (Slack: in Slack's form), which the service gives back as the draft. */
-export function givenBackText(back: string, now: string, sent = back): string {
-  if (!now.trim() || now.trim() === back.trim() || now.trim() === sent.trim()) return back;
-  if (!back.trim() || now.includes(back.trim())) return now;
+ *  draft, or text typed since) stays under it, so neither is lost; a box that holds the text already as a paragraph of
+ *  its own (`holdsParagraph`, the chat's rule, cases web/draftmerge.cases.json) stays as it is. The service keeps a
+ *  newer draft too (inboxsend.ts). Both texts as the box shows them (Slack: decoded from Slack's form). */
+export function givenBackText(back: string, now: string): string {
+  if (!now.trim() || now.trim() === back.trim()) return back;
+  if (holdsParagraph(now, back)) return now;
   return `${back.trimEnd()}\n\n${now.trimStart()}`;
 }
 

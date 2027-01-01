@@ -26,6 +26,7 @@ const relayFile = path.join(dir, 'taskdesk-relay.mjs');
 fs.writeFileSync(relayFile, '');
 
 // A fake ACP agent: answers initialize (it can resume), session/new, session/resume and session/prompt; logs prompts.
+// session/new waits while $L/hold-session exists.
 const fakeAgent = path.join(dir, 'fake-agent.mjs');
 fs.writeFileSync(
   fakeAgent,
@@ -36,7 +37,12 @@ const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } } });
-  else if (m.method === 'session/new') out({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'kiro-new' } });
+  else if (m.method === 'session/new') {
+    // While $L/hold-session exists, the session opens only once the file is gone ($L/session-asked: it was asked).
+    const open = () => out({ jsonrpc: '2.0', id: m.id, result: { sessionId: 'kiro-new' } });
+    if (!fs.existsSync(L + '/hold-session')) open();
+    else { fs.writeFileSync(L + '/session-asked', ''); const w = setInterval(() => { if (!fs.existsSync(L + '/hold-session')) { clearInterval(w); open(); } }, 20); }
+  }
   else if (m.method === 'session/resume') out({ jsonrpc: '2.0', id: m.id, result: {} });
   else if (m.method === 'session/prompt') {
     const text = (m.params.prompt || []).map((p) => p.text || '').join('');
@@ -101,7 +107,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro', models: [''] }]));
 
 const store = await import('./store.ts');
-const { recover, send } = await import('./runner.ts');
+const { notRead, recover, send } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -295,5 +301,27 @@ test('recover: a message queued before the restart is no longer Queued once the 
     assert.ok(!JSON.parse(fs.readFileSync(out, 'utf8')).queued, 'it no longer shows Queued');
   } finally {
     fs.rmSync(held, { force: true });
+  }
+});
+
+// Until the agent's session is open for its prompt (engineGot), a crash hands the turn's own message to the next turn.
+test('a crash before the agent opened its session hands the message over; once it is open, never', async () => {
+  // Given: the agent does not open the turn's session yet.
+  const hold = path.join(log, 'hold-session');
+  fs.writeFileSync(hold, '');
+  const t = newTask();
+  const turn = send(t.id, 'rename the module', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the agent was asked for a session', () => fs.existsSync(path.join(log, 'session-asked')), 20_000);
+    const before = notRead(store.getTask(t.id)!, []).map((p) => p.text);
+    // When: it opens the session and reads the prompt.
+    fs.rmSync(hold);
+    await turn;
+    await until('the turn ended', () => !store.getTask(t.id)?.busy, 20_000);
+    // Then
+    const prompted = fs.readFileSync(path.join(log, 'prompts'), 'utf8').includes('rename the module');
+    assert.deepEqual({ before, prompted, after: notRead(store.getTask(t.id)!, []).map((p) => p.text) }, { before: ['rename the module'], prompted: true, after: [] });
+  } finally {
+    fs.rmSync(hold, { force: true });
   }
 });

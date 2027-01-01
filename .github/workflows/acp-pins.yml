@@ -1,0 +1,72 @@
+name: ACP agent pins
+
+# The ACP agents run on the versions pinned in deploy/acp-agents.json, with their own updaters off (server/acpagents.ts),
+# so Dreamshift moves the pins itself: every Monday scripts/acp-pins.mjs takes each agent to the newest version the ACP
+# registry has listed for at least 3 days (supply chain rule, CLAUDE.md) and this opens or updates one pull request
+# (branch bot/acp-pins). A person reviews it like a Dependabot one; once merged, every server's next deploy installs the
+# new pins (scripts/install-server.sh runs install-acp-agent.sh again for each installed agent).
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: acp-pins
+  cancel-in-progress: false
+
+jobs:
+  pins:
+    name: ACP agent pins
+    if: github.repository == 'dreamshiftdev/dreamshift'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The release app's token, so the pull request runs CI (one opened with GITHUB_TOKEN starts no workflows).
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Move the pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/acp-pins.mjs --write | tee "$RUNNER_TEMP/pins.md"
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          CHECK_NOTE: 'Check before the merge: each moved agent still honors its update and telemetry switches (server/acpagents.test.ts `UPDATE_SWITCHES`, server/telemetry.test.ts `ACP`, read in its docs for the new version), and its install runs (`sudo scripts/install-acp-agent.sh <id>` on a test server).'
+        run: |
+          if git diff --quiet -- deploy/acp-agents.json; then echo "No pin moved."; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C bot/acp-pins
+          git commit -q -m 'ACP agents: move the pins to versions listed for 3 days' -- deploy/acp-agents.json
+          git push -q --force origin bot/acp-pins
+          {
+            cat "$RUNNER_TEMP/pins.md"
+            echo
+            echo "$CHECK_NOTE"
+          } > "$RUNNER_TEMP/body.md"
+          if gh pr view bot/acp-pins --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit bot/acp-pins --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base master --head bot/acp-pins --title 'ACP agents: move the pins to versions listed for 3 days' --body-file "$RUNNER_TEMP/body.md" || {
+              echo "::error::The pull request could not be opened. The release app needs the repository permission Pull requests (read and write), docs/RELEASING.md \"Release token\". The branch bot/acp-pins is pushed: open its pull request by hand."
+              exit 1
+            }
+          fi

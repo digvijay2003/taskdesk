@@ -1,6 +1,6 @@
 // Reports errors of this window to the service (server/clienterrors.ts), so they are found without a screenshot.
 // Once per message and page load; never the page's content.
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 const sent = new Set<string>();
 

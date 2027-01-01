@@ -59,6 +59,32 @@ test("commandOf keeps the line after a prompted command that ends in &&, || or |
   assert.equal(commandOf("$ make ||\n$ echo 'a &&'\na &&", "console"), "make ||\necho 'a &&'");
 });
 
+test("commandOf takes a prompted command's next lines while the shell still waits for more", () => {
+  const cases: [string, string][] = [
+    // One case per reason a command goes on: a trailing \, &&/||/|, an open quote, a heredoc.
+    ["$ ls \\\n  -la\nout", "ls \\\n  -la"],
+    ["$ make &&\n> make install\nout", "make &&\nmake install"],
+    ["$ make &&\n> make install &&\n$ make test\nout", "make &&\nmake install &&\nmake test"],
+    ['$ echo "a\nb"\nout', 'echo "a\nb"'],
+    ["$ cat <<EOF\n$ x\nEOF\nout", "cat <<EOF\n$ x\nEOF"],
+    // Compound commands, with the shell's "> " prompt or without, up to their closing word.
+    ["$ for f in *; do\n>   echo $f\n> done\na.txt", "for f in *; do\n  echo $f\ndone"],
+    ["$ for f in *; do\n>   echo $f\ndone\na.txt", "for f in *; do\n  echo $f\ndone"],
+    ["$ while read l; do\n  if [ -n \"$l\" ]; then\n    echo done\n  fi\ndone < f.txt\nout", 'while read l; do\n  if [ -n "$l" ]; then\n    echo done\n  fi\ndone < f.txt'],
+    ["$ if true\nthen\n  echo yes\nfi\nyes", "if true\nthen\n  echo yes\nfi"],
+    ["$ case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac\nout", "case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac"],
+    ["$ case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac\nout", "case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac"],
+    ["$ greet() {\n  echo hi\n}\n$ greet\nhi", "greet() {\n  echo hi\n}\ngreet"],
+    ["$ f() {\n  echo }\n}\nout", "f() {\n  echo }\n}"],
+    ["$ (\n  cd web && ls\n)\nout", "(\n  cd web && ls\n)"],
+    ["$ files=$(for f in *; do\n  echo \"$f # done\"\ndone)\nout", 'files=$(for f in *; do\n  echo "$f # done"\ndone)'],
+    // Closed on its own line, and never closed before the block ends: no output goes along.
+    ["$ for f in *; do echo $f; done\na.txt", "for f in *; do echo $f; done"],
+    ["$ for f in *; do\n  echo $f\na.txt", "for f in *; do"],
+  ];
+  for (const [block, command] of cases) assert.equal(commandOf(block, "console"), command, block);
+});
+
 test("shellTokens colors program, sudo, flags, strings, operators and comments", () => {
   const k = (l: string) => shellTokens(l).filter((t) => t.k).map((t) => `${t.k}:${t.t}`);
   assert.deepEqual(k("sudo xcode-select -s /Applications/Xcode.app"), ["sudo:sudo", "cmd:xcode-select", "flag:-s"]);
@@ -96,4 +122,20 @@ test("arithmetic shifts with spaces start no heredoc", () => {
   assert.equal(commandOf("$ (( a << b )) && echo ok\nok\n$ pwd\n/home", "console"), "(( a << b )) && echo ok\npwd");
   assert.equal(commandOf("$ echo $(( a << b )) && cat <<EOF\nbody\nEOF\nok", "console"), "echo $(( a << b )) && cat <<EOF\nbody\nEOF");
   assert.equal(commandOf("$ echo $(cat <<'EOF')\nbody\nEOF\nok", "console"), "echo $(cat <<'EOF')\nbody\nEOF");
+});
+
+test("the command after a variable with a quoted value is still the command", () => {
+  const cmds = (line: string) => shellTokens(line).filter((x) => x.k === "cmd").map((x) => x.t);
+  assert.deepEqual(cmds('DATABASE_URL="postgres://localhost/app" npx prisma migrate deploy'), ["npx"]);
+  assert.deepEqual(cmds(`A='x'/y B="$HOME" make all`), ["make"]);
+  assert.deepEqual(cmds('"./my tool" run'), []);
+});
+
+test("the command after a variable set from $(…) or $((…)) is still the command", () => {
+  const cmds = (line: string) => shellTokens(line).filter((x) => x.k === "cmd").map((x) => x.t);
+  assert.deepEqual(cmds("VERSION=$(git describe --tags) make release"), ["git", "make"]);
+  assert.deepEqual(cmds("A=1 B=$(pwd) npm test"), ["pwd", "npm"]);
+  assert.deepEqual(cmds("N=$((1 + 2)) ./run.sh"), ["./run.sh"]);
+  assert.deepEqual(cmds("echo $(date) now && ls"), ["echo", "date", "ls"]);
+  assert.deepEqual(cmds("(cd web) then"), ["cd"]);
 });

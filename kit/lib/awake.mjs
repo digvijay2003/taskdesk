@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { updateEventHooks } from './eventhooks.mjs'
 import path from 'node:path'
-import { HOME, KIT, readJson, tryRun, writeJson } from './util.mjs'
+import { HOME, KIT, readJson, readJsonForWrite, tryRun, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const SCRIPT = path.join(KIT, 'hooks', 'lid-awake.sh')
@@ -37,7 +37,7 @@ export function sudoersHint() {
 /** Adds (on) or removes (off) the awake hooks; anything else in hooks stays as it is. */
 export function applyAwake(on) {
   if (on && process.platform !== 'darwin') return 'awake: macOS only, not set up'
-  const s = readJson(SETTINGS, {})
+  const s = readJsonForWrite(SETTINGS)
   updateEventHooks(s, EVENTS, ours, on ? hook : null)
   writeJson(SETTINGS, s, { mode: 0o644 })
   if (!on) allowSleep()

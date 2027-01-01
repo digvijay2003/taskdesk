@@ -23,11 +23,22 @@ object Drafts {
     /** Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed). */
     fun restore(ctx: Context, taskId: String, text: String) = set(ctx, taskId, merge(text, get(ctx, taskId)))
 
-    /** `back` in front of `now`, once: nothing changes when it is blank or already in the box. Pure, tested. */
+    /** `back` in front of `now`, once: nothing changes when it is blank or already in the box as a paragraph of its own
+     *  (`holds`). Pure, tested. */
     fun merge(back: String, now: String): String {
-        val t = back.trim()
-        if (t.isEmpty() || now.contains(t)) return now
+        if (holds(now, back)) return now
         return if (now.isEmpty()) back else back + "\n\n" + now
+    }
+
+    /** Whether the box already holds `text` as a paragraph of its own: how a message comes back into it (`text`, a blank
+     *  line, what was typed since). Never a match inside other text: "ok" is not in "look at the logs", so a message
+     *  taken back or not sent is never dropped. The same rule as web/draftmerge.ts `holdsParagraph`, with the same cases
+     *  (web/draftmerge.cases.json). */
+    fun holds(box: String, text: String): Boolean {
+        val t = text.trim()
+        val b = box.trim()
+        if (t.isEmpty()) return true
+        return b == t || b.startsWith("$t\n\n") || b.endsWith("\n\n$t") || b.contains("\n\n$t\n\n")
     }
 
     /** The quote above the reply box: whose message, its excerpt and the message's id (to scroll to it). */

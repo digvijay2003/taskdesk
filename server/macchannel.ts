@@ -16,7 +16,7 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
-import os from 'node:os';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -41,9 +41,11 @@ import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
+import { ownAddresses } from './netaddr.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -109,10 +111,7 @@ function load(): Saved {
   }
 }
 function save(d: Saved) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(d, null, 2), { mode: 0o600 });
 }
 
 /** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */
@@ -218,9 +217,15 @@ export type LogEntry = {
   error?: string;
 };
 
+/** Adds one line to the log. Never throws: it also runs when a process on the computer ends or the computer disconnects
+ *  (spawnOnMac), where an error (the disk is full) ended the whole service and every running chat. */
 export function log(e: LogEntry) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.appendFileSync(LOG, `${JSON.stringify(e)}\n`, { mode: 0o600 });
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(LOG, `${JSON.stringify(e)}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.error(`[mac] the log line of a run could not be saved: ${(err as Error).message}`);
+  }
 }
 
 /** The person's last runs, newest first (with the task's title while the task is there). */
@@ -306,8 +311,7 @@ export function setSelfNode(fn: (() => Promise<string | null>) | null) {
 }
 /** The connection comes from this machine: one of its own addresses, or its own network node. */
 async function isSelf(ip: string, nodeId: string): Promise<boolean> {
-  const own = Object.values(os.networkInterfaces()).flat().map((a) => a?.address);
-  if (own.includes(ip)) return true;
+  if (ownAddresses(true).has(ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, ''))) return true;
   const self = await selfId();
   return !!self && self === nodeId;
 }
@@ -325,7 +329,7 @@ export function forwardedFor(req: http.IncomingMessage): string | null {
  * named "test-mac", so the flow can be tried without a Mac; a real server never sets that.
  */
 export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<MacNode | string> {
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) {
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
@@ -361,7 +365,7 @@ export async function callerComputer(req: http.IncomingMessage, person: string |
   };
   // A request made in process (an agent's `api` call) has no socket: no device.
   if (!req.socket) return { known: false, ids: [] };
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
   if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
   const ip = forwardedFor(req);
   const w = ip ? await whois(ip) : null;
@@ -407,7 +411,7 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** A failed first install of Cua Driver on a Windows desktop app (electron/cuadriver.cjs `installStatus`): GitHub's rate limit or another failure, and when it tries again by itself. Sent with hello and stats while it lasts. */ cuaFailed?: CuaFailed; /** Cua Driver installed on that Mac, with its two macOS switches (macagent.ts `cuaHere`); missing when it is not there. */ cua?: { accessibility: boolean; screenRecording: boolean }; /** Keep awake on that computer (macagent.ts `awakeHere`): its switches hold it awake for the server's sessions (`on`), and it may (`ready`: the sudoers rule on macOS). Missing: a Windows or Linux desktop app (it holds itself awake while it works, no setup) or an older service. */ awake?: { on: boolean; ready: boolean }; /** Apple's on-device speech to text is there (macagent.ts `speechHere`, macOS 26): the Mac app dictates with it. */ appleSpeech?: boolean; /** When its CPU, memory and disk numbers last came (hello, stats): the apps say how old they are. */ statsAt?: number; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** The step of an update of its own install that runs or just ended (computerupdate.ts; hello, stats, update-progress). */ update?: ComputerFeed | null; /** A newer version of its channel is out (true), or it is up to date (false); missing when it cannot say. */ available?: boolean; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+export type MacInfo = { caps: string[]; home: string | null; /** A failed first install of Cua Driver on a Windows or Linux desktop app (electron/cuadriver.cjs `installStatus`): GitHub's rate limit or another failure, and when it tries again by itself. Sent with hello and stats while it lasts. */ cuaFailed?: CuaFailed; /** Cua Driver installed on that Mac, with its two macOS switches (macagent.ts `cuaHere`); missing when it is not there. */ cua?: { accessibility: boolean; screenRecording: boolean }; /** Keep awake on that computer (macagent.ts `awakeHere`): its switches hold it awake for the server's sessions (`on`), and it may (`ready`: the sudoers rule on macOS). Missing: a Windows or Linux desktop app (it holds itself awake while it works, no setup) or an older service. */ awake?: { on: boolean; ready: boolean }; /** Apple's on-device speech to text is there (macagent.ts `speechHere`, macOS 26): the Mac app dictates with it. */ appleSpeech?: boolean; /** When its CPU, memory and disk numbers last came (hello, stats): the apps say how old they are. */ statsAt?: number; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** The step of an update of its own install that runs or just ended (computerupdate.ts; hello, stats, update-progress). */ update?: ComputerFeed | null; /** A newer version of its channel is out (true), or it is up to date (false); missing when it cannot say. */ available?: boolean; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
  *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The agent commands
  *  installed there (and signed in, where a file tells it), of those the server named in `ready` (agentready.ts). */ agents?: AgentsThere; /** The loopback port of the desktop app's
  *  Chrome relay there on the Dreamshift network (electron/chromerelay.cjs), so the phone app can make a connect code
@@ -1419,7 +1423,7 @@ export function setMacAuto(person: string | null, on: boolean, waiting = false):
     for (const t of listTasks()) {
       if ((t.owner ?? null) !== person || t.status === 'archived') continue;
       for (const e of getEvents(t.id)) {
-        if (e.kind !== 'ask' || e.answered || e.proposal?.kind !== 'mac' || (e as { mac?: MacState }).mac?.[0]) continue;
+        if (e.kind !== 'ask' || e.answered || e.copied || e.proposal?.kind !== 'mac' || (e as { mac?: MacState }).mac?.[0]) continue;
         if (e.commands[0]) approveCardCommand(t.id, e.id, 0, autoBy(person));
       }
     }
@@ -1569,6 +1573,7 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
  * app on Windows and Linux writes what the server sends, and only one that says "chrome-extra" writes more than the
  * three files of the extension before 1.0 (an older one would leave the extension without its shared.js and pages).
  */
+// COMPAT-UNTIL 2027-07-06: desktop apps on Windows/Linux that do not say chrome-extra
 export function chromeExtraOk(platform: ComputerPlatform | undefined, caps: string[]): boolean {
   return (platform ?? 'mac') === 'mac' || caps.includes('chrome-extra');
 }
@@ -1973,9 +1978,12 @@ function agentOutput(cmd: { action?: MacAction }, output: string, max = 8000): s
 /** For the agent's tool result and the log: the output (or error) of a run, cut to the end (a file to its start). */
 export function resultText(cmd: { command: string; secret?: boolean; mac?: string; action?: MacAction }, r: MacResult, why: string): string {
   const on = cmd.mac && r.mac ? r.mac : 'the computer';
-  if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
+  // A command stopped at its time limit has no exit code on a Mac or Linux, but it ran: told that it did not, the agent
+  // would run it a second time.
+  if (r.exitCode === null && !/^stopped\b/.test(r.error ?? '')) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
+  const end = [r.exitCode === null ? '' : `exit code ${r.exitCode}`, r.error].filter(Boolean).join(': ');
   const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${agentOutput(cmd, r.output || '')}\n\`\`\``;
-  return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
+  return `Ran on ${on} (${why}), ${end}.\n${out}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -18,6 +18,17 @@ final class ChatTypeTests: XCTestCase {
         XCTAssertTrue(headings("#tag and text").isEmpty)
     }
 
+    func testNestedListLevels() {
+        func levels(_ text: String) -> [Int] {
+            Markdown.parse(text).flatMap { b in if case let .list(items) = b { return items.map(\.level) } else { return [Int]() } }
+        }
+        // Two spaces, as agents mostly write it: every sub-point stays under its point.
+        XCTAssertEqual(levels("- a\n  - b\n  - c\n  - d\n- e\n  - f\n  - g"), [0, 1, 1, 1, 0, 1, 1])
+        XCTAssertEqual(levels("- a\n  - b\n    - c\n    - d\n  - e\n- f"), [0, 1, 2, 2, 1, 0])
+        XCTAssertEqual(levels("1. a\n   - b\n   - c\n2. d\n   - e"), [0, 1, 1, 0, 1])
+        XCTAssertEqual(levels("- a\n    - b\n        - c\n        - d\n    - e\n- f"), [0, 1, 2, 2, 1, 0])
+    }
+
     func testOrchestratorLabelsAreShort() {
         XCTAssertEqual(ToolSteps.orchestratorKey("continue"), "Orchestrator: went on")
         XCTAssertEqual(ToolSteps.orchestratorKey("answer"), "Orchestrator answered for you")

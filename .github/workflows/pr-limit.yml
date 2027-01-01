@@ -1,14 +1,14 @@
 name: PR limit
 
-# At most 2 open pull requests per outside person (CONTRIBUTING.md, "What we merge from outside"): every 10 minutes
-# scripts/pr-limit.mjs closes the newer ones above the limit with a comment. Team, collaborators, bots and approved or
-# queued PRs never close. A schedule, not pull_request_target: GitHub blocks that event on public repositories unless
-# an Actions policy allows it (every run ended in startup_failure). A scheduled run uses master's code and this
-# repository's token, never a PR's code.
+# At most 2 open pull requests per outside person (CONTRIBUTING.md, "What we merge from outside"):
+# scripts/merge-queue/pr-limit.mjs closes the newer ones above the limit with a comment. Team, collaborators, bots and
+# approved or queued PRs never close. The merge-queue bot runs it every 10 minutes from its loop
+# (scripts/merge-queue/README.md, "PR limit"); GitHub drops most short-interval scheduled runs, so a schedule here
+# closed them hours late. This workflow is the by-hand fallback while the bot is off (Actions › PR limit › Run
+# workflow). Not pull_request_target: GitHub blocks that event on public repositories unless an Actions policy allows
+# it. A run uses master's code and this repository's token, never a PR's code.
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -31,4 +31,4 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pr-limit.mjs --close
+        run: node scripts/merge-queue/pr-limit.mjs --close

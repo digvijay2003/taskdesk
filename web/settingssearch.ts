@@ -9,8 +9,8 @@ import type { SettingsId } from "./Settings.tsx";
 import { t } from "./i18n.ts";
 import { SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS } from "./sidehide.ts";
 
-/** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app. */
-export type Only = "server" | "mac" | "mp" | "single" | "electron";
+/** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app, or outside practice. */
+export type Only = "server" | "mac" | "mp" | "single" | "electron" | "not-practice";
 export type SettingsEntry = {
   section: SettingsId;
   label: string;
@@ -22,7 +22,7 @@ export type SettingsEntry = {
   find?: string;
   only?: Only[];
 };
-export type SearchCtx = { server: boolean; mp: boolean; electron: boolean };
+export type SearchCtx = { server: boolean; mp: boolean; electron: boolean; practice?: boolean };
 export type SettingsHit = { key: string; section: SettingsId; sectionLabel: string; label: string; group?: string; find: string; score: number; isSection: boolean };
 
 /** Words for a whole section, so "claude" finds Models and "phone" finds Phone app before its rows. */
@@ -153,7 +153,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask in the app local browser integrated preview", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore
-  { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
+  { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start", only: ["not-practice"] }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
   { section: "app", label: "Inbox", group: "Advanced", words: "mail triage chats drafts experimental beta not ready" }, // i18n-ignore
   { section: "app", label: "Undo send", group: "Advanced", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
@@ -456,7 +456,7 @@ type Row = { key: string; section: SettingsId; sectionLabel: string; label: stri
 /** Every row the search may show here, the sections themselves first. */
 export function settingsRows(sections: { id: SettingsId; label: string }[], ctx: SearchCtx, extra: SettingsEntry[] = []): Row[] {
   const name = new Map(sections.map((s) => [s.id, s.label]));
-  const fits = (o: Only) => (o === "server" ? ctx.server : o === "mac" ? !ctx.server : o === "mp" ? ctx.mp : o === "single" ? !ctx.mp : ctx.electron);
+  const fits = (o: Only) => (o === "server" ? ctx.server : o === "mac" ? !ctx.server : o === "mp" ? ctx.mp : o === "single" ? !ctx.mp : o === "not-practice" ? !ctx.practice : ctx.electron);
   const rows: Row[] = sections.map((s) => ({ key: `section:${s.id}`, section: s.id, sectionLabel: s.label, label: s.label, words: SECTION_WORDS[s.id], find: "", isSection: true }));
   const seen = new Set<string>();
   for (const e of [...SETTINGS_INDEX, ...extra]) {

@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,12 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.api.TaskItem
 import kotlinx.coroutines.launch
 
@@ -66,18 +69,23 @@ fun PriorityBanner(
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onLater: () -> Unit,
+    onTyping: (Boolean) -> Unit = {},
     peek: PeekActions? = null,
     offline: Boolean = false,
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
     val scope = rememberCoroutineScope()
-    val bannerKey = "${t.id}:${t.viewAt}:${t.updatedAt}"
+    val bannerKey = Priority.key(t)
     var askId by remember(bannerKey) { mutableStateOf<String?>(null) }
     var cardQuestion by remember(bannerKey) { mutableStateOf<String?>(null) }
     var answer by remember(bannerKey) { mutableStateOf("") }
     var sending by remember(bannerKey) { mutableStateOf(false) }
     var sendError by remember(bannerKey) { mutableStateOf<String?>(null) }
+    var focused by remember(bannerKey) { mutableStateOf(false) }
+    val typing = focused || answer.isNotEmpty()
+    LaunchedEffect(bannerKey, typing) { onTyping(typing) }
+    DisposableEffect(Unit) { onDispose { onTyping(false) } }
     LaunchedEffect(bannerKey, peek) {
         val ask = peek?.loadAsk?.invoke(t.id)
         askId = ask?.first
@@ -132,7 +140,7 @@ fun PriorityBanner(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendQuickAnswer(aid) }),
                         textStyle = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = desc },
+                        modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = desc },
                     )
                     val canSend = answer.isNotBlank() && !sending && !offline
                     IconButton(

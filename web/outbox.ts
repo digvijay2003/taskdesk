@@ -10,6 +10,10 @@
 //   back, the chat was loaded after that (so a copy that did arrive settles it first, and it is never sent twice),
 //   no try of it ran on this connection (a send that failed on it, or an automatic one, waits for the next reconnect:
 //   no loop),
+//   the loaded part of the chat reaches back to when it was sent (a copy further up would not show: it waits for the
+//   person's Retry),
+//   no message I pressed Send on later in this chat went through or is on its way (the agent would read the older one
+//   last: it waits for the person's Retry),
 //   and it is at most a day old (an older one waits for the person's Retry). It goes with its own Idempotency-Key.
 // - A refusal of the service (its own error answer) never goes in: that text goes back into the reply box as before.
 import { ATTACHED } from "./imagerefs.ts";
@@ -38,6 +42,11 @@ export function matchesEchoText(text: string, t: string): boolean {
   return [ATTACHED, ...PICKED_HEADS].some((head) => text.startsWith(`${t}\n\n${head}\n`));
 }
 
+/** What Undo takes back after a send: the newest message with this text the agent has not read yet (`queued`). */
+export function unreadSent<E extends { text: string; queued?: boolean }>(mine: E[], text: string): E | undefined {
+  return mine.findLast((e) => e.queued && matchesEchoText(e.text, text.trim()));
+}
+
 /** The service's copy of a kept message. */
 export function isOutboxEcho(m: OutboxMsg, e: OutboxEvent): boolean {
   if (e.kind !== "user" || e.by !== "person" || e.at <= m.after) return false;
@@ -60,6 +69,13 @@ export function stillKept(msgs: OutboxMsg[], events: OutboxEvent[]): number[] {
   return left;
 }
 
+/** Whether the loaded part of a chat reaches back to when a message was sent (`after`, OutboxMsg): only then does a
+ *  missing copy mean that it did not arrive. `from`: the time of the first event of the loaded run (an older open card
+ *  the page brings along does not count); null: the whole chat is loaded. */
+export function reachesBack(after: number, from: number | null): boolean {
+  return from === null || from <= after;
+}
+
 export type ResendState = "sending" | "failed" | "sent";
 
 /** Where the connection stands for one kept message. */
@@ -73,6 +89,26 @@ export type ResendCtx = {
    *  connection (it goes again only after the next reconnect) */
   triedSince: boolean;
 };
+
+/** What the order rule reads of a message of mine in one chat. */
+export type OrderMsg = {
+  /** when I pressed Send (this device's clock; Retry and automatic tries keep it), never when it reached the service:
+   *  an older message that arrived late is not a newer one */
+  pressed: number;
+  state: ResendState;
+  /** a message pressed after it went through (kept with it, also across a reload: the newer one is no longer here) */
+  overtaken?: boolean;
+};
+
+/** Whether a message I pressed Send on after `m` went through or is on its way. `all`: my messages of its chat here. */
+export function newerWent(m: OrderMsg, all: OrderMsg[]): boolean {
+  return !!m.overtaken || all.some((o) => o.pressed > m.pressed && o.state !== "failed");
+}
+
+/** Whether `m` is overtaken once a message pressed at `went` went through. */
+export function overtakenBy(m: OrderMsg, went: number): boolean {
+  return m.state !== "sent" && m.pressed < went;
+}
 
 /** Send this kept message again now, by itself. `at`: when it was first sent (this device's clock). */
 export function resendNow(m: { at: number; state: ResendState }, c: ResendCtx): boolean {

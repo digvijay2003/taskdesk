@@ -19,6 +19,7 @@ export type AgentPart<E extends Entry = Entry> = { open: boolean; vendors: strin
 
 export type TourChoices<E extends Entry = Entry> = { plan: E[]; pay: E[]; agents: AgentPart<E>[]; agentCount: number };
 
+// COMPAT-UNTIL 2027-07-12: older servers without installed/installable in the catalog
 /** An agent the tour may offer: on this machine, or one Dreamshift can install (an older server says nothing: offer it). */
 const offered = (e: Entry) => e.installed === true || e.installable !== false;
 

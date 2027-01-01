@@ -88,4 +88,13 @@ final class CareTests: XCTestCase {
     func testReportChoices() throws {
         XCTAssertEqual(CareRules.reports.map { "\($0.id)=\($0.label)" }, try cases().reports.map { "\($0.id)=\($0.label)" })
     }
+
+    /// Update now's answer from an older server has no state of its own (no running commit, no times): no `before`, so
+    /// the feed judges a result by the time the person asked, as before.
+    func testServerBeforeOfAnOlderServer() {
+        XCTAssertNil(CareRules.serverBefore(nil))
+        XCTAssertNil(CareRules.serverBefore(ServerUpdate(installed: true, state: "current")))
+        XCTAssertEqual(CareRules.serverBefore(ServerUpdate(installed: true, running: "abc123", checkedAt: 5)),
+                       UpdateBefore(running: "abc123", checkedAt: 5, updatedAt: nil))
+    }
 }

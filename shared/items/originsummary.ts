@@ -64,9 +64,22 @@ export function jobNameFromPrompt(prompt: string, max = 48): string {
   let name = first.replace(/[.!?:]+$/, '');
   if (name.length > 40) name = name.replace(/\s*\([^)]*\)$/, '') || name;
   if (name.length <= max) return name;
-  const prefix = name.slice(0, max - 1).replace(/\p{Surrogate}$/u, '');
+  const prefix = headWithin(name, max - 1);
   const cut = prefix.replace(/\s+\S*$/, '').replace(/[\s,;:(–—-]+$/, '');
   return `${cut || prefix}…`;
+}
+
+/** The longest start of `text` within `units` UTF-16 units that ends between two whole characters as a person sees them:
+ *  a flag, a skin tone or a family emoji is kept whole or left out, never cut (the phones cut the same way). Without
+ *  Intl.Segmenter only a half emoji is left out. */
+function headWithin(text: string, units: number): string {
+  if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return text.slice(0, units).replace(/\p{Surrogate}$/u, '');
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+    if (index + segment.length > units) break;
+    end = index + segment.length;
+  }
+  return text.slice(0, end);
 }
 
 /** A stored job title for display: an older fallback title cut mid-way ("Rent watch for Alex (Example Street 5") loses its

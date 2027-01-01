@@ -58,4 +58,14 @@ final class SettingsTreeTests: XCTestCase {
             }
         }
     }
+
+    /// An old section id (a link of an older server, a notification, a saved page) opens the section that has its rows now.
+    func testOldSectionIdsOpenTheirNewSection() {
+        XCTAssertEqual(SettingsTree.entry("general").id, "places")
+        XCTAssertEqual(SettingsTree.entry("features").id, "app")
+        XCTAssertEqual(SettingsTree.entry("phone").id, "places")
+        XCTAssertEqual(SettingsTree.entry("network").id, "places")
+        for (old, new) in SettingsTree.moved { XCTAssertEqual(SettingsTree.entry(old).id, new, old) }
+        XCTAssertEqual(SettingsTree.entry("care").id, "care")
+    }
 }

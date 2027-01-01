@@ -9,14 +9,15 @@ import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Badge, Card, Segmented } from "./ui.tsx";
 import { LoadSkeleton } from "./skeletons.tsx";
 import { isTyping } from "./typing.ts";
-import { getLang, langLocale, useT } from "./i18n.ts";
+import { getLang, langLocale, plural, useT } from "./i18n.ts";
+import { dayText } from "./dayyear.ts";
 
 const DAYS = [1, 7, 30];
 const loc = () => (getLang() === "en" ? "en" : langLocale());
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
 /** The time label under the chart: hours for one day, dates for more. */
-const tick = (at: number, days: number) => new Date(at).toLocaleString(loc(), days <= 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+const tick = (at: number, days: number) => (days <= 1 ? new Date(at).toLocaleString(loc(), { hour: "2-digit", minute: "2-digit" }) : dayText(at, false, langLocale()));
 
 function Chart({ h }: { h: LoadHistory }) {
   const tr = useT();
@@ -89,7 +90,7 @@ function Verdict({ h, server, computer }: { h: LoadHistory; server: boolean; com
     <div className="lverdict">
       <Badge tone={tone}>{head}</Badge>
       <div>
-        {lines.length ? lines.map((l) => <p key={l}>{l}</p>) : <p>{tr(h.days === 1 ? "In the last day {machine} kept up: CPU and memory were rarely at their limit." : "In the last {n} days {machine} kept up: CPU and memory were rarely at their limit.", { n: h.days, machine })}</p>}
+        {lines.length ? lines.map((l) => <p key={l}>{l}</p>) : <p>{plural("In the last day {machine} kept up: CPU and memory were rarely at their limit.", "In the last {n} days {machine} kept up: CPU and memory were rarely at their limit.", h.days, { machine })}</p>}
         {sizes.length > 0 && <p className="muted">{tr("Next step for {machine}: {sizes}. Measure again after the upgrade.", { machine, sizes: sizes.join(", ") })}</p>}
       </div>
     </div>
@@ -167,7 +168,7 @@ export function LoadPage({ server }: { server: boolean }) {
   return (
     <>
       <SetTitle title={tr("Load")} sub={onComputer ? tr("Is your computer big enough for the chats that move there?") : server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")}>
-        <Segmented label={tr("Days")} value={String(days)} onChange={(v) => setDays(Number(v) as typeof days)} options={DAYS.map((d) => ({ value: String(d), label: d === 1 ? tr("1 day") : tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) }))} />
+        <Segmented label={tr("Days")} value={String(days)} onChange={(v) => setDays(Number(v) as typeof days)} options={DAYS.map((d) => ({ value: String(d), label: plural("1 day", "{n} days", d), tip: tr("The last {n} days · D", { n: d }) }))} />
       </SetTitle>
       {computer && (
         <div className="lmachine">
@@ -190,7 +191,7 @@ export function LoadPage({ server }: { server: boolean }) {
           <div className="usum">
             <Card size="sm" data-tip={tr("Minutes in which the CPU was 90 % busy or more, or twice as many processes wanted a core as there are cores.")}>
               <b>{pct(s.cpuBusyShare)}</b>
-              <span className="muted">{s.cores === 1 ? tr("CPU at its limit · 1 core") : tr("CPU at its limit · {n} cores", { n: s.cores })}</span>
+              <span className="muted">{plural("CPU at its limit · 1 core", "CPU at its limit · {n} cores", s.cores)}</span>
             </Card>
             <Card size="sm" data-tip={tr("Minutes in which 90 % of the memory or more was used, or processes stalled waiting for memory.")}>
               <b>{pct(s.memTightShare)}</b>

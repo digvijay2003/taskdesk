@@ -5,6 +5,7 @@
 
 import type { Picked } from './picker.ts';
 
+// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
 /** A /local-browser/ (or legacy /preview/) address of this server (relative as the agent's tool keeps it, or already on this origin). */
 export function isFilePreview(url: string): boolean {
   const rel = url.startsWith('/local-browser/') || url.startsWith('/preview/');

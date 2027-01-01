@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import nodeOs from 'node:os';
+import nodePath from 'node:path';
 import { audit, listenerName, parseSs, parseUfw, statusOf, updatesOn } from './server/secure.mjs';
 import { parseSecurity } from '../server/serversecurity.ts';
 
@@ -41,7 +43,7 @@ test('parseSs reads protocol, address, port and program; brackets and %interface
   assert.deepEqual(s[7], { proto: 'udp', addr: 'fe80::1', port: 546 });
 });
 
-test('parseUfw: active, ALLOW rules from anywhere, ranges, interfaces; DENY ignored', () => {
+test('parseUfw: active, ALLOW rules from anywhere, ranges, interfaces; DENY is not an allow', () => {
   const u = parseUfw(UFW);
   assert.equal(u.active, true);
   assert.deepEqual(u.allow, [
@@ -79,6 +81,32 @@ test('audit: the tailnet rule listed first does not hide a public rule (ufw list
   assert.equal(rows.find((r) => r.port === 443).exposure, 'open');
   assert.equal(rows.find((r) => r.port === 6379).exposure, 'private');
   assert.equal(audit([{ proto: 'tcp', addr: '::ffff:127.0.0.1', port: 9 }], first)[0].exposure, 'private');
+});
+
+test('audit: a DENY listed above the ALLOW of the same port closes it (the broker inserts it at the top)', () => {
+  const sock = [{ proto: 'tcp', addr: '0.0.0.0', port: 8080 }];
+  const head = 'Status: active\n\n';
+  const deny = parseUfw(head + '8080/tcp                   DENY IN     Anywhere\n8080/tcp                   ALLOW IN    Anywhere\n');
+  assert.equal(audit(sock, deny)[0].exposure, 'blocked');
+  const allow = parseUfw(head + '8080/tcp                   ALLOW IN    Anywhere\n8080/tcp                   DENY IN     Anywhere\n');
+  assert.equal(audit(sock, allow)[0].exposure, 'open');
+});
+
+test('audit: a LIMIT rule leaves the port open, it only limits the rate', () => {
+  const u = parseUfw('Status: active\n\n22/tcp                     LIMIT IN    Anywhere\n');
+  assert.equal(audit([{ proto: 'tcp', addr: '0.0.0.0', port: 22 }], u)[0].exposure, 'open');
+});
+
+test('audit: a comma-separated port list covers every port in it', () => {
+  const u = parseUfw('Status: active\n\n80,443/tcp                 ALLOW IN    Anywhere\n');
+  const rows = audit(
+    [
+      { proto: 'tcp', addr: '0.0.0.0', port: 80 },
+      { proto: 'tcp', addr: '0.0.0.0', port: 443 },
+    ],
+    u,
+  );
+  assert.deepEqual(rows.map((r) => `${r.port}/${r.proto} ${r.exposure}`), ['80/tcp open', '443/tcp open']);
 });
 
 test('status file: what secure.sh writes is what the service reads', () => {
@@ -183,15 +211,28 @@ test('harden.sh and secure.sh: the Dreamshift network is the only way in, a runn
   assert.deepEqual(run({ network: '', env: '', tsUp: false }), ['harden=none', 'secure=none']);
 });
 
+/**
+ * secure.sh, secure.mjs and lib.sh in a temp copy of their place in the checkout (secure.mjs loads
+ * kit/lib/writeatomic.cjs). Returns the scripts' folder; its root is two up.
+ */
+function scriptsCopy(prefix) {
+  const root = fs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), prefix));
+  const dir = nodePath.join(root, 'scripts', 'server');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(nodePath.join(root, 'kit', 'lib'), { recursive: true });
+  fs.copyFileSync(new URL('../kit/lib/writeatomic.cjs', import.meta.url), nodePath.join(root, 'kit', 'lib', 'writeatomic.cjs'));
+  for (const f of ['secure.sh', 'secure.mjs', 'lib.sh']) fs.copyFileSync(new URL(`./server/${f}`, import.meta.url), nodePath.join(dir, f));
+  return dir;
+}
+
 // Without any SSH key harden.sh leaves passwords on (Dreamshift network). The real secure.sh and secure.mjs in a temp
 // folder; harden.sh and the system's commands are stand-ins.
 test('secure.sh apply: with SSH passwords still on, the app is not told "keys only"', { skip: noBash }, async () => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os');
   const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-secure-'));
+  const dir = scriptsCopy('td-secure-');
   try {
-    for (const f of ['secure.sh', 'secure.mjs', 'lib.sh']) fs.copyFileSync(new URL(`./server/${f}`, import.meta.url), path.join(dir, f));
     const fakes = { 'harden.sh': 'exit 0', id: 'echo 0', sshd: 'echo passwordauthentication yes', ss: 'echo LISTEN', ufw: 'exit 0', tailscale: 'exit 1' };
     for (const [name, body] of Object.entries(fakes)) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     // The script on stdin ($0 stays its path, which its dirname needs) and cwd its folder, so lib.sh is found.
@@ -200,7 +241,7 @@ test('secure.sh apply: with SSH passwords still on, the app is not told "keys on
     assert.match(message, /SSH still takes passwords/);
     assert.doesNotMatch(message, /keys only/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(nodePath.resolve(dir, '..', '..'), { recursive: true, force: true });
   }
 });
 
@@ -208,9 +249,8 @@ test('secure.sh: reports private SSH when locked-down exists without undefined c
   const { spawnSync } = await import('node:child_process');
   const os = await import('node:os');
   const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-secure-locked-'));
+  const dir = scriptsCopy('td-secure-locked-');
   try {
-    for (const f of ['secure.sh', 'secure.mjs', 'lib.sh']) fs.copyFileSync(new URL(`./server/${f}`, import.meta.url), path.join(dir, f));
     const lockedFile = path.join(dir, 'locked-down');
     fs.writeFileSync(lockedFile, '');
     // Real OpenSSH exits 255 when sshd_config.d has `Match LocalPort` unless `-C ...lport=22` is passed.
@@ -243,7 +283,7 @@ test('secure.sh: reports private SSH when locked-down exists without undefined c
     assert.doesNotMatch(st.message, /SSH still takes passwords/);
     assert.match(st.message, /SSH only over the Dreamshift network|public SSH closed/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(nodePath.resolve(dir, '..', '..'), { recursive: true, force: true });
   }
 });
 
@@ -254,9 +294,8 @@ test('secure.sh --from-request: the person-only words only where the agents cann
   const { spawnSync } = await import('node:child_process');
   const os = await import('node:os');
   const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-secure-req-'));
+  const dir = scriptsCopy('td-secure-req-');
   try {
-    for (const f of ['secure.sh', 'secure.mjs', 'lib.sh']) fs.copyFileSync(new URL(`./server/${f}`, import.meta.url), path.join(dir, f));
     const ran = path.join(dir, 'harden-ran');
     const fakes = { 'harden.sh': `echo "$*" >> '${ran}'`, id: 'echo 0', sshd: 'echo passwordauthentication no', ss: 'exit 0', ufw: 'exit 0', tailscale: 'exit 1', systemctl: 'exit 0', 'systemd-run': 'exit 0', journalctl: 'exit 0' };
     for (const [name, body] of Object.entries(fakes)) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -303,7 +342,7 @@ test('secure.sh --from-request: the person-only words only where the agents cann
     assert.equal(hand.code, 0);
     assert.match(hand.harden, /--undo-lockdown/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(nodePath.resolve(dir, '..', '..'), { recursive: true, force: true });
   }
 });
 

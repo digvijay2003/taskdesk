@@ -41,7 +41,7 @@ struct ChatDetails: View {
                 if developer {
                     Section(tr("Environment")) {
                         Text(place)
-                        Text(chat.cwd).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(FolderRefRules.homePath(chat.cwd)).font(.caption.monospaced()).textSelection(.enabled)
                         if let branch { Text(branch) }
                     }
                 }

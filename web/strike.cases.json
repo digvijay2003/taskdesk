@@ -1,0 +1,12 @@
+{
+  "about": "Strikethrough in the chat's Markdown (web/strike.ts): only ~~two tildes~~ cross text out, a single ~ stays text. \"text\" is what the line reads after the marks are gone, \"struck\" the parts crossed out. The web (strike.test.ts), the iPhone (AttachmentsTests) and Android (MarkdownTest) run every case.",
+  "cases": [
+    { "md": "It takes 3~5 days and costs 10~20 dollars.", "text": "It takes 3~5 days and costs 10~20 dollars.", "struck": [] },
+    { "md": "PATH=~/bin:~/go/bin", "text": "PATH=~/bin:~/go/bin", "struck": [] },
+    { "md": "a ~b~ c", "text": "a ~b~ c", "struck": [] },
+    { "md": "https://x.com/~u/~v", "text": "https://x.com/~u/~v", "struck": [] },
+    { "md": "`3~5` and `10~20`", "text": "3~5 and 10~20", "struck": [] },
+    { "md": "~~3~5~~ 4 days", "text": "3~5 4 days", "struck": ["3~5"] },
+    { "md": "Was ~~wrong~~ right", "text": "Was wrong right", "struck": ["wrong"] }
+  ]
+}

@@ -16,6 +16,8 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { canonicalLink } = require('./deeplink.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 /** The header (and cookie) that carries the per-start secret (meshclient.SecretName). */
 const HEADER = 'X-Taskdesk-Net';
@@ -59,7 +61,7 @@ function parseJoin(text) {
     c = null;
   }
   // http only for a control on this computer (tests); a real server's network always has https.
-  const loop = c && c.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(c.hostname);
+  const loop = c && c.protocol === 'http:' && isLoopbackName(c.hostname);
   if (!c || !(c.protocol === 'https:' || loop) || c.username || c.password || c.pathname !== '/' || c.search || c.hash) {
     throw new Error('The invite link has no valid server address. Copy it again from Settings › Environments › Add › Add computer.');
   }
@@ -413,11 +415,8 @@ function start({ bin, control, target, state, hostname = deviceName(), port, ssh
  * user's folder); other users cannot.
  */
 function writeLive(file, { url, secret, ssh = '', name = '', chromePort = 0, hostKeys = [] }) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
   const extra = { ...(ssh ? { ssh } : {}), ...(name ? { name } : {}), ...(chromePort ? { chromePort } : {}), ...(hostKeys.length ? { hostKeys } : {}) };
-  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
 }
 function removeLive(file) {
   try {

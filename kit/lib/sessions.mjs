@@ -22,7 +22,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
+import { jsonLines } from './jsonlines.mjs'
 import zlib from 'node:zlib'
 import { clipDots } from './clip.mjs'
 
@@ -37,7 +37,7 @@ const MAX_TEXT = 6000
 const OWN_PREFIX = /^\s*(You are the (?:Dreamshift|Taskdesk)|\[(?:Dreamshift|Taskdesk)|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
-const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
+const CODEX_CONTEXT = /^\s*(<environment_context>|<recommended_plugins>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
 
 // Codex Apps can send a page event with no page selected. Keep the whole message
 // if it contains a request, a populated field or an unrecognised payload.
@@ -50,8 +50,14 @@ function codexContext(text) {
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 
-/** A Claude Code user message without the reminders that Claude Code or its desktop app put before the person's words. */
-const withoutReminders = (text) => text.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+/, '').trim()
+/** A user message without what the tools put before the person's words: Claude Code's and its desktop app's reminders,
+ *  the VS Code extension's notes on the open file or selected lines (Claude Code), and the list of open files before
+ *  `## My request for Codex:` (the Codex extension; Codex itself shows only what follows it, `strip_user_message_prefix`). */
+const typedWords = (text) =>
+  text
+    .replace(/^(?:\s*<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>)+/, '')
+    .replace(/^\s*# Context from my IDE setup:[\s\S]*?## My request for Codex:/, '')
+    .trim()
 
 /** A Claude Code user line that is not the person's own words (command output, notes on background tasks, side
  *  sessions and CI runs, reminders, interrupt notes). */
@@ -67,7 +73,7 @@ const MAX_HEAD = 32 * 1024 * 1024
 /** Whether an entry holds words the person wrote. */
 const hasWords = (e) => {
   const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
-  const text = withoutReminders(textOf(m?.content))
+  const text = typedWords(textOf(m?.content))
   return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
 }
 
@@ -93,14 +99,6 @@ function headTail(file, n = 128 * 1024) {
     return []
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
-  }
-}
-
-function readLines(file) {
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n')
-  } catch {
-    return []
   }
 }
 
@@ -136,9 +134,9 @@ export function readClaude(lines, id) {
   let entry = null
   let title = null
   let summary = null
-  let first = null
   let last = 0
   const messages = []
+  const sent = new Map() // the entry a message of the person follows → its place in `messages`
   for (const line of lines) {
     const e = parse(line)
     if (!e) continue
@@ -152,22 +150,49 @@ export function readClaude(lines, id) {
     const at = Date.parse(e.timestamp ?? '') || 0
     if (at > last) last = at
     const said = textOf(e.message?.content).trim()
-    const text = e.type === 'user' ? withoutReminders(said) : said
+    const text = e.type === 'user' ? typedWords(said) : said
     if (!text) continue
     if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
     const role = e.type === 'user' ? 'user' : 'assistant'
     // One assistant answer arrives as several lines (text, tools, text): join its texts.
     const prev = messages[messages.length - 1]
     if (role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
-    else messages.push({ role, text, at })
-    if (role === 'user' && !first) first = text
+    else {
+      // A message taken back (Esc right after sending it, a rewind) stays in the file. The one sent instead follows the
+      // same entry: the first one and its answers are no longer part of the chat.
+      if (role === 'user' && e.parentUuid) {
+        messages.length = Math.min(messages.length, sent.get(e.parentUuid) ?? Infinity)
+        sent.set(e.parentUuid, messages.length)
+      }
+      messages.push({ role, text, at })
+    }
   }
   if (entry && entry.startsWith('sdk')) return null
-  if (!messages.some((m) => m.role === 'user')) return null
+  const first = messages.find((m) => m.role === 'user')?.text
+  if (!first) return null
   return {
-    meta: { engine: 'claude', id, cwd, title: oneLine(title || summary || first || 'Claude Code session'), at: last, messages: messages.length },
+    meta: { engine: 'claude', id, cwd, title: oneLine(title || summary || first), at: last, messages: messages.length },
     messages,
   }
+}
+
+/** The entries of a transcript that `readClaude` reads, of the messages only the text. Streamed line by line, as a
+ *  rollout: screenshots and tool output can make a transcript larger than one string can hold. */
+async function claudeEntries(file) {
+  const input = fs.createReadStream(file)
+  const out = []
+  try {
+    for await (const line of jsonLines(input)) {
+      const e = parse(line)
+      if (e?.message) out.push({ ...e, toolUseResult: undefined, message: { content: textOf(e.message.content) } })
+      else if (e?.customTitle || e?.aiTitle || e?.summary) out.push(e)
+    }
+  } catch {
+    return []
+  } finally {
+    input.destroy()
+  }
+  return out
 }
 
 function claudeFiles(home) {
@@ -233,7 +258,8 @@ export function readCodex(lines) {
     const p = e.payload
     if (e.type !== 'response_item' || p?.type !== 'message') continue
     if (p.role !== 'user' && p.role !== 'assistant') continue
-    const text = textOf(p.content).trim()
+    const said = textOf(p.content).trim()
+    const text = p.role === 'user' ? typedWords(said) : said
     if (!text || (p.role === 'user' && codexContext(text))) continue
     const prev = messages[messages.length - 1]
     if (p.role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
@@ -376,7 +402,7 @@ async function codexEntries(file) {
   const out = []
   let last = null
   try {
-    for await (const line of readline.createInterface({ input: stream, crlfDelay: Infinity })) {
+    for await (const line of jsonLines(stream)) {
       const e = parse(line)
       if (!e) continue
       if (typeof e.timestamp === 'string') last = e.timestamp
@@ -554,7 +580,7 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
       .filter((x) => path.basename(x, '.jsonl') === id)
       .sort((a, b) => mtime(b) - mtime(a))
     for (const file of copies) {
-      r = readClaude(readLines(file), id)
+      r = readClaude(await claudeEntries(file), id)
       if (r) break
     }
   } else if (engine === 'codex') {

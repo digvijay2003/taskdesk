@@ -33,15 +33,22 @@ function git(cwd, args) {
 export function removedRanges(diff) {
   const out = new Map();
   let path = null;
+  let inHeader = false;
   for (const line of diff.split('\n')) {
-    if (line.startsWith('diff --git ')) path = null;
-    else if (line.startsWith('--- ')) path = line === '--- /dev/null' ? null : line.slice(6);
-    else if (path && line.startsWith('@@ ')) {
-      const m = /^@@ -(\d+)(?:,(\d+))? /.exec(line);
-      const count = m[2] === undefined ? 1 : Number(m[2]);
-      if (count > 0) {
-        if (!out.has(path)) out.set(path, []);
-        out.get(path).push([Number(m[1]), count]);
+    if (line.startsWith('diff --git ')) {
+      path = null;
+      inHeader = true;
+    } else if (inHeader && line.startsWith('--- ')) {
+      path = line === '--- /dev/null' ? null : line.slice(6);
+    } else if (line.startsWith('@@ ')) {
+      inHeader = false;
+      if (path) {
+        const m = /^@@ -(\d+)(?:,(\d+))? /.exec(line);
+        const count = m[2] === undefined ? 1 : Number(m[2]);
+        if (count > 0) {
+          if (!out.has(path)) out.set(path, []);
+          out.get(path).push([Number(m[1]), count]);
+        }
       }
     }
   }

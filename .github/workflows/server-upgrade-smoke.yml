@@ -40,32 +40,12 @@ jobs:
           cat "$RUNNER_TEMP/refs" >> "$GITHUB_OUTPUT"
           # shellcheck disable=SC1091
           . "$RUNNER_TEMP/refs"
-          sudo git -C /opt/taskdesk-deploy checkout --quiet --detach "$baseline"
           echo "Testing $stable ($baseline) → $BETA ($candidate)$([ "$deploy_branch" = 1 ] && echo ', baseline on a release branch')" >> "$GITHUB_STEP_SUMMARY"
-      - name: Make the runner's Node available to the systemd units
-        run: |
-          # The installer finds Node on PATH, but both services start /usr/bin/node.
-          if [[ ! -e /usr/bin/node ]]; then
-            sudo ln -s "$(command -v node)" /usr/bin/node
-          fi
-          ls -l /usr/bin/node
-          /usr/bin/node --version
-      - name: Install the single-user baseline with automatic updates disabled
-        env:
+      # The install and update steps are the same as ci.yml's server-upgrade job (.github/actions/server-upgrade).
+      - uses: ./.github/actions/server-upgrade
+        with:
+          baseline: ${{ steps.refs.outputs.baseline }}
+          candidate: ${{ steps.refs.outputs.candidate }}
           # A baseline on a release/X.Y branch: an installer from before release-branch support (v0.4.1's) only lets
           # trunk commits go live, so it gets DEPLOY_BRANCH=1; --resolve has checked that the branch is release/X.Y.
-          DEPLOY_BRANCH: ${{ steps.refs.outputs.deploy_branch }}
-        run: |
-          # SKIP_MESH_ENGINE is the newer name; the baseline release may only know SKIP_TAILSCALE.
-          sudo env DEPLOY_BRANCH="$DEPLOY_BRANCH" TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 SKIP_MESH_ENGINE=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
-            /opt/taskdesk-deploy/scripts/install-server.sh
-      - name: Upgrade and verify the five synthetic records
-        env:
-          BASELINE: ${{ steps.refs.outputs.baseline }}
-          CANDIDATE: ${{ steps.refs.outputs.candidate }}
-        run: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm "$BASELINE" "$CANDIDATE"
-      - name: Show service status on failure
-        if: failure()
-        run: |
-          sudo systemctl show taskdesk -p ActiveState -p SubState -p Result -p ExecMainStatus
-          sudo journalctl -u taskdesk -n 50 --no-pager -o cat | grep -E '^(Error|TypeError|SyntaxError|ReferenceError|RangeError|Node.js|taskdesk.service:|Failed to)' || true
+          deploy-branch: ${{ steps.refs.outputs.deploy_branch || '0' }}

@@ -49,6 +49,10 @@ set -euo pipefail
 ROOT="$(cd -P "$(dirname "$0")/.." && pwd -P)"
 # TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
 if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
+# write_whole and write_file (files written whole). This script has no dry run: a DRY_RUN in the environment is not its.
+# shellcheck source-path=SCRIPTDIR source=server/lib.sh
+. "$ROOT/scripts/server/lib.sh"
+DRY_RUN=0
 USER_NAME=taskdesk
 HOME_DIR=/home/$USER_NAME
 # The server's folders under the names in use: /srv, /etc and /opt/dreamshift once moved (the old names /srv, /etc and
@@ -87,8 +91,9 @@ as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bi
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
 # compat:mesh-engine (scripts/install-server-skip.test.mjs runs this block)
+# COMPAT-UNTIL 2027-04-01: the old env name SKIP_TAILSCALE in people's install commands
 # SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Dreamshift network node's engine). Its old name SKIP_TAILSCALE=1
-# keeps working until 2027-03-31 (TAS-298); after that date it no longer counts: then delete it here and in the test.
+# keeps working until the date above (TAS-298); after that date it no longer counts: then delete it here and in the test.
 mesh_engine_skipped() {
   [ "${SKIP_MESH_ENGINE:-0}" = 1 ] && return 0
   [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270331 ] && return 0
@@ -539,6 +544,7 @@ if { [ ! -e "$CMD_BIN/dreamshift" ] && [ ! -L "$CMD_BIN/dreamshift" ]; } || our_
 else
   warn "$CMD_BIN/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
+# COMPAT-UNTIL 2027-07-01: the old command name taskdesk in people's scripts and shells (the date switch below)
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
   ln -sfn "$KIT_DIR/bin/taskdesk" "$CMD_BIN/taskdesk"
 elif our_cmd_link taskdesk; then
@@ -652,8 +658,7 @@ if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /pr
       echo '}'
       i=$((i + 1))
     done
-  } >"$AA.new"
-  if ! cmp -s "$AA.new" "$AA" 2>/dev/null; then mv "$AA.new" "$AA"; else rm -f "$AA.new"; fi
+  } | write_file "$AA" 0644 root:root
   apparmor_parser -r "$AA" && ok "AppArmor: Chrome may use its sandbox ($AA)" || warn "AppArmor profile $AA did not load: the server browser falls back to no sandbox only if you set TASKDESK_BROWSER_SANDBOX=0"
 fi
 
@@ -750,11 +755,8 @@ dreamshift_move() {
 install -m 0644 "$APP/deploy/taskdesk.service" "$UNIT"
 # Its port, held by systemd also while the service restarts (deploy/taskdesk.socket), at the server's own port.
 SOCKET_UNIT=/etc/systemd/system/taskdesk.socket
-sock_changed=0
-sed "s/^ListenStream=127\.0\.0\.1:5270$/ListenStream=127.0.0.1:$PORT/" "$APP/deploy/taskdesk.socket" >"$SOCKET_UNIT.new"
-cmp -s "$SOCKET_UNIT.new" "$SOCKET_UNIT" || sock_changed=1
-mv -f "$SOCKET_UNIT.new" "$SOCKET_UNIT"
-chmod 0644 "$SOCKET_UNIT"
+sed "s/^ListenStream=127\.0\.0\.1:5270$/ListenStream=127.0.0.1:$PORT/" "$APP/deploy/taskdesk.socket" | write_file "$SOCKET_UNIT" 0644 root:root
+sock_changed=$CHANGED
 # The unix sockets (TASKDESK_SOCKET for the Dreamshift network node's serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
 # in the env file stays. The service makes them in /run/taskdesk (RuntimeDirectory, below).
 SOCK_DIR=/run/taskdesk
@@ -777,12 +779,13 @@ native_install() {
     NATIVE_GO=$( (export ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
   fi
   [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
-  tmp=$(mktemp /usr/local/libexec/.$name.XXXXXX) log=$(mktemp)
+  tmp=$(mktemp) log=$(mktemp)
   if (cd "$APP/native/go" && GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=readonly GOCACHE="$cache/build" GOPATH="$cache/gopath" CGO_ENABLED=0 \
       "$NATIVE_GO" build -trimpath -buildvcs=false -ldflags='-s -w' -o "$tmp" "./cmd/$name") >"$log" 2>&1; then
-    if cmp -s "$tmp" "/usr/local/libexec/$name"; then rm -f "$tmp"; ok "/usr/local/libexec/$name (Go, unchanged)"
-    elif chown root:root "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go)"
-    else rm -f "$tmp"; warn "could not install $name"; fi
+    if cmp -s "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go, unchanged)"
+    elif write_whole "/usr/local/libexec/$name" 0755 root:root <"$tmp"; then ok "/usr/local/libexec/$name (Go)"
+    else warn "could not install $name"; fi
+    rm -f "$tmp"
   else
     rm -f "$tmp"; tail -n 5 "$log" >&2
     if [ -x "/usr/local/libexec/$name" ]; then warn "could not build $name: the one built before stays in use"
@@ -833,7 +836,7 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   install -d -m 0711 -o root -g root "$ACCOUNTS"
   RW="$RW $ACCOUNTS"
   install -d -m 0755 "$(dirname "$DROPIN")"
-  cat >"$DROPIN.new" <<CONF
+  write_file "$DROPIN" 0644 root:root <<CONF
 # Written by Taskdesk's install-server.sh (TASKDESK_MULTIPLAYER=1). Agents run as each person's td-* user through
 # sudo -n /usr/local/libexec/taskdesk-as, which needs the setuid bit of sudo: NoNewPrivileges must be off.
 [Service]
@@ -842,7 +845,6 @@ RuntimeDirectory=taskdesk
 RuntimeDirectoryMode=0750
 ${RW:+ReadWritePaths=${RW# }}
 CONF
-  if ! cmp -s "$DROPIN.new" "$DROPIN" 2>/dev/null; then mv "$DROPIN.new" "$DROPIN"; else rm -f "$DROPIN.new"; fi
   ok "multiplayer drop-in $DROPIN (${#TD_USERS[@]} td-* users)"
   [ ${#TD_USERS[@]} -gt 0 ] || warn "no td-* users yet: run this script again after adding them"
 elif [ "$MP" = 0 ] && [ -f "$DROPIN" ]; then
@@ -855,8 +857,7 @@ if [ -f "$DROPIN" ]; then
 elif grep -Eq "^TASKDESK_(ADMIN_)?SOCKET=$SOCK_DIR/" "$ENV_FILE"; then
   install -d -m 0755 "$(dirname "$DROPIN")"
   printf '%s\n' "# Written by Taskdesk's install-server.sh: the folder of TASKDESK_SOCKET and TASKDESK_ADMIN_SOCKET." \
-    '[Service]' 'RuntimeDirectory=taskdesk' 'RuntimeDirectoryMode=0750' >"$SOCKCONF.new"
-  if ! cmp -s "$SOCKCONF.new" "$SOCKCONF" 2>/dev/null; then mv "$SOCKCONF.new" "$SOCKCONF"; else rm -f "$SOCKCONF.new"; fi
+    '[Service]' 'RuntimeDirectory=taskdesk' 'RuntimeDirectoryMode=0750' | write_file "$SOCKCONF" 0644 root:root
 fi
 if systemd_up; then
   systemctl daemon-reload
@@ -867,7 +868,7 @@ if systemd_up; then
   systemctl daemon-reload
   systemctl enable taskdesk-browser >/dev/null 2>&1
   BSTAMP="$ETC/running-browserhost.sha256"
-  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts server/localhosts.ts deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
+  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts kit/lib/localaddr.mjs deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
   if ! systemctl is-active --quiet taskdesk-browser; then
     systemctl restart taskdesk-browser && echo "$BHASH" >"$BSTAMP" && ok "taskdesk-browser started"
   elif [ "$BHASH" != "$(cat "$BSTAMP" 2>/dev/null)" ]; then

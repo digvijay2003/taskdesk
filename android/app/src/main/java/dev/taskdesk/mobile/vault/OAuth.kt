@@ -24,9 +24,10 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
+ * COMPAT-UNTIL 2027-07-01: accounts older app versions signed in on this phone (PHONE_ACCOUNTS_UNTIL, server/vault.ts)
  * The access of a Google or Microsoft account an older version signed in on this phone (ios VaultOAuth): its refresh
  * token (SecretStore) makes an access token at the provider's token endpoint on each approval. New accounts are signed
- * in on the server (Dreamshift › Connectors); this goes with PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30).
+ * in on the server (Dreamshift › Connectors); this goes with PHONE_ACCOUNTS_UNTIL in server/vault.ts.
  */
 object OAuth {
     @Serializable

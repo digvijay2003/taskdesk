@@ -184,6 +184,7 @@ async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {})
  *  as it came) also writes a rotated refresh token into the sign-in's own files (`rotate` with `clear`); with a newer
  *  server only into the mint part, and the kit writes the files (kit/lib/credseal.mjs importCred). The same date on
  *  iOS and Android (ConnMint.swift, ConnMint.kt) and in web/connmint.cases.json. */
+// COMPAT-UNTIL 2027-07-01: older servers whose connector claim brings no sign-in (CLAIM_MINT_COMPAT_UNTIL, the same in the three apps)
 const CLAIM_MINT_COMPAT_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 const clearRotate = (oldServer, now = Date.now()) => !!oldServer && now < CLAIM_MINT_COMPAT_UNTIL;
 

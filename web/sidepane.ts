@@ -1,5 +1,7 @@
 // The side pane's rules (SidePane.tsx): its tabs, the diff split per file, and the file view's modes. Pure, tested.
 
+import { frontMatterAsCode } from '../shared/frontmatter.ts';
+
 export type PaneTab = { kind: 'changes' } | { kind: 'files' } | { kind: 'file'; path: string };
 export type Pane = { tabs: PaneTab[]; active: number };
 
@@ -40,8 +42,9 @@ export const isMarkdown = (p: string) => /\.(md|markdown|mdx)$/i.test(p);
 
 /** A file's text as the rendered view shows it: without a UTF-8 byte order mark (Notepad's "UTF-8 with BOM", PowerShell
  *  5's `Out-File -Encoding utf8`), which in front of `# Title` makes Markdown show the heading as a paragraph with its
- *  `#`. Source and Edit keep it: the file saves back as it was (server/taskfiles.ts). */
-export const viewText = (text: string) => text.replace(/^\uFEFF/, '');
+ *  `#`, and with a leading YAML header shown as a YAML code block instead of a heading. Source and Edit keep it: the
+ *  file saves back as it was (server/taskfiles.ts). */
+export const viewText = (text: string) => frontMatterAsCode(text.replace(/^\uFEFF/, ''));
 
 export type DiffLine = { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta'; text: string };
 export type FileDiff = { path: string; adds: number; dels: number; lines: DiffLine[] };
@@ -118,6 +121,3 @@ export function statusWord(s: string): string {
   if (s.includes('R')) return 'Renamed';
   return 'Changed';
 }
-
-/** "512 B", "12 KB", "1.5 MB". A size that rounds to 1024 KB (from 1023.5 KB on) reads as MB: "1.0 MB", not "1024 KB". */
-export const humanSize = (n: number) => (n < 1024 ? `${n} B` : Math.round(n / 1024) < 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

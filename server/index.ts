@@ -30,6 +30,8 @@ import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { systemdFd } from '../kit/lib/loopowner.mjs';
+import { storeDir } from '../kit/lib/memstore.mjs';
+import { sweepTmp } from '../kit/lib/writeatomic.cjs';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import { assetEncodings } from './assetencoding.ts';
@@ -42,8 +44,9 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
-import { migrateUndoFields, runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { migrateFixedBotDefaults, migratePins, migrateUndoFields, runMigrations } from './migrate.ts';
+import { leaveGoneOwners } from './removeperson.ts';
+import { DATA_DIR, broadcast, eventBefore, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
 import { syncOfferCard } from './handover.ts';
@@ -151,6 +154,7 @@ import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
 // service with every running task in it: log it and go on (Node's default for an unhandled rejection is to exit).
@@ -214,7 +218,7 @@ function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): 
   return resolveCtx(req, opts);
 }
 
-const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+const isLoopback = (req: http.IncomingMessage) => isThisMachine(req.socket.remoteAddress ?? '');
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -616,10 +620,8 @@ function liveHidden(taskId: string | undefined, ev: ItemEvent): boolean {
   if (ev.kind !== 'status' && (ev.kind !== 'user' || ev.by !== 'system')) return false;
   if (hiddenRow(ev, null, opts)) return true;
   if (!taskId) return false;
-  const list = getEvents(taskId);
-  let i = list.length - 1;
-  while (i >= 0 && list[i].id !== ev.id) i--;
-  return i > 0 && hiddenRow(ev, list[i - 1], opts);
+  const prev = typeof ev.id === 'string' ? eventBefore(taskId, ev.id) : undefined;
+  return !!prev && hiddenRow(ev, prev, opts);
 }
 function liveTask(msg: unknown): unknown {
   const m = msg as { type?: string; id?: string; taskId?: string; task?: { id: string; commands?: unknown[] }; event?: ItemEvent };
@@ -659,7 +661,7 @@ onChange((msg) => {
 /** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
  *  hundreds of messages a second (each streamed piece of text, each tool call and Now line), and one frame each was a
  *  write per window and message and a render per message in the window. A batch is a JSON array of the messages of
- *  BATCH_MS, in order. Windows of an older app get one message per frame as before. */
+ *  BATCH_MS, in order. Windows of an older app get one message per frame as before. COMPAT-UNTIL 2027-07-05: older apps without ?batch=1 */
 const batches = new Map<import('ws').WebSocket, string[]>();
 const BATCH_MS = 40;
 let batchTimer: NodeJS.Timeout | null = null;
@@ -839,8 +841,14 @@ try {
 } catch (e) {
   console.error(`migrate: ${(e as Error).message}`);
 }
-// Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
+// Tasks from before the one Undo record (store.ts `undo`) move their old fields into it, and the one-for-all pin into
+// the owner's pin.
 migrateUndoFields();
+migratePins();
+// Fixed Bots saved before #8470 drop their copy of the old default name, face and description.
+migrateFixedBotDefaults();
+// Chats of people no longer in people.json leave them before the clock starts (removeperson.ts).
+leaveGoneOwners();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
@@ -854,8 +862,31 @@ server.once('error', (e: NodeJS.ErrnoException) => {
 // A server's systemd socket (deploy/taskdesk.socket) holds the port while the service restarts, so no other Linux user
 // can take it and collect the keys the kits send (kit/lib/loopowner.mjs); without one (a computer, a test instance) as before.
 const sdFd = systemdFd();
+/**
+ * Temp files that writes killed before their rename left (sweepTmp in kit/lib/writeatomic.cjs): in the data folder,
+ * and on a computer in the memory store when it lies outside it (on a shared server each store is a person's, not the
+ * service's to touch).
+ */
+function sweepWriteLeftovers(): void {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  const data = real(DATA_DIR);
+  const store = isServer() ? null : real(storeDir());
+  for (const dir of [data, store && data && (store + path.sep).startsWith(data + path.sep) ? null : store]) {
+    if (!dir) continue;
+    const n = sweepTmp(dir).length;
+    if (n) console.log(`Removed ${n} temp file(s) that stopped writes left in ${dir}.`);
+  }
+}
+
 const onListening = () => {
   console.log(`Dreamshift on http://127.0.0.1:${PORT}${sdFd === null ? '' : ' (systemd socket)'}`);
+  setImmediate(sweepWriteLeftovers);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
   if (isServer() && !DEMO) {
     const n = endOpStrays();
@@ -883,8 +914,9 @@ const onListening = () => {
   // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
   if (isServer() && !DEMO) {
     const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
-    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer). Remove
-    // after 2027-06-30, with offerToUpdatedServer and wantsUpdateOffer: every server is past that update by then.
+    // COMPAT-UNTIL 2027-07-01: servers updated from before Server Security (offerToUpdatedServer, wantsUpdateOffer)
+    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer). It goes
+    // with offerToUpdatedServer and wantsUpdateOffer: every server is past that update by then.
     const offer = () => void offerToUpdatedServer().catch((e) => console.error(`[server-security] offer: ${(e as Error).message}`));
     setTimeout(offer, 150_000).unref();
     setInterval(offer, 5 * 60_000).unref();

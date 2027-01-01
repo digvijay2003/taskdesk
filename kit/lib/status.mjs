@@ -89,10 +89,15 @@ function find(list, which) {
   return hits[0][0]
 }
 
+function prNumber(value) {
+  if (!/^#?[1-9]\d*$/.test(value)) throw new Error('--pr takes a pull request number, such as 42 or #42')
+  return Number(value.replace('#', ''))
+}
+
 const item = (title, o) => {
   const it = { title }
   for (const k of ['note', 'where', 'url', 'repo']) if (o[k]) it[k] = o[k]
-  if (o.pr) it.pr = Number(o.pr)
+  if (o.pr) it.pr = prNumber(o.pr)
   if (o.section === 'inProgress') it.since = new Date().toISOString()
   return Object.keys(it).length === 1 && o.section === 'notes' ? title : it
 }

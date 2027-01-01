@@ -1,4 +1,5 @@
 // Loading a task's chat (#1322): what a failed load reports, and which chats load again after a reconnect.
+import { chatEnd } from "./chattail.ts";
 
 /** The line for the client error log (web/errors.ts) when a chat did not load. */
 export function chatLoadError(taskId: string, message: string): string {
@@ -51,7 +52,7 @@ export function noteLoaded(versions: Map<string, string>, id: string, version: s
   return !!version && newerVersion(live, version);
 }
 
-type Ev = { id: string; at?: number; kind?: string; from?: string };
+type Ev = { id: string; at?: number; kind?: string; from?: string; start?: number; end?: number };
 
 /**
  * A chat with a delta (eventsSince) applied: changed events in place, new ones at the end, hidden ones out. Events that
@@ -73,6 +74,17 @@ export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; remove
   // and must not land at its end.
   for (const e of delta.events) if (byId.has(e.id) && !(start !== undefined && (e.at ?? Infinity) < start)) out.push(e);
   return out;
+}
+
+/** Whether a delta changes a step inside a turn the service folded: one `fold` row stands for its steps, from `start`
+ *  to `end`. Its events do not say which are new, so the chat loads again then (rare: a step that changed after its turn
+ *  ended, or a clock that went back). A new event never belongs to a fold. The phones run the same rule (ChatDelta). */
+export function foldChanged(list: readonly Ev[], delta: { events: readonly Ev[] }): boolean {
+  const folds = list.filter((e) => e.kind === "fold" && e.start !== undefined && e.end !== undefined);
+  if (!folds.length) return false;
+  const ids = new Set(list.map((e) => e.id));
+  const end = Math.max(...folds.map((f) => f.end!)); // most of a delta is newer than every fold
+  return delta.events.some((e) => e.at !== undefined && e.at <= end && !ids.has(e.id) && folds.some((f) => f.start! <= e.at! && e.at! <= f.end!));
 }
 
 /** Where a chat loaded only in part starts: the time of `from` (the oldest event of its own run, eventsPage), the
@@ -101,19 +113,13 @@ export function prependPage<E extends Ev>(list: E[], from: string | undefined, p
   return [...list.slice(0, cut).filter((e) => !rows.has(e.id)), ...rows.values(), ...list.slice(cut).filter((e) => !rows.has(e.id))];
 }
 
-/** A chat cut back to its last `keep` events and its newest question and done card (like the server's eventsPage), for
- *  a chat nobody looks at; `from` is where its own run starts now, null when nothing was cut. */
+/** A chat cut back to its end (chattail.ts chatEnd: its last `keep` events and the cards above them that still matter,
+ *  the server's eventsPage rule), for a chat nobody looks at; `from` is where its own run starts now, null when nothing
+ *  was cut. */
 export function trimChat<E extends Ev>(list: E[], keep: number): { events: E[]; from: string } | null {
   if (list.length <= keep) return null;
-  const cut = list.length - keep;
-  const tail = list.slice(cut);
-  const head: E[] = [];
-  for (const kind of ["done", "ask"]) {
-    if (tail.some((e) => e.kind === kind)) continue;
-    for (let i = cut - 1; i >= 0; i--) if (list[i].kind === kind) { head.push(list[i]); break; }
-  }
-  head.sort((a, b) => list.indexOf(a) - list.indexOf(b));
-  return { events: [...head, ...tail], from: tail[0].id };
+  const { at, start } = chatEnd(list, keep);
+  return start < 0 ? null : { events: at.map((i) => list[i]), from: list[start].id };
 }
 
 /** Which loaded chats to cut back (trimChat) so the chats in memory hold at most `cap` events: the ones looked at

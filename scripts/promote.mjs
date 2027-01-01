@@ -28,8 +28,9 @@ async function plan() {
   const branch = opt('branch') || undefined
   const olderDesktop = argv.includes('--older-desktop')
   const skipCanary = argv.includes('--skip-canary')
-  const platforms = opt('platforms') || 'server,desktop'
-  if (to === 'stable' && platforms !== 'server,desktop') throw new Error('Choose mobile platforms only on a manual beta.')
+  // A beta takes both phones unless told otherwise; a stable inherits its beta's selection.
+  const platforms = opt('platforms') || (to === 'beta' ? 'all' : 'server,desktop')
+  if (to === 'stable' && platforms !== 'server,desktop') throw new Error('Choose mobile platforms only on a beta; a stable inherits its beta\'s.')
   const p = to === 'beta' ? await planBeta({ commit, branch, olderDesktop, platforms, skipCanary }) : await planStable({ commit, branch, olderDesktop, skipCanary })
   if (p.android && isOff(process.env.PLAY_PROMOTE)) throw new Error('PLAY_PROMOTE blocks this Android promotion. Wait for the hold to lift or select a beta without Android.')
   const dryRun = argv.includes('--dry-run')

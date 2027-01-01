@@ -284,6 +284,8 @@ test('a Markdown page is titled by its first heading, never by a # comment in a 
   assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
   assert.equal(title('Sales report\n============\n'), 'Sales report');
   assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+  const withHeader = pv.markdownPage('SKILL.md', '---\nname: release-notes\n---\n\n# Release notes\n', '');
+  assert.deepEqual([/<title>([^<]*)<\/title>/.exec(withHeader)?.[1], /<h2\b/.test(withHeader)], ['Release notes', false]);
 });
 
 test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {

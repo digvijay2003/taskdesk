@@ -61,4 +61,14 @@ class SettingsTreeTest {
         val missing = SettingsTree.keys.filter { it !in german && it !in setOf("GitHub", "Dreamshift") }
         assertEquals("German missing for", emptyList<String>(), missing)
     }
+
+    /** Old section ids (links of older servers, notifications, saved pages) open the page that has their rows now. */
+    @Test
+    fun oldSectionIdsOpenTheirNewPage() {
+        assertEquals("places", SettingsTree.section("general").id)
+        assertEquals("app", SettingsTree.section("features").id)
+        assertEquals("places", SettingsTree.section("phone").id)
+        assertEquals("places", SettingsTree.section("network").id)
+        assertEquals("app", SettingsTree.section("app").id)
+    }
 }

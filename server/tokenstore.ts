@@ -17,6 +17,7 @@ import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
 import { homeData } from './datahome.ts';
 import { stripAnsi } from '../web/ansi.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 // On a computer (not server mode) the same files live under the data folder: Dreamshift's own vaults (pwstore.ts) run
 // there too, for Settings › Passwords and keys › Keys. A Mac keeps a vault's key in the Keychain instead (vaultKeychain below).
@@ -42,16 +43,7 @@ function ensureDir(dir: string) {
 /** Writes a secret file atomically with mode 0600 (never readable by anyone else, not even for a moment). */
 function writeSecret(file: string, value: string) {
   ensureDir(path.dirname(file));
-  const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try {
-    fs.writeSync(fd, value);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, value, { mode: 0o600 });
 }
 
 function readSecret(file: string): string | null {

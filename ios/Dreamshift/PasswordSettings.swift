@@ -38,6 +38,7 @@ struct PwOverview: Decodable {
     var toSetUp: [ToSetUp]?
     var anyComputer: Bool?
     var connected: [Connected]?
+    /// COMPAT-UNTIL 2027-07-12: older servers without connect guides (server/pwguides.ts)
     /// How to connect each password manager, step by step (server/pwguides.ts); nil on an older server.
     var connectGuides: PwConnectGuides?
 }
@@ -213,7 +214,9 @@ struct OwnVaultsSection: View {
         return HStack(spacing: 4) {
             IconColWho(name: v.name, sub: v.from?.error, bad: true)
             HStack(spacing: 0) {
-                NumCell(n: count("login"), symbol: "key", tip: plural("1 login", "{n} logins", count("login")), width: 30)
+                // A vault with only keys for programs shows how many, never as an empty one.
+                if v.onlyKeys { NumCell(n: v.secrets ?? 0, symbol: "key", tip: plural("1 key or connector sign-in", "{n} keys or connector sign-ins", v.secrets ?? 0), width: 30) }
+                else { NumCell(n: count("login"), symbol: "key", tip: plural("1 login", "{n} logins", count("login")), width: 30) }
                 NumCell(n: count("card"), symbol: "creditcard", tip: plural("1 card", "{n} cards", count("card")), width: 28)
                 NumCell(n: count("passkey"), symbol: "person.badge.key", tip: plural("1 passkey", "{n} passkeys", count("passkey")), width: 28)
                 NumCell(n: count("note"), symbol: "note.text", tip: plural("1 note", "{n} notes", count("note")), width: 28)
@@ -633,7 +636,7 @@ struct PwCopyInSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(v.name) ← \(free.first { $0.slug == v.from?.vault }?.name ?? v.from?.vault ?? "")").font(.subheadline) // i18n-ignore
                         if let e = v.from?.error { Text(e).font(.caption).foregroundStyle(.red) } else if let at = v.from?.at {
-                            Text(tr("last copied {when}", ["when": Date(timeIntervalSince1970: at / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L10n.shared.locale))])).font(.caption).foregroundStyle(.secondary)
+                            Text(tr("last copied {when}", ["when": DateText.stamp(Date(timeIntervalSince1970: at / 1000))])).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()

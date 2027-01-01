@@ -11,6 +11,7 @@ import SwiftUI
 final class VoiceSpeech: ObservableObject {
     @Published var prefs: DictationPrefs.Prefs?
     @Published var appLanguage = "en"
+    /// COMPAT-UNTIL 2027-07-12: older servers with only /api/speech/prefs
     /// nil: an older server (only /api/speech/prefs) or not loaded yet.
     @Published var status: SpeechStatus?
     @Published var error: String?
@@ -490,8 +491,9 @@ struct VoiceAdvancedSection: View {
         }
     }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers without model labels
     /// The server's display name of a clean-up model, else (older servers) the id.
-    private static func modelName(_ m: String, _ labels: [String: String]? = nil) -> String {
+    static func modelName(_ m: String, _ labels: [String: String]? = nil) -> String {
         if let l = labels?[m], !l.isEmpty { return l }
         return ["sonnet", "haiku", "opus"].contains(m) ? m.prefix(1).uppercased() + m.dropFirst() : m
     }

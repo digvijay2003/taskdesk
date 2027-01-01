@@ -1,12 +1,15 @@
 package dev.taskdesk.mobile
 
+import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.VoiceMeta
+import dev.taskdesk.mobile.api.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,5 +37,15 @@ class VoiceRulesTest {
     @Test
     fun noIdMeansNoButton() {
         assertEquals(null, VoiceRules.look(VoiceMeta(state = "pending", id = null)).action)
+    }
+
+    /** The mic (Me.micShown): an older server sends neither `voice` nor `caps.dictation`, so it shows as before. */
+    @Test
+    fun micShowsForAnOlderServer() {
+        fun me(s: String) = json.decodeFromString(Me.serializer(), s)
+        assertTrue(me("""{"person":"alice"}""").micShown)
+        assertTrue(me("""{"voice":true,"caps":{}}""").micShown)
+        assertFalse(me("""{"voice":false}""").micShown)
+        assertFalse(me("""{"caps":{"dictation":false}}""").micShown)
     }
 }

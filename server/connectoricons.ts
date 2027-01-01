@@ -14,8 +14,9 @@ import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { addressCheck } from './netaddr.ts';
+import { blockedAddress } from './netaddr.ts';
 import { DIST } from './routes/router.ts';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 export const ICON_PREFIX = '/connector-icons/';
 export const ICON_MAX = 256 * 1024;
@@ -66,26 +67,6 @@ export function resetIcons() {
   inflight.clear();
 }
 
-// --- Which addresses may be reached ------------------------------------------------------------------------------
-
-// The internal ranges of netaddr.ts (with their IPv4-in-IPv6 forms) plus the documentation and discard ranges: no
-// real icon is ever there.
-const blocked = addressCheck({
-  v4: [
-    ['192.0.2.0', 24],
-    ['198.51.100.0', 24],
-    ['203.0.113.0', 24],
-  ],
-  v6: [
-    ['2001:db8::', 32],
-    ['100::', 64],
-  ],
-});
-
-/** Whether an address is one the service must never fetch from: private, loopback, link-local, CGNAT, multicast,
- *  documentation or unspecified, also when it hides in an IPv6 form. Anything that is not an IP address counts. */
-export const privateAddress = (ip: string): boolean => !net.isIP(ip) || blocked(ip);
-
 // --- Fetching ----------------------------------------------------------------------------------------------------
 
 export type IconResponse = { status: number; headers: Record<string, string | string[] | undefined>; body: AsyncIterable<Buffer>; close: () => void };
@@ -127,7 +108,8 @@ export async function fetchIcon(start: string, deps: IconDeps = defaultDeps): Pr
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await deps.resolve(host);
     if (!addrs.length) throw new IconRefused('no address');
-    if (addrs.some((a) => privateAddress(a.address))) throw new IconRefused('a private address');
+    // Never from an address netaddr.ts refuses (the same rule as a mail image).
+    if (addrs.some((a) => blockedAddress(a.address))) throw new IconRefused('a private address');
     const res = await deps.get(url, addrs[0]);
     if (res.status >= 300 && res.status < 400) {
       res.close();
@@ -194,11 +176,8 @@ async function obtain(hash: string, deps: IconDeps): Promise<{ file: string; typ
     run = (async () => {
       try {
         const { type, body } = await fetchIcon(url, deps);
-        await fs.promises.mkdir(ICON_DIR(), { recursive: true });
         const file = path.join(ICON_DIR(), `${hash}.${TYPES[type]}`);
-        const tmp = `${file}.${process.pid}.tmp`;
-        await fs.promises.writeFile(tmp, body);
-        await fs.promises.rename(tmp, file);
+        await writeFileAtomicAsync(file, body);
         return { file, type };
       } catch (e) {
         failedUntil.set(hash, Date.now() + FAILED_MS);

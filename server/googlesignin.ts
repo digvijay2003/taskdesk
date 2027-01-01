@@ -20,7 +20,7 @@
 // Never Runtime.enable on the page (bot checks see it): Runtime.evaluate works without it.
 import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import type { CdpCaller } from './cdpmux.ts';
 import type { KitPerson } from './kit.ts';
 import { googleLogin } from './kit.ts';

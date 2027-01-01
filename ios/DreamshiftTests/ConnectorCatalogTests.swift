@@ -146,17 +146,20 @@ final class ConnectorCatalogTests: XCTestCase {
         XCTAssertFalse(CatalogRules.accountRequired(pasted))
         XCTAssertTrue(CatalogRules.accountRequired(CatalogRules.withAccounts(pasted, m.missing)))
         XCTAssertEqual(CatalogRules.withAccounts(pasted, m.missing).connected, ["docs-a"])
-        XCTAssertEqual(CatalogRules.accountName(" Big Client "), "big-client")
-        XCTAssertEqual(CatalogRules.accountName("Acme_GmbH!"), "acme-gmbh")
-        // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
-        XCTAssertEqual(CatalogRules.accountName("Računi"), "racuni")
-        XCTAssertEqual(CatalogRules.accountName("Đorđe"), "dorde")
-        XCTAssertEqual(CatalogRules.accountName("Büro Süd"), "buro-sud")
-        XCTAssertEqual(CatalogRules.accountName("Łódź"), "lodz")
-        XCTAssertEqual(CatalogRules.accountName("Søren"), "soren")
-        XCTAssertEqual(CatalogRules.accountName("Əli"), "ali")
-        XCTAssertEqual(CatalogRules.accountName("Acme™"), "acmetm")
-        XCTAssertEqual(CatalogRules.accountName("★"), "")
+    }
+
+    /// The account name rule: every case of web/letters.cases.json, the same cases kit/test/letters.test.mjs and
+    /// Android's CatalogRulesTest run.
+    func testAccountNameSharedCases() throws {
+        struct Case: Decodable {
+            var name: String, input: String, want: String
+            enum CodingKeys: String, CodingKey { case name, input = "in", want }
+        }
+        struct Cases: Decodable { var accountName: [Case] }
+        let url = try XCTUnwrap(Bundle(for: ConnectorCatalogTests.self).url(forResource: "letters.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).accountName
+        XCTAssertGreaterThanOrEqual(cases.count, 20)
+        for c in cases { XCTAssertEqual(CatalogRules.accountName(c.input), c.want, c.name) }
     }
 
     func testLevelOneTapAndLinks() throws {

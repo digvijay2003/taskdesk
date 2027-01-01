@@ -89,9 +89,12 @@ device, screen, userAgent}, clientErrors?: string[], screenshot?: <data:image/pn
 `/api/upload` answered}`. `client.platform` is one of `web`, `mac`, `windows`, `linux`, `ios`, `android`. The phones keep
 their own last errors (at most 10, each one line plus a short stack) and send them as `clientErrors`; the web's go to
 `/api/client-error` already and the server adds them. The iPhone app also sends `clientPerf?: string[]` with "Errors and
-logs": MetricKit's last day (scroll hitches, hang times, launch and resume) and its last hangs with the main thread's
-stack as `Binary +0xoffset` frames (ios/Dreamshift/Perf.swift); they go after its errors in `errors.client`, each marked
-`perf:`, at most 6. A screenshot is at most 1.5 MB (JPEG, longest side ≤ 2000 px).
+logs": MetricKit's last day (scroll hitches, hang times, launch and resume), its last hangs with the main thread's
+stack as `Binary +0xoffset` frames, two days of typing and two days of opening (ios/Dreamshift/Perf.swift). The Android
+app sends the two days of opening (`OpenPerf.kt`): per day, how long an opening took to show a current list and how
+long each start of the Dreamshift network took ("open 2026-12-28: current list p50 420 ms, p90 1800 ms, max 4100 ms (23
+opens); network start p50 300 ms, p90 900 ms, max 4000 ms (12 starts)"). They go after the errors in `errors.client`,
+each marked `perf:`, at most 8. A screenshot is at most 1.5 MB (JPEG, longest side ≤ 2000 px).
 
 ## What leaves, and masking
 

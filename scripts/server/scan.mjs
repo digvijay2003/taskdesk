@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
 import { audit, listenerName, parseSs, parseUfw } from './secure.mjs';
 
 export const SCAN_VERSION = 1;
@@ -142,13 +143,19 @@ export function buildReport(input) {
   // The internet reaches these programs (same rule as the port table: ufw, loopback, the private network).
   const ports = audit(listeners.map((l) => ({ proto: l.proto, addr: l.addr, port: l.port, ...(l.what ? { what: l.what } : {}) })), ufw);
   const openPorts = new Set(ports.filter((p) => p.exposure === 'open').map((p) => `${p.proto}/${p.port}`));
-  const publicExe = new Map(); // exe path or package → "443/tcp (headscale)"
+  const publicExe = new Map(); // exe path or package → ["443/tcp (headscale)", "80/tcp (headscale)"]
   for (const l of listeners) {
     // Per socket: tailscaled on 100.x:443 is private even when headscale's 443 on the public address is open.
     if (audit([{ proto: l.proto, addr: l.addr, port: l.port }], ufw)[0]?.exposure !== 'open') continue;
     const label = `${l.port}/${l.proto}${l.what ? ` (${l.what})` : ''}`;
-    if (l.exe) publicExe.set(`exe:${l.exe}`, label);
-    if (l.pkg) publicExe.set(`pkg:${l.pkg}`, label);
+    // One program or package can listen on several ports; every one of them is reachable, so a later socket adds to
+    // the labels rather than replacing them.
+    for (const key of [l.exe && `exe:${l.exe}`, l.pkg && `pkg:${l.pkg}`]) {
+      if (!key) continue;
+      const labels = publicExe.get(key) ?? [];
+      if (!labels.includes(label)) labels.push(label);
+      publicExe.set(key, labels);
+    }
   }
   for (const c of containers) c.public = containerPublic(c, openPorts);
   // scan.sh scans an image once, under the first name it sees. Containers that run the same image under another tag
@@ -209,7 +216,7 @@ export function buildReport(input) {
     } else {
       const hit = publicExe.get(`exe:${g.target.startsWith('/') ? g.target : `/${g.target}`}`) ?? publicExe.get(`pkg:${g.pkg}`);
       exposed = !!hit;
-      why = exposed ? `listens on ${hit}, open to the internet` : 'no program of it listens on a port the internet reaches';
+      why = exposed ? `listens on ${hit.join(', ')}, open to the internet` : 'no program of it listens on a port the internet reaches';
     }
     const fixable = g.fixed.size > 0;
     const kevList = [...g.kev].sort();
@@ -384,11 +391,8 @@ function main() {
   const input = readRaw(args.raw, args);
   if (args.now) input.now = Number(args.now);
   const report = buildReport(input);
-  fs.mkdirSync(path.dirname(args.out), { recursive: true, mode: 0o755 });
-  const tmp = `${args.out}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(report, null, 1)}\n`, { mode: 0o644 });
-  fs.chmodSync(tmp, 0o644); // readable by the service and its agents whatever the umask (names packages, never a secret)
-  fs.renameSync(tmp, args.out);
+  // Readable by the service and its agents whatever the umask (names packages, never a secret).
+  writeFileAtomic(args.out, `${JSON.stringify(report, null, 1)}\n`, { mode: 0o644, dirMode: 0o755 });
   const c = report.counts;
   console.log(`act ${c.act}, watch ${c.watch}, info ${c.info}; known exploited ${c.kev}; reachable ${c.exposed}${report.ok ? '' : `; problems: ${report.errors.join('; ')}`}`);
 }

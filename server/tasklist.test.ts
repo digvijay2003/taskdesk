@@ -125,6 +125,15 @@ test('archivePage: limits and search', () => {
   assert.equal(matches(task('ab12', { title: 'X' }), 'AB12'), true);
 });
 
+test('archivePage finds an archived chat by the pull request its chat named', () => {
+  const list = [task('pr-chat', { status: 'archived', archivedAt: 1, prs: ['acme/app#871'] }), task('other', { status: 'archived', archivedAt: 2, prs: ['acme/other#872'] })];
+  for (const q of ['871', '#871', 'app#871', 'Acme/App#871', 'https://github.com/acme/app/pull/871']) {
+    const page = archivePage(list, { q });
+    assert.deepEqual([page.tasks.map((t) => t.id), page.total], [['pr-chat'], 1], q);
+  }
+  assert.equal(archivePage(list, { q: 'other#871' }).total, 0);
+});
+
 test('parseCursor: only its own shape', () => {
   assert.deepEqual(parseCursor('12_ab'), { time: 12, id: 'ab' });
   assert.equal(parseCursor('x_ab'), null);

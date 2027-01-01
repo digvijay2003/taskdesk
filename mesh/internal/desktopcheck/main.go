@@ -48,6 +48,7 @@ func must(err error) {
 func main() {
 	codes := flag.Int("codes", 2, "how many invite links to print")
 	bobCodes := flag.Int("bob", 0, "how many invite links for a second person to print after alice's")
+	policyFile := flag.String("policy", "", "Headscale's access rule (deploy/headscale-policy.hujson); empty: the rule without its node attributes")
 	flag.Parse()
 	bin := os.Getenv("HEADSCALE_BIN")
 	if bin == "" {
@@ -102,8 +103,15 @@ unix_socket_permission: "0770"
 `, control, port, freePort(), freePort(), dir)
 	must(os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0o600))
 	must(os.WriteFile(filepath.Join(dir, "derp.yaml"), []byte(fmt.Sprintf("regions:\n  900:\n    regionid: 900\n    regioncode: t\n    regionname: T\n    nodes:\n      - name: 900a\n        regionid: 900\n        hostname: 127.0.0.1\n        ipv4: 127.0.0.1\n        stunport: -1\n        derpport: %s\n        insecurefortests: true\n", relayPort)), 0o600))
-	// The real rule (scripts/server/mesh.sh): people's devices reach only the server.
-	must(os.WriteFile(filepath.Join(dir, "policy.hujson"), []byte(`{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}`), 0o600))
+	// The real rule (deploy/headscale-policy.hujson, which scripts/server/mesh.sh writes): people's devices reach
+	// only the server.
+	policy := []byte(`{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}`)
+	if *policyFile != "" {
+		b, err := os.ReadFile(*policyFile)
+		must(err)
+		policy = b
+	}
+	must(os.WriteFile(filepath.Join(dir, "policy.hujson"), policy, 0o600))
 	hs := exec.Command(bin, "-c", filepath.Join(dir, "config.yaml"), "serve")
 	hs.Stdout, hs.Stderr = io.Discard, os.Stderr
 	must(hs.Start())

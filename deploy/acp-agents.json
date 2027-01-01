@@ -1,41 +1,70 @@
 {
   "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none); `brotli`: a file in the archive that is the brotli-compressed command (npm platform packages like Grok's), unpacked to cmd. npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). settings: files the installer writes as JSON into the agent's folder (root-owned like the rest), for an agent whose updater or telemetry only a settings file turns off (Gemini CLI, Kiro); the agent table's env points at them. server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
-  "checked": "2026-12-26",
+  "checked": "2026-12-29",
   "agents": {
     "kiro": {
-      "version": "3.8.2",
-      "published": "2026-12-04",
+      "version": "3.14.0",
+      "published": "2026-12-23",
       "binary": {
-        "linux-x86_64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-x86_64-linux.tar.gz", "sha256": "70f35929ff171198e99e498ef405c50f3a589b393c832623a4fe7a90b9963aa1" },
-        "linux-aarch64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-aarch64-linux.tar.gz", "sha256": "9c7845697cb20c2024dcba38e73f330336a6d9aaad44b955da0495f7aff0c7b7" }
+        "linux-x86_64": {
+          "archive": "https://prod.download.cli.kiro.dev/stable/3.14.0/kirocli-x86_64-linux.tar.gz",
+          "sha256": "bd4b2664823f832994701aca7658d58ba6fd438c35f1146b6e34f5feed424852"
+        },
+        "linux-aarch64": {
+          "archive": "https://prod.download.cli.kiro.dev/stable/3.14.0/kirocli-aarch64-linux.tar.gz",
+          "sha256": "91f0f9c65e30308d8b59a509ddcecda9f0c3c71cfa93750bff03468b53f4d02b"
+        }
       },
       "cmd": "kirocli/bin/kiro-cli",
-      "settings": { "default-settings.json": { "telemetry.enabled": false, "codeWhisperer.shareCodeWhispererContentWithAWS": false } }
+      "settings": {
+        "default-settings.json": {
+          "telemetry.enabled": false,
+          "codeWhisperer.shareCodeWhispererContentWithAWS": false
+        }
+      }
     },
     "opencode": {
-      "version": "2.4.5",
-      "published": "2026-12-04",
+      "version": "2.6.7",
+      "published": "2026-12-22",
       "binary": {
-        "linux-x86_64": { "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-linux-x64.tar.gz", "sha256": "51a439e5522d4dd05c2ac8e97cf3cfddeffdc3d4116f644acb901741d940fdff" },
-        "linux-aarch64": { "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-linux-arm64.tar.gz", "sha256": "d9728b00903624972871c9c19d5c66a1851f8499d532c93666acf5a465454a5e" }
+        "linux-x86_64": {
+          "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64.tar.gz",
+          "sha256": "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217"
+        },
+        "linux-aarch64": {
+          "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64.tar.gz",
+          "sha256": "0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184"
+        }
       },
       "cmd": "opencode"
     },
     "cursor": {
-      "version": "2026.12.04",
-      "published": "2026-12-04",
+      "version": "2026.12.23",
+      "published": "2026-12-24",
       "binary": {
-        "linux-x86_64": { "archive": "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/x64/agent-cli-package.tar.gz", "sha256": "49a6a2d2c1aa87ad1156d1e639bdefc679c698e90191f7ef591803824063bc68" },
-        "linux-aarch64": { "archive": "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/arm64/agent-cli-package.tar.gz", "sha256": "53792978c23e6fdd50f7153908a3e0a4afa41d861026c16fd745959eaaf5ee44" }
+        "linux-x86_64": {
+          "archive": "https://downloads.cursor.com/lab/2026.12.23-045d656/linux/x64/agent-cli-package.tar.gz",
+          "sha256": "a3e30342107d18925ec8f0caaddfdaea187ea05b7d8498259c34e3bbb5635094"
+        },
+        "linux-aarch64": {
+          "archive": "https://downloads.cursor.com/lab/2026.12.23-045d656/linux/arm64/agent-cli-package.tar.gz",
+          "sha256": "9e4036633c7f34754a335156876a5bd257c97387e8f2de39277205ecbaaa004d"
+        }
       },
       "cmd": "dist-package/cursor-agent"
     },
     "goose": {
-      "version": "1.62.0",
-      "published": "2026-12-04",
+      "version": "1.64.0",
+      "published": "2026-12-17",
       "binary": {
-        "linux-x86_64": { "archive": "https://github.com/block/goose/releases/download/v1.62.0/goose-x86_64-unknown-linux-gnu.tar.bz2", "sha256": "f161f421c5ccf604b344d750dbeab85fa1b651a2fe6ea6e697f0b7a0762acdb2" },
-        "linux-aarch64": { "archive": "https://github.com/block/goose/releases/download/v1.62.0/goose-aarch64-unknown-linux-gnu.tar.bz2", "sha256": "f80b036eab623a0af7f51a56b73b0b3579844317cbec6fd1593b72794789d2f2" }
+        "linux-x86_64": {
+          "archive": "https://github.com/block/goose/releases/download/v1.64.0/goose-x86_64-unknown-linux-gnu.tar.bz2",
+          "sha256": "60d18abe7a93a38b4986192e317e11346761c4d25a5bd6faf831a1fc3246f4ad"
+        },
+        "linux-aarch64": {
+          "archive": "https://github.com/block/goose/releases/download/v1.64.0/goose-aarch64-unknown-linux-gnu.tar.bz2",
+          "sha256": "0249f932e4018d6989e6ab5333c4fbfc6c886e1e2fffe9f250610008737da0f2"
+        }
       },
       "cmd": "goose"
     },
@@ -47,41 +76,84 @@
       "note": "The registry gives no release date and keeps only the newest build: not pinned until a build is known to be 3 days old."
     },
     "gemini": {
-      "version": "0.72.0",
-      "published": "2026-12-02",
-      "npm": [{ "package": "@google/gemini-cli", "version": "0.72.0", "integrity": "sha512-xPmxRGr5Aur4/Kru8qdLNYxpXgc68UcHeQiu4Kt96HqH+5SMU32ND66tZCtgTkYeCC2uKrGP6MzIepOk/yl5ww==" }],
+      "version": "0.74.1",
+      "published": "2026-12-17",
+      "npm": [
+        {
+          "package": "@google/gemini-cli",
+          "version": "0.74.1",
+          "integrity": "sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg=="
+        }
+      ],
       "cmd": "node_modules/.bin/gemini",
-      "settings": { "system-defaults.json": { "general": { "enableAutoUpdate": false, "enableAutoUpdateNotification": false }, "privacy": { "usageStatisticsEnabled": false }, "telemetry": { "enabled": false } } }
+      "settings": {
+        "system-defaults.json": {
+          "general": {
+            "enableAutoUpdate": false,
+            "enableAutoUpdateNotification": false
+          },
+          "privacy": {
+            "usageStatisticsEnabled": false
+          },
+          "telemetry": {
+            "enabled": false
+          }
+        }
+      }
     },
     "github-copilot-cli": {
-      "version": "1.0.121",
-      "published": "2026-12-04",
-      "npm": [{ "package": "@github/copilot", "version": "1.0.121", "integrity": "sha512-nvgRx4Er7wKzT8nxNiRkyJJ2yTMkVn3XYDpxaGC8YcU5FfoiehmywtcNlI9/Nf8ozxKgI5ajamC0pGc+HD5aPw==" }],
+      "version": "1.0.129",
+      "published": "2026-12-18",
+      "npm": [
+        {
+          "package": "@github/copilot",
+          "version": "1.0.129",
+          "integrity": "sha512-UT56Hs6lRB7NJwyk+05LgadZuGA/r7iMcCiL5piczOSr4z6EalUwrln1KOkrG2N5JEoGHFqbc0Pt78l5BWnAjw=="
+        }
+      ],
       "cmd": "node_modules/.bin/copilot"
     },
     "grok-build": {
-      "version": "1.0.109",
-      "published": "2026-12-09",
+      "version": "1.0.120",
+      "published": "2026-12-24",
       "binary": {
-        "linux-x86_64": { "archive": "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.109.tgz", "sha256": "32694086e9df895f58ada5f43fc871360d8f6be13ebe33eab2a9406794371ae5" },
-        "linux-aarch64": { "archive": "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.109.tgz", "sha256": "84a7510f0a48b7f0614d55de58bd3490115cb58d0e29e88284ac2720275110f1" }
+        "linux-x86_64": {
+          "archive": "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.120.tgz",
+          "sha256": "c9c0cc1f224dfccf90d17be45c225f409a59d3d8662fcb1755878cf1f12f4a80"
+        },
+        "linux-aarch64": {
+          "archive": "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.120.tgz",
+          "sha256": "1eead823a28af05fd9f81e5b4f194d8ba8ea2066921ece995bfc908ea34e0d82"
+        }
       },
       "brotli": "package/bin/grok.br",
       "cmd": "grok",
       "note": "The registry starts it with npx @xai-official/grok; that package only unpacks its platform package's brotli-compressed binary into ~/.grok/bin. The archive here is that platform package from the npm registry (sha256 of the tarball, its sha512 matches the registry's integrity), and the installer unpacks the binary to cmd itself."
     },
     "qwen-code": {
-      "version": "0.29.5",
-      "published": "2026-12-06",
-      "npm": [{ "package": "@qwen-code/qwen-code", "version": "0.29.5", "integrity": "sha512-NBJyw3RpgjubZzd/isc4L5H17ZjA4Exsu2akCkluc+QUAq3Qzp3ZgUZupLlPSwHyYZe60Uwl3RqnVARR+nf6Iw==" }],
+      "version": "0.31.1",
+      "published": "2026-12-24",
+      "npm": [
+        {
+          "package": "@qwen-code/qwen-code",
+          "version": "0.31.1",
+          "integrity": "sha512-8pJ7lhaeu+T/1uMYBtdOqYoozdyFFnoicKNDKqcmq6X1UWhvuAmO/X0h0ZMVmOL34EHnMlmcbvfkii8IJJ9luw=="
+        }
+      ],
       "cmd": "node_modules/.bin/qwen"
     },
     "devin": {
-      "version": "3000.18.2",
-      "published": "2026-12-22",
+      "version": "3000.18.13",
+      "published": "2026-12-25",
       "binary": {
-        "linux-x86_64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-x86_64-unknown-linux.tar.gz", "sha256": "62ce560074330aee1276a6823c1793660f040e91ecd3b289fbf70f8bcc8fe8a4" },
-        "linux-aarch64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-aarch64-unknown-linux.tar.gz", "sha256": "e882c8fec54338cbb93cbe1c56e3d6c107c7c620d07f3f983ba7d3dc2990c2eb" }
+        "linux-x86_64": {
+          "archive": "https://static.devin.ai/cli/3000.18.13/devin-3000.18.13-x86_64-unknown-linux.tar.gz",
+          "sha256": "1edcb419fd3b1327624c2458d7d08db653a7619a6b57831076a7fe6c89f3589d"
+        },
+        "linux-aarch64": {
+          "archive": "https://static.devin.ai/cli/3000.18.13/devin-3000.18.13-aarch64-unknown-linux.tar.gz",
+          "sha256": "b21fd1d1fb0f00bdc05adb81cd9e0ef535e96ae35ca8a3f7ade008b7391b400f"
+        }
       },
       "cmd": "bin/devin",
       "note": "The registry gives no sha256: ours of the archive as downloaded on checked. The release date is the registry's update to this version."

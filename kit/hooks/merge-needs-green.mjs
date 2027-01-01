@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands } from '../lib/shellcmd.mjs'
+import { commands } from '../lib/shellwords.mjs'
 
 /** A GitHub MCP tool by its name: a server of its own (`mcp__github__…`, `mcp__github-acme__…`), the GitHub plugin's
  *  (Claude Code names a plugin's tools `mcp__plugin_<plugin>_<server>__…`: `mcp__plugin_github_github__…`) or the
@@ -36,19 +36,19 @@ import { commands } from '../lib/shellcmd.mjs'
 export const githubTool = (name, tool) => new RegExp(String.raw`^mcp__(?:plugin_[^_]+_|claude_ai_)?github[^_]*__${tool}$`, 'i').test(name)
 
 /** The PR a command merges (`gh pr merge`, or the REST merge call by `gh api` or curl): { target, repo }, or null. */
-function mergeOf({ run }) {
-  if (run[0] === 'curl' || (run[0] === 'gh' && run[1] === 'api')) {
+function mergeOf({ argv }) {
+  if (argv[0] === 'curl' || (argv[0] === 'gh' && argv[1] === 'api')) {
     // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
-    const put = run.some((w, i) => /^(?:-X|--method=|--request=)PUT$/i.test(w) || (/^(?:-X|--method|--request)$/.test(w) && /^PUT$/i.test(run[i + 1] ?? '')))
-    const m = put && run.map((w) => /repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\b/.exec(w)).find(Boolean)
+    const put = argv.some((w, i) => /^(?:-X|--method=|--request=)PUT$/i.test(w) || (/^(?:-X|--method|--request)$/.test(w) && /^PUT$/i.test(argv[i + 1] ?? '')))
+    const m = put && argv.map((w) => /repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\b/.exec(w)).find(Boolean)
     return m ? { target: m[2], repo: m[1] } : null
   }
-  if (run[0] !== 'gh' || run[1] !== 'pr') return null
+  if (argv[0] !== 'gh' || argv[1] !== 'pr') return null
   const plain = []
   let repo = null
-  for (let i = 2; i < run.length; i++) {
-    const w = run[i]
-    if (w === '-R' || w === '--repo') repo = run[++i] ?? null
+  for (let i = 2; i < argv.length; i++) {
+    const w = argv[i]
+    if (w === '-R' || w === '--repo') repo = argv[++i] ?? null
     else if (w.startsWith('--repo=')) repo = w.slice(7)
     else if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) i++
     else if (!w.startsWith('-')) plain.push(w)
@@ -80,9 +80,9 @@ export function mergeTarget(call) {
 }
 
 /** Whether a command cancels a workflow run (`gh run cancel`, or the REST call by `gh api` or curl). */
-const cancels = ({ run }) =>
-  (run[0] === 'gh' && run[1] === 'run' && run[2] === 'cancel') ||
-  ((run[0] === 'curl' || (run[0] === 'gh' && run[1] === 'api')) && run.some((w) => /actions\/runs\/[^/]+\/(?:force-)?cancel\b/.test(w)))
+const cancels = ({ argv }) =>
+  (argv[0] === 'gh' && argv[1] === 'run' && argv[2] === 'cancel') ||
+  ((argv[0] === 'curl' || (argv[0] === 'gh' && argv[1] === 'api')) && argv.some((w) => /actions\/runs\/[^/]+\/(?:force-)?cancel\b/.test(w)))
 
 /** An emergency command: it starts with TASKDESK_EMERGENCY=1 and names its reason in a trailing `# comment`. */
 export const isEmergency = (cmd) => /^\s*TASKDESK_EMERGENCY=1\s/.test(cmd) && /\s#\s*\S[^\n]*$/.test(cmd)
@@ -101,14 +101,14 @@ export function cancelBlock(call) {
 }
 
 /** Watching a run or a PR's checks: `gh run watch` (polls every 3 s by default), `gh pr checks --watch` (10 s). */
-const watches = ({ run }) => run[0] === 'gh' && ((run[1] === 'run' && run[2] === 'watch') || (run[1] === 'pr' && run[2] === 'checks' && run.includes('--watch')))
+const watches = ({ argv }) => argv[0] === 'gh' && ((argv[1] === 'run' && argv[2] === 'watch') || (argv[1] === 'pr' && argv[2] === 'checks' && argv.includes('--watch')))
 export const MIN_INTERVAL = 60
 
 /** Why this call may not watch at that pace, or null: every session of a gh login shares one REST quota (5000/h). */
 export function watchBlock(call) {
   if (call?.tool_name !== 'Bash') return null
-  const slow = commands(call?.tool_input?.command).filter(watches).some(({ run }) => {
-    const i = /(?:^|\s)(?:-i|--interval)[ =](\d+)\b/.exec(run.join(' '))
+  const slow = commands(call?.tool_input?.command).filter(watches).some(({ argv }) => {
+    const i = /(?:^|\s)(?:-i|--interval)[ =](\d+)\b/.exec(argv.join(' '))
     return !i || Number(i[1]) < MIN_INTERVAL
   })
   if (!slow) return null

@@ -53,7 +53,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { aadFor, isMacKeyText, keyCode, seal } from '../server/sealed.ts';
 import { checkSigned } from '../server/macguardsig.ts';
-import { parseCard, parseCardList, parseList, sameVaultName, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
+import { parseCard, parseCardList, parseList, slugOf, vaultClash, type CardMeta, type ItemMeta } from '../server/onepass.ts';
 import { type ManagerId, decodeToken, encodeToken, isManagerId, labelOf, managerFor } from '../server/pwmanagers.ts';
 
 type Want = { tier: 'free' | 'request' | 'item'; account: string; vault: string; manager: ManagerId };
@@ -252,7 +252,7 @@ if (wants.some((w) => w.tier === 'request') && mac && !noMac && !reindex) {
   }
 }
 
-const { putToken, tokenForSetup } = await import('../server/macitemlogins.ts');
+const { loadVaults, putToken, tokenForSetup } = await import('../server/macitemlogins.ts');
 for (const w of wants.filter((x) => x.tier === 'item')) {
   console.log(`\n${w.vault} (${w.account}): one item per approval (this Mac and the iPhone read and write it themselves)`);
   if (dry) continue;
@@ -264,9 +264,10 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
     token = t;
   } else {
     // A vault of the same name in another tier is replaced (its token on the server, or its sealed token).
-    const had = (status.vaults as { slug: string; name: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
-    // Another vault whose name only gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never removed.
-    if (had && !sameVaultName(had.name, w.vault)) fail(`  "${had.name}" is set up already with the same id as "${w.vault}" (${had.slug}). Rename one of them in 1Password, or remove "${had.name}" first, then run this again.`);
+    const had = (status.vaults as { slug: string; name: string; title?: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
+    // Another vault with the same id, there or on this Mac: refused before a service account is made for nothing.
+    const clash = [had, ...loadVaults().vaults].find((v) => v && vaultClash(v, w.vault));
+    if (clash) fail(`  "${clash.title ?? clash.name}" is set up already with the same id as "${w.vault}" (${slugOf(w.vault)}). Rename "${w.vault}" in 1Password, or remove "${clash.title ?? clash.name}" first, then run this again.`);
     const name = `${prefix} ${person || os.userInfo().username} ${w.vault}`.slice(0, 60);
     token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
     if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was kept.');

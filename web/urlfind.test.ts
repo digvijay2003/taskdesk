@@ -10,18 +10,38 @@ import { toSlackText } from './slackview.ts';
 import { asideUrls } from '../server/channels.ts';
 import { leftOutOfCard } from '../server/asks.ts';
 import { linksIn as producedLinks } from '../server/store.ts';
-import { urlEnd } from './urlfind.ts';
+import { urlChar, urlEnd } from './urlfind.ts';
+import { readFileSync } from 'node:fs';
+import { linkLine } from './cardparts.ts';
 
-// Every punctuation sign outside ASCII, in every plane (ASCII punctuation is each finder's own rule).
+// Every punctuation sign and invisible format mark outside ASCII, in every plane (ASCII punctuation is each finder's
+// own rule).
 const stops: string[] = [];
 for (let c = 0x80; c <= 0x10ffff; c++) {
   const ch = String.fromCodePoint(c);
-  if (/^\p{P}$/u.test(ch)) stops.push(ch);
+  if (/^[\p{P}\p{Cf}]$/u.test(ch)) stops.push(ch);
 }
 
 test('the punctuation of every script counts, letters and symbols do not', () => {
   for (const c of ['，', '。', '：', '「', '』', '“', '«', '›', '።', '،', '؟', '۔', '।', '॥', '།', '։', '…', '¿']) assert.ok(stops.includes(c), c);
   for (const c of ['é', '路', 'ü', '№', '€', '😀']) assert.ok(!stops.includes(c), c);
+  // The direction marks of mixed Arabic or Hebrew and Latin text (#7681).
+  for (const c of ['\u061c', '\u200e', '\u200f', '\u202a', '\u202e', '\u2066', '\u2069', '\ufeff']) assert.ok(stops.includes(c), c.codePointAt(0)!.toString(16));
+});
+
+test('the shared cases (web/urlfind.cases.json, run by the iPhone and Android ports too)', () => {
+  const cases = JSON.parse(readFileSync(new URL('./urlfind.cases.json', import.meta.url), 'utf8')) as {
+    found: { name: string; text: string; url: string }[];
+    ends: { url: string; md: boolean; out: string }[];
+  };
+  const find = (text: string) => {
+    const m = new RegExp(String.raw`https?:\/\/${urlChar('<>')}+`, 'u').exec(text);
+    return m ? urlEnd(m[0]) : null;
+  };
+  for (const c of cases.found) {
+    assert.equal(find(c.text), c.url, c.name);
+  }
+  for (const c of cases.ends) assert.equal(urlEnd(c.url, c.md), c.out, c.url);
 });
 
 test('letters, digits and symbols of every script stay in an address', () => {
@@ -32,7 +52,7 @@ test('letters, digits and symbols of every script stay in an address', () => {
   assert.deepEqual([...`see ${url} next`.matchAll(URL_RE)].map((m) => m[3]), [url]);
 });
 
-test('mail, calendar, terminal, chat links, invite links, Slack replies, the card check and webhook links all end an address there', () => {
+test('mail, calendar, terminal, chat links, invite links, Slack replies, the card check, card link rows and webhook links all end an address there', () => {
   const url = 'https://example.com/a/b?x=1';
   for (const c of stops) {
     const text = `see ${url}${c}next`;
@@ -43,6 +63,8 @@ test('mail, calendar, terminal, chat links, invite links, Slack replies, the car
     assert.equal(pastedJoin(`dreamshift://join?key=abc${c}next`, 'join'), 'taskdesk://join?key=abc', `invite ${c}`);
     assert.deepEqual(leftOutOfCard([{ kind: 'assistant', text } as never], { question: 'x' }), [url], `card check ${c}`);
     assert.deepEqual(producedLinks(text), [url], `webhook links ${c}`);
+    // A card paragraph that is the link and the sign is not a link row: its Open would go to a wrong address.
+    if (c.trim()) assert.equal(linkLine(`${url}${c}`), null, `card link row ${c}`);
     // A mention right after the address is still a mention, not part of the address.
     assert.equal(toSlackText(`${url}${c}@Ana`, [{ id: 'U1', name: 'Ana' } as never]), `${url}${c}<@U1>`, `slack ${c}`);
   }
@@ -74,4 +96,9 @@ test('the ASCII signs after an address are one rule in every finder (urlEnd)', (
   // A token may end in "_": plain text keeps it, Markdown drops it with "~" as marked does.
   assert.equal(urlEnd('https://example.com/?state=ab_'), 'https://example.com/?state=ab_');
   assert.equal(urlEnd('https://example.com/a_~', true), 'https://example.com/a');
+});
+
+test('urlfind.ts imports nothing: server code loads it where no packages are installed (the Windows import test)', () => {
+  const src = readFileSync(new URL('./urlfind.ts', import.meta.url), 'utf8');
+  assert.deepEqual(src.match(/^\s*import\s.*$/gm) ?? [], []);
 });

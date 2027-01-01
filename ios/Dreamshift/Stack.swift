@@ -77,10 +77,11 @@ enum Stacks {
     }
 
     /// A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
-    /// by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`).
+    /// by a newer done report (`DockRules.doneStands`): stays in the dock as a live progress monitor (web/stack.ts
+    /// `monitorStackOf`).
     static func monitorStack(_ events: [ChatEvent]) -> ChatEvent? {
         for e in events.reversed() {
-            if e.kind == "done" { return nil }
+            if DockRules.doneStands(e) { return nil }
             if e.kind == "stack", (e.closed ?? "").isEmpty {
                 let cards = e.cards ?? []
                 if cards.contains(where: waiting) { return nil }
@@ -90,10 +91,10 @@ enum Stacks {
         return nil
     }
 
-    /// Decided cards still inside the 5 s grace window (not yet handed to the agent).
-    static func unsent(_ cards: [StackCard]) -> [StackCard] {
-        cards.filter { $0.state == "decided" && $0.decision != nil && $0.decision?.sent != true }
-    }
+    /// A pick the agent did not get yet, whatever status the card has (web/stack.ts `unsentPick`).
+    static func unsentPick(_ c: StackCard) -> Bool { c.decision != nil && c.decision?.sent != true && c.state != "withdrawn" }
+    /// Picks still inside the 5 s grace window (not yet handed to the agent).
+    static func unsent(_ cards: [StackCard]) -> [StackCard] { cards.filter(unsentPick) }
 
     /// When queued picks flush to the agent (matches server/stack.ts `flushAt`), or nil when none wait in grace.
     static func graceDueAt(_ cards: [StackCard]) -> Double? {
@@ -531,7 +532,7 @@ struct StackDockCard: View {
         if Stacks.asking(c) { banner(tr("Waiting for the agent’s reply. You can decide the other cards now."), Palette.infoSoft) }
         if let info, info.card != c.id { banner(info.text, Palette.surfaceHover) }
         if let error { banner(error, Palette.dangerSoft) }
-        Markdown(text: c.question).font(.callout.weight(.semibold))
+        Markdown(text: c.question).font(.callout.weight(.semibold)).accessibilityAddTraits(.isHeader)
         let text = Stacks.cardText(c)
         if !text.isEmpty { Markdown(text: text).font(.callout).foregroundStyle(Palette.inkMuted) }
         if let media = c.media, !media.isEmpty { MediaList(paths: media, captions: c.captions) }
@@ -732,6 +733,7 @@ struct StackDockCard: View {
             defer { flushing = false }
             do {
                 try await flush()
+            } catch is Held.Waits {
             } catch {
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -834,6 +836,10 @@ struct StackDockCard: View {
                 info = nil
             }
             return true
+        } catch is Held.Waits {
+            // Held for the owner's OK: taken, its text shows; nothing about the card changed yet.
+            if likelyDecides { pending.removeValue(forKey: askedId) }
+            return true
         } catch {
             Haptics.error()
             if likelyDecides { pending.removeValue(forKey: askedId) }
@@ -904,6 +910,8 @@ struct StackDockCard: View {
                     Haptics.error()
                     back(c, n, out, msg)
                 }
+            } catch is Held.Waits {
+                pending.removeValue(forKey: c.id)
             } catch {
                 Haptics.error()
                 pending.removeValue(forKey: c.id)
@@ -939,6 +947,8 @@ struct StackDockCard: View {
                 withAnimation(motion) { advanceTo(c.id) }
             }
             return kind
+        } catch is Held.Waits {
+            return nil
         } catch {
             Haptics.error()
             self.error = error.localizedDescription

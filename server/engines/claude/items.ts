@@ -2,7 +2,7 @@
 // keyed by stable native ids. Process I/O, relay, rate-limit persistence and session storage stay in server/runner.ts.
 import type { AssistantMessageItem, ChatItem, CompactionItem, ItemStatus, SubagentItem } from '../../../shared/contracts/chatitem.gen.ts';
 import { exitCodeOf, toItem } from '../../../shared/items/chatitem.ts';
-import { clip } from '../../../web/imagerefs.ts';
+import { clip } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   editLineStats,

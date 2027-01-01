@@ -8,7 +8,7 @@
 // - keyboard actions on the desktop scope: they go to whatever app is in front, the person's app
 // - `bring_to_front` (activates an app and leaves it in front) and `set_window_frame` (moves the person's windows)
 // - the same inside `run_steps` and `run_script`
-import { commands } from './shellcmd.mjs'
+import { commands } from './shellwords.mjs'
 
 /** Pointer actions whose desktop scope moves the real pointer (reads such as get_desktop_state stay allowed). */
 const POINTER = new Set(['click', 'double_click', 'right_click', 'move_cursor', 'drag', 'scroll'])
@@ -62,9 +62,9 @@ const BROWSER = /\b(google chrome|chrome|chromium|microsoft edge|brave browser|a
  */
 export function frontingCommand(command) {
   const s = String(command ?? '')
-  for (const { run } of commands(s)) {
-    if (run[0] !== 'open') continue
-    const a = run.slice(1).join(' ')
+  for (const { argv } of commands(s)) {
+    if (argv[0] !== 'open') continue
+    const a = argv.slice(1).join(' ')
     if (/(^|\s)[a-z][a-z0-9+.-]*:(\/\/|[^\s"']*@)/i.test(a)) return '`open` with an address (macOS brings the browser or app to the front, also with -g)'
     if (BROWSER.test(a)) return '`open` of a browser (it comes to the front, also with -g)'
   }

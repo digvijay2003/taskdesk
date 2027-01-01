@@ -6,14 +6,14 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
-import { inOverlay, ownEsc, escUsed } from "./typing.ts";
+import { inOverlay, ownEsc, escUsed, renameKeys } from "./typing.ts";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "./i18n.ts";
+import { langLocale, useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
-import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
+import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, changedFields, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
 import { PriorityIcon } from "./PriorityIcon.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
 import { Button, Chip, Count, Dot, Empty, IconButton, Segmented, Select, SidebarRow, SkeletonRows } from "./ui.tsx";
@@ -173,7 +173,7 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
   const flip = (r: Row, done: boolean) => {
     setFlipped((m) => new Map(m).set(r.key, done));
     const own = r.own;
-    const call = undoable(tr(done ? "Ticked “{text}”" : "Unticked “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload));
+    const call = undoable(tr(done ? "Ticked “{text}”" : "Unticked “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, { done }), () => api.editIssue(own.id, { status: own.status }).then(reload));
     Promise.resolve(call)
       .then(() => load())
       .catch((e: Error) => {
@@ -193,7 +193,7 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
   const row = (r: Row) => {
     const g = groupOf(r.group);
     const agent = agentOf(r);
-    const due = r.due ? dueLabel(r.due, now, tr) : null;
+    const due = r.due ? dueLabel(r.due, now, tr, langLocale()) : null;
     const from = fromOf(r);
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
@@ -430,6 +430,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
     const onKey = (e: KeyboardEvent) => {
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
       if (inOverlay(e) || ownEsc(e)) return;
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-own-enter")) return;
       if (e.key === "Escape") {
         escUsed(e);
         ref.current.onClose();
@@ -473,8 +474,11 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
       const fields: TodoFields = { text: text.trim(), group: g, due, remind: due ? remind : [] };
       const own = row?.own;
       if (own) {
-        const back: TodoFields = { text: own.text, notes: own.notes ?? "", group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [] };
-        await undoable(tr("Changed “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, { ...fields, notes }), () => api.editTodo(own.id, back).then(reload));
+        const opened: TodoFields = { text: own.text, notes: own.notes ?? "", group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [] };
+        const edited: TodoFields = { ...fields, notes };
+        const changed = changedFields(opened, edited);
+        const back = changedFields(edited, opened);
+        if (Object.keys(changed).length) await undoable(tr("Changed “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, changed), () => api.editTodo(own.id, back).then(reload));
       } else await undoable(tr("Added “{text}”", { text: text.trim().slice(0, 40) }), () => api.addTodo({ ...fields, text: text.trim(), notes }), (t) => api.deleteTodo(t.id).then(reload));
       onSaved();
     } catch (e) {
@@ -499,7 +503,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     ["Next Monday", () => dayOf(nextMonday())],
     ["In a week", () => dayOf(plusDays(7))],
   ];
-  const preview = due ? dueLabel(due, Date.now(), tr) : null;
+  const preview = due ? dueLabel(due, Date.now(), tr, langLocale()) : null;
 
   return (
     <Surface className="todo-dialog" onClose={onClose}>
@@ -507,11 +511,11 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
       {fromCard && <p className="dialog-lede">{tr("From a chat’s done card. Ticking it here ticks it there too.")}</p>}
       <div className="todo-field">
         <Label htmlFor="todo-text">{tr("To-do")}</Label>
-        <Input id="todo-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && void save()} />
+        <Input id="todo-text" autoFocus value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && void save()} />
       </div>
       <div className="todo-field">
         <Label htmlFor="todo-notes">{tr("Notes")}</Label>
-        <Textarea id="todo-notes" value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder={tr("Optional: context, links, numbers")} />
+        <Textarea id="todo-notes" value={notes} maxLength={20000} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder={tr("Optional: context, links, numbers")} />
       </div>
       <div className="todo-field">
         <span>{tr("Group")}</span>
@@ -615,22 +619,12 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    // No confirm: Z (and the toast's Undo) makes the group again (a new id) and puts its to-dos back in it.
-    api
-      .issues()
-      .then((data) => {
-        const full = data.groups.find((x) => x.id === g.id);
-        const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-        return undoable(
-          tr("Removed the group “{name}”", { name: g.name }),
-          () => api.deleteTodoGroup(g.id),
-          async () => {
-            const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: full?.shared, key: full?.key });
-            await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-            reload();
-          },
-        );
-      })
+    // No confirm: Z (and the toast's Undo) puts the group back on the server (same id, its to-dos in it).
+    undoable(
+      tr("Removed the group “{name}”", { name: g.name }),
+      () => api.deleteTodoGroup(g.id),
+      () => api.restoreIssueGroup(g.id).then(reload),
+    )
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };
@@ -642,7 +636,7 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
         {list.map((g) => (
           <div key={g.id} className="todo-group-row">
             <IconButton size="sm" className="todo-color" style={{ background: g.color }} label={tr("Next colour")} onClick={() => recolor(g)} />
-            <Input aria-label={tr("Name")} defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+            <Input aria-label={tr("Name")} data-own-esc data-own-enter defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => renameKeys(e, g.name)} />
             <IconButton label={tr("Remove the group")} onClick={() => remove(g)}>
               <I.trash />
             </IconButton>

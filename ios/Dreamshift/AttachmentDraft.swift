@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 /// (`AttachmentDraft` in TaskDetailView.swift reads that list back for the chat).
 @MainActor
 final class AttachmentDraft: ObservableObject {
+    /// The camera covers the screen (a full-screen cover): the views under it disappear, but the message being written
+    /// stays open (New chat's draft does not go back to Waiting for it).
+    var covered = false
     struct Item: Identifiable {
         let id = UUID()
         var name: String
@@ -297,6 +300,7 @@ struct AttachButton: View {
         .fileImporter(isPresented: $importer, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { files.addFiles(urls, api: api) }
         }
+        .onChange(of: camera) { _, up in files.covered = up }
         .fullScreenCover(isPresented: $camera) {
             CameraPicker { img in if let img { files.addImage(img, name: "camera-\(Int(Date().timeIntervalSince1970))", api: api) } }
                 .ignoresSafeArea()

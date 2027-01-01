@@ -128,8 +128,13 @@ object FolderRefs {
 
     fun folderLabel(path: String): String = "@${path.trimEnd('/')}/"
 
-    fun homePath(path: String): String =
-        path.replace(Regex("^/(?:Users/(?!Shared(?:/|$))|home/)[^/]+(?=/|$)"), "~")
+    // A name has no `/` and no space of JavaScript's `\s` (JsSpace); `(?![^/])` ends at a `/` or the very end (Java's
+    // `$` also matches before a last newline).
+    private val HOME = Regex("^/(?:Users/(?!Shared(?![^/]))[^/${JsSpace.CLASS}]+|home/[^/${JsSpace.CLASS}]+|root)(?![^/])")
+
+    /** A home folder as ~ (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root): the rule of
+     *  `tildify` in shared/items/toolitem.ts; ComposerExtrasTest runs shared/items/tildify.cases.json. */
+    fun homePath(path: String): String = path.replaceFirst(HOME, "~")
 
     fun insertFolder(text: String, label: String, replaceTrailingAt: Boolean): String {
         val base = if (replaceTrailingAt && text.endsWith("@")) text.dropLast(1) else text

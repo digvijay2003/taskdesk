@@ -9,6 +9,7 @@ enum NetLink: Equatable {
     /// A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`, `/s/<id>/…` on the server,
     /// `http://<id>.share.<host>/…`); `path` is the page in it (starts with `/`).
     case share(id: String, path: String)
+    /// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
     /// A task's files on the server (`/local-browser/<token>/…` or legacy `/preview/<token>/…`); `path` as on the server.
     case localBrowser(path: String)
     /// Dreamshift network only: a page of the server on another port; the app shares that port first
@@ -66,7 +67,8 @@ enum NetLinks {
         // `dreamshift://…` is the same deep link as `taskdesk://…` (DeepLink).
         let s = DeepLink.canonical(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return .web }
-        // The app's deep link. `taskdesk://share?id=…` (no id in the path) is the share extension's: not ours.
+        // The app's deep link; `share/<id>` is the older form of `netshare/<id>` and opens too, with no end date (links
+        // saved in chats). `taskdesk://share?id=…` (no id in the path) is the share extension's: not ours.
         if let d = s.wholeMatch(of: #/taskdesk:\/\/(netshare|share)\/([^\/?#]+)(\/[^?#]*)?(\?[^#]*)?(#.*)?/#.ignoresCase()) {
             let id = String(d.2).lowercased()
             guard isShareId(id) else { return .web }

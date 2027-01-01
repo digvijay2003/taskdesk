@@ -83,6 +83,9 @@ enum Demo {
         var issueGroups: [Obj] = []
         var issueLabels: [Obj] = []
         var removedIssues: [String: Obj] = [:]
+        /// Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it
+        /// was a to-do group (the To-dos page) or an issue group (Settings › To-dos).
+        var removedGroups: [String: (group: Obj, index: Int, members: [String], todo: Bool)] = [:]
         var groups: [Obj] = []
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false, "chatSteps": "fold",
                        "caps": ["vault": true, "logins": false, "bots": false]]
@@ -562,9 +565,30 @@ enum Demo {
                 return encode(s.issueGroups[gi])
             }
             if p.count == 4, p[2] == "groups", method == "DELETE" {
-                s.issueGroups.removeAll { $0["id"] as? String == p[3] }
-                for idx in s.issues.indices where s.issues[idx]["group"] as? String == p[3] { s.issues[idx]["group"] = NSNull() }
+                guard let gi = s.issueGroups.firstIndex(where: { $0["id"] as? String == p[3] }) else { return ok }
+                let g = s.issueGroups.remove(at: gi)
+                var members: [String] = []
+                for idx in s.issues.indices where s.issues[idx]["group"] as? String == p[3] {
+                    s.issues[idx]["group"] = NSNull()
+                    if let id = s.issues[idx]["id"] as? String { members.append(id) }
+                }
+                s.removedGroups[p[3]] = (g, gi, members, false)
                 return ok
+            }
+            if p.count == 3, p[2] == "restore", method == "POST", let gid = b["group"] as? String {
+                guard let kept = s.removedGroups.removeValue(forKey: gid) else { throw Failure(code: 404, message: tr("Not in the demo")) }
+                if kept.todo {
+                    s.groups.insert(kept.group, at: min(kept.index, s.groups.count))
+                    for idx in s.todos.indices where s.todos[idx]["group"] == nil || s.todos[idx]["group"] is NSNull {
+                        if let id = s.todos[idx]["id"] as? String, kept.members.contains(id) { s.todos[idx]["group"] = gid }
+                    }
+                } else {
+                    s.issueGroups.insert(kept.group, at: min(kept.index, s.issueGroups.count))
+                    for idx in s.issues.indices where s.issues[idx]["group"] is NSNull || s.issues[idx]["group"] == nil {
+                        if let id = s.issues[idx]["id"] as? String, kept.members.contains(id) { s.issues[idx]["group"] = gid }
+                    }
+                }
+                return encode(kept.group)
             }
             if p.count == 3, p[2] == "restore", method == "POST" {
                 let id = ((b["issue"] as? Obj)?["id"] as? String) ?? (b["id"] as? String)
@@ -610,7 +634,17 @@ enum Demo {
         }
         if p.count >= 2, p[1] == "todos" {
             let id = p.count > 2 ? p[2] : nil
-            if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
+            if method == "DELETE", id == "groups", p.count > 3 {
+                // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
+                guard let gi = s.groups.firstIndex(where: { $0["id"] as? String == p[3] }) else { return ok }
+                let g = s.groups.remove(at: gi)
+                var members: [String] = []
+                for idx in s.todos.indices where s.todos[idx]["group"] as? String == p[3] {
+                    s.todos[idx]["group"] = NSNull()
+                    if let tid = s.todos[idx]["id"] as? String { members.append(tid) }
+                }
+                s.removedGroups[p[3]] = (g, gi, members, true)
+            } else if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
             else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": IssueRules.cleanName(b["name"] as? String, max: 40) ?? "Group", "color": "#6b46c1"]) } // i18n-ignore: demo data
             else if id == nil { s.n += 1; var t: Obj = ["id": "o\(s.n)", "at": now]; t.merge(b) { _, x in x }; s.todos.append(t) }
             else if let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) { s.todos[i].merge(b) { _, x in x } }
@@ -675,6 +709,9 @@ enum Demo {
                          "text": (words["explain"] as? String ?? "").replacingOccurrences(of: "{n}", with: "\(i + 1)")])
         case "archive": s.tasks[ti].merge(["status": "archived", "pending": NSNull(), "busy": false, "archivedAt": now]) { _, x in x }
         case "unarchive": s.tasks[ti].merge(["status": "input", "pending": "done", "archivedAt": NSNull()]) { _, x in x }
+        case "restore": // Undo of Archive or of a reminder (Store.restoreBody): the state to put back
+            s.tasks[ti].merge(["status": b["status"] ?? "input", "pending": b["pending"] ?? NSNull(), "remindAt": b["remindAt"] ?? NSNull(), "remindThen": b["remindThen"] ?? NSNull(), "archivedAt": NSNull()]) { _, x in x }
+            if b["resume"] as? Bool == true { work() }
         case "remind": s.tasks[ti]["remindAt"] = (b["until"] as? Double) ?? now + 86_400_000
         case "unremind": s.tasks[ti]["remindAt"] = NSNull()
         case "rename": s.tasks[ti]["title"] = b["title"] ?? s.tasks[ti]["title"]
@@ -692,6 +729,13 @@ enum Demo {
             s.tasks[ti]["pins"] = pins
         case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
         case "traits": s.tasks[ti]["traits"] = (b["traits"] as? [String: Any]).flatMap { $0.isEmpty ? nil : $0 } ?? NSNull()
+        case "undo-create":
+            let lines = list.map { NewChatUndo.Line(kind: $0["kind"] as? String ?? "", hidden: $0["hidden"] is String, labelKey: $0["labelKey"] as? String) }
+            if NewChatUndo.wentOn(lines) { throw Failure(code: 409, message: tr("The chat has work in it now. Delete it from its menu.")) }
+            s.tasks.remove(at: ti)
+            s.events[id] = nil
+            s.workUntil[id] = nil
+            return ok
         case "stop":
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }
             s.workUntil[id] = nil

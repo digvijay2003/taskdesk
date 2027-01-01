@@ -11,6 +11,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -33,6 +35,40 @@ class StoreChatPagingTest {
             Thread.sleep(10)
         }
         throw AssertionError("timed out: $what")
+    }
+
+    @Test
+    fun findKeepsAReplyPolledWhileTheWholeChatLoads() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val s = LocalHttpStub { req ->
+            fun ok(body: String) = LocalHttpStub.Action.Reply(200, mapOf("Content-Type" to "application/json"), body)
+            when {
+                req.path.startsWith("/api/tasks?") -> ok("""[{"id":"a","title":"Chat","status":"working"}]""")
+                !req.path.startsWith("/api/tasks/a/events") -> LocalHttpStub.Action.Reply(404, emptyMap(), "{}")
+                "since=x.1" in req.path -> ok("""{"events":[{"id":"c","at":3,"kind":"assistant"}],"removed":[],"version":"x.2"}""")
+                "since=x.2" in req.path -> ok("""{"events":[],"removed":[],"version":"x.2"}""")
+                "limit=" in req.path -> ok("""{"events":[{"id":"b","at":2,"kind":"assistant"}],"older":1,"from":"b","version":"x.1"}""")
+                else -> {
+                    started.countDown()
+                    check(release.await(8, TimeUnit.SECONDS))
+                    ok("""[{"id":"a","at":1,"kind":"assistant"},{"id":"b","at":2,"kind":"assistant"}]""")
+                }
+            }
+        }
+        server = s
+        val store = Store(RuntimeEnvironment.getApplication())
+        store.pairing.value = Pairing("127.0.0.1", s.port, "b".repeat(32))
+        store.open("a")
+        waitFor("end page") { store.chatOlder.value == 1 }
+        store.loadAllEarlierChat()
+        try {
+            waitFor("history request") { started.count == 0L }
+            store.refresh()
+            waitFor("new reply") { store.events.value.lastOrNull()?.id == "c" }
+        } finally { release.countDown() }
+        waitFor("full history") { store.chatOlder.value == 0 }
+        assertEquals(listOf("a", "b", "c"), store.events.value.map { it.id })
     }
 
     @Test

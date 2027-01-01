@@ -4,7 +4,7 @@
 // to the chats it shows (`useChats`), and an event of another task draws nothing.
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import type { ChatEvent, StackCard, StackSnapshot } from "./api.ts";
-import { applyDelta, newerVersion, noteLive, noteLoaded } from "./chatload.ts";
+import { applyDelta, foldChanged, newerVersion, noteLive, noteLoaded } from "./chatload.ts";
 
 const lists = new Map<string, ChatEvent[]>();
 const subs = new Map<string, Set<() => void>>();
@@ -27,15 +27,9 @@ export const hasChat = (taskId: string): boolean => lists.has(taskId);
 /** Whether a change of an event the list does not have is one of a step in a turn the service folded: one `fold` row
  *  stands for its steps, from `start` to `end`. Only for changes: a new event never belongs to a fold. */
 const inFold = (list: ChatEvent[], at: number) => list.some((e) => e.kind === "fold" && e.start <= at && at <= e.end);
-/** Whether a delta changes a step inside a turn the service folded. Its events do not say which are new, so the chat
- *  loads again then (rare: a step that changed after its turn ended, or a clock that went back). */
+/** Whether a delta changes a step inside a turn the service folded (chatload.ts foldChanged): the chat loads again. */
 export function changesFold(taskId: string, delta: { events: ChatEvent[] }): boolean {
-  const list = lists.get(taskId) ?? [];
-  const folds = list.filter((e) => e.kind === "fold");
-  if (!folds.length) return false;
-  const ids = new Set(list.map((e) => e.id));
-  const end = Math.max(...folds.map((f) => f.end)); // most of a delta is newer than every fold
-  return delta.events.some((e) => e.at <= end && !ids.has(e.id) && inFold(folds, e.at));
+  return foldChanged(lists.get(taskId) ?? [], delta);
 }
 /** The loaded chats. */
 export const loadedChats = (): string[] => [...lists.keys()];
@@ -91,6 +85,10 @@ export function partStart(taskId: string): number | undefined {
   return lists.get(taskId)?.find((e) => e.id === from)?.at;
 }
 
+/** The time the loaded run of a chat starts at, null when the whole chat is loaded (outbox.ts `reachesBack`). A chat
+ *  loaded in part whose start is not known reaches back to nothing. */
+export const loadedFrom = (taskId: string): number | null => (olders.has(taskId) ? (partStart(taskId) ?? Infinity) : null);
+
 /** A live event (the WebSocket): new at the end, changed in place, hidden (rewound, cancelled) out. Only for a loaded
  *  chat: a chat not loaded gets it with its load. A turn the service folded goes with its first step, and a change
  *  (`patch`) of a step inside it needs no row. Pure apart from the list it returns. */
@@ -119,8 +117,28 @@ export function liveEvent(taskId: string, ev: ChatEvent, rev?: string, patch?: b
     const sync = syncs.get(taskId);
     if (sync) sync.live.push({ ev, rev, patch, added: !list.some((e) => e.id === ev.id) });
     updateChat(taskId, (list) => list && withLoadedEvent(list, ev, partStart(taskId), patch));
+    if ((lists.get(taskId)?.length ?? 0) > list.length) checkCap();
   }
   noteLive(versions, taskId, rev, !!list, loading);
+}
+
+// The memory cap (chattail.ts CHAT_CAP): App cuts the chats looked at longest ago back to their end (App.tsx trimRef).
+// It runs after each load, and here when a live event takes all loaded chats past the cap: a window left open for days
+// kept every live event of every chat it had loaded, as long as no chat loaded.
+let overCap: { cap: number; trim: () => void } | null = null;
+/** Calls `trim` when a live event takes all loaded chats past `cap` events; returns the way to stop. */
+export function onOverCap(cap: number, trim: () => void): () => void {
+  const mine = { cap, trim };
+  overCap = mine;
+  return () => {
+    if (overCap === mine) overCap = null;
+  };
+}
+function checkCap() {
+  if (!overCap) return;
+  let size = 0;
+  for (const l of lists.values()) size += l.length;
+  if (size > overCap.cap) overCap.trim();
 }
 
 /** `withLiveEvent` for a chat loaded only from `start` on: a change of an older event it does not have (an old card

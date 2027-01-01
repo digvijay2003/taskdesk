@@ -177,7 +177,7 @@ export type SearchEngine = keyof typeof SEARCH_ENGINES;
 
 /** The search page for words typed into an address bar. */
 export function searchUrl(q: string, engine: SearchEngine = 'google'): string {
-  return SEARCH_ENGINES[engine] + encodeURIComponent(q.trim());
+  return SEARCH_ENGINES[engine] + encodeURIComponent(q.trim().toWellFormed());
 }
 
 /** A scheme an address bar here never opens: one with "//" other than http(s) (file://, chrome://), or one of the few

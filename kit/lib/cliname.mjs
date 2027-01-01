@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 /** The old name keeps working until this day (inclusive). Removal: kit/bin/taskdesk and its links (see above). */
+// COMPAT-UNTIL 2027-07-01: the old command name taskdesk for people's scripts, skills and rules
 export const CLI_COMPAT_UNTIL = '2027-06-30'
 /** From this day on the old name says on stderr that it changes. */
 export const CLI_HINT_FROM = '2027-05-01'

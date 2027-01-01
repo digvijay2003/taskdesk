@@ -64,7 +64,8 @@ enum SettingsTree {
     static func entry(_ id: String) -> Entry { sections.first { $0.id == (moved[id] ?? id) }! }
 
     /// Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
-    /// has their rows now. Kept until 2027-06-30 (the web's MOVED in web/App.tsx, Android's SettingsTree.moved).
+    /// has their rows now. Kept as long as the web's MOVED in web/App.tsx and Android's SettingsTree.moved.
+    // COMPAT-UNTIL 2027-07-01: old section ids in links of older servers, notifications and saved pages
     static let moved = ["general": "places", "features": "app", "phone": "places", "network": "places"] // i18n-ignore
 
     /// Settings › Profile (`ProfileView`): who you are, nothing else.

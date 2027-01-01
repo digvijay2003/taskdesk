@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
-[ $# = 0 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# = 0 ] || { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 need_root
 
 TD_W="${TASKDESK_CPU_WEIGHT:-1000}"

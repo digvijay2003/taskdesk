@@ -12,3 +12,13 @@ test('the tool result never starts the output on half an emoji', () => {
   assert.equal(halfEmoji(text), false);
   assert.match(text, /```\ny{7999}\n```$/);
 });
+
+test('a job on the computer that failed says why, and a command stopped at its time limit is not called "did not run"', () => {
+  const seen = (r: { exitCode: number | null; output: string; error?: string }) => resultText({ command: 'x' }, { ms: 1, ...r }, 'ran');
+  // As a Mac or Linux and a Windows PC send a command that ran past its time limit.
+  assert.equal(seen({ exitCode: null, output: 'step 1 done', error: 'stopped (SIGTERM) after the time limit' }), 'Ran on the computer (ran), stopped (SIGTERM) after the time limit.\nOutput:\n```\nstep 1 done\n```');
+  assert.match(seen({ exitCode: 1, output: 'step 1 done', error: 'stopped after the time limit' }), /^Ran on the computer \(ran\), exit code 1: stopped after the time limit\.\n/);
+  // file.read of a file that is not there.
+  assert.match(seen({ exitCode: 1, output: '', error: "ENOENT: no such file or directory, stat '/x'" }), /exit code 1: ENOENT: no such file/);
+  assert.equal(seen({ exitCode: null, output: '', error: 'The computer is not connected' }), 'It did not run on the computer: The computer is not connected.');
+});

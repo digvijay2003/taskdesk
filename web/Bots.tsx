@@ -7,7 +7,7 @@
 import { expression } from "./botface.ts";
 import { Fragment, useEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
 import { inOverlay, escUsed } from "./typing.ts";
-import { t, useT, whenAt } from "./i18n.ts";
+import { t, useT, whenAt, plural } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { record } from "./undo.ts";
 import { I } from "./icons.tsx";
@@ -268,7 +268,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
         <h1>{tr("Manage Bots")}</h1>
         {bots.length > 0 && (
           <span className="bots-sum">
-            {budget > 0 ? tr("{spent} of {budget} spent this month", { spent: money(spent), budget: money(budget) }) : tr("{spent} spent this month", { spent: money(spent) })} · {tr(shipped === 1 ? "{n} PR shipped" : "{n} PRs shipped", { n: shipped })}
+            {budget > 0 ? tr("{spent} of {budget} spent this month", { spent: money(spent), budget: money(budget) }) : tr("{spent} spent this month", { spent: money(spent) })} · {plural("{n} PR shipped", "{n} PRs shipped", shipped)}
           </span>
         )}
         <Button variant="primary" onClick={() => onHire()} tip={tr("Hire a Bot · ⇧N")} kbd="⇧N">
@@ -481,11 +481,11 @@ function Org({ group, bots, card, lead, folderActions }: { group: string; bots: 
           <span className="bots-folder-icon"><I.folder /></span>
           <b>{n.name}</b>
           <span className="bots-unit-n">
-            {tr(all.length === 1 ? "{n} Bot" : "{n} Bots", { n: all.length })}
-            {n.kids.length > 0 && ` · ${tr(n.kids.length === 1 ? "{n} subteam" : "{n} subteams", { n: n.kids.length })}`}
+            {plural("{n} Bot", "{n} Bots", all.length)}
+            {n.kids.length > 0 && ` · ${plural("{n} subteam", "{n} subteams", n.kids.length)}`}
           </span>
           {stuck > 0 && <Badge tone="bad" className="bot-pill">{tr("{n} stuck", { n: stuck })}</Badge>}
-          {needs > 0 && <Badge tone="now" className="bot-pill">{tr(needs === 1 ? "{n} needs you" : "{n} need you", { n: needs })}</Badge>}
+          {needs > 0 && <Badge tone="now" className="bot-pill">{plural("{n} needs you", "{n} need you", needs)}</Badge>}
           <span className="bots-unit-money">{budget > 0 ? `${money(spent)} / ${money(budget)}` : spent > 0 ? tr("{money} this month", { money: money(spent) }) : ""}</span>
         </button>
           );
@@ -543,9 +543,9 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   if (b.channel === "inbox" && ib) {
     return (
       <div className="bot-tiles" data-testid="bot-tiles">
-        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
+        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? plural("1 conversation waits for its next round", "{n} conversations wait for its next round", ib.waiting) : tr("nothing waits; it looks again after every sync"))}
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
-        {tile(tr("Drafts ready"), `${ib.drafts}`, tr(ib.needs === 1 ? "{n} needs you" : "{n} need you", { n: ib.needs }))}
+        {tile(tr("Drafts ready"), `${ib.drafts}`, plural("{n} needs you", "{n} need you", ib.needs))}
         {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}
         <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Inbox › Channels and style")} tip={tr("Inbox › Channels and style")}>
           <I.gear />
@@ -555,6 +555,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   }
   const wa = b.wa;
   if (b.channel === "whatsapp" && wa) {
+    // COMPAT-UNTIL 2027-07-12: older servers without wa.via
     // Older servers send no `via`: the chat was WhatsApp only then.
     const via = wa.via ?? (wa.linked ? ["WhatsApp"] : []);
     const next = wa.routines.filter((r) => r.nextRunAt).sort((x, y) => x.nextRunAt! - y.nextRunAt!)[0];
@@ -809,7 +810,7 @@ export function BotPermissions({
             <IconButton label={tr("Remove monthly budget")} size="sm" onClick={() => setBudget(undefined)}><I.close /></IconButton>
           </div>
           <span className="bot-money">
-            $<Input id={budgetId} type="number" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
+            $<Input id={budgetId} type="number" step="any" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
           </span>
         </div>
       )}

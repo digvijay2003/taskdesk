@@ -1011,5 +1011,8 @@
   "Account name, like work": "Nombre de cuenta, como work",
   "Becomes {name}": "Pasa a ser {name}",
   "{name} is now {to}.": "{name} ahora es {to}.",
-  "The sign-in changed since it was shown. Look at it again.": "El inicio de sesión cambió desde que se mostró. Vuelve a mirarlo."
+  "The sign-in changed since it was shown. Look at it again.": "El inicio de sesión cambió desde que se mostró. Vuelve a mirarlo.",
+  "1 key or connector sign-in": "1 clave o inicio de sesión de conector",
+  "{n} keys or connector sign-ins": "{n} claves o inicios de sesión de conectores",
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Para ver o quitar sus claves e inicios de sesión de conectores, abre Ajustes › Contraseñas y claves › Claves o Ajustes › Conectores. La bóveda se puede eliminar cuando ya no quede ninguno."
 }

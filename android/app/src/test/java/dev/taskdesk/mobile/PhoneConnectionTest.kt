@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.ApiException
 import dev.taskdesk.mobile.api.ConnectionRules
 import dev.taskdesk.mobile.api.SendKeys
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ class PhoneConnectionTest {
         assertEquals(listOf("e1", "e2"), changed?.map { it.id })
         assertEquals("\"ev.2\"", etag2)
         assertEquals(2, ChatPerf.decodes.get())
-        assertEquals("/api/tasks/a/events?folded=1&item=1 \"ev.1\"", asked[1])
+        assertEquals("/api/tasks/a/events?folded=1&item=2 \"ev.1\"", asked[1])
     }
 
     @Test
@@ -149,6 +150,47 @@ class PhoneConnectionTest {
         assertEquals("task-android-1", created.id)
         assertEquals(2, attempts.get())
         assertEquals(listOf("new-task:task-android-1", "new-task:task-android-1"), seenKeys)
+    }
+
+    /** An older server never says it dedups keyed sends (no X-Taskdesk-Idempotent): a reply whose answer got lost is not
+     *  sent again, it could run twice. Once a server has said it, the same reply goes out again with its key. */
+    @Test
+    fun aReplyToAServerThatDoesNotDedupGoesOutOnce() = runBlocking {
+        val token = "d".repeat(32)
+        val attempts = AtomicInteger(0)
+        val port = startServer { _ ->
+            attempts.incrementAndGet()
+            LocalHttpStub.Action.Drop
+        }
+        val api = Api(Pairing("127.0.0.1", port, token))
+        val failed = runCatching { api.reply("t1", "hi") }.exceptionOrNull()
+        assertTrue("the reply fails instead of going out again", failed is ApiException)
+        // OkHttp (retryOnConnectionFailure, on by default) tries a dropped call again on its own only over another route
+        // or after a stale pooled connection. The stub has one route and this is the first, fresh connection, so OkHttp
+        // sends once: a second attempt here would be the app's own retry.
+        assertEquals(1, attempts.get())
+
+        server?.stop()
+        val again = AtomicInteger(0)
+        val port2 = startServer { _ ->
+            if (again.incrementAndGet() == 1) return@startServer LocalHttpStub.Action.Drop
+            LocalHttpStub.Action.Reply(200, mapOf("Content-Type" to "application/json", Api.IDEMPOTENT_HEADER to "1"), """{"ok":true}""")
+        }
+        SendKeys.serverDedups = true
+        Api(Pairing("127.0.0.1", port2, token)).reply("t1", "hi again")
+        assertEquals(2, again.get())
+    }
+
+    /** An older server has no GET /api/projects: its 404 is "no projects", not an error; other errors still are. */
+    @Test
+    fun projectsOfAnOlderServerAreNull() = runBlocking {
+        val token = "e".repeat(32)
+        val status = AtomicInteger(404)
+        val port = startServer { _ -> LocalHttpStub.Action.Reply(status.get(), mapOf("Content-Type" to "application/json"), """{"error":"nope"}""") }
+        val api = Api(Pairing("127.0.0.1", port, token))
+        assertNull(api.projects())
+        status.set(500)
+        assertEquals(500, (runCatching { api.projects() }.exceptionOrNull() as? ApiException)?.code)
     }
 
     @Test

@@ -2,7 +2,8 @@
 // the Automatic folder whose prompt names no project starts there; a project the prompt names still wins.
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
-import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
+import { FolderPicker } from "./NewSession.tsx";
+import { AUTO_FOLDER } from "./newdraft.ts";
 import { folderName } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { Button } from "./ui.tsx";

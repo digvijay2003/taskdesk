@@ -3,7 +3,8 @@
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
 import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent } from './store.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { unsentPick } from '../web/stack.ts';
 
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
@@ -86,7 +87,7 @@ export async function undoCard(taskId: string, stackId: string, cardId: string, 
   const before = ev.cards.find((c) => c.id === cardId);
   const r = undo(asStack(ev), cardId);
   if ('error' in r) return { ok: false, status: r.status, error: r.error, stack: snapshot(ev) };
-  if (r.kind !== 'ask') patchEvent(taskId, ev.id, { cards: r.stack.cards });
+  patchEvent(taskId, ev.id, { cards: r.stack.cards });
   scheduleFlush(taskId);
   const updated = stackById(taskId, ev.id) ?? { ...ev, cards: r.stack.cards };
   const card = before ?? updated.cards.find((c) => c.id === cardId)!;
@@ -224,7 +225,7 @@ export function stackUnfinished(taskId: string): string[] {
     for (const c of ev.cards) {
       if (c.state === 'open' || c.state === 'back') out.push(`[${c.id}] waits for the person`);
       else if (c.state === 'running') out.push(`[${c.id}] is still running`);
-      else if (c.state === 'decided' && !c.decision?.sent) out.push(`[${c.id}] decided, not sent to you yet`);
+      else if (unsentPick(c)) out.push(`[${c.id}] decided, not sent to you yet`);
     }
   }
   return out;

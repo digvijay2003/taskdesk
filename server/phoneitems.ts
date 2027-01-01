@@ -1,17 +1,30 @@
-// The chat page for a phone app that reads the typed item (`?item=1` on the phone's events route, server/mobile.ts):
-// each event goes as its `item` plus the event fields the item does not carry, with no field twice. An app without
-// the flag (every build before it) keeps the older shape, the event's fields with the item next to them
-// (slimEvents). The phone apps fill the older fields they still read from the item when the event leaves them out
-// (iOS ItemFields.swift, Android ItemFields.kt), so both shapes draw the same rows; shared/items/itemonly.cases.json
-// holds both shapes of every kind of row, and all three run it.
+// The chat page for a phone app that reads the typed item (`?item=2` on the phone's events route, server/mobile.ts):
+// each event goes as its `item` plus the event fields the item does not carry, with no field twice. `?item=1` (the
+// builds from iPhone 2579 and Android 574 until they sent `2`) gets the same, but keeps six small values on the event
+// too (SHAPE_1_KEEPS), which those builds do not fill from the item. An app without the flag (every build before
+// iPhone 2579 and Android 574) keeps the older shape, the event's fields with the item next to them (slimEvents), until
+// issue #8671 removes it (the marker at the route in server/mobile.ts). The phone apps fill the older fields they
+// still read from the item when the event leaves them out (iOS ItemFields.swift, Android ItemFields.kt), so every
+// shape draws the same rows; shared/items/itemonly.cases.json holds the shapes of every kind of row, and all three run
+// it.
 //
 // Runs on the phone's events as slimEvents made them (old shape, item next to it with its text), after the fold:
 // foldEventsForWire reads the event's own text, act and tone.
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 
-/** The query flag (and its version) of an app that reads the item; part of the route's ETag. */
+/** The query flag of an app that reads the item, and the shapes it names; the value is part of the route's ETag.
+ *  `2` (the apps of today): every field once. `1` (iPhone 2579 and Android 574 up to the builds that send `2`): the
+ *  same, except the six small values those builds do not fill from the item yet (`SHAPE_1_KEEPS`). */
 export const ITEM_PARAM = 'item';
-export const ITEM_SHAPE = '1';
+export const ITEM_SHAPE = '2';
+// COMPAT-UNTIL 2027-07-06: phone builds that send item=1 (iPhone 2579 and up, Android 574 and up, before item=2)
+export const ITEM_SHAPE_1 = '1';
+export type ItemShape = typeof ITEM_SHAPE | typeof ITEM_SHAPE_1;
+/** The item shape a request asks for, or null for the older shape (no flag, or a value this server does not know). */
+export function itemShapeOf(q: URLSearchParams): ItemShape | null {
+  const v = q.get(ITEM_PARAM);
+  return v === ITEM_SHAPE || v === ITEM_SHAPE_1 ? v : null;
+}
 
 type Wire = Record<string, unknown>;
 
@@ -28,27 +41,40 @@ const UNREAD = ['sessionId', 'parentUuid', 'freshSession', 'origin'] as const;
  *  a compaction's label that the server worked out for an old stored row (the row then shows the item's label). */
 export const SAME: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
   user: [['text', 'text']],
-  assistant: [['text', 'text']],
-  status: [['text', 'text']],
+  assistant: [['text', 'text'], ['phase', 'phase']],
+  status: [['text', 'text'], ['icon', 'icon'], ['tone', 'tone']],
   error: [['text', 'text']],
   orchestrator: [['text', 'text'], ['reason', 'detail']],
   activity: [
     ['text', 'text'], ['labelKey', 'labelKey'], ['labelVars', 'vars'], ['labelSubs', 'subs'], ['icon', 'icon'], ['act', 'act'], ['ref', 'ref'],
     ['who', 'who'], ['whoKey', 'whoKey'], ['whoVars', 'whoVars'], ['url', 'url'], ['title', 'title'], ['where', 'where'],
   ],
-  compact: [['summary', 'summary'], ['labelKey', 'labelKey'], ['icon', 'icon'], ['sizeKey', 'sizeKey'], ['sizeVars', 'sizeVars']],
+  compact: [
+    ['summary', 'summary'], ['labelKey', 'labelKey'], ['icon', 'icon'], ['sizeKey', 'sizeKey'], ['sizeVars', 'sizeVars'],
+    ['trigger', 'trigger'], ['before', 'before'], ['after', 'after'],
+  ],
   command: [['command', 'command'], ['output', 'output'], ['exitCode', 'exitCode'], ['approvedBy', 'person']],
   ask: [['question', 'title'], ['closed', 'closedReason']],
   done: [['summary', 'title'], ['closed', 'closedReason']],
   stack: [['title', 'title'], ['closed', 'closedReason']],
 };
 
-function same(a: unknown, b: unknown): boolean {
+/** The pairs of `SAME` that shape 1 keeps on the event: its builds read them from the event, not from the item. */
+export const SHAPE_1_KEEPS: Readonly<Record<string, readonly string[]>> = { assistant: ['phase'], status: ['icon', 'tone'], compact: ['trigger', 'before', 'after'] };
+
+/** `SAME` as a shape has it. */
+export function sameFor(shape: ItemShape): Readonly<Record<string, readonly (readonly [string, string])[]>> {
+  if (shape === ITEM_SHAPE) return SAME;
+  return Object.fromEntries(Object.entries(SAME).map(([kind, pairs]) => [kind, pairs.filter(([ek]) => !SHAPE_1_KEEPS[kind]?.includes(ek))]));
+}
+const SAME_1 = sameFor(ITEM_SHAPE_1);
+
+function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   const ka = Object.keys(a as object).filter((k) => (a as Wire)[k] !== undefined);
   const kb = Object.keys(b as object).filter((k) => (b as Wire)[k] !== undefined);
-  return ka.length === kb.length && ka.every((k) => same((a as Wire)[k], (b as Wire)[k]));
+  return ka.length === kb.length && ka.every((k) => equal((a as Wire)[k], (b as Wire)[k]));
 }
 const blank = (x: unknown) => x === undefined || x === '' || (typeof x === 'object' && x !== null && Object.keys(x).length === 0);
 
@@ -96,22 +122,23 @@ function toolOnly(ev: Wire, item: ChatItem): Wire {
 }
 
 /** Any other event: the fields the item repeats are left out of the event; the item keeps its own. */
-function eventOnly(ev: Wire, item: ChatItem): Wire {
+function eventOnly(ev: Wire, item: ChatItem, same: typeof SAME): Wire {
   const out: Wire = { ...ev };
   for (const k of UNREAD) delete out[k];
   const it = item as unknown as Wire;
-  for (const [ek, ik] of SAME[String(ev.kind)] ?? []) if (!blank(ev[ek]) && same(ev[ek], it[ik])) delete out[ek];
+  for (const [ek, ik] of same[String(ev.kind)] ?? []) if (!blank(ev[ek]) && equal(ev[ek], it[ik])) delete out[ek];
   out.item = item;
   return out;
 }
 
 /** One event of the phone's page in the item-only shape; an event without an item (a fold stub, a kind no app
  *  shows as an item) goes as it is. */
-export function itemOnlyEvent<E extends object>(ev: E): E {
+export function itemOnlyEvent<E extends object>(ev: E, shape: ItemShape = ITEM_SHAPE): E {
   const w = ev as Wire;
   const item = w.item as ChatItem | undefined;
   if (!item || typeof item !== 'object') return ev;
-  return (w.kind === 'tool' ? toolOnly(w, item) : eventOnly(w, item)) as E;
+  return (w.kind === 'tool' ? toolOnly(w, item) : eventOnly(w, item, shape === ITEM_SHAPE ? SAME : SAME_1)) as E;
 }
 
-export const itemOnlyEvents = <E extends object>(list: E[]): E[] => list.map(itemOnlyEvent);
+/** The page in the item-only shape `shape` asks for. */
+export const itemOnlyEvents = (shape: ItemShape) => <E extends object>(list: E[]): E[] => list.map((e) => itemOnlyEvent(e, shape));

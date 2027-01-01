@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile
 
 import java.net.URI
+import kotlin.math.abs
 
 /**
  * The pages an agent opened "in the preview next to the chat" (`ui` open_artifact), kept on the task as `previews`
@@ -125,8 +126,6 @@ object PreviewAddress {
     /** The path on a share's listener that sets its cookie and goes on to `to` (meshclient `previewOpenPath`). */
     const val OPEN = "/__td/open/"
 
-    private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]", "::1", "0.0.0.0")
-
     /** The address of a task's file on the files listener (`path` as the server has it, with the query). */
     fun fileUrl(port: Int, path: String): String = "http://127.0.0.1:$port$path"
 
@@ -145,11 +144,8 @@ object PreviewAddress {
         return u.port
     }
 
-    /** True for any address that names this phone (127.0.0.1, localhost, ::1, 0.0.0.0, any port, http or https). */
-    fun isLoopback(address: String): Boolean {
-        val host = parsed(address)?.host?.lowercase() ?: return false
-        return host in LOOPBACK_HOSTS || host.endsWith(".localhost")
-    }
+    /** True for any address that names this phone (ThisMachine: 127.0.0.0/8, localhost, ::1, 0.0.0.0, any port, http or https). */
+    fun isLoopback(address: String): Boolean = parsed(address)?.host?.let(ThisMachine::host) ?: false
 
     /**
      * The app's own form of a loopback address: a file of the task as its server path, a page of a share (with its open
@@ -224,7 +220,7 @@ object ChatPath {
     private val dotName = Regex("""^\.[A-Za-z0-9][A-Za-z0-9_.-]*$""")
     private val known = Regex("""^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$""")
     private val version = Regex("""^v?\d+(\.\d+)+$""")
-    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z]{1,5}$""")
+    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z][A-Za-z0-9]{0,4}$""")
     private val domain = Regex("""\.(com|org|net|edu|gov|de|io|dev|ai|co|me|eu|id|us|uk|fr|ch|at|nl)$""", RegexOption.IGNORE_CASE)
 
     /** A path part that is a shell word or a call, not a name (route folders like "(marketing)" stay). */
@@ -291,6 +287,7 @@ object PreviewTap {
 
     fun of(raw: String, previews: List<dev.taskdesk.mobile.api.TaskItem.PreviewRef>): Result {
         val s = raw.trim()
+        // The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
         // A link to one of the task's own pages (`/local-browser/<token>/…` or legacy `/preview/<token>/…`).
         if (s.startsWith("/local-browser/") || s.startsWith("/preview/")) return previews.firstOrNull { it.url == s }?.let { Result.Open(it) } ?: Result.Other
         val path = serverPath(s) ?: return Result.Other
@@ -346,6 +343,71 @@ object Picks {
     private val DETAIL = Regex("""^ {2}(\w+): (.*)$""")
     private val FRAMEWORK = Regex("^(react|vue|svelte|angular)$")
     private val SOURCE = Regex(""" · (?:written )?at (\S+)""")
+
+    /** The lines for one picked element under its image number (0: no screenshot): web/picker.ts pickLines, the `lines`
+     *  cases of web/picker.cases.json. */
+    fun lines(p: BrowserPick, n: Int): List<String> {
+        val attrs = listOfNotNull(
+            p.id?.takeIf { it.isNotEmpty() }?.let { "id=\"$it\"" },
+            p.classes.takeIf { it.isNotEmpty() }?.let { "class=\"${it.joinToString(" ")}\"" },
+            p.role?.takeIf { it.isNotEmpty() }?.let { "role=\"$it\"" },
+        )
+        val open = "<${p.tag}${if (attrs.isEmpty()) "" else " " + attrs.joinToString(" ")}>"
+        val label = p.label.orEmpty()
+        val named = if (p.text.isNotEmpty()) " \"${one(p.text, 80)}\"" else if (label.isNotEmpty()) " \"${one(label, 80)}\"" else ""
+        val lines = mutableListOf(
+            "- ${if (n > 0) "[image #$n]" else "element"}: $open$named",
+            "  page: ${if (p.title.isEmpty()) "" else one(p.title, 80) + " · "}${p.url}",
+            "  selector: ${p.selector}",
+        )
+        p.frame?.takeIf { it.isNotEmpty() }?.let { lines += "  inside a frame of another site ($it): only the frame itself could be picked" }
+        p.component?.let { c ->
+            val names = c.chain.filter { it != "?" }
+            val file = c.file.orEmpty()
+            val src = if (file.isEmpty()) "" else file + (c.line?.takeIf { it != 0 }?.let { l -> ":$l" + (c.column?.takeIf { it != 0 }?.let { ":$it" } ?: "") } ?: "")
+            val at = when {
+                src.isEmpty() -> ""
+                c.compiled.isNullOrEmpty() -> " · written at $src"
+                else -> " · at $src of the served, compiled module (its source map did not say; the source line differs)"
+            }
+            lines += "  ${c.framework}: ${if (names.isEmpty()) "component" else names.joinToString(" in ") { "<$it>" }}$at"
+        }
+        p.comment?.takeIf { it.isNotEmpty() }?.let { lines += "  comment: ${one(it, 600)}" }
+        p.area?.let { a ->
+            lines += "  area: the person marked ${num(a.width)}×${num(a.height)} px at ${num(a.x)},${num(a.y)} (the screenshot shows it; the element is the smallest one around it)"
+        }
+        lines += "  path: ${p.path}"
+        lines += "  box: ${num(p.rect.width)}×${num(p.rect.height)} px at ${num(p.rect.x)},${num(p.rect.y)} in a ${num(p.viewport.width)}×${num(p.viewport.height)} viewport" +
+            (if (p.dpr != 1.0) " @${num(p.dpr)}x" else "") + (if (p.visible == null) " (out of view)" else "")
+        val styles = p.styles.filter { it.size == 2 }
+        if (styles.isNotEmpty()) lines += "  styles: " + styles.joinToString("; ") { "${it[0]}: ${it[1]}" }
+        if (label.isNotEmpty() && p.text.isNotEmpty()) lines += "  label: ${one(label, 120)}"
+        lines += "  html: ${one(p.html, 1500)}"
+        // Each one line, whatever the page put into a selector or an address.
+        return lines.map { it.replace(BREAKS, " ") }
+    }
+
+    private val BREAKS = Regex("[\\r\\n\\u2028\\u2029]+")
+
+    /** JavaScript's \s (web/picker.ts cuts with it; Java's \s has only the ASCII ones). */
+    private fun jsSpace(c: Char) = c in "\t\n\u000B\u000C\r \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF" || c in '\u2000'..'\u200A'
+
+    /** `s` on one line, cut at `max` UTF-16 units with "…", never through an emoji (the web's one(), clipDots). */
+    private fun one(s: String, max: Int): String {
+        val t = buildString {
+            var gap = false
+            for (c in s) {
+                if (jsSpace(c)) { gap = true; continue }
+                if (gap && isNotEmpty()) append(' ')
+                gap = false
+                append(c)
+            }
+        }
+        return if (t.length <= max) t else UndoText.clip(t, max - 1).trimEnd(' ') + "…"
+    }
+
+    /** A number as JavaScript writes it in a text: 44, 2.625. */
+    private fun num(d: Double) = if (d == Math.rint(d) && abs(d) < 1e15) d.toLong().toString() else d.toString()
 
     /** The message's text without the block, and the elements in it. */
     fun split(text: String): Pair<String, List<Shown>> {

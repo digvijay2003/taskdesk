@@ -393,7 +393,7 @@ private struct InboxListView: View {
                                         .fontWeight(t.unread == true ? .bold : .medium)
                                         .foregroundStyle(.primary)
                                         .lineLimit(2)
-                                    let preview = t.summary ?? t.messages.last?.text ?? ""
+                                    let preview = MailText.preview(t.summary.flatMap { $0.isEmpty ? nil : $0 } ?? t.messages.last?.text ?? "")
                                     if !preview.isEmpty {
                                         Text(preview)
                                             .font(.subheadline)
@@ -501,7 +501,7 @@ private struct InboxThreadView: View {
                 if let source {
                     Text(source.title).font(.caption).foregroundStyle(.secondary)
                 }
-                if let summary = thread.summary, !summary.isEmpty {
+                if let summary = thread.summary.map(MailText.readable), !summary.isEmpty {
                     Text(summary).font(.subheadline)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -543,7 +543,7 @@ private struct InboxThreadView: View {
                             Spacer()
                             Text(inboxStamp(msg.at)).font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(msg.text)
+                        Text(MailText.readable(msg.text))
                             .font(.body)
                             .textSelection(.enabled)
 

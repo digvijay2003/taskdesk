@@ -225,7 +225,7 @@ jobs:
         run: node scripts/windows-cua-check.mjs
       - name: Sign in to Azure (Artifact Signing)
         if: vars.AZURE_CLIENT_ID != ''
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -344,6 +344,10 @@ jobs:
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
         run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
+      - name: Cua Driver installs for real (checksums, tarball listing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/linux-cua-check.mjs
       - name: Build, start once, AppImage, .deb, .rpm
         run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --build ${{ needs.decide.outputs.build }} --smoke --linux --require-net
       - name: Install and start
@@ -451,6 +455,7 @@ jobs:
           # The macOS update feeds name the address of their zip: they are made for each release the files go to.
           rm -f RELEASES*.json
           files=(TaskdeskSetup.exe RELEASES *-full.nupkg Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm)
+          # COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
           # The transitional taskdesk .deb (apt upgrade from the old package name to dreamshift), built until 2027-03-31.
           for f in taskdesk-transitional_amd64.deb taskdesk-transitional_arm64.deb; do [ -f "$f" ] && files+=("$f"); done
           # When macOS builds are enabled, every architecture the build was asked for must be there, so desktop-edge

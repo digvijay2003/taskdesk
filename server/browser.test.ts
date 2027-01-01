@@ -531,6 +531,11 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   // Scroll steps in a burst (a zoomed-in pan): waiting steps add up into one, none is lost.
   // One step first: the viewer's pixels are scaled to the page's, so the burst is measured in steps.
   const settled = async () => { let last = -1; for (let i = 0; i < 40; i++) { const y = await evalNum('scrollY'); if (y === last) return y; last = y; await new Promise((r) => setTimeout(r, 250)); } return last; };
+  // The touch drag can keep coasting to the bottom on some platforms. Let it settle, then start the wheel checks
+  // from the top so there is room to scroll.
+  await settled();
+  await evalNum('(window.scrollTo(0, 0), 0)');
+  assert.ok(await until(async () => (await evalNum('scrollY')) === 0), `scroll is back at the top before the wheel checks: ${await evalNum('scrollY')}`);
   const top0 = await settled();
   v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
   assert.ok(await until(async () => (await evalNum('scrollY')) > top0), 'one wheel step scrolls');
@@ -1242,6 +1247,26 @@ test('address bar: ↵ opens or searches as the list under it shows (looksLikeUr
   await assert.rejects(go('chrome://settings'), /web address/);
 });
 
+test('live view: a restart Chrome refuses (the tab moves to another process) is tried again, the pictures come back', async () => {
+  const view = new LiveView('default', () => null) as any;
+  let starts = 0;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.casting = true;
+  view.cdp = {
+    call: async (method: string) => {
+      if (method === 'Page.startScreencast' && ++starts === 1) throw new Error('Not attached to an active page');
+      return {};
+    },
+  };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null };
+  view.viewers.add(v);
+  // The viewer zooms in: the screencast stops and starts again at the new size.
+  await view.input(v, { t: 'size', w: 800, h: 600, dpr: 2, zoom: 2 });
+  assert.ok(await until(() => view.casting, 3_000), 'the live view stays frozen');
+  assert.equal(starts, 2);
+});
+
 test('live view snapshot: a pending initial snapshot does not block pointer input', async () => {
   const view = new LiveView('default', () => null) as any;
   const clicks: string[] = [];
@@ -1309,4 +1334,25 @@ test("live view: closing the watched tab shows the chat's other tab, not the new
   view.onEvent('Target.targetDestroyed', { targetId: 'a2' });
   await view.busy;
   assert.deepEqual(attached, ['a1']);
+});
+
+test('live view shortcut: Shift+Z runs redo instead of undo and keeps Shift on keyUp', async () => {
+  const view = new LiveView('default', () => null) as any;
+  const keys: any[] = [];
+  view.client = { closed: false };
+  view.session = 's1';
+  view.cdp = { call: async (method: string, params: any) => (method === 'Input.dispatchKeyEvent' && keys.push(params), {}) };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null };
+  view.viewers.add(v);
+  await view.input(v, { t: 'shortcut', key: 'z', shift: false });
+  await view.input(v, { t: 'shortcut', key: 'z', shift: true });
+  assert.deepEqual(
+    keys.map((k) => [k.type, k.modifiers, k.commands ?? null]),
+    [
+      ['rawKeyDown', 2, ['undo']],
+      ['keyUp', 2, null],
+      ['rawKeyDown', 10, ['redo']],
+      ['keyUp', 10, null],
+    ],
+  );
 });

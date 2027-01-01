@@ -20,7 +20,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { autoOf, endBatch, managerTaskId, readInbox, setManagerTask, startBatch, type InboxThread } from './inbox.ts';
-import { channelName, cheapModelOf, managerQueue, type AutoDraft } from '../web/inbox-rules.ts';
+import { channelName, draftModelOf, managerQueue, type AutoDraft } from '../web/inbox-rules.ts';
 import { createTask, getTask, updateTask, type Task } from './store.ts';
 import { botAiLimitReached, send, stop } from './runner.ts';
 import { getPerson } from './people.ts';
@@ -30,7 +30,7 @@ import { defaultProvider } from './modelready.ts';
 import { openModel } from './openmodels.ts';
 import { aiLimitState, budgetState, fixedBotOf, spentThisMonth, stuckReason, type BotStats } from './bots.ts';
 import { fixedBotDefault } from '../web/botdir.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const MANAGER_NAME = fixedBotDefault('inbox').name;
 
@@ -47,7 +47,7 @@ export async function draftModel(person: string | null, auto: AutoDraft = autoOf
     if (fast) return { provider: p.id, model: fast };
   }
   const listed = p.models.length ? p.models : await providerModels(p, person).then((m) => m.map((x) => x.id), () => [] as string[]);
-  return { provider: p.id, model: cheapModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? (p.kind === 'claude' ? 'sonnet' : '') };
+  return { provider: p.id, model: draftModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? (p.kind === 'claude' ? 'sonnet' : '') };
 }
 
 /** Where the Inbox's sessions run: the person's ~/Source when there, else their home. */

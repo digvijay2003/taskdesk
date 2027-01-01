@@ -17,3 +17,6 @@
 .dock-fold .fold-row { min-height: 44px; box-shadow: var(--shadow-card); }
 /* A finished stack folded: the row is its border, the open stack keeps its own. */
 .stack-row.card-fold { box-shadow: none; background: transparent; }
+/* After a pick the focus moves to the card's folded line (Chat.tsx, #6266): the ring goes on the row. */
+.card-fold:focus { outline: none; }
+.card-fold:focus-visible .fold-row { outline: 2px solid var(--action); outline-offset: 2px; }

@@ -1,10 +1,12 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread, stopAppServer } from './codexcontext.ts';
+import { MacProc } from './macchannel.ts';
 
 function appServer() {
   const script = `
@@ -175,6 +177,16 @@ test('a Codex thread lookup returns only once its app server is gone, so the nex
   } finally {
     fs.rmSync(path.dirname(lock), { recursive: true, force: true });
   }
+});
+
+test('a remote app server (a paired computer, no pid) is stopped too, and the lookup waits for its exit (#8783)', async () => {
+  const remote = new MacProc('codex', null);
+  const result = lastCodexTurn(remote as unknown as ChildProcess, 'thread');
+  remote.stdout.write('{"id":3,"result":{"data":[{"id":"previous","status":"completed"}]}}\n');
+  assert.equal(await Promise.race([result, setImmediate('pending')]), 'pending', 'it still holds the writer lock');
+  assert.equal(remote.killed, true);
+  remote.finish(null, 'SIGTERM');
+  assert.deepEqual(await result, { id: 'previous', rollout: undefined, completed: true });
 });
 
 test('an app server that ignores the stop is killed hard; one that never started is no wait', async () => {

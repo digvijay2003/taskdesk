@@ -2,41 +2,83 @@ import CryptoKit
 import XCTest
 @testable import Dreamshift
 
-/// The phone's half of Dreamshift's own vaults (server/pwstore.ts): server/pwfield.cases.json (made by
-/// server/pwstore.test.ts) opens here the way PasswordVaults.swift does it: the keep box gives the vault's token, its
-/// key opens the field. And a field sealed here opens again with the same key (what the server stores).
+/// The phone's half of Dreamshift's own vaults (server/pwstore.ts): server/pwstore.cases.json (made by
+/// scripts/pwstore-cases.ts; Android's PasswordsTest opens the same file) opens here the way PasswordVaults.swift does
+/// it: the keep box gives the vault's token, its key opens every field. And a field sealed here opens again with the
+/// same key (what the server stores).
 final class PasswordVaultTests: XCTestCase {
-    struct Cases: Decodable { var person: String; var vault: String; var item: String; var field: String; var plain: String; var publicKey: String; var phonePrivate: String; var keep: PwSealed; var sealed: PwSealed }
+    /// The file: the vault as the phone listener hands it over, the phone's key (hex) and every field's plain value.
+    struct File: Decodable { var d: String; var publicKey: String; var page: PwPage; var plain: [String: [String: String]] }
+    /// What the tests use of it: the live login's password box and the vault it belongs to.
+    struct Cases { var file: File; var person: String; var vault: String; var shown: PwVault; var item: String; var field: String; var plain: String; var keep: PwSealed; var sealed: PwSealed; var phone: P256.KeyAgreement.PrivateKey }
 
     private func cases() throws -> Cases {
-        let url = try XCTUnwrap(Bundle(for: PasswordVaultTests.self).url(forResource: "pwfield.cases", withExtension: "json"))
-        return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
+        let url = try XCTUnwrap(Bundle(for: PasswordVaultTests.self).url(forResource: "pwstore.cases", withExtension: "json"))
+        let f = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        let v = try XCTUnwrap(f.page.vaults.first)
+        let login = try XCTUnwrap(v.items.first { $0.kind == "login" && !$0.archived })
+        var bytes = Data()
+        var hex = Substring(f.d)
+        while !hex.isEmpty { bytes.append(try XCTUnwrap(UInt8(hex.prefix(2), radix: 16))); hex = hex.dropFirst(2) }
+        let phone = try P256.KeyAgreement.PrivateKey(rawRepresentation: bytes)
+        XCTAssertEqual(phone.publicKey.x963Representation.base64EncodedString(), f.publicKey)
+        return Cases(file: f, person: f.page.person, vault: v.slug, shown: v, item: login.id, field: "password", plain: try XCTUnwrap(f.plain[login.id]?["password"]), keep: try XCTUnwrap(v.keep), sealed: try XCTUnwrap(login.fields["password"]), phone: phone)
+    }
+
+    private func token(_ c: Cases) throws -> String {
+        let data = try Sealing.open(v: c.keep.v, epk: c.keep.epk, box: c.keep.box, recipient: c.phone.publicKey.x963Representation, .keep, person: c.person, vault: c.vault) { try c.phone.sharedSecretFromKeyAgreement(with: $0) }
+        return String(decoding: data, as: UTF8.self)
     }
 
     func testOpensTheServersVault() throws {
         let c = try cases()
-        let phone = try P256.KeyAgreement.PrivateKey(rawRepresentation: XCTUnwrap(Data(base64Encoded: c.phonePrivate)))
-        let tokenData = try Sealing.open(v: c.keep.v, epk: c.keep.epk, box: c.keep.box, recipient: phone.publicKey.x963Representation, .keep, person: c.person, vault: c.vault) { try phone.sharedSecretFromKeyAgreement(with: $0) }
-        let vault = PwVault(slug: c.vault, name: "Cases", level: "approval", publicKey: c.publicKey, keep: c.keep, from: nil, items: [])
-        let key = try PwCrypto.key(fromToken: String(decoding: tokenData, as: UTF8.self), person: c.person, vault: vault)
+        let vault = PwVault(slug: c.vault, name: c.shown.name, level: c.shown.level, publicKey: c.shown.publicKey, keep: c.keep, from: nil, items: [])
+        let key = try PwCrypto.key(fromToken: token(c), person: c.person, vault: vault)
         XCTAssertEqual(try PwCrypto.open(c.sealed, key: key, person: c.person, vault: c.vault, item: c.item, field: c.field), c.plain)
-        // Another item's AAD does not open it.
+        // Every field of every live item holds its plain value; the archived one has none in the file.
+        for item in c.shown.items where !item.archived {
+            let want = try XCTUnwrap(c.file.plain[item.id])
+            XCTAssertEqual(Set(item.fields.keys), Set(want.keys))
+            for (field, sealed) in item.fields {
+                let got = try PwCrypto.open(sealed, key: key, person: c.person, vault: c.vault, item: item.id, field: field)
+                if field == "card" {
+                    XCTAssertEqual(try JSONDecoder().decode(PwCardValue.self, from: Data(got.utf8)), try JSONDecoder().decode(PwCardValue.self, from: Data(want[field]!.utf8)))
+                } else {
+                    XCTAssertEqual(got, want[field])
+                }
+            }
+        }
+        // Another item's AAD does not open it, nor another field's name.
         XCTAssertThrowsError(try PwCrypto.open(c.sealed, key: key, person: c.person, vault: c.vault, item: "x", field: c.field))
+        XCTAssertThrowsError(try PwCrypto.open(c.sealed, key: key, person: c.person, vault: c.vault, item: c.item, field: "username"))
         // A token of another person is refused.
-        XCTAssertThrowsError(try PwCrypto.key(fromToken: String(decoding: tokenData, as: UTF8.self), person: "someone", vault: vault))
+        XCTAssertThrowsError(try PwCrypto.key(fromToken: token(c), person: "someone", vault: vault))
         // Sealed here, as the server will store it.
         let s = try PwCrypto.seal("new-secret", vault: vault, person: c.person, item: c.item, field: "password")
-        XCTAssertEqual(s.kid, PwCrypto.keyCode(c.publicKey))
+        XCTAssertEqual(s.kid, PwCrypto.keyCode(c.shown.publicKey))
         XCTAssertEqual(try PwCrypto.open(s, key: key, person: c.person, vault: c.vault, item: c.item, field: "password"), "new-secret")
+    }
+
+    /// GET /api/vault/passwords leaves the keys out of `items` and says how many there are: such a vault says so instead of looking empty.
+    func testAVaultOfKeysSaysSoInsteadOfLookingEmpty() throws {
+        let login = { (id: String, archived: Bool) in #"{"id":"\#(id)","kind":"login","title":"x","urls":[],"hosts":[],"updatedAt":0,"archived":\#(archived),"fields":{}}"# }
+        let page = try JSONDecoder().decode(PwPage.self, from: Data(#"""
+        {"person":"p","vaults":[
+          {"slug":"keys","name":"Keys","level":"free","publicKey":"","secrets":2,"items":[]},
+          {"slug":"mixed","name":"Mixed","level":"free","publicKey":"","secrets":1,"items":[\#(login("a", false))]},
+          {"slug":"old","name":"Only archived logins","level":"free","publicKey":"","secrets":1,"items":[\#(login("b", true))]},
+          {"slug":"empty","name":"Empty","level":"free","publicKey":"","secrets":0,"items":[]},
+          {"slug":"before","name":"From a server that does not say","level":"free","publicKey":"","items":[]}]}
+        """#.utf8))
+        XCTAssertEqual(page.vaults.map { $0.secrets ?? 0 }, [2, 1, 1, 0, 0])
+        XCTAssertEqual(page.vaults.filter(\.onlyKeys).map(\.slug), ["keys", "old"])
     }
 
     /// A login saved from Safari or an app (the AutoFill extension's SaveView): sealed here to the vault, opened with its key.
     func testSavesALoginSealedToTheVault() throws {
         let c = try cases()
-        let phone = try P256.KeyAgreement.PrivateKey(rawRepresentation: XCTUnwrap(Data(base64Encoded: c.phonePrivate)))
-        let tokenData = try Sealing.open(v: c.keep.v, epk: c.keep.epk, box: c.keep.box, recipient: phone.publicKey.x963Representation, .keep, person: c.person, vault: c.vault) { try phone.sharedSecretFromKeyAgreement(with: $0) }
-        let empty = PwVault(slug: c.vault, name: "Cases", level: "approval", publicKey: c.publicKey, keep: c.keep, from: nil, items: [])
-        let key = try PwCrypto.key(fromToken: String(decoding: tokenData, as: UTF8.self), person: c.person, vault: empty)
+        let empty = PwVault(slug: c.vault, name: c.shown.name, level: c.shown.level, publicKey: c.shown.publicKey, keep: c.keep, from: nil, items: [])
+        let key = try PwCrypto.key(fromToken: token(c), person: c.person, vault: empty)
         func field(_ b: [String: Any], _ f: String) throws -> PwSealed {
             let m = try XCTUnwrap((b["fields"] as? [String: [String: Any]])?[f])
             return PwSealed(v: m["v"] as! Int, epk: m["epk"] as! String, box: m["box"] as! String, kid: m["kid"] as! String)

@@ -1,5 +1,5 @@
 {
-  "_": "Phone codes typed by hand (web/paircode.ts). Run by web/paircode.test.ts and Android's PairCodeTest; change them together.",
+  "_": "Phone codes typed by hand (web/paircode.ts). Run by web/paircode.test.ts, Android's PairCodeTest and the iPhone's PairCodeTests; change them together.",
   "codes": [
     { "in": "ABCD-EFGH-JKMN", "out": "ABCDEFGHJKMN" },
     { "in": "abcd efgh jkmn", "out": "ABCDEFGHJKMN" },

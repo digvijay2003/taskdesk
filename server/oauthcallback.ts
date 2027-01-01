@@ -1,5 +1,6 @@
 import { checkPortOwnership } from './meshshare.ts';
 import { isMultiplayer, listPeople } from './people.ts';
+import { isLoopbackName } from '../kit/lib/localaddr.mjs';
 
 // Finish a browser sign-in for a program on this machine when the browser runs elsewhere (server mode: the person's
 // Mac or iPhone). Claude Code's /mcp logins, Codex and other CLIs wait for the browser on http://localhost:<port>/…;
@@ -29,7 +30,7 @@ export function callbackUrl(input: string): { url: URL } | { error: string } {
     return { error: 'That is not an address. Copy the whole address from the browser’s address bar.' };
   }
   if (u.protocol !== 'http:') return { error: 'Only http://localhost addresses: the page the browser could not open after the sign-in.' };
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return { error: 'Only localhost addresses: the page the browser could not open after the sign-in.' };
+  if (!isLoopbackName(u.hostname)) return { error: 'Only localhost addresses: the page the browser could not open after the sign-in.' };
   const port = Number(u.port);
   if (!port || port < 1024 || BLOCKED_CALLBACK_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
   if (u.username || u.password) return { error: 'The address must not contain a user or password.' };

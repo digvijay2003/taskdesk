@@ -60,3 +60,20 @@ test('an option takes its value after = too (--dir=<dir>), as after a space', ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('memory unadopt --json gives Claude Code its folder back (a shared server runs it so when the mode leaves Dreamshift memory)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cli-unadopt-'))
+  try {
+    const settings = path.join(home, '.claude', 'settings.json')
+    fs.mkdirSync(path.dirname(settings), { recursive: true })
+    fs.writeFileSync(settings, JSON.stringify({ autoMemoryDirectory: '~/.taskdesk/memory' }))
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TASKDESK_KIT_HOME: path.join(home, '.config', 'taskdesk'), TASKDESK_KIT_SECRETS: 'file' }
+    delete env.TASKDESK_MEMORY_DIR
+    const r = spawnSync(process.execPath, [BIN, 'memory', 'unadopt', '--json'], { env, encoding: 'utf8', input: '' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout), { changed: true, to: null })
+    assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).autoMemoryDirectory, undefined)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

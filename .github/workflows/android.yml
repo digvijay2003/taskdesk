@@ -70,7 +70,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           # The app and what it shares with the server (the list the workflow used to filter pushes by).
-          paths=(android/** mesh/** scripts/mesh-android.sh scripts/mesh-go.sh scripts/chat-canary.scenarios.json server/push.ts server/fcm.ts server/mobile.ts server/pwstore.ts scripts/onepassword-sdk-*.sh web/view.cases.json web/settings.cases.json web/mobile-pick.js web/interface.actions.json web/setupflow.cases.json web/connection.cases.json web/outbox.cases.json web/issues.cases.json web/plan.cases.json web/toolgroup.cases.json web/quote.cases.json web/modelpicker.cases.json web/Logo.tsx web/multiask.cases.json web/voicebubble.cases.json web/serverinfo.cases.json web/care.cases.json web/sharetargets.cases.json web/takeover.cases.json web/unread.cases.json web/dock.cases.json web/chatrows.cases.json web/search.cases.json web/netlinks.cases.json web/servers.cases.json web/envmap.cases.json server/pushsid.cases.json server/vaultops.cjs server/pwstore.cases.json .github/workflows/android.yml)
+          paths=(android/** mesh/** scripts/mesh-android.sh scripts/mesh-go.sh scripts/chat-canary.scenarios.json server/push.ts server/fcm.ts server/mobile.ts server/pwstore.ts scripts/onepassword-sdk-*.sh web/view.cases.json web/chatwire.cases.json web/settings.cases.json web/phone-pick.js web/picker.cases.json web/interface.actions.json web/setupflow.cases.json web/connection.cases.json web/outbox.cases.json web/issues.cases.json web/plan.cases.json web/toolgroup.cases.json web/quote.cases.json web/modelpicker.cases.json web/Logo.tsx web/multiask.cases.json web/voicebubble.cases.json web/serverinfo.cases.json web/care.cases.json web/sharetargets.cases.json web/takeover.cases.json web/unread.cases.json web/dock.cases.json web/chatrows.cases.json web/search.cases.json web/netlinks.cases.json web/servers.cases.json web/envmap.cases.json web/vaultslug.cases.json server/pushsid.cases.json server/vaultops.cjs server/pwstore.cases.json web/deeplink.cases.json web/mailtext.cases.json kit/lib/mailtext.mjs .github/workflows/android.yml)
           if [ "$EVENT" = schedule ]; then
             # The comparison point is the last run that passed on master. To not loop on the same red state, the run
             # is skipped only when the two newest finished runs both failed and nothing changed since the newest.
@@ -119,10 +119,27 @@ jobs:
         with:
           path: android/app/build/mesh
           key: ${{ steps.meshcache.outputs.cache-primary-key }}
+      - name: Robolectric's Android jars from the cache
+        # The android-all jars Robolectric fetches from Maven Central at test time; saved below from master, so ci.yml's
+        # Android unit tests on pull requests find them too.
+        if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
+        id: robocache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Build and unit tests
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
         # The runner image has the Android SDK (ANDROID_HOME); AGP fetches the platform it needs.
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Robolectric's Android jars into the cache
+        if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true' && steps.robocache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robocache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true' && always()
         with:

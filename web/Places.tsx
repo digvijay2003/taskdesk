@@ -1,8 +1,10 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 // A Dreamshift server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { record } from './undo.ts';
+import { useAfterUndo } from './useAfterUndo.ts';
+import { placeSaveBody } from './envmap.ts';
 import { api, type MeshDevice, type Place, type Task } from './api.ts';
 import { deviceGroups } from './devicegroups.ts';
 import { I } from './icons.tsx';
@@ -13,10 +15,11 @@ import { RowMenu, type Item } from './RowMenu.tsx';
 import { Notice, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
-import { inOverlay, escUsed } from "./typing.ts";
-import { serverText, t, uiLocale, useT } from './i18n.ts';
+import { inOverlay, escUsed, ownEnter } from "./typing.ts";
+import { serverText, t, uiLocale, useT, plural } from './i18n.ts';
 
-const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
+/** A memory size in GB with one decimal, in the app's language ("7,5" in German). */
+const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 
 export const AUTO = 'auto';
 
@@ -71,10 +74,11 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
       tabIndex={-1}
       ref={ref}
       onKeyDown={(e) => {
+        const n = numberKey(e);
         if (e.key === 'ArrowDown') setActive((a) => Math.min(places.length - 1, a + 1));
         else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-        else if (e.key === 'Enter' && places[active]) onPick(places[active].id);
-        else if (/^[1-9]$/.test(e.key) && places[Number(e.key) - 1]) onPick(places[Number(e.key) - 1].id);
+        else if (e.key === 'Enter' && places[active] && !ownEnter(e.nativeEvent)) onPick(places[active].id);
+        else if (n && places[n - 1]) onPick(places[n - 1].id);
         else if (e.key === 'Escape') {
           escUsed(e);
           onClose();
@@ -112,6 +116,8 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
 export function PlacesDialog({ task, onClose, onDone, title, startAdding = false }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void; /** the heading on Settings › Environments */ title?: ReactNode; /** open with the form to add one */ startAdding?: boolean }) {
   const tr = useT();
   const { places: all, reload: load, setPlaces } = usePlaces();
+  // Z of a place added or removed (the undo table's steps): the list reads again.
+  useAfterUndo('places', () => load(true));
   // Refresh (R) checks every place again, which takes a moment: the button shimmers until the list is back.
   const [checking, setChecking] = useState(false);
   const reload = (fresh = false) => {
@@ -192,8 +198,9 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
   const remove = (p: Place) => {
     setError(null);
     setPlaces((l) => l?.filter((x) => x.id !== p.id) ?? l);
+    const undoPlace = placeSaveBody(p, p.name);
     api
-      .removePlace(p.id)
+      .removePlace(p.id, undoPlace ? { place: undoPlace, default: p.default } : undefined)
       .catch((e) => (setError((e as Error).message), reload()));
   };
   const removeDevice = (d: MeshDevice) => {
@@ -243,10 +250,11 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
             return;
           }
           const p = list[active];
+          const n = numberKey(e);
           if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
           else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-          else if (e.key === 'Enter' && p) void pick(p);
-          else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) void pick(list[Number(e.key) - 1]);
+          else if (e.key === 'Enter' && p && !ownEnter(e.nativeEvent)) void pick(p);
+          else if (n && list[n - 1]) void pick(list[n - 1]);
           else if (e.key.toLowerCase() === 'a' && admin) setAdding(true);
           else if (e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);
           else if (e.key.toLowerCase() === 'r') void reload(true);
@@ -349,7 +357,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                           <span className="icol-num" />
                         )}
                         {p && p.id !== AUTO && p.status.ok ? (
-                          <span className="icol-num" data-tip={p.tasks === 1 ? tr('1 chat') : tr('{n} chats', { n: p.tasks })}>
+                          <span className="icol-num" data-tip={plural('1 chat', '{n} chats', p.tasks)}>
                             <I.message />
                             {p.tasks}
                           </span>

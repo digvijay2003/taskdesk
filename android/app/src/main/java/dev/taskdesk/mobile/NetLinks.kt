@@ -52,6 +52,7 @@ object NetLinks {
     private fun pageOf(path: String, search: String = "", hash: String = "") = (if (path.startsWith("/")) path else "/$path") + search + hash
 
     private val SHARE_PATH = Regex("^/s/([^/]+)(/.*)?$")
+    // taskdesk://share/<id> is the older form of netshare; it opens too, with no end date (links saved in chats).
     private val DEEP = Regex("^taskdesk://(netshare|share)/([^/?#]+)(/[^?#]*)?(\\?[^#]*)?(#.*)?$", RegexOption.IGNORE_CASE)
     private val SERVER_PATH = Regex("^([^?#]*)(\\?[^#]*)?(#.*)?$")
     private val OWN_ORIGIN = Regex("^([a-f0-9]{12,32})\\.share\\.[a-z0-9.-]+$")

@@ -265,6 +265,7 @@ struct DictationTestRow: View {
         do {
             result = try await api.speechTest(wav: wav)
         } catch APIError.http(let code, _) where code == 403 || code == 404 {
+            // COMPAT-UNTIL 2027-07-12: servers before POST /api/speech/test
             // A server before the phone's test: the text alone, as a dictation makes it.
             do {
                 let started = Date()

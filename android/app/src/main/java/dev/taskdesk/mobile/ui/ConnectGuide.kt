@@ -40,6 +40,7 @@ object ConnectGuideShot { @Volatile var manager: String? = null; @Volatile var o
 
 @Serializable private data class GuidesPage(val connectGuides: Guides? = null) { @Serializable data class Guides(val managers: List<PwConnectGuide> = emptyList()) }
 
+// COMPAT-UNTIL 2027-07-12: older servers without the guide in GET /api/passwords
 /**
  * "Step by step" in the Connect dialogs (the web's ConnectSteps, the iPhone's ConnectGuideSection): closed at first;
  * what you need, the steps in their order, what goes wrong and the help links. Loads the guide from GET /api/passwords

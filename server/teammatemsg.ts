@@ -7,10 +7,11 @@
 // exactly as it was sent (the chat still names its writer). Decline drops it. Stop stays open to everyone (it runs
 // nothing). Admins are no owners here either. Counted as the owner: the agents of the owner's own chats and Bots (they
 // act for them), and a Bot's team and manager (the owner put them there to talk to it).
-import type { Ctx } from './ctx.ts';
+import { agentTask, byHand, type Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, patchEvent, updateTask, type ChatEvent, type Task } from './store.ts';
+import { pickedDoneOf } from '../shared/items/chatitem.ts';
 import { viewOf } from '../web/view.ts';
-import { notifyPersonTask } from './push.ts';
+import { inLang, notifyPersonTask } from './push.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { activity } from './activity.ts';
 import { clipDots } from '../shared/text/clip.ts';
@@ -83,7 +84,9 @@ export function heldText(task: Pick<Task, 'id'>, action: string, body: Record<st
       return card?.kind === 'ask' ? `Answer to “${card.question}”:\n\n${said}` : said;
     }
     case 'next': {
-      const done = [...events].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+      // The card the pick goes to (the `next` action's `pickedDoneOf`): none while the newest one is deciding or turned back.
+      const newest = pickedDoneOf(events);
+      const done = newest && 'card' in newest ? newest.card : undefined;
       const picked = (Array.isArray(body.indices) ? (body.indices as unknown[]) : [body.index]).map(Number).map((i) => done?.nextSteps?.[i]?.label).filter(Boolean);
       return [`Next step: ${picked.join(', ') || 'one of the next steps'}`, str(body.note)].filter(Boolean).join('\n\n');
     }
@@ -123,7 +126,8 @@ export function holdRequest(ctx: Ctx, task: Task, action: string, body: Record<s
   const { taskVersion: _v, ...kept } = body;
   const request: HeldRequest = { action, body: kept, actor: ctx.actor, ...(ctx.via ? { via: ctx.via } : {}) };
   const who = nameOf(from);
-  const agent = ctx.actor.kind === 'agent' ? ` (the agent of ${who}'s chat “${getTask(ctx.actor.taskId)?.title ?? 'another chat'}”)` : '';
+  const asker = agentTask(ctx);
+  const agent = asker ? ` (the agent of ${who}'s chat “${getTask(asker)?.title ?? 'another chat'}”)` : '';
   // Like a reply, it brings the chat back from Archive or Later: the card waits in the owner's Needs you.
   const before = viewOf(task);
   if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
@@ -143,7 +147,13 @@ export function holdRequest(ctx: Ctx, task: Task, action: string, body: Record<s
   });
   // A chat that leaves Working or Later for Needs you gets its push from push.ts; one that waited already gets one here.
   if (before !== 'working' && before !== 'reminders') void notifyPersonTask(owner, task.id, `${who} wrote in “${task.title || 'your chat'}”`, 'Their message waits for your OK: open the chat to allow or decline it.', 'question').catch(() => {});
-  return { ok: true, held: true, card: ev.id, text: `Sent to ${nameOf(owner)}: it reaches the agent once they allow it.` };
+  // In the asker's app language (the same setting on every app), so web, iPhone and Android show it as it comes.
+  return { ok: true, held: true, card: ev.id, text: inLang(from, `Sent to ${nameOf(owner)}: it reaches the agent once they allow it.`) };
+}
+
+/** A handover (handover.ts moveTask): the open held messages wait for the new owner's OK now, since they would run as them. */
+export function moveHeldMessages(taskId: string, to: string): void {
+  for (const e of getEvents(taskId)) if (e.kind === 'ask' && e.proposal?.kind === 'teammate' && !e.answered && !e.closed) patchEvent(taskId, e.id, { proposal: { ...e.proposal, to } });
 }
 
 /** The owner's click on the card. Allow replays the request as it was sent (`replay`); Decline drops it. Only the owner's
@@ -156,7 +166,7 @@ export async function answerTeammate(
   replay: (ctx: Ctx, action: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>,
 ): Promise<{ status: number; body: unknown }> {
   const p = card.proposal as TeammateProposal;
-  if (ctx.actor.kind !== 'person' || ctx.via || ctx.person !== task.owner) return { status: 403, body: { error: `Only ${nameOf(task.owner ?? p.to)} allows or declines this, by their own click.` } };
+  if (!byHand(ctx) || ctx.person !== task.owner) return { status: 403, body: { error: `Only ${nameOf(task.owner ?? p.to)} allows or declines this, by their own click.` } };
   if (card.answered || card.closed) return { status: 409, body: { error: 'This card was already answered.' } };
   if (choice !== TEAMMATE_ALLOW && choice !== TEAMMATE_DECLINE) return { status: 400, body: { error: 'Allow or Decline.' } };
   patchEvent(task.id, card.id, { answered: true });
@@ -165,9 +175,17 @@ export async function answerTeammate(
     activity(task.id, 'reply', `${nameOf(ctx.person)} declined ${who}'s message`);
     return { status: 200, body: { ok: true, declined: true } };
   }
-  activity(task.id, 'reply', `${nameOf(ctx.person)} allowed ${who}'s message`);
+  const row = activity(task.id, 'reply', `${nameOf(ctx.person)} allowed ${who}'s message`);
   const r = p.request;
   // As the teammate who sent it (the chat names them, the agent reads "[Bob wrote this, not Alice …]"), marked as
   // allowed so it is not held again.
-  return replay({ person: p.from, actor: r.actor, ...(r.via ? { via: r.via } : {}), allowed: true }, r.action, r.body);
+  const out = await replay({ person: p.from, actor: r.actor, ...(r.via ? { via: r.via } : {}), allowed: true }, r.action, r.body);
+  // A replay that fails (a newer done card came, the step was chosen meanwhile) sent nothing: the row says so and why,
+  // in place of "allowed".
+  if (out.status >= 400) {
+    // A refusal's reason is for people; an internal error (500) is not, so the row only says it was not sent.
+    const why = out.status < 500 ? (out.body as { error?: unknown } | null)?.error : undefined;
+    patchEvent(task.id, row.id, { text: `${who}'s ${r.action === 'next' ? 'pick' : 'message'} was not sent${typeof why === 'string' && why ? `: ${why}` : ''}` });
+  }
+  return out;
 }

@@ -51,4 +51,12 @@ class LanguageAddTest {
         assertNull(SpeechRules.roleName("recommended", apple = true))
         assertNull(SpeechRules.roleName(null, apple = true))
     }
+
+    /** A clean-up model's name: the server's `labels`; an older server sends none, so the id (a Claude alias capitalised). */
+    @Test fun modelNameWithoutTheServersLabels() {
+        assertEquals("Claude Sonnet 4.6", SpeechRules.modelName("sonnet", mapOf("sonnet" to "Claude Sonnet 4.6")))
+        assertEquals("Sonnet", SpeechRules.modelName("sonnet"))
+        assertEquals("Haiku", SpeechRules.modelName("haiku", mapOf("haiku" to " ")))
+        assertEquals("gpt-5-mini", SpeechRules.modelName("gpt-5-mini"))
+    }
 }

@@ -8,6 +8,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The rules of web/priority.ts (web/priority.test.ts), the list order and the in-app banner. */
 class PriorityTest {
@@ -92,5 +102,39 @@ class PriorityTest {
         assertNull(Priority.headsUp(listOf(task("r", TaskItem.PriorityMark(1.0, now - 1))), emptySet(), null, null, emptySet(), now).show)
         // A task put off in Later is not in Needs you: no banner.
         assertNull(Priority.headsUp(listOf(asks.copy(remindAt = now + 60_000)), emptySet(), null, null, emptySet(), now).show)
+    }
+
+    /** Undo of a priority change: every case of web/priority.cases.json, as web/priority.test.ts and the iPhone's. */
+    @Test fun `priority back puts back the priority before with the time it had left`() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("priority.cases.json")!!.readText()).jsonObject
+        val at = file["now"]!!.jsonPrimitive.double
+        val cases = file["cases"]!!.jsonArray
+        assertTrue(cases.size >= 5)
+        for (c in cases.map { it.jsonObject }) {
+            val b = c["before"] as? JsonObject
+            val before = b?.let { TaskItem.PriorityMark(it["at"]!!.jsonPrimitive.double, it["until"]?.jsonPrimitive?.doubleOrNull) }
+            val back = c["back"]!!.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            assertEquals(name, Priority.Back(back["on"]!!.jsonPrimitive.boolean, back["minutes"]!!.jsonPrimitive.int), Priority.back(before, at))
+        }
+    }
+
+    /** The banner while a quick answer is typed: every pop-up case of web/priority.cases.json, as the web and the iPhone. */
+    @Test fun `the banner keeps the chat being answered`() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("priority.cases.json")!!.readText()).jsonObject
+        val cases = file["popup"]!!.jsonArray
+        assertTrue(cases.size >= 5)
+        for (c in cases.map { it.jsonObject }) {
+            val name = c["name"]!!.jsonPrimitive.content
+            fun ids(k: String) = c[k]!!.jsonArray.map { it.jsonPrimitive.content }
+            // A later letter is a newer chat.
+            fun chat(id: String) = task(id, TaskItem.PriorityMark(1.0, null), at = now + id[0].code)
+            val waiting = ids("waiting").map(::chat)
+            val answering = c["answering"]!!.jsonPrimitive.contentOrNull?.let(::chat)
+            val got = Priority.headsUp(waiting, ids("seen").map { Priority.key(chat(it)) }.toSet(), answering, null, emptySet(), now, typing = answering != null)
+            assertEquals(name, c["shows"]!!.jsonPrimitive.contentOrNull, got.show?.id)
+            // What is not in `keys` shows at a later read.
+            assertEquals(name, ids("left"), waiting.filter { Priority.key(it) !in got.keys }.map { it.id })
+        }
     }
 }

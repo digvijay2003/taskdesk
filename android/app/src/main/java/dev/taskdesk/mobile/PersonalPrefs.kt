@@ -52,6 +52,7 @@ data class PersonalPrefs(
     /** The Mine / Everyone switch shows: a shared server and Only my tasks off. */
     fun whoShown(shared: Boolean): Boolean = shared && !onlyMine
 
+    // COMPAT-UNTIL 2027-07-12: older servers without caps.bots
     /** Bots for the person now: the server's flag (`caps.bots`, null from an older server: on) and their own switch. */
     fun botsOn(capsBots: Boolean?): Boolean = bots && capsBots != false
 

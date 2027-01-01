@@ -2,7 +2,7 @@
 // Pure, tested in decision.test.ts.
 
 import { firstJsonObject } from './modeljson.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type Decision = {
   action: 'continue' | 'answer' | 'escalate';

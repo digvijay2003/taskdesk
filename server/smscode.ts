@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type SmsState = 'pending' | 'approved' | 'used' | 'denied' | 'expired';
 export type SmsRequest = {
@@ -64,9 +65,7 @@ function all(): Map<string, SmsRequest> {
 }
 function save() {
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(FILE + '.tmp', JSON.stringify([...all().values()], null, 1), { mode: 0o600 });
-    fs.renameSync(FILE + '.tmp', FILE);
+    writeFileAtomic(FILE, JSON.stringify([...all().values()], null, 1), { mode: 0o600 });
   } catch (e) {
     console.log(`[sms] save: ${(e as Error).message}`);
   }

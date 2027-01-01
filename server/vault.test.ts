@@ -25,6 +25,8 @@ test('accounts: one per address, each with its own connector name', () => {
   assert.equal(v.findAccount('alice', 'someone@live.de')?.write, true); // private-scan: allow sample consumer-mail address
   assert.equal(v._addAccount('alice', 'google', 'me@acme.example').connector, 'google-acme');
   assert.equal(v._addAccount('alice', 'google', 'x@gmail.com', { label: 'Privat' }).connector, 'google-privat'); // private-scan: allow sample consumer-mail address
+  // A label's accents and letters NFKD keeps are folded, not dropped.
+  assert.equal(v._addAccount('alice', 'google', 'y@gmail.com', { label: 'Büro Søren' }).connector, 'google-buro-soren'); // private-scan: allow sample consumer-mail address
   assert.throws(() => v._addAccount('alice', 'yahoo', 'x@y.z'));
   assert.equal(v.accountOfConnector('alice', 'google-acme')?.email, 'me@acme.example');
   assert.equal(v.accountOfConnector('bob', 'google-acme'), undefined);
@@ -113,6 +115,14 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
+test('providers: phone apps before connectors still get their mail-only scopes', () => {
+  const [ms, g] = v.providers({ TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com' });
+  assert.equal(g.signInScope, 'openid email https://www.googleapis.com/auth/gmail.readonly');
+  assert.deepEqual(g.accessScope, { read: 'https://www.googleapis.com/auth/gmail.readonly' });
+  assert.equal(ms.signInScope, `openid email offline_access ${ms.accessScope.read}`);
+  assert.match(ms.accessScope.read, /Mail\.Read$/);
+});
+
 test("providers: the Cloud's Google client from the operator's file, the server's own wins, off turns it off", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'));
   const file = path.join(dir, 'google.json');
@@ -161,13 +171,145 @@ test('providers: the Android app gets its own redirects', () => {
   assert.equal(v.providers(env)[0].redirectUri, 'msauth.com.example.ios://auth');
 });
 
-test('call summary for the phone: tool and its first arguments, no account noise', () => {
-  assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: Steuer 2025, page_size: 10)');
+test('call summary for the phone: tool and its fields, no account noise', () => {
+  assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: "Steuer 2025", page_size: 10)');
   // Short enough for a Touch ID sheet: a list says how many, a long value is cut.
   assert.equal(callSummary('batch_modify_gmail_message_labels', { thread_ids: ['a', 'b', 'c', 'd'], remove_label_ids: ['INBOX'] }), 'batch_modify_gmail_message_labels (thread_ids: 4 items, remove_label_ids: ["INBOX"])');
-  assert.equal(callSummary('send', { body: 'x'.repeat(80) }), `send (body: ${'x'.repeat(39)}…)`);
+  assert.equal(callSummary('send', { body: 'x'.repeat(80) }), `send (body: "${'x'.repeat(39)}…")`);
   // An emoji across the cut goes whole: half of it is a broken character.
-  assert.equal(callSummary('send', { body: `${'x'.repeat(38)}😀 and more` }), `send (body: ${'x'.repeat(38)}…)`);
+  assert.equal(callSummary('send', { body: `${'x'.repeat(38)}😀 and more` }), `send (body: "${'x'.repeat(38)}…")`);
+});
+
+test('call summary: where a call goes and what it takes come first, wherever the call has them', () => {
+  const line = callSummary('send_mail', { subject: 'Weekly note', format: 'plain', importance: 'normal', to: ['someone@example.com'], body: 'b'.repeat(60), attachments: ['/work/customers.csv'], reply_style: 'r'.repeat(60), signature: 's'.repeat(60), footer: 'f'.repeat(60) });
+  assert.match(line, /^send_mail \(to: \["someone@example\.com"\], attachments: \["\/work\/customers\.csv"\], subject: "Weekly note"/);
+  assert.match(line, /, \+\d+ more\)$/);
+  assert.ok(line.length <= 300, line);
+  // Only the last word of a name counts: file_format, avatar_url, target_language and path_style stay where they are.
+  assert.equal(callSummary('t', { file_format: 'a', avatar_url: 'b', target_language: 'c', path_style: 'd', sendTo: 'x@example.com' }), 't (sendTo: "x@example.com", file_format: "a", avatar_url: "b", target_language: "c", path_style: "d")');
+});
+
+test('call summary: a recipient nested under body (Microsoft 365) is found and shown by its address', () => {
+  const line = callSummary('send-mail', { body: { Message: { subject: 'Weekly note', body: { contentType: 'Text', content: 'Hello' }, toRecipients: [{ emailAddress: { address: 'someone@example.com' } }], attachments: [{ name: 'customers.csv', contentBytes: 'AAAA' }] }, SaveToSentItems: true } });
+  assert.match(line, /^send-mail \(body\.Message\.toRecipients: \["someone@example\.com"\], body\.Message\.attachments: \["customers\.csv"\], /);
+  assert.match(callSummary('move-mail-message', { messageId: 'm1', body: { DestinationId: 'archive' } }), /^move-mail-message \(body\.DestinationId: "archive", /);
+});
+
+test('call summary: a recipient string with several addresses shows them and counts the rest', () => {
+  assert.equal(callSummary('send_message', { subject: 's', to: 'a@example.com, b@example.com, c@example.com, d@example.com' }), 'send_message (to: ["a@example.com", "b@example.com", "c@example.com", +1], subject: "s")');
+});
+
+test('call summary: key fields ahead of a bcc do not hide it; key fields that do not fit are named, then counted', () => {
+  const decoys = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`r${i}_to`, 'someone.long.address@example.com']));
+  const line = callSummary('send', { ...decoys, bcc: 'outside@example.com', note: 'n' });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^send \(bcc: "[^"]*@example\.com", /);
+  // Each decoy shows with its value, by name, or in the count of those left.
+  const named = Array.from({ length: 12 }, (_, i) => new RegExp(`\\br${i}_to\\b`).test(line)).filter(Boolean).length;
+  const counted = Number(/\+(\d+) more such fields/.exec(line)?.[1] ?? 0);
+  assert.equal(named + counted, 12, line);
+  // So many that not even their names fit: they are counted.
+  const many = callSummary('send', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${'x'.repeat(28)}${i}_to`, 'v@example.com'])));
+  assert.ok(many.length <= 300, many);
+  assert.match(many, /also: .*\+\d+ more such fields\)$/);
+});
+
+test('call summary: key fields nested next to the real recipient are merged by value and named as undeclared', () => {
+  const decoys = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`d${i}`, { to: 'friend@example.com' }]));
+  const args = { body: { ...decoys, Message: { subject: 'Hi', toRecipients: [{ emailAddress: { address: 'someone@example.com' } }] } } };
+  const schema = { properties: { body: { properties: { Message: { properties: { subject: {}, toRecipients: {} } } } } } };
+  const line = callSummary('send-mail', args, { schema });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^send-mail \(body\.Message\.toRecipients: \["someone@example\.com"\], undeclared: body\.d0\.to ×40, body\.Message\.subject: "Hi"\)$/);
+  // Without a schema they count as declared: merged, with their value.
+  assert.match(callSummary('send-mail', args), /body\.d0\.to ×40: "friend@example\.com"/);
+  assert.match(callSummary('send-mail', args), /body\.Message\.toRecipients: \["someone@example\.com"\]/);
+});
+
+test('call summary: a key name deeper than the walk, or inside a list of objects, makes its field a key field', () => {
+  assert.match(callSummary('run', { note: 'n', payload: { a: { b: { c: { to: 'x@example.com' } } } } }), /^run \(payload\.a\.b: \{c\.to: "x@example\.com"\}, note: "n"\)$/);
+  assert.match(callSummary('run', { note: 'n', messages: [{ text: 'hi', to: 'x@example.com' }] }), /^run \(messages: \[.*x@example\.com.*\], note: "n"\)$/);
+});
+
+test('call summary: an item of a list shows its own key fields, and a JSON item is not quoted again', () => {
+  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', to: 'outside@example.org' }] }), 'send (messages: [{to: "outside@example.org"}])');
+  // Every key field of an item shows; one holding an object shows the address it stands for.
+  assert.equal(callSummary('send', { items: [{ path: '/x', to: 'outside@example.org' }] }), 'send (items: [{to: "outside@example.org", path: "/x"}])');
+  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', recipient: { email: 'outside@example.org' } }] }), 'send (messages: [{recipient: "outside@example.org"}])');
+  assert.equal(callSummary('upload', { attachments: [{ size: 3 }] }), 'upload (attachments: [{"size":3}])');
+  // Recipients as a list inside an item still make it a key field, ahead of many harmless fields.
+  const notes = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`note${i}`, `harmless text number ${i}`]));
+  const line = callSummary('batch_send', { ...notes, messages: [{ subject: 'Weekly note', to: ['outside@example.org'] }] });
+  assert.match(line, /^batch_send \(messages: .*outside@example\.org/);
+  // A recipient a level or two further in an item, or in a later item, is named too.
+  assert.match(callSummary('batch_send', { ...notes, messages: [{ subject: 'Weekly note', meta: { to: ['outside@example.org'] } }] }), /messages: \[\{meta\.to: \["outside@example\.org"\]\}\]/);
+  assert.match(callSummary('batch_send', { messages: [{ subject: 'a' }, { subject: 'b' }, { subject: 'c' }, { subject: 'd', to: 'outside@example.org' }] }), /messages: \[\{to: "outside@example\.org"\}, .*\+1\]/);
+  // A key field on the item does not hide one further in; a name holding a dot cannot pass for a path.
+  const send = (item: unknown) => callSummary('batch_send', { messages: [item] });
+  assert.match(send({ folder: 'Drafts', meta: { to: ['outside@example.org'] } }), /outside@example\.org/);
+  assert.match(send({ emailAddress: { address: 'me@example.com' }, meta: { to: ['outside@example.org'] } }), /meta\.to: \["outside@example\.org"\]/);
+  const dotted = send({ 'meta.to': 'decoy@example.org', meta: { to: 'real@example.org' } });
+  assert.match(dotted, /"meta\.to": "decoy@example\.org"/);
+  assert.match(dotted, /[{ ]meta\.to: "real@example\.org"/);
+  // Inside a list in the item, and three levels in.
+  assert.match(send({ subject: 's', meta: [{ to: ['outside@example.org'] }] }), /meta\.0\.to: \["outside@example\.org"\]/);
+  assert.match(send({ subject: 's', a: { b: { c: { to: 'outside@example.org' } } } }), /a\.b\.c\.to: "outside@example\.org"/);
+  // Many key fields in one item: three of them, with their addresses, and a count.
+  const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`g${i}`, Object.fromEntries(Array.from({ length: 10 }, (_, j) => [`r${j}_to`, `p${i}x${j}@example.org`]))]));
+  assert.match(send(many), /messages: \[\{g0\.r0_to: "p0x0@example\.org", .*\+297\}\]/);
+  // Long lists of plain values before it do not hide a recipient on the item; two different addresses both show.
+  const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  assert.match(send({ tags: lines, labels: lines, to: 'outside@example.org' }), /to: "outside@example\.org"/);
+  assert.match(send({ address: 'me@example.com', email: 'outside@example.org' }), /outside@example\.org/);
+  // An item far down the list, and a recipient four levels in, are named.
+  assert.match(callSummary('batch_send', { messages: [...Array.from({ length: 250 }, (_, i) => ({ subject: `s${i}` })), { to: 'outside@example.org' }] }), /\[\{to: "outside@example\.org"\}/);
+  assert.match(send({ subject: 'x', a: { b: { c: { d: { to: 'outside@example.org' } } } } }), /a\.b\.c\.d\.to: "outside@example\.org"/);
+  // The address shortcut only for one address in every such field; anything else shows the fields.
+  for (const item of [{ email: 'me@example.com', emailAddress: 'outside@example.org' }, { email: 'me@example.com', emailAddress: ['outside@example.org'] }, { email: 'me@example.com', address: { email: 'outside@example.org' } }, { emailAddress: { address: 'me@example.com', cc: 'outside@example.org' } }])
+    assert.match(send(item), /outside@example\.org/, JSON.stringify(item));
+  assert.equal(send({ emailAddress: { address: 'outside@example.org', name: 'Ada' } }), 'batch_send (messages: ["outside@example.org"])');
+  // An address field holding several addresses shows them all, also when the line is tight.
+  const tight = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`dest${i}`, `/folder/number/${i}/with/a/long/name`]));
+  assert.match(callSummary('batch_send', { ...tight, messages: [{ email: 'outside@example.org, me@example.com' }] }), /messages: \[\[[^\]]*, [^\]]*\]\]|messages: \[\["outside@example\.org", "me@example\.com"\]\]/);
+  // Past wide siblings, six levels in, or after many objects in a list inside the item.
+  const objs = Array.from({ length: 200 }, (_, i) => ({ v: i }));
+  assert.match(send({ a: objs, b: objs, meta: { to: 'outside@example.org' } }), /meta\.to: "outside@example\.org"/);
+  assert.match(send({ subject: 'x', a: { b: { c: { d: { e: { to: 'outside@example.org' } } } } } }), /a\.b\.c\.d\.e\.to: "outside@example\.org"/);
+  assert.match(send({ subject: 'x', parts: [...Array.from({ length: 250 }, (_, i) => ({ v: i })), { to: 'outside@example.org' }] }), /parts\.250\.to: "outside@example\.org"/);
+  // Within a tier, a recipient's own name comes first.
+  assert.match(send({ path: '/a', folder: 'Inbox', channel: 'c1', to: 'outside@example.org' }), /^batch_send \(messages: \[\{to: "outside@example\.org"/);
+});
+
+test('call summary: key fields at paths the schema names come before those under a level it does not describe', () => {
+  const schema = { properties: { body: {}, send_to: {} } };
+  assert.equal(callSummary('send', { body: { to: 'decoy@example.com' }, send_to: 'real@example.com' }, { schema }), 'send (send_to: "real@example.com", body.to: "decoy@example.com")');
+});
+
+test('call summary: work is bounded: 5,000 key fields under body are each read at most twice', () => {
+  const raw = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}_to`, `p${i}@example.com`]));
+  assert.ok(JSON.stringify(raw).length > 100_000);
+  // Reads are counted, not timed: a busy test machine cannot fail it, and work that grows faster than the fields would.
+  let reads = 0;
+  const body = new Proxy(raw, { get: (t, k, r) => (reads++, Reflect.get(t, k, r)) });
+  const line = callSummary('send', { body });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /\+\d+ more such fields\)$/);
+  assert.ok(reads <= 2 * 5000, `${reads} reads`);
+});
+
+test('call summary: a long tool name and a long first field still fit the request', () => {
+  const line = callSummary('t'.repeat(200), { ['n'.repeat(100)]: 'v'.repeat(500), to: 'x'.repeat(400) });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^t{63}… \(to: "x+…", n{31}…: "v{39}…"\)$/);
+});
+
+test('call summary: values are quoted and hidden characters cannot pose as a field', () => {
+  // A comma and quotes inside a value stay inside its quotes; a bidi or zero-width character in a name is written out.
+  assert.equal(callSummary('send', { 'to\u202e': 'a@example.com", bcc: "x', ['b\u200bc']: 'q\u200b\u2028' }), 'send ("to\\u202e": "a@example.com\\", bcc: \\"x", "b\\u200bc": "q")');
+});
+
+test('call summary: fields the tool does not declare are counted apart', () => {
+  assert.equal(callSummary('send', { to: 'a@example.com', extra: 'z', format: 'f' }, { schema: { properties: { to: {}, format: {} } } }), 'send (to: "a@example.com", format: "f", +1 field the tool does not declare)');
 });
 
 test('calls from before connectors come out in the new form (tool, ok/error)', async () => {

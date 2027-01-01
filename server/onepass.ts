@@ -11,18 +11,26 @@ import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { killWithEnv } from './strays.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** One login item, no secrets: what the agent and the approval card see. */
 export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
-/** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
+/** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt.
+ *  It does not spell the letters NFKD leaves whole (ø, ł, ß: kit/lib/letters.mjs) like an account name does: the slug
+ *  is stored with the vault and seals its token, so a new spelling would change the id of a vault already set up and
+ *  its sealed box would no longer open. The copies (electron/devicekey.cjs, iOS LoginsKey.slugOf, Android Slug.of)
+ *  keep the same rule: all four run every case of web/vaultslug.cases.json. */
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
-/** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
- *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */
-export const sameVaultName = (had: string, name: string) => had.trim().toLowerCase() === name.trim().toLowerCase();
+/** Whether `had`, a vault set up already, is another vault than `name` with the same id (every name in Cyrillic, Japanese, …
+ *  gives "vault"): one id holds one token, so `name` must not replace it. `slug`: its id, which a rename in 1Password keeps;
+ *  `title`: its name there now. Pure. */
+export function vaultClash(had: { name: string; slug?: string; title?: string }, name: string): boolean {
+  const key = (s: string) => s.normalize('NFC').trim().toLowerCase();
+  return (had.slug ?? slugOf(had.name)) === slugOf(name) && key(had.name) !== key(name) && key(had.title ?? '') !== key(name);
+}
 
 const OP_BINS = ['/usr/local/bin/op', '/usr/bin/op', '/opt/homebrew/bin/op'];
 export const opBin = (): string | null => process.env.TASKDESK_OP_BIN || OP_BINS.find((b) => fs.existsSync(b)) || null;

@@ -2,7 +2,7 @@
 // card (no spam, "Keep separate" is remembered); Merge hands the state over and archives; a split goes only through
 // the "Split?" card (agents start no tasks on their own); "Keep together" is remembered. No Claude Code runs: every turn
 // ends at once with an error.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -306,9 +306,14 @@ test('Merge: a to-do the merged chat was doing goes on in the other chat; it is 
   assert.equal(now(step.key).agentTask, into.id);
   assert.equal(now(release.key).agentTask, undefined, 'no agent started what waits for it');
   assert.equal(now(release.key).agentWhenReady, true);
-  // Once the other chat is done, so is the to-do, and what waits for it starts.
+  // Once the other chat is done, so is the to-do, and what waits for it starts (after the undo window).
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   issues.issuesDone(into.id);
   assert.equal(now(step.key).status, 'done');
+  await new Promise((r) => setImmediate(r));
+  mock.timers.tick(issues.START_AFTER_MS);
+  await new Promise((r) => setImmediate(r));
+  mock.timers.reset();
   await until('the waiting to-do starts', () => now(release.key).agentTask);
 });
 

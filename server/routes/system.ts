@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { GIT_STATUS_CAP, runCapped } from '../capout.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
@@ -13,7 +13,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, RECORDING_LIMIT, ROOT, expandHome, json, readBody, readCapped, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
+import { isExistingDir, projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
@@ -41,7 +41,7 @@ import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
-import { needingFor, pushConfigured } from '../push.ts';
+import { needingFor, needingRowsFor, pushConfigured } from '../push.ts';
 import { relayUrl } from '../pushrelay.ts';
 import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
@@ -49,7 +49,7 @@ import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actingPerson, ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
-import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
+import { adminOnServer, isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
 import { retroEpisodes } from '../retro.ts';
@@ -145,7 +145,7 @@ export function capsFor(ctx: Ctx) {
   return uiCaps({
     mode: MODE,
     multiplayer: mp,
-    person: p ? { admin: !!p.admin } : null,
+    admin: adminOnServer(ctx.person),
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
@@ -354,10 +354,13 @@ export function register(router: Router) {
     // The chats that need the person now, as the badge counts them (push.ts needingFor): the desktop app's watcher of
     // a saved server it does not show (electron/watch.cjs) counts and notifies from this. Only chats in the person's list.
     if (parts[1] === 'me' && parts[2] === 'needs-you' && parts.length === 3 && method === 'GET') {
-      if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person’s own apps read this.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person’s own apps read this.' });
       const p = ctx.person ?? null;
+      const now = Date.now();
       const mine = new Set(tasksFor(p).map((t) => t.id));
-      return json(res, 200, needingFor(p).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking })));
+      const rows = new Set(needingRowsFor(p, now).filter((t) => mine.has(t.id)).map((t) => t.id));
+      const rowOf = (t: { id: string; sideOf?: string | null }) => (t.sideOf && rows.has(t.sideOf) ? t.sideOf : rows.has(t.id) ? t.id : null);
+      return json(res, 200, needingFor(p, now).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking, row: rowOf(t) })));
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
@@ -422,7 +425,7 @@ export function register(router: Router) {
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);
-      if (!dir || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
+      if (!dir || !isExistingDir(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
       // `instructions`: the folder has a CLAUDE.md or AGENTS.md (the new-task view offers to write one when not).
       const instructions = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'].some((f) => fs.existsSync(path.join(dir, f)));
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });

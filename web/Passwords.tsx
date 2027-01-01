@@ -14,7 +14,7 @@ import { I } from "./icons.tsx";
 import { PW_APPS, PwAppLogo } from "./pwapps.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
-import { useT, useTN } from "./i18n.ts";
+import { useT, useTN, plural } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
@@ -67,6 +67,7 @@ function howOf(m: Manager, tr: (k: string) => string, tn: ReturnType<typeof useT
 
 /** "Step by step" under the Connect form: the manager's guide from the server (server/pwguides.ts; the same on the
  *  iPhone, ConnectGuideView, and Android, ConnectGuide): what you need, the steps in their order, what goes wrong.
+ *  COMPAT-UNTIL 2027-07-12: older servers without connectGuides
  *  Closed at first, so the form stays short; nothing while the server sends none (an older server). */
 function ConnectSteps({ guide }: { guide?: PwConnectGuide }) {
   const tr = useT();
@@ -173,7 +174,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       .then((r) => {
         setVals({});
         for (const k of Object.keys(refs.current)) if (refs.current[k]) refs.current[k]!.value = "";
-        flash(r.vault.items === 1 ? tr("{name} added: 1 login agents can use.", { name: r.vault.name }) : tr("{name} added: {n} logins agents can use.", { name: r.vault.name, n: r.vault.items ?? 0 }));
+        flash(plural("{name} added: 1 login agents can use.", "{name} added: {n} logins agents can use.", r.vault.items ?? 0, { name: r.vault.name }));
         setAdd(null);
         reload();
       })
@@ -354,7 +355,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
             </SetGroup>
           ) : null}
           <SubpageRow label={tr("Connections")} status={connected.length ? tr("{n} connected", { n: connected.length }) : tr("1Password, Bitwarden or KeePassXC")} onOpen={() => setSub("connections")} />
-          {own && <SubpageRow label={tr("Devices")} status={[own.phone ? tr("Phone ready") : tr("Phone not set up"), computers === 1 ? tr("1 computer") : computers ? tr("{n} computers", { n: computers }) : ""].filter(Boolean).join(" · ")} onOpen={() => setSub("devices")} />}
+          {own && <SubpageRow label={tr("Devices")} status={[own.phone ? tr("Phone ready") : tr("Phone not set up"), computers ? plural("1 computer", "{n} computers", computers) : ""].filter(Boolean).join(" · ")} onOpen={() => setSub("devices")} />}
         </>
       )}
     </>

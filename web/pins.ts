@@ -5,7 +5,7 @@
 export type Pinnable = { id: string; pins?: Record<string, number> | null; pinned?: number | null; owner?: string | null; status?: string };
 
 /** When `who` pinned the task (0: not). The older one-for-all `pinned` counts as the owner's pin (single-user: '').
- *  Remove the `pinned` part after 2027-03-31. */
+ *  COMPAT-UNTIL 2027-07-12: the `pinned` part, for servers before per-person pins. */
 export function pinnedAt(t: Pinnable, who: string): number {
   const own = t.pins?.[who];
   if (own) return own;

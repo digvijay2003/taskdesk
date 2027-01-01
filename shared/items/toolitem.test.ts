@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { TOOL_LABEL_KEYS, LABEL_MAX, toolItem, toolArgs, shellCore, parseInput, prettyServer, humanize, hostOf, baseName, tildify, labelText, type ToolLike, type ArgRow } from './toolitem.ts';
+import { TOOL_LABEL_KEYS, LABEL_MAX, toolItem, toolArgs, shellCore, parseInput, prettyServer, humanize, hostOf, baseName, labelText, type ToolLike, type ArgRow } from './toolitem.ts';
 import { KIND_WORDS, MORE_KEY, SOURCE_KEY, argLine } from '../feed/toolgroup.ts';
 import { DE } from '../../web/i18n/de.ts';
 
@@ -255,11 +255,7 @@ test('every label is one line, never JSON, never a raw mcp id, at most LABEL_MAX
     }
 });
 
-test('helpers: tildify, baseName, hostOf, prettyServer, humanize, parseInput', () => {
-  assert.equal(tildify('/Users/alice/a'), '~/a');
-  assert.equal(tildify('/home/td-alice/a'), '~/a');
-  assert.equal(tildify('/root/a'), '~/a');
-  assert.equal(tildify('/rootless/a'), '/rootless/a');
+test('helpers: baseName, hostOf, prettyServer, humanize, parseInput', () => {
   assert.equal(baseName('/a/b/'), 'b');
   assert.equal(baseName('C:\\x\\y.txt'), 'y.txt');
   assert.equal(baseName(''), '');

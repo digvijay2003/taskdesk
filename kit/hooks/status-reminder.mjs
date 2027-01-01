@@ -30,6 +30,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { statusFile } from '../lib/coordinator.mjs'
+import { shortCount } from '../lib/count.mjs'
 import { compactWindow, openTasks, rotationOn, runningAgents, scanTranscript } from '../lib/context.mjs'
 import { CONFIG_DIR, HOME, readJson, writeJson } from '../lib/util.mjs'
 
@@ -52,7 +53,7 @@ export function contextStep(tokens, window, threshold = DEFAULT_THRESHOLD) {
   return Math.max(threshold, Math.floor(pct / 10) * 10)
 }
 
-const k = n => `${Math.round(n / 1000)}k`
+const k = n => shortCount(n)
 
 /** The reminder at a natural boundary: rotate to a fresh coordinator session now. */
 export function rotationMessage(tokens, window) {

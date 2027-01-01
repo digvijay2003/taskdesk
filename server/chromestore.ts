@@ -37,6 +37,7 @@ export const CHROME_BETA_ID: string = 'dfeojnioajkkdadpppibnlepejjamhia';
  * The first store item (versions 1.x, before the extension carried Dreamshift's version). It is gone from the store; a
  * Chrome that still runs it works on, but the app asks the person to install the new one (`legacyExtension`).
  */
+// COMPAT-UNTIL 2027-07-06: Chrome extensions 1.x from the first store item (legacyExtension)
 export const LEGACY_STORE_ID: string = 'jpkmdhkhpgpjgnnbnnfinhlchanjhpho';
 export type StoreChannel = 'stable' | 'beta';
 

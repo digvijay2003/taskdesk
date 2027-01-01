@@ -207,9 +207,23 @@ class MainActivity : ComponentActivity() {
                 // A settings change with Undo (SettingsUndo.kt), in the same toast as a decision's.
                 val undoScope = androidx.compose.runtime.rememberCoroutineScope()
                 androidx.compose.runtime.DisposableEffect(Unit) {
-                    val post: (String, suspend () -> Unit) -> Unit = { text, back -> store.toast.value = Store.Toast(text, undo = { undoScope.launch { runCatching { back() } } }) }
+                    var topicToast: Pair<String, Store.Toast>? = null
+                    val post: (String, String?, suspend () -> Unit) -> Unit = { text, topic, back ->
+                        // A failed Undo says why in the same words as the Store's (UndoText.attempt).
+                        val t = Store.Toast(text, undo = { undoScope.launch { UndoText.attempt(text, store.pairing.value != null) { back() }?.let { store.toast.value = Store.Toast(it) } } })
+                        store.toast.value = t
+                        topicToast = topic?.let { it to t }
+                    }
+                    val take: (String) -> Unit = { topic -> topicToast?.let { (k, t) -> if (k == topic && store.toast.value === t) store.toast.value = null } }
                     SettingsUndo.post = post
-                    onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null }
+                    SettingsUndo.take = take
+                    onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null; if (SettingsUndo.take === take) SettingsUndo.take = null }
+                }
+                // A chat a screen made (a hired Bot, a connector's agent chat) with Undo (NewChatUndo.kt).
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    val post: (String, String) -> Unit = { what, id -> store.newChatMade(what, id) }
+                    NewChatUndo.post = post
+                    onDispose { if (NewChatUndo.post === post) NewChatUndo.post = null }
                 }
                 // Open links in › Server browser (LinkOpening.kt): a tapped link opens in this live view.
                 LaunchedEffect(hasBrowser) { LinkOpening.serverBrowser.value = hasBrowser }
@@ -262,6 +276,8 @@ class MainActivity : ComponentActivity() {
                 // Projects (Projects.kt): the project New task starts in, and the project page that is open.
                 var newTaskProject by rememberSaveable { mutableStateOf<String?>(null) }
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
+                // Undo of a new chat (Store.undoNewChat): New chat opens again with its text.
+                LaunchedEffect(Unit) { for (u in store.newChatAgain) if (!newTask) { store.loadNewTask(); newTask = true } }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsStateWithLifecycle()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
@@ -498,6 +514,7 @@ class MainActivity : ComponentActivity() {
                         savePicture = { b -> Api(pairing!!).setProfilePicture(b) },
                         loadSpeech = { Api(pairing!!).speech() },
                         saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
+                        // COMPAT-UNTIL 2027-07-12: servers before POST /api/speech/test
                         // The web's test (POST /api/speech/test); a server before it: the same path as the mic in the
                         // reply box, speech to text, then Dreamshift's clean-up, timed here.
                         testDictation = { wav ->
@@ -609,6 +626,7 @@ class MainActivity : ComponentActivity() {
                                 onIssue = store::bugIssue,
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
+                                perf = remember(sheet) { PerfStore.lines() },
                             ) }
                         }
                         addAccount && pairing != null -> {
@@ -679,7 +697,7 @@ class MainActivity : ComponentActivity() {
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {
                             val close = { newTask = false; newTaskRepeat = false; store.shared.value = null }
                             // Back without Start (New task's own Back handler): a waiting draft it took waits again.
-                            val back = { text: String, files: List<android.net.Uri> -> newTask = false; newTaskRepeat = false; store.closeNewTask(text, files) }
+                            val back = { box: NewTaskRules.Box -> newTask = false; newTaskRepeat = false; store.closeNewTask(box) }
                             NewTaskRoute(
                                 offline, voiceOn, shared,
                                 incognitoOn = me?.incognito == true,
@@ -998,7 +1016,7 @@ class MainActivity : ComponentActivity() {
         shared: Store.Shared?,
         incognitoOn: Boolean,
         developer: Boolean,
-        onBack: (String, List<android.net.Uri>) -> Unit,
+        onBack: (NewTaskRules.Box) -> Unit,
         onDictate: (ByteArray, (String) -> Unit) -> Unit,
         hireApi: Api?,
         onStart: (dev.taskdesk.mobile.ui.NewTask) -> Unit,
@@ -1021,6 +1039,7 @@ class MainActivity : ComponentActivity() {
         val modelsLoaded by store.modelsLoaded.collectAsStateWithLifecycle()
         NewTaskScreen(
             folders, places, models, providers, favorites, store::toggleFavorite, sending, error, offline, voiceOn, shared,
+            lastPlace = remember { store.lastPlace() },
             incognitoOn = incognitoOn,
             developer = developer,
             onBack = onBack,
@@ -1096,6 +1115,7 @@ class MainActivity : ComponentActivity() {
         val actions = remember(id, personal.routeMode) {
             TaskActions(
                 later = { store.remind(id, it) },
+                unremind = { store.unremind(id) },
                 archive = { store.archive(id) },
                 unarchive = { store.unarchive(id) },
                 stop = { store.stop(id) },
@@ -1235,6 +1255,7 @@ class MainActivity : ComponentActivity() {
                     banner,
                     onOpen = { store.notificationTap.value = Store.NotificationTap(null, banner.id) },
                     onLater = store::laterHeadsUp,
+                    onTyping = store::setHeadsUpTyping,
                     peek = dev.taskdesk.mobile.ui.PeekActions(store::openAskOf) { text, askId -> store.quickAnswer(banner, text, askId) },
                     offline = offline,
                 )
@@ -1466,6 +1487,11 @@ class MainActivity : ComponentActivity() {
             store.loadTeam()
         }
         val task = intent?.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() }
+        // `--ez demo true --es taskId t4 --es demoStreaming "<text>"` (CI screenshots): that text on its way in the
+        // opened chat (AgentText.demo; `\n` in it is a new line). The iPhone's `-demoStreaming`.
+        if (task != null && intent?.getBooleanExtra("demo", false) == true) {
+            intent?.getStringExtra("demoStreaming")?.takeIf { it.isNotEmpty() }?.let { AgentText.demo(task, it.replace("\\n", "\n")) }
+        }
         intent?.getStringExtra(EXTRA_BRAND)?.let { raw -> brandOverride.value = BrandRules.parseOverride(raw) }
         val page = intent?.getStringExtra(EXTRA_OPEN)
         val sid = intent?.getStringExtra(EXTRA_SID)

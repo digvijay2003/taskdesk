@@ -27,7 +27,7 @@ import { listProviders, type Provider } from './providers.ts';
 import { modelFor } from './routes/accounts.ts';
 import { activity } from './activity.ts';
 import { addEvent, createTask, listTasks, ownSessionIds, updateTask, type CreatedBy, type Task } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type Source = { id: string; name: string; computer: boolean; sessions: SessionMeta[]; error?: string };
 export type Pick = { from: string; engine: Engine; id: string };

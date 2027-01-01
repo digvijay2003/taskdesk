@@ -46,6 +46,7 @@ export function creditFallbacks(providers: FallbackProvider[], current: string |
  * `current` that still has room (subscriptions and API keys alike), in the person's one order (`order`, GET
  * /api/providers `subscriptions`), so the first button is the provider where the server's walk stopped (server/fallback.ts
  * `walkOrder`; every switch starts at the top, so higher providers come first). Providers the order does not name follow, in the old ranking (free ones first, then credit-based ones). Without
+ * COMPAT-UNTIL 2027-07-12: older servers without the subscriptions order
  * an order (an older server) the old rule: free ones, else credit-based ones.
  */
 export function limitOffers(providers: FallbackProvider[], current: string | undefined, order: string[] | undefined, now = Date.now(), away = false): FallbackProvider[] {

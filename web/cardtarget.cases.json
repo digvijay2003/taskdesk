@@ -1,0 +1,211 @@
+{
+ "_": "The reply box and a card's form (docs/cards.md \"Form\"): the text in the box when the form first pointed it at a field is the person's message, never a field's value. web/cardtarget.ts (carriedHad, fieldText, holdsMessageIn), iPhone CardTarget (carried, fieldText, holdsMessage), Android CardTargetRule. A target is {card, field, had}; a missing key is unset (null on the phones). Run by web/cardtarget.test.ts, iOS DockTests and Android CardTargetTest.",
+ "carry": [
+  {
+   "name": "the first field remembers what the box holds, trimmed",
+   "prev": null,
+   "target": {
+    "card": "form",
+    "field": 0
+   },
+   "box": "  Also export March ",
+   "had": "Also export March"
+  },
+  {
+   "name": "the next field of the same form keeps what is known",
+   "prev": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "target": {
+    "card": "form",
+    "field": 1
+   },
+   "box": "553127",
+   "had": "Also export March"
+  },
+  {
+   "name": "an empty box when the form came in",
+   "prev": null,
+   "target": {
+    "card": "form",
+    "field": 0
+   },
+   "box": "",
+   "had": ""
+  },
+  {
+   "name": "the next field keeps an empty box too",
+   "prev": {
+    "card": "form",
+    "field": 0,
+    "had": ""
+   },
+   "target": {
+    "card": "form",
+    "field": 1
+   },
+   "box": "553127",
+   "had": ""
+  },
+  {
+   "name": "another card's form starts anew",
+   "prev": {
+    "card": "other",
+    "field": 0,
+    "had": "x"
+   },
+   "target": {
+    "card": "form",
+    "field": 0
+   },
+   "box": "hello",
+   "had": "hello"
+  },
+  {
+   "name": "after a question on the same card (no field)",
+   "prev": {
+    "card": "form"
+   },
+   "target": {
+    "card": "form",
+    "field": 0
+   },
+   "box": "note",
+   "had": "note"
+  },
+  {
+   "name": "a target without a field remembers nothing",
+   "prev": null,
+   "target": {
+    "card": "form"
+   },
+   "box": "hi",
+   "had": null
+  },
+  {
+   "name": "a target that knows it keeps it",
+   "prev": null,
+   "target": {
+    "card": "form",
+    "field": 1,
+    "had": "kept"
+   },
+   "box": "other",
+   "had": "kept"
+  }
+ ],
+ "fieldText": [
+  {
+   "name": "the message from before the form is no value",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "box": "Also export March",
+   "text": null
+  },
+  {
+   "name": "the same message with spaces around it",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "box": "  Also export March \n",
+   "text": null
+  },
+  {
+   "name": "typed for the field since",
+   "target": {
+    "card": "form",
+    "field": 1,
+    "had": "Also export March"
+   },
+   "box": " 553127 ",
+   "text": "553127"
+  },
+  {
+   "name": "the box was empty when the form came in",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": ""
+   },
+   "box": "42",
+   "text": "42"
+  },
+  {
+   "name": "an empty box",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": ""
+   },
+   "box": "   ",
+   "text": null
+  },
+  {
+   "name": "a target without a field",
+   "target": {
+    "card": "form"
+   },
+   "box": "hello",
+   "text": null
+  },
+  {
+   "name": "no target",
+   "target": null,
+   "box": "hello",
+   "text": null
+  }
+ ],
+ "holdsMessage": [
+  {
+   "name": "the message from before the form",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "box": "Also export March",
+   "holds": true
+  },
+  {
+   "name": "a value typed for the field",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "box": "553127",
+   "holds": false
+  },
+  {
+   "name": "an empty box",
+   "target": {
+    "card": "form",
+    "field": 0,
+    "had": "Also export March"
+   },
+   "box": " ",
+   "holds": false
+  },
+  {
+   "name": "a target without a field",
+   "target": {
+    "card": "form"
+   },
+   "box": "Also export March",
+   "holds": false
+  },
+  {
+   "name": "no target",
+   "target": null,
+   "box": "Also export March",
+   "holds": false
+  }
+ ]
+}

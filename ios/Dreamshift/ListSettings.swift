@@ -26,6 +26,7 @@ enum ListSettings {
     /// Optional features › Developer (web/features.ts `featureOn`): the person's own switch, else on once a task ran in a
     /// git folder (`gitSeen`). Folders, the model and places on New task, Compact, the task's folder and "Runs on", and
     /// "Compact long chats at". Not loaded yet, or a server from before the switch (it sends neither field): on, as before.
+    // COMPAT-UNTIL 2027-07-12: servers before the developer switches (neither field sent)
     static func developer(_ p: PersonalSettings?) -> Bool {
         guard let p, p.features != nil || p.gitSeen != nil else { return true }
         return p.features?["developer"] ?? (p.gitSeen == true)

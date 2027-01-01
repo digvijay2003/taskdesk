@@ -5,11 +5,12 @@
 // no other (desktop-smooth.md, "Task list and sidebar rows"; scripts/render-count.mjs counts it).
 import { Fragment, memo, useEffect, useState, type DragEvent, type MouseEvent } from "react";
 import { nowLine, type Task } from "./api.ts";
-import { agoShort, dayMonth } from "./ago.ts";
+import { agoShort } from "./ago.ts";
+import { stampText } from "./dayyear.ts";
 import { expression } from "./botface.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { I } from "./icons.tsx";
-import { serverText, t as tr, uiLocale, useT, whenAt } from "./i18n.ts";
+import { serverText, t as tr, useT, whenAt, langLocale } from "./i18n.ts";
 import { Badge as InboxBadge } from "./InboxPage.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { ariaKeys } from "./keys.ts";
@@ -23,8 +24,8 @@ import { NO_FOLDER } from "./sidesort.ts";
 import { OFFER_HEAD, offeredToMe } from "./takeover.ts";
 import { isMine, myId, personName, showRowOwner, useMe, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { Highlight, Kbd, StatusMark } from "./ui.tsx";
-import { boldRow } from "./unread.ts";
+import { Dot, Highlight, Kbd, StatusMark } from "./ui.tsx";
+import { unreadRow } from "./unread.ts";
 import { needsYou, viewOf, type View } from "./view.ts";
 import { whenText } from "./when.ts";
 
@@ -47,17 +48,13 @@ const shortIn = (ms: number) => {
   return d < 7 ? `${d}d` : `${Math.round(d / 7)}w`;
 };
 
-/** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
+/** A Scheduled row's next run, short: "in 25 min", else the stamp the phones show too ("14:30" today, "Tue 09:00"
+ *  within six days, "22 Dec 09:00", another year's with its year). */
 function runAtShort(at: number, now: number) {
   const left = at - now;
   if (left <= 60_000) return tr("now");
   if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
-  const d = new Date(at);
-  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (d.toDateString() === new Date(now).toDateString()) return time;
-  if (left < 6 * 86400_000) return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: "short" })} ${time}`;
-  // Another year's run names its year: a yearly job's next run is "17 Dec 2027", never "17 Dec" (yesterday).
-  return dayMonth(at, now);
+  return stampText(at, now, langLocale());
 }
 
 /** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
@@ -246,7 +243,7 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
         onPointerMove={t.bot ? followBotPointer : undefined}
         onPointerLeave={t.bot ? stopBotRowHover : undefined}
         onPointerCancel={t.bot ? stopBotRowHover : undefined}
-        className={`srow ${boldRow(t, pinWho(), p.selected) ? "unread" : ""} ${t.bot ? "bot" : ""} ${prio ? "prio" : ""} ${offered ? "offer" : ""} ${p.current ? "sel" : ""} ${!drawer && !botsMode && v !== p.listTab && !(p.listTab === "input" && v === "working" && !p.workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
+        className={`srow ${unreadRow(t, pinWho(), p.selected) ? "unread" : ""} ${t.bot ? "bot" : ""} ${prio ? "prio" : ""} ${offered ? "offer" : ""} ${p.current ? "sel" : ""} ${!drawer && !botsMode && v !== p.listTab && !(p.listTab === "input" && v === "working" && !p.workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
         aria-current={p.current ? "true" : undefined}
         aria-keyshortcuts={jumpN ? ariaKeys(`⌘${jumpN}`) : undefined}
         data-k={rowKind(t, v, needsYou(t))}
@@ -285,6 +282,8 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
             );
           })()}
         </span>
+        {/* Unread: a dot after the title like the Inbox's, before the fixed columns so timers line up; the title keeps its weight. */}
+        {unreadRow(t, pinWho(), p.selected) && <Dot size="sm" tone="info" className="srow-dot" label={tr("Unread")} />}
         {showRowOwner(t, p.who, botsMode) && (
           <span className="srow-col srow-own">
             <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />

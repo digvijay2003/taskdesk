@@ -16,7 +16,7 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel, type InMsg } from './channels.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
@@ -232,7 +232,7 @@ async function waitUp(person: string | null) {
 // ---------- Socket Mode ----------
 
 type SlackFile = { id: string; name?: string; mimetype?: string; size?: number; url_private_download?: string; subtype?: string };
-type MsgEvent = { type: 'message'; channel: string; channel_type?: string; user?: string; bot_id?: string; subtype?: string; text?: string; ts: string; files?: SlackFile[] };
+type MsgEvent = { type: 'message'; channel: string; channel_type?: string; user?: string; bot_id?: string; subtype?: string; text?: string; ts: string; files?: SlackFile[]; /** `is_share`: a forwarded message; the others are previews of links in the text. */ attachments?: { is_share?: boolean; text?: string; files?: SlackFile[] }[] };
 type Envelope = { type: string; envelope_id?: string; payload?: Record<string, unknown>; reason?: string };
 
 /** Socket Mode redelivers an event it thinks was missed, and a catch-up may fetch one that also came live. */
@@ -467,7 +467,9 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
   let lost: InMsg['lostFile'] = false;
-  for (const f of ev.files ?? []) {
+  const forwarded = (ev.attachments ?? []).filter((a) => a.is_share);
+  const said = fromSlack(forwarded.map((a) => a.text ?? '').join('\n')).trim();
+  for (const f of [...(ev.files ?? []), ...forwarded.flatMap((a) => a.files ?? [])]) {
     if (overMaxFile(slackChannel, f.size)) {
       lost = 'big';
       continue;
@@ -487,7 +489,7 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
       lost ||= 'failed';
     }
   }
-  await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts }, lostFile: lost });
+  await inbound(person, 'slack', { text: said ? `${text}\nForwarded: ${said}`.trim() : asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts }, lostFile: lost });
 }
 
 // ---------- the adapter ----------

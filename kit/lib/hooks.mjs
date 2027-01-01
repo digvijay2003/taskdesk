@@ -5,7 +5,7 @@
 // person's config often has no profile, and their hooks were set with applyHooks directly; a plain
 // `taskdesk setup` used to take them all out again.
 import path from 'node:path'
-import { HOME, KIT, NODE, readJson, writeJson } from './util.mjs'
+import { HOME, KIT, NODE, readJson, readJsonForWrite, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
@@ -101,7 +101,7 @@ export function profileHooks(profiles) {
 
 /** Brings ~/.claude/settings.json to exactly the wanted kit hooks; returns one line per change or state. */
 export function applyHooks(want) {
-  const s = readJson(SETTINGS, {})
+  const s = readJsonForWrite(SETTINGS)
   const had = JSON.stringify(s.hooks ?? null)
   s.hooks ??= {}
   const lines = []

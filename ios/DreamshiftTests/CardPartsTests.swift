@@ -10,7 +10,9 @@ final class CardPartsTests: XCTestCase {
         struct Fields: Decodable { var name: String; var fields: [String]; var values: [String]; var reply: String }
         struct Site: Decodable { var url: String; var site: String }
         struct RowUrls: Decodable { var name: String; var text: String; var urls: [String] }
-        var links: [Link]; var places: [Place]; var callouts: [Callout]; var fields: [Fields]; var sites: [Site]; var rowUrls: [RowUrls]
+        struct QuoteCopy: Decodable { var name: String; var md: String; var copy: String }
+        struct QuoteSources: Decodable { var name: String; var md: String; var sources: [String] }
+        var links: [Link]; var places: [Place]; var callouts: [Callout]; var fields: [Fields]; var sites: [Site]; var rowUrls: [RowUrls]; var quoteCopy: [QuoteCopy]; var quoteSources: [QuoteSources]
     }
 
     func testCases() throws {
@@ -28,6 +30,8 @@ final class CardPartsTests: XCTestCase {
         }
         for f in c.fields { XCTAssertEqual(CardParts.fieldsReply(f.fields, f.values), f.reply, f.name) }
         for r in c.rowUrls { XCTAssertEqual(CardParts.linkRowUrls([r.text]).sorted(), r.urls, r.name) }
+        for q in c.quoteCopy { XCTAssertEqual(CardParts.quoteCopy(q.md), q.copy, q.name) }
+        for q in c.quoteSources { XCTAssertEqual(CardParts.quoteSources(q.md), q.sources, q.name) }
     }
 
     /// The form's focus rules (web Dock.tsx CardFieldRow: first empty field, ↵ moves on).

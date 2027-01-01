@@ -14,4 +14,4 @@ write_files:
     content: |
       TASKDESK_NETWORK=mesh
 runcmd:
-  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://dreamshift.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']

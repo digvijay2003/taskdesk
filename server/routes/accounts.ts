@@ -46,7 +46,7 @@ import {
   serverAccountReady,
 } from '../accounts.ts';
 import { listTasks } from '../store.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { byAgent, byHand, type Ctx } from '../ctx.ts';
 import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
@@ -71,25 +71,23 @@ import { forwardedHost } from '../identity.ts';
 import { recordSignIn } from '../authevents.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
 import { signinReturnOrigin, startLink } from '../signinreturn.ts';
+import { isThisMachine } from '../../kit/lib/localaddr.mjs';
 
 const mp = () => isServer() && isMultiplayer();
+/** A browser on this same computer, with no proxy hops: from loopback, to the plain localhost or 127.0.0.1 name (the
+ *  Host stays exact, so a page whose name rebinds to this machine is not taken for it). */
+const directFromThisMachine = (req: http.IncomingMessage): boolean =>
+  !req.headers['x-forwarded-for'] &&
+  !req.headers['x-forwarded-host'] &&
+  !req.headers['forwarded'] &&
+  isThisMachine(req.socket?.remoteAddress ?? '') &&
+  /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(req.headers.host ?? ''));
 /** True only when the browser is on the same computer as this local (non-server-mode) service, with no proxy hops. */
-const isLocalDirect = (req: http.IncomingMessage): boolean => {
-  if (isServer()) return false;
-  const addr = req.socket?.remoteAddress ?? '';
-  const host = String(req.headers.host ?? '');
-  return (
-    !req.headers['x-forwarded-for'] &&
-    !req.headers['x-forwarded-host'] &&
-    !req.headers['forwarded'] &&
-    (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') &&
-    /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
-  );
-};
+const isLocalDirect = (req: http.IncomingMessage): boolean => !isServer() && directFromThisMachine(req);
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
  * their agent), adds, edits or removes a provider, since its address and key name decide where every person's prompts
  * and keys go. Keys and sign-ins stay each person's own. */
-const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via);
+const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && byHand(ctx));
 const PROVIDERS_ADMIN = 'Only an admin can change the providers of a shared server.';
 /** A provider of a fixed kind with its own address and key name, the first of its kind (the welcome tour's Connect
  *  for Codex, Antigravity, OpenRouter or a local model): anyone may add it, since it sends nothing anywhere new. */
@@ -348,10 +346,7 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     }
     if (parts[2] === 'order' && parts.length === 3) return json(res, 200, { ok: true, order: setAccountOrder(ctx, body.order) });
     if (parts[2] === 'add' && parts.length === 3) {
-      const addr = req.socket?.remoteAddress ?? '';
-      const host = String(req.headers.host ?? '');
-      const localLoopback = !req.headers['x-forwarded-for'] && !req.headers['x-forwarded-host'] && !req.headers['forwarded'] && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
-      return json(res, 200, await startAddAccount(ctx, body, { localLoopback }));
+      return json(res, 200, await startAddAccount(ctx, body, { localLoopback: directFromThisMachine(req) }));
     }
     if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, await addAccountCodeAny(ctx, parts[3], String(body.code ?? '')));
@@ -372,7 +367,8 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       return json(res, 200, { ok: true, resumed: resumeOnServerAccount() });
     }
     if (parts[2] && parts[3] === 'relogin') {
-      // Sign the account in again by itself (relogin.ts), now: the same run Dreamshift starts when Claude rejects a login.
+      // Older phone builds only (reloginNow answers with the way to Settings › AI providers).
+      // COMPAT-UNTIL 2027-07-05: phone builds before the Claude sign-in form
       return json(res, 200, { ok: true, taskId: reloginNow(ctx, parts[2]) });
     }
     if (parts[2] && parts[3] === 'delete') {
@@ -417,7 +413,7 @@ function forgetGrantsForKey(key: string, person: string) {
 export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<true> {
   const code = url.searchParams.get('code');
   const host = forwardedHost(req);
-  if (req.method !== 'GET' || ctx.via || (mp() && ctx.actor.kind !== 'person') || !host || !code || code.length > 4096) {
+  if (req.method !== 'GET' || byAgent(ctx) || (mp() && !byHand(ctx)) || !host || !code || code.length > 4096) {
     return openRouterResult(res, 400, 'OpenRouter sign-in did not finish. Return to Dreamshift to try again.');
   }
   const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
@@ -457,7 +453,7 @@ export function openAccountTerminal(ctx: Ctx, options: Parameters<typeof openTer
 /** OpenRouter's browser sign-in (PKCE, openrouterlogin.ts): the link to open, or why not. Also "Sign in on <computer>"
  *  (signinoncomputer.ts, routes/computerimport.ts), which opens the same link in the paired computer's browser. */
 export function openRouterAuthorize(ctx: Ctx, req: http.IncomingMessage, providerId: string): { url: string; own: string | null } | { status: number; error: string } {
-  if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
+  if (DEMO || byAgent(ctx) || (mp() && !byHand(ctx)) || (!mp() && !caps.keychain)) {
     return { status: 403, error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' };
   }
   // The server's own sign-in address (signinreturn.ts) works from every device, whatever page asked.
@@ -595,7 +591,7 @@ export function register(router: Router) {
           const kind = String(body.kind ?? '');
           const email = body.email === undefined ? '' : providerEmail(body.email);
           if (email === undefined) return json(res, 400, { error: 'Enter a valid email address.' });
-          if (email && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+          if (email && mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
           if (email && (kind === 'codex' || kind === 'antigravity')) {
             const dup = await findExistingEmailAccount(kind, email, ctx.person);
             if (dup) return json(res, 409, { error: `${email} is added already. Sign it in again instead.` });
@@ -724,7 +720,7 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts[2] && parts[3] === 'codex-login') {
       if (DEMO) return json(res, 403, { error: 'Not available in demo mode.' });
       if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own.' });
-      if (isMultiplayer() && (ctx.actor.kind !== 'person' || !ctx.person)) return json(res, 403, { error: 'Only a signed-in person can sign in to a provider.' });
+      if (isMultiplayer() && (!byHand(ctx) || !ctx.person)) return json(res, 403, { error: 'Only a signed-in person can sign in to a provider.' });
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p || p.kind !== 'codex') return json(res, 404, { error: 'No such Codex provider.' });
       res.setHeader('cache-control', 'no-store');
@@ -792,7 +788,7 @@ export function register(router: Router) {
         return json(res, 200, { account: selected });
       }
       if (parts[3] === 'sharing' && parts.length === 4) {
-        if (!mp() || !ctx.person || ctx.via || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !isAdmin(ctx))
+        if (!mp() || !ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person || !isAdmin(ctx))
           return json(res, 403, { error: 'Only a signed-in admin can change account sharing.' });
         const body = await readBody(req);
         const editor = getPerson(ctx.person)!;
@@ -806,7 +802,7 @@ export function register(router: Router) {
         }
       }
       if (parts[3] === 'email' && parts.length === 4) {
-        if (mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        if (mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         const body = await readBody(req);
         const email = typeof body.email === 'string' ? body.email.trim() : null;
         if (email !== '' && !providerEmail(email)) return json(res, 400, { error: 'Enter a valid email address.' });
@@ -825,7 +821,7 @@ export function register(router: Router) {
       // Multiplayer: each person's own key, typed in the app and kept in the token store; never sent back.
       if (parts[3] === 'key' && mp()) {
         if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
-        if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
+        if (!byHand(ctx) || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
         const body = await readBody(req);
         const value = typeof body.value === 'string' ? body.value : '';
         try {
@@ -843,7 +839,7 @@ export function register(router: Router) {
       // A subscription account's usage cap and Check again (Codex, Antigravity, Grok Build), like a Claude account's (fallback.ts overWindowCap).
       // The cap: an admin (any person on a computer) or the person who owns a share of the account.
       if (parts[3] === 'cap' && parts.length === 4 && takesCap(p)) {
-        if (byAgent(ctx) || (mp() && ctx.actor.kind !== 'person')) return json(res, 403, { error: 'Only a person can set an account cap.' });
+        if (byAgent(ctx) || (mp() && !byHand(ctx))) return json(res, 403, { error: 'Only a person can set an account cap.' });
         try {
           const cap = normalizeCap(await readBody(req));
           const status = await providerStatus(p, ctx.person);
@@ -939,7 +935,7 @@ export function register(router: Router) {
         if (parts[3] !== undefined) return json(res, 404, { error: 'Not found' });
         if (!editsProviders(ctx)) return json(res, 403, { error: PROVIDERS_ADMIN });
         const body = await readBody(req);
-        if (body.email !== undefined && mp() && ctx.actor.kind !== 'person') return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
+        if (body.email !== undefined && mp() && !byHand(ctx)) return json(res, 403, { error: 'Only a signed-in person can set an account email.' });
         if (body.email !== undefined && !providerEmail(body.email)) return json(res, 400, { error: 'Enter a valid email address.' });
         const nextEmail = typeof body.email === 'string' ? providerEmail(body.email) : undefined;
         if (nextEmail && (p.kind === 'codex' || p.kind === 'antigravity')) {

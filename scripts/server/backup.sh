@@ -36,7 +36,7 @@ parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 BUCKET=0
 [ "${1:-}" = --bucket ] && { BUCKET=1; shift; }
-[ $# = 0 ] || { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# = 0 ] || { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 need_root
 ETC=/etc/taskdesk
 ENVF="$ETC/backup.env"
@@ -125,16 +125,14 @@ if [ "$BUCKET" = 1 ]; then
   if dry; then
     echo "    would replace RESTIC_REPOSITORY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_DEFAULT_REGION in $ENVF"
   else
-    tmp="$(mktemp "$ETC/.backup.env.XXXXXX")"
-    grep -vE '^(RESTIC_REPOSITORY|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION)=|^# Bucket set ' "$ENVF" >"$tmp" || true
     {
+      grep -vE '^(RESTIC_REPOSITORY|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION)=|^# Bucket set ' "$ENVF" || true
       echo "# Bucket set $(date -Is) (backup.sh --bucket)"
       echo "RESTIC_REPOSITORY=$(shq "$repo")"
       echo "AWS_ACCESS_KEY_ID=$(shq "$key")"
       echo "AWS_SECRET_ACCESS_KEY=$(shq "$secret")"
       [ -z "$region" ] || echo "AWS_DEFAULT_REGION=$(shq "$region")"
-    } >>"$tmp"
-    chown root:root "$tmp"; chmod 0600 "$tmp"; mv -f "$tmp" "$ENVF"
+    } | write_whole "$ENVF" 0600 root:root
     ok "saved to $ENVF"
   fi
   unset secret

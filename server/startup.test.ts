@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomPort } from './testport.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,7 +25,7 @@ test('startup gives old tasks to the first admin when people.json exists', async
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN)/.test(k)));
   const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
     cwd: here,
-    env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(20000 + Math.floor(Math.random() * 20000)), TASKDESK_MOBILE: '0', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_RETRO: 'off' },
+    env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(randomPort()), TASKDESK_MOBILE: '0', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_RETRO: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -58,7 +59,7 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   fs.writeFileSync(path.join(dir, 'sam'), `${samToken}\n`, { mode: 0o644 });
   fs.chmodSync(path.join(dir, 'sam'), 0o644);
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN)/.test(k)));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = randomPort();
   const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
     cwd: here,
     // A server of the Dreamshift network: the phone listener starts (on 127.0.0.1 behind the node) and makes the tokens.

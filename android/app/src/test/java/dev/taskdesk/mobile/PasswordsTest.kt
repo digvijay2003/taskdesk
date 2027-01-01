@@ -163,6 +163,21 @@ class PasswordsTest {
     }
 
     @Test
+    fun aVaultOfKeysSaysSoInsteadOfLookingEmpty() {
+        // GET /api/vault/passwords leaves the keys out of `items` and says how many there are.
+        val page = json.decodeFromString(PwPage.serializer(), """{"person":"p","vaults":[
+            {"slug":"keys","name":"Keys","secrets":2,"items":[]},
+            {"slug":"mixed","name":"Mixed","secrets":1,"items":[{"id":"a","kind":"login","title":"Shop"}]},
+            {"slug":"old","name":"Only archived logins","secrets":1,"items":[{"id":"b","kind":"login","title":"Old","archived":true}]},
+            {"slug":"empty","name":"Empty","secrets":0,"items":[]},
+            {"slug":"before","name":"From a server that does not say","items":[]}]}""")
+        val (list, _) = Passwords.parse(page, null)
+        // Every vault stays listed: its page is where the phone lowers the level of a vault that asks you.
+        assertEquals(listOf(2, 1, 1, 0, 0), list.vaults.map { it.secrets })
+        assertEquals(listOf("keys", "old"), list.vaults.filter { it.onlyKeys }.map { it.slug })
+    }
+
+    @Test
     fun levels() {
         assertTrue(PwLevel.rank("free") < PwLevel.rank("approval"))
         assertTrue(PwLevel.rank("approval") < PwLevel.rank("never"))

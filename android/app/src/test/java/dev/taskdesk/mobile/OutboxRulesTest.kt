@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,5 +41,18 @@ class OutboxRulesTest {
             val ctx = OutboxRules.Ctx(x["now"]!!.jsonPrimitive.long, x["online"]!!.jsonPrimitive.boolean, x["loadedSince"]!!.jsonPrimitive.boolean, x["triedSince"]!!.jsonPrimitive.boolean)
             assertEquals(str(c, "name"), c["want"]!!.jsonPrimitive.boolean, OutboxRules.resendNow(m["at"]!!.jsonPrimitive.long, OutboxRules.State.of(str(m, "state")!!), ctx))
         }
+        // The order rule (#7396): my messages in a task by when Send was pressed, and which go or wait.
+        fun mine(c: JsonObject) = c["msgs"]!!.jsonArray.map { it.jsonObject }.map {
+            OutboxRules.Mine(it["pressed"]!!.jsonPrimitive.long, OutboxRules.State.of(str(it, "state")!!), it["overtaken"]?.jsonPrimitive?.boolean ?: false)
+        }
+        fun want(c: JsonObject) = c["want"]!!.jsonArray.map { it.jsonPrimitive.int }
+        val order = file["order"]!!.jsonArray.map { it.jsonObject }
+        val overtaken = file["overtaken"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(order.isNotEmpty() && overtaken.isNotEmpty())
+        for (c in order) { val all = mine(c); assertEquals(str(c, "name"), want(c), all.indices.filter { all[it].state == OutboxRules.State.FAILED && !OutboxRules.newerWent(all[it], all) }) }
+        for (c in overtaken) { val all = mine(c); val went = c["went"]!!.jsonPrimitive.long; assertEquals(str(c, "name"), want(c), all.indices.filter { OutboxRules.overtakenBy(all[it], went) }) }
+        val reach = file["reach"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(reach.isNotEmpty())
+        for (c in reach) assertEquals(str(c, "name"), c["want"]!!.jsonPrimitive.boolean, OutboxRules.reachesBack(c["after"]!!.jsonPrimitive.double, c["from"]?.jsonPrimitive?.doubleOrNull))
     }
 }

@@ -118,10 +118,10 @@ export function providerGroups(usage: ProviderStatus['usage'], now = Date.now())
   });
 }
 
-/** Whether the provider as a whole is limited now (runtime LimitBook, or every reported usage group at 100 %), and when it returns. */
+/** Whether the provider as a whole is limited now (runtime LimitBook, or every reported usage group at 100 %, without a meter of one model), and when it returns. */
 export function providerLimit(p: Pick<ProviderStatus, 'usage' | 'limitedUntil'>, now = Date.now()): { resetsAt: number | null } | null {
   if (p.limitedUntil && p.limitedUntil > now) return { resetsAt: p.limitedUntil };
-  const groups = providerGroups(p.usage, now);
+  const groups = providerGroups(p.usage?.filter((u) => !u.oneModel), now);
   if (!groups.length || !groups.every((g) => g.limited)) return null;
   const resets = groups.map((g) => g.limitedUntil).filter((t): t is number => t !== null && t > now);
   return { resetsAt: resets.length === groups.length ? Math.min(...resets) : null };

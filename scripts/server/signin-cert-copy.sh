@@ -12,6 +12,7 @@ if [ -L "$src" ] || [ ! -f "$src" ]; then
   echo "taskdesk-signin-cert: $src is not a regular file (a link is refused)" >&2
   exit 1
 fi
+# Its own temp file and rename, not lib.sh's write_whole: this runs alone as a copy in /usr/local/libexec (sh, as headscale).
 tmp="$(mktemp "$(dirname "$dest")/.cert.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 dd if="$src" of="$tmp" iflag=nofollow status=none

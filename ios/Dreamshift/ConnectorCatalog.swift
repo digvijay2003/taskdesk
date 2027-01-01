@@ -402,7 +402,7 @@ enum CatalogRules {
         out.connected = names
         return out
     }
-    /// Letters NFKD does not split, as kit/lib/letters.mjs spells them.
+    /// Letters NFKD does not split, as kit/lib/letters.mjs spells them; the cases in web/letters.cases.json hold the three to it.
     private static let spell: [Unicode.Scalar: String] = [
         "ı": "i", "ə": "a", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ß": "ss",
         "ħ": "h", "ŧ": "t",
@@ -468,8 +468,8 @@ enum CatalogRules {
                             vars: missing.vars.map { .init(name: $0, label: nil, help: nil, required: true, default: nil) })
     }
 
-    /// Stars, short: 950, 1.2K, 34K (the person's locale).
-    static func starsText(_ n: Int) -> String { n.formatted(.number.notation(.compactName).precision(.fractionLength(0...1))) }
+    /// Stars, short, the one rule of every count (ShortCount): 950, 1.2k, 34k.
+    static func starsText(_ n: Int) -> String { ShortCount.text(Double(n)) }
 
     /// An https link of a key's help (the service's key page); nil for anything else.
     static func helpLink(_ s: String?) -> URL? {

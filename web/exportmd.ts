@@ -95,7 +95,7 @@ function formatAskCard(ev: Ev<'ask'>, answer: CardAnswer | undefined): string[] 
     // `picked` counts the card's own options with its reminders, which `pagesOf` leaves out.
     (n === 0 ? ev.options : page.options).forEach((o, i) => {
       if (o.kind === 'remind') return;
-      const mark = n === 0 && answer?.picked.includes(i) ? 'x' : ' ';
+      const mark = n === 0 && (answer?.picked.includes(i) || (ev.proposal && !ev.closed && ev.chosen === i)) ? 'x' : ' ';
       const label = o.description ? `**${o.label}** — ${o.description}` : o.label;
       optLines.push(`- [${mark}] ${label}`);
     });

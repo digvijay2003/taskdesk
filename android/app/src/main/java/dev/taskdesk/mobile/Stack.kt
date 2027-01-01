@@ -64,12 +64,13 @@ object Stacks {
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }
 
     /** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
-     *  by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`). */
+     *  by a newer done report (`Cards.doneStands`): stays in the dock as a live progress monitor (web/stack.ts
+     *  `monitorStackOf`). */
     fun monitorStack(events: List<ChatEvent>): ChatEvent? {
         for (i in events.lastIndex downTo 0) {
             val e = events[i]
             if (e.hidden != null) continue
-            if (e.kind == "done") return null
+            if (Cards.doneStands(e)) return null
             if (e.kind == "stack" && e.closed.isNullOrEmpty()) {
                 val cards = e.cards.orEmpty()
                 if (cards.any(::waiting)) return null
@@ -79,9 +80,15 @@ object Stacks {
         return null
     }
 
-    /** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
-    fun unsent(cards: List<StackCard>): List<StackCard> =
-        cards.filter { it.state == "decided" && it.decision != null && it.decision.sent != true }
+    /** A pick the agent did not get yet, whatever status the card has (web/stack.ts `unsentPick`). */
+    fun unsentPick(c: StackCard): Boolean = c.decision != null && c.decision.sent != true && c.state != "withdrawn"
+
+    /** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
+     *  (web/stack.ts unfinishedCard). */
+    fun unfinished(c: StackCard): Boolean = waiting(c) || c.state == "running" || unsentPick(c)
+
+    /** Picks still inside the 5 s grace window (not yet handed to the agent). */
+    fun unsent(cards: List<StackCard>): List<StackCard> = cards.filter(::unsentPick)
 
     /** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
     fun graceDueAt(cards: List<StackCard>): Double? {

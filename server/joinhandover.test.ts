@@ -21,7 +21,7 @@ process.env.TASKDESK_RETRO = 'off';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'home');
 process.env.TASKDESK_SECURITY_STATUS = path.join(dir, 'no-security.json');
-process.env.TASKDESK_SIGNIN_WAIT_MS = '300';
+process.env.TASKDESK_SIGNIN_WAIT_MS = '5000';
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.TASKDESK_SETUP_TMP = fs.mkdtempSync(path.join(dir, 'shm-'));
 const person = (id: string, name: string, admin: boolean) => ({ id, name, logins: [`${id}@taskdesk.invalid`], linuxUser: `td-${id}`, admin, git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });

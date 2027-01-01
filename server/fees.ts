@@ -19,6 +19,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const DAYS_A_MONTH = 365 / 12;
 export const PRICING_URL = 'https://claude.com/pricing';
@@ -186,9 +187,7 @@ const pricesFile = (dataDir: string) => path.join(dataDir, 'usage', 'plan-prices
 const picksFile = (dataDir: string) => path.join(dataDir, 'usage', 'plans-set.json');
 
 function writeJson(file: string, v: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(v, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(file, JSON.stringify(v, null, 2));
 }
 
 export function loadPicks(dataDir: string): Picks {

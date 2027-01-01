@@ -14,7 +14,8 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 delete process.env.TASKDESK_KIT_VAULT
-delete process.env.TASKDESK_TASK
+// Run from an agent's session these are set (its task and key): the test starts as no task.
+for (const n of ['TASK', 'TASK_KEY', 'MCP_TOKEN']) for (const p of ['TASKDESK_', 'DREAMSHIFT_']) delete process.env[p + n]
 const sec = await import('../lib/secrets.mjs')
 const vl = await import('../lib/vaultlink.mjs')
 

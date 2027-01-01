@@ -89,3 +89,26 @@ test('other limit banners (no-model, usage limit, failed, removed) suppress matc
   assert.deepEqual(shownRows([{ ...removed, text: removed.text.replace('this chat', 'this task') }], { limitBanner: true }), [], 'from before chats were called chats');
   assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: false }).map((e) => e.id), ['nm', 'ul', 'fl', 'rm', 'ok']);
 });
+
+test('choosing folder and place status rows hide once a later row reports the outcome', () => {
+  const choosingFolder = { id: 'cf', at: 1, kind: 'status', text: 'Dreamshift is choosing the folder…' };
+  const prompt = { id: 'u1', at: 2, kind: 'user', by: 'person', text: 'Say hello' };
+  const choseFolder = { id: 'fd', at: 3, kind: 'status', text: 'Dreamshift chose the folder ~/app: it contains the project.' };
+  const madeFolder = { id: 'fm', at: 3, kind: 'status', text: 'Dreamshift made a new folder ~/new: fresh repo.' };
+  const choosingPlace = { id: 'cp', at: 4, kind: 'status', text: 'Dreamshift is choosing where this chat runs…' };
+  const chosePlace = { id: 'pd', at: 5, kind: 'status', text: 'Dreamshift chose Mac: needs local tools.' };
+  const restarted = { id: 'rs', at: 5, kind: 'status', text: 'Dreamshift restarted before this chat started: it starts in the folder it has now.' };
+
+  // Still choosing: stays visible.
+  assert.deepEqual(shownRows([choosingFolder, prompt]).map((e) => e.id), ['cf', 'u1']);
+  // Folder chosen while place is still being chosen: folder choosing hides, place choosing stays.
+  assert.deepEqual(shownRows([choosingFolder, prompt, choseFolder, choosingPlace]).map((e) => e.id), ['u1', 'fd', 'cp']);
+  // Both finished: both choosing rows hide (also works for made a new folder and restart recovery).
+  assert.deepEqual(shownRows([choosingFolder, prompt, choseFolder, choosingPlace, chosePlace]).map((e) => e.id), ['u1', 'fd', 'pd']);
+  assert.deepEqual(shownRows([choosingFolder, prompt, madeFolder]).map((e) => e.id), ['u1', 'fm']);
+  assert.deepEqual(shownRows([choosingFolder, prompt, restarted]).map((e) => e.id), ['u1', 'rs']);
+  // Pre-rename "Taskdesk" and "this task" phrasing.
+  const oldChoosing = { id: 'oc', at: 1, kind: 'status', text: 'Taskdesk is choosing where this task runs…' };
+  const oldChose = { id: 'od', at: 2, kind: 'status', text: 'Taskdesk chose Server: always on.' };
+  assert.deepEqual(shownRows([oldChoosing, prompt, oldChose]).map((e) => e.id), ['u1', 'od']);
+});

@@ -22,14 +22,15 @@ export async function until<T>(
   opts?: UntilOptions,
 ): Promise<Exclude<T, false | null | undefined | 0 | ''>> {
   const poll = opts?.poll ?? 25;
-  const end = Date.now() + ms;
+  // Not Date.now(): the system clock can be set forward meanwhile (WSL does it by seconds), which would end the wait early.
+  const end = performance.now() + ms;
   for (;;) {
     const val = await ok();
     if (val) return val as Exclude<T, false | null | undefined | 0 | ''>;
-    if (Date.now() >= end) {
+    if (performance.now() >= end) {
       const extra = opts?.detail ? `\n${await opts.detail()}` : '';
       throw new Error(`timed out after ${formatDuration(ms)} waiting for: ${what}${extra}`);
     }
-    await new Promise((r) => setTimeout(r, Math.min(poll, Math.max(1, end - Date.now()))));
+    await new Promise((r) => setTimeout(r, Math.min(poll, Math.max(1, end - performance.now()))));
   }
 }

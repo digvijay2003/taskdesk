@@ -1,0 +1,27 @@
+{
+  "about": "The account name a typed connector name becomes (kit/lib/letters.mjs accountName; CatalogRules.accountName on iOS and Android): accents off, the Latin letters NFKD does not split spelled in ASCII, lower case, other characters as dashes, at most 40. Run by kit/test/letters.test.mjs, iOS ConnectorCatalogTests and Android CatalogRulesTest: change the three together.",
+  "accountName": [
+    { "name": "trimmed, spaces as one dash", "in": " Big Client ", "want": "big-client" },
+    { "name": "other characters as dashes", "in": "Acme_GmbH!", "want": "acme-gmbh" },
+    { "name": "accents drop", "in": "Büro Süd", "want": "buro-sud" },
+    { "name": "a caron drops", "in": "Računi", "want": "racuni" },
+    { "name": "compatibility forms as their letters", "in": "Acme™", "want": "acmetm" },
+    { "name": "no letter or digit left: empty", "in": "★", "want": "" },
+    { "name": "other scripts: empty", "in": "東京", "want": "" },
+    { "name": "at most 40", "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "want": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    { "name": "dotless i", "in": "Akıncı", "want": "akinci" },
+    { "name": "dotted capital I splits", "in": "İzmir", "want": "izmir" },
+    { "name": "schwa", "in": "Əli Həsənov", "want": "ali-hasanov" },
+    { "name": "ø", "in": "Søren Ø", "want": "soren-o" },
+    { "name": "æ", "in": "Ærø Cæsar", "want": "aero-caesar" },
+    { "name": "œ", "in": "Œuvre cœur", "want": "oeuvre-coeur" },
+    { "name": "ł", "in": "Łódź", "want": "lodz" },
+    { "name": "đ", "in": "Đorđe", "want": "dorde" },
+    { "name": "ð", "in": "Ðóra Guðrún", "want": "dora-gudrun" },
+    { "name": "þ", "in": "Þór", "want": "thor" },
+    { "name": "ß and capital ẞ", "in": "Straße GROẞ", "want": "strasse-gross" },
+    { "name": "ħ", "in": "Ħal Għaxaq", "want": "hal-ghaxaq" },
+    { "name": "ŧ", "in": "Ŧeŧe", "want": "tete" },
+    { "name": "a spelled letter with an accent on it", "in": "Bjǿrn Ǽsa", "want": "bjorn-aesa" }
+  ]
+}

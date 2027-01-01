@@ -291,6 +291,17 @@ test('Task.plan: the step list follows the plan tools, a done card closes it, a 
   assert.deepEqual(plan(), ['A:completed', 'B:completed']);
 });
 
+test('Task.plan: a done card closes the list only once the orchestrator took it', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const ev = store.addEvent(t.id, { kind: 'tool', name: 'TaskCreate', summary: 'A', input: JSON.stringify({ subject: 'A' }) });
+  store.patchEvent(t.id, ev.id, { result: 'Task #1 created successfully: A' });
+  const plan = () => store.getTask(t.id)?.plan?.map((p) => p.status);
+  const done = store.addEvent(t.id, { kind: 'done', summary: 'ok', links: [], deciding: true });
+  assert.deepEqual(plan(), ['pending']);
+  store.patchEvent(t.id, done.id, { deciding: false });
+  assert.deepEqual(plan(), ['completed']);
+});
+
 test('the Now line of a step is in present tense with its key, so each app translates it', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: 'b', input: JSON.stringify({ command: 'cd /w && pnpm test' }) });

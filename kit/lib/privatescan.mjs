@@ -4,8 +4,9 @@
 //
 //   Generic rules (in this file, public): Tailscale addresses (100.64.0.0/10), public IPv4 addresses,
 //   *.ts.net names, email addresses, phone numbers, Slack IDs, Apple Team IDs, private key blocks and
-//   token prefixes. Placeholders pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x,
-//   tailXXXX.ts.net, +1 555 01xx, and what the repo's .private-scan.json allows.
+//   whole keys of the known token formats (keyformats.mjs, the list the service masks). Placeholders
+//   pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x, tailXXXX.ts.net, +1 555 01xx, and what
+//   the repo's .private-scan.json allows.
 //
 //   Private rules (outside the repo): our own names, hosts, addresses and domains. They are in a
 //   denylist file that is not in the repo ($TASKDESK_PRIVATE_DENYLIST, else
@@ -19,6 +20,7 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import dreamshiftPaths from './dreamshift-paths.cjs'
+import { keyPattern, PRIVATE_KEY } from './keyformats.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,19 +63,6 @@ const EMAIL_OK_DOMAIN = /(^|\.)(example\.(com|org|net)|example|test|invalid|loca
 // "icon@2x.png" and friends are file names, not addresses.
 const FILE_EXT = /\.(png|jpe?g|gif|svg|webp|ico|pdf|js|mjs|cjs|ts|tsx|jsx|json|css|html?|md|txt|swift|sh|ya?ml|map|wasm|lock)$/i
 
-const TOKEN_RES = [
-  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,
-  /\bgithub_pat_[A-Za-z0-9_]{50,}\b/,
-  /\bsk-ant-[A-Za-z0-9_-]{30,}/,
-  /\bsk-(proj|or-v1)-[A-Za-z0-9_-]{30,}/,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bAIza[0-9A-Za-z_-]{35}\b/,
-  /\bglpat-[A-Za-z0-9_-]{20,}/,
-  /\b[rs]k_live_[A-Za-z0-9]{20,}/,
-  /\bops_[A-Za-z0-9_-]{40,}/,
-  /\bnpm_[A-Za-z0-9]{36}\b/,
-]
 
 /** The generic rules. Each finds candidates on one line and says which are hits. */
 export const RULES = [
@@ -132,14 +121,15 @@ export const RULES = [
   {
     id: 'private-key',
     about: 'private key block',
-    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+    re: new RegExp(PRIVATE_KEY.source, 'g'),
     hit: () => true,
     value: m => m[0],
   },
   {
     id: 'token',
     about: 'API token',
-    re: new RegExp(TOKEN_RES.map(r => r.source).join('|'), 'g'),
+    // Whole keys only (keyformats.mjs): a placeholder like "sk-ant-…" in docs passes.
+    re: keyPattern('whole'),
     hit: () => true,
     value: m => m[0],
   },

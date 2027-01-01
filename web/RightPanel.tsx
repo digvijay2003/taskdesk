@@ -37,9 +37,6 @@ const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(pre
 export type LauncherItem = { id: Tool; label: string; icon: ReactNode; keys?: string; extra?: ReactNode; run: () => void };
 export type PanelTab = { id: TabId; label: string; icon: ReactNode; title?: string };
 
-/** The + key opens the launcher through this event (App.tsx). */
-export const OPEN_LAUNCHER = "taskdesk:panel-launcher";
-
 type Props = {
   /** Nothing to show: the panel takes no column (display: contents), but its children stay mounted. */
   off?: boolean;

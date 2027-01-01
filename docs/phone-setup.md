@@ -89,7 +89,7 @@ Dreamshift network, ⇧I) also shows the server's address and a short one-time c
 - The code is 12 signs of Crockford's base32 (no I, L, O or U; typed any case, with or without dashes or spaces,
   O read as 0 and I or L as 1): 60 random bits. The address is the server's public network name (the bare IP for the
   default `<ip>.sslip.io`, which the phone adds back) and its port when it is not 8444. Shared rules:
-  `web/paircode.ts` with `web/paircode.cases.json` (web test and Android `PairCodeTest`).
+  `web/paircode.ts` with `web/paircode.cases.json` (web test, Android `PairCodeTest`, iPhone `PairCodeTests`).
 - The server keeps the code in memory next to the phone's invite link and its one-time network key
   (`server/paircodes.ts`): valid at most as long as the link (30 minutes), used once, and gone once that key was used
   (the QR code was scanned; checked before every answer), when the same person makes a new phone code (one open code
@@ -102,7 +102,8 @@ Dreamshift network, ⇧I) also shows the server's address and a short one-time c
   is no limit for all addresses together, so nobody can lock typed codes for others). It uses the link only when its
   control host is the address typed, then pairs as with a scanned code. A server without the route answers a plain
   404: the app says to scan or paste the link instead.
-- The iPhone app does not take a typed code yet (it scans or pastes the link).
+- Both phone apps take it: Android `PairCode` (`Pairing.kt`) with `TypeCode` (`ui/PairScreen.kt`), the iPhone
+  `PairCode` with `TypeCodeView` (`ios/Dreamshift/PairCode.swift`), on the pairing screen and in the setup's J1.
 
 ## The tour and the checklist
 

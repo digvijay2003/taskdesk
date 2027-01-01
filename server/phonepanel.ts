@@ -1,11 +1,11 @@
 import type { ChatEvent, Task } from './store.ts';
-import { LOCAL_RE, PR_RE, URL_RE } from '../web/panellinks.ts';
+import { LOCAL_RE, PR_RE, trimLinkEnd, URL_RE } from '../web/panellinks.ts';
 
 // GET /tasks/:id/panel, only while the sheet is open. Keep the list and the offline cache slim.
 export function phonePanel(task: Partial<Task>, events: ChatEvent[], fullContext: boolean) {
   const links = new Map<string, string>();
   function add(url: string, label = '') {
-    let clean = url.replace(/[.,;:]+$/, '');
+    let clean = trimLinkEnd(url);
     clean = clean.match(PR_RE)?.[0] ?? clean;
     if (!/^https?:\/\//.test(clean) || LOCAL_RE.test(clean) || !URL.canParse(clean)) return;
     links.set(clean, label || links.get(clean) || clean);

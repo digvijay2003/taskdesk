@@ -2,7 +2,7 @@
 // /usage (and /cost, /stats), /todos and /agents print their result into the chat, like Claude Code prints it under
 // the prompt. The text is plain monospace lines (a `slash` chat event, drawn as a block). Pure, tested in
 // slashout.test.ts; routes/tasks.ts gathers the data.
-import { tokens } from '../shared/items/stepnote.ts';
+import { shortCount } from '../kit/lib/count.mjs';
 
 export type SlashOutName = 'context' | 'status' | 'usage' | 'todos' | 'agents';
 
@@ -62,7 +62,7 @@ export function resetIn(at: number | null, now: number): string | null {
   return `resets in ${Math.round(h / 24)} days`;
 }
 
-const ago = (t: number, now: number) => {
+const elapsed = (t: number, now: number) => {
   if (now - t < 60_000) return `${Math.max(1, Math.round((now - t) / 1000))} s`;
   const min = Math.max(0, Math.round((now - t) / 60_000));
   if (min < 60) return `${min} min`;
@@ -82,12 +82,12 @@ function contextText(d: SlashData, now: number): string {
   const pct = d.window ? Math.round((used / d.window) * 100) : 0;
   const out = [`${bar(pct)}  ${pct}% · ${d.model}`, ''];
   out.push(...rows([
-    ['Used', used ? `${tokens(used)} tokens` : 'nothing yet (no turn has run)'],
-    [d.reportedWindow ? 'Context window' : 'Compacts at', tokens(d.window)],
-    ['Free', `${tokens(Math.max(0, d.window - used))} tokens`],
+    ['Used', used ? `${shortCount(used)} tokens` : 'nothing yet (no turn has run)'],
+    [d.reportedWindow ? 'Context window' : 'Compacts at', shortCount(d.window)],
+    ['Free', `${shortCount(Math.max(0, d.window - used))} tokens`],
   ]));
   const last = d.compactions?.at(-1);
-  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tokens(last.before)}${last.after ? ` → ${tokens(last.after)}` : ''})`);
+  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${elapsed(last.at, now)} ago (${shortCount(last.before)}${last.after ? ` → ${shortCount(last.after)}` : ''})`);
   if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › AI providers › Advanced · ⇧K changes this chat');
   return out.join('\n');
 }
@@ -103,7 +103,7 @@ function statusText(d: SlashData): string {
   if (d.branch) pairs.push(['Branch', [d.branch.name, d.branch.changed ? `${d.branch.changed} changed` : '', d.branch.ahead ? `${d.branch.ahead} ahead` : ''].filter(Boolean).join(' · ')]);
   pairs.push(['Session', d.sessionId ?? 'none yet']);
   const used = d.contextUsed ?? 0;
-  if (d.window || !d.reportedWindow) pairs.push(['Context', `${tokens(used)} of ${tokens(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
+  if (d.window || !d.reportedWindow) pairs.push(['Context', `${shortCount(used)} of ${shortCount(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
   return rows(pairs).join('\n');
 }
 
@@ -130,8 +130,8 @@ function usageText(d: SlashData, now: number): string {
     out.push(...rows([
       ['Cost', `${money(s.cost)} at list price`],
       ['Calls', String(s.calls)],
-      ['Input', `${tokens(s.input)} new · ${tokens(s.cacheRead)} from cache · ${tokens(s.cacheWrite)} to cache`],
-      ['Output', tokens(s.output)],
+      ['Input', `${shortCount(s.input)} new · ${shortCount(s.cacheRead)} from cache · ${shortCount(s.cacheWrite)} to cache`],
+      ['Output', shortCount(s.output)],
     ]));
   } else out.push('No model calls yet.');
   out.push('', 'All of it: Settings › AI cost (⇧Y)');
@@ -149,8 +149,8 @@ function agentsText(d: SlashData, now: number): string {
   if (!list.length) return 'No subagents in this chat.';
   const out: string[] = [];
   for (const a of list) {
-    const how = a.status === 'running' ? `running ${ago(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${ago(a.startedAt, a.endedAt)}` : ''}`;
-    const extra = [a.toolUses ? `${a.toolUses} tool${a.toolUses === 1 ? '' : 's'}` : '', a.tokens ? `${tokens(a.tokens)} tokens` : ''].filter(Boolean).join(' · ');
+    const how = a.status === 'running' ? `running ${elapsed(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${elapsed(a.startedAt, a.endedAt)}` : ''}`;
+    const extra = [a.toolUses ? `${a.toolUses} tool${a.toolUses === 1 ? '' : 's'}` : '', a.tokens ? `${shortCount(a.tokens)} tokens` : ''].filter(Boolean).join(' · ');
     out.push(`${a.status === 'running' ? '●' : '○'} ${a.description}${a.type ? ` (${a.type})` : ''}`, `  ${how}${extra ? ` · ${extra}` : ''}`);
   }
   return out.join('\n');

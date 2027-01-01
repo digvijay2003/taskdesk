@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { check, controlChanges, inventory, REVIEW_MAX, reviewChanges } from './parity.mjs';
+import { check, controlChanges, findings, inventory, REVIEW_MAX, reviewChanges } from './parity.mjs';
 
 const id = 'interface.share';
 const gap = { on: ['ios'], missing: ['web', 'android'], why: 'later' };
@@ -93,6 +93,18 @@ test('mechanism additions, removals and changed review conditions force a new fi
   const long = 'x'.repeat(REVIEW_MAX + 1);
   assert.match(review('', { review: long }).errors.join(), /latest finding/);
   assert.deepEqual(review('', { review: long.slice(1) }).errors, []);
+  // Two dated findings in one review fail too: the newer one replaces the older.
+  assert.match(review('', { review: '2026-12-27 (cleanup): none changed. 2026-12-20 (open-path): none changed.' }).errors.join(), /more than one finding/);
+  assert.deepEqual(review('', { review: '2026-12-27 (cleanup): none changed since 2026-12-20.' }).errors, []);
+});
+
+test('a review counts each finding once, with or without a topic', () => {
+  assert.equal(findings('2026-12-27 (cleanup): none changed since 2026-12-20 (open-path).'), 1);
+  assert.equal(findings('2026-12-22: a one-job approval is bound to its job.'), 1);
+  assert.equal(findings('2026-12-27: none changed. 2026-12-20 (open-path): none changed.'), 2);
+  assert.equal(findings('2026-12-27 (cleanup): none. 2026-12-20: the same.'), 2);
+  assert.equal(findings('Residential IP keeps Remove as a swipe.'), 0);
+  assert.equal(findings(undefined), 0);
 });
 
 test('new controls and deleted controls surface on every client, ignoring comments and tests', () => {

@@ -11,10 +11,11 @@ import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { KEYMAP, type KeyAction, actionById, changeable, clashes, keysOf, normKeys, reassignKeys, withKeys } from '../../web/keymap.ts';
-import { clip } from '../../web/imagerefs.ts';
-import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
+import { clip } from '../../shared/text/clip.ts';
+import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, isLanguage, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
+import { LANGUAGES } from '../../shared/i18n/languages.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { ctxPerson, isAdmin, personHome } from '../authz.ts';
 import { byAgent } from '../ctx.ts';
@@ -59,6 +60,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
     const modes = (body.fallback as { modes?: unknown }).modes;
     if (modes !== undefined && (typeof modes !== 'object' || modes === null || Object.values(modes).some((m) => m !== 'auto' && m !== 'ask'))) return { status: 400, body: { error: 'fallback.modes must map a provider to auto or ask' } };
     const next = fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) });
+    // COMPAT-UNTIL 2027-07-05: older apps that name accounts in the fallback order
     // One entry per agent: an account named by an older app counts for its agent (providers.ts baseIdOf).
     return { status: 200, body: saveSettings({ fallback: { ...next, order: [...new Set(next.order.map(baseIdOf))] } }) };
   }
@@ -100,6 +102,8 @@ const toggle = (key: 'smartOrder' | 'bots' | 'onlyMine' | 'sameTask' | 'quietFyi
 /** Each person's own name and the rebrand reveal: the person, never an agent. */
 const NAME_PERSON_ONLY = 'Only the person changes their name on a shared server: ask them to set it in Settings › Profile.';
 const REVEAL_PERSON_ONLY = 'Only the person completes the rebrand reveal.';
+/** "language must be en, de, es or fr": the languages of shared/i18n/languages.json. */
+const LANGUAGE_ERROR = `language must be ${LANGUAGES.slice(0, -1).map((l) => l.code).join(', ')} or ${LANGUAGES[LANGUAGES.length - 1].code}`;
 const PERSONAL: Record<string, PersonalSetting> = {
   smartOrder: toggle('smartOrder'), bots: toggle('bots'), onlyMine: toggle('onlyMine'), sameTask: toggle('sameTask'), quietFyi: toggle('quietFyi'), fullContext: toggle('fullContext'),
   // The default folder of new tasks (folderpick.ts); their agents may change it.
@@ -124,7 +128,7 @@ const PERSONAL: Record<string, PersonalSetting> = {
   // How long done to-dos stay on the To-dos board (Display › Done; web/issues.ts `doneWindow`).
   doneWindow: { fits: isText, apply: (v) => (DONE_WINDOWS.some((w) => w.id === v) ? saved(saveSettings({ doneWindow: doneWindowOf(v) })) : refused('doneWindow must be 1d, 7d, 14d or all')) },
   // The UI language (web/i18n.ts), the same one on every app.
-  language: { fits: isText, apply: (v) => (v === 'en' || v === 'de' || v === 'es' || v === 'fr' ? saved(saveSettings({ language: languageOf(v) })) : refused('language must be en, de, es or fr')) },
+  language: { fits: isText, apply: (v) => (isLanguage(v) ? saved(saveSettings({ language: languageOf(v) })) : refused(LANGUAGE_ERROR)) },
   // The person's own name (multiplayer: people.json, `setOwnName`). On a shared server a name is how people see each
   // other: only the person, never an agent (also not their own). A computer of one person: its agents may set it (the
   // setup chat saves the name from its card). Every way to the name comes here (saveOwnName).

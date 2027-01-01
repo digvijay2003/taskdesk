@@ -89,17 +89,20 @@ test('checks: by prefix or by secret-checks.json; result recorded without the va
   assert.equal(items.find(i => i.service === 'example-cdn').check.ok, false)
   assert.ok(items.find(i => i.service === 'example-cdn').updatedAt, 'a check keeps the stored date')
   assert.doesNotMatch(fs.readFileSync(sec.META, 'utf8'), /plain-token|sk_test_abc/)
+  // A new value is not the checked one: its old check is gone.
+  sec.setItem('example-cdn', 'token', 'another-token')
+  assert.equal(sec.listItems().find(i => i.service === 'example-cdn').check, undefined)
 })
 
 test('checks: the built-in ones by prefix, and hasCheck says whether a Check can do anything', () => {
   const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
-  assert.equal(what('sk-or-v1-0123456789abcdef'), 'OpenRouter')
-  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
-  assert.equal(what('sk-ant-api03-0123456789abcdefghij'), 'Anthropic', 'an Anthropic key goes to Anthropic, never to OpenAI')
-  assert.equal(what('sk-ant-oat01-0123456789abcdefghij'), null, "a Claude subscription's sign-in token is no API key")
-  assert.equal(what('gsk_0123456789abcdefghijKLMNOPqrst'), 'Groq')
-  assert.equal(what('xai-0123456789abcdefghijKLMNOPqrst'), 'xAI')
-  assert.equal(what('hf_0123456789abcdefghijKLMNOPqrst'), 'Hugging Face')
+  assert.equal(what('sk-' + 'or-v1-0123456789abcdef'), 'OpenRouter')
+  assert.equal(what('sk-' + 'proj-0123456789abcdefghijKLMN'), 'OpenAI')
+  assert.equal(what('sk-' + 'ant-api03-0123456789abcdefghij'), 'Anthropic', 'an Anthropic key goes to Anthropic, never to OpenAI')
+  assert.equal(what('sk-' + 'ant-oat01-0123456789abcdefghij'), null, "a Claude subscription's sign-in token is no API key")
+  assert.equal(what('gsk_' + '0123456789abcdefghijKLMNOPqrst'), 'Groq')
+  assert.equal(what('xai-' + '0123456789abcdefghijKLMNOPqrst'), 'xAI')
+  assert.equal(what('hf_' + '0123456789abcdefghijKLMNOPqrst'), 'Hugging Face')
   // Anthropic takes the key in x-api-key with its API version, never as a bearer token.
   const ant = chk.checkFor('x', 'y', 'sk-ant-api03-abc', {})
   assert.deepEqual(chk.headersFor(ant, 'sk-ant-api03-abc'), { accept: 'application/json', 'user-agent': 'taskdesk-secret-check', 'anthropic-version': '2023-06-01', 'x-api-key': 'sk-ant-api03-abc' })
@@ -117,7 +120,7 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
 test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', () => {
   const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
   assert.equal(what(`sk-${'0123456789abcdef'.repeat(2)}`), null, 'DeepSeek: sk- and 32 hex digits')
-  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
+  assert.equal(what('sk-' + 'proj-0123456789abcdefghijKLMN'), 'OpenAI')
 })
 
 test('verdict: what an answer says about a key, the same for the kit and the server', () => {

@@ -36,6 +36,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
         /** What a scanned or pasted old pairing link (`isOldCode`) and an old saved pairing (`Pairing.isOld`) say. */
         val OLD_CODE: String get() = tr("This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Add › Add phone on a device that is in already.")
 
+        // COMPAT-UNTIL 2027-07-12: older servers' Tailscale pair links (refused with OLD_CODE)
         /** A `taskdesk://pair?…` link of older servers (a pairing over Tailscale): no longer accepted (`OLD_CODE`). */
         fun isOldCode(link: String): Boolean {
             val u = runCatching { URI(DeepLink.canonical(link).trim()) }.getOrNull() ?: return false

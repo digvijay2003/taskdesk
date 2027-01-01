@@ -1,6 +1,6 @@
 // Date helpers for the pickers in DatePick.tsx (pure, tested in calendar.test.ts).
 import { t, uiLocale } from "./i18n.ts";
-import { dateText } from "./dayyear.ts";
+import { calendarDays, dateText } from "./dayyear.ts";
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "YYYY-MM-DD" of a local date. */
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -26,7 +26,7 @@ export function calendarDayFormatter(locale?: string): Intl.DateTimeFormat {
 export function dayLabel(v: string, now = new Date()): string {
   const d = parseDay(v);
   if (!d) return "";
-  const diff = Math.round((d.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 864e5);
+  const diff = calendarDays(now.getTime(), d.getTime());
   if (diff === 0) return t("Today");
   if (diff === 1) return t("Tomorrow");
   if (diff === -1) return t("Yesterday");

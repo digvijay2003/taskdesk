@@ -2,7 +2,7 @@
 // (the default), by group (Personal and the companies of the To-dos page) or by the person's own folders.
 // Pure, tested in web/sidesort.test.ts.
 import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const DEFAULT_SIDEBAR: Sidebar = { sort: 'list', projects: [], taskProjects: {} };
 /** The heading of the tasks in no folder of the person's own. */
@@ -80,10 +80,15 @@ export function sectionize<T extends { id: string }>(
   return sorted.map((x, k) => ({ t: x.t, head: k === 0 || sorted[k - 1].r !== x.r ? (order[x.r] ?? (sidebar.sort === 'groups' ? NO_GROUP : NO_FOLDER)) : null }));
 }
 
+/** Project names are unique without regard to case: resolve to the saved project before filing a chat. */
+export function projectNamed(projects: readonly SidebarProject[], name: string | null): SidebarProject | undefined {
+  return name === null ? undefined : projects.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+}
+
 /** Puts a task into a folder (null: out of any folder). */
 export function moveToFolder(sidebar: Sidebar, taskId: string, folder: string | null): Sidebar {
   const taskProjects = { ...sidebar.taskProjects };
-  const project = sidebar.projects.find((p) => p.name === folder);
+  const project = projectNamed(sidebar.projects, folder);
   if (project) taskProjects[taskId] = project.id;
   else delete taskProjects[taskId];
   return { ...sidebar, taskProjects };
@@ -92,7 +97,7 @@ export function moveToFolder(sidebar: Sidebar, taskId: string, folder: string | 
 /** Adds a folder (trimmed, no duplicate); the list shows folders as soon as there is one. */
 export function addFolder(sidebar: Sidebar, name: string): Sidebar {
   const n = clip(name.trim(), 40);
-  if (!n || n.toLowerCase() === NO_FOLDER.toLowerCase() || sidebar.projects.length >= 50 || sidebar.projects.some((p) => p.name.toLowerCase() === n.toLowerCase())) return sidebar;
+  if (!n || n.toLowerCase() === NO_FOLDER.toLowerCase() || sidebar.projects.length >= 50 || projectNamed(sidebar.projects, n)) return sidebar;
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   return { ...sidebar, projects: [...sidebar.projects, { id, name: n }] };
 }

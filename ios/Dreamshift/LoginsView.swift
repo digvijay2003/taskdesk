@@ -328,9 +328,10 @@ struct LoginsView: View {
         if c.name == "github" && c.kind == "login" { await githubSignIn() } else { await loginAgain(c.name) }
     }
 
+    /// COMPAT-UNTIL 2027-07-01: accounts older app versions kept on the phone (server/vault.ts PHONE_ACCOUNTS_UNTIL)
     /// Connectors that ask you: the connectors at the level "Asks you"; every task needs the person's approval first
     /// (the blocks around it). A Google or Microsoft account an older version kept on this phone still works until
-    /// PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30); its row says to sign it in again on the server.
+    /// PHONE_ACCOUNTS_UNTIL in server/vault.ts; its row says to sign it in again on the server.
     @ViewBuilder private func asksSection(_ v: VaultPage) -> some View {
         if !v.accounts.isEmpty { Section {
             ForEach(v.accounts) { a in
@@ -365,7 +366,7 @@ struct LoginsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func accountLine(_ a: VaultAccount) -> String {
+    func accountLine(_ a: VaultAccount) -> String {
         // A connector whose key or sign-in stays on the server: only the approval happens on the phone.
         if a.isServerConnector { return tr("Key or sign-in on the server · asks you here") }
         // Its sign-in on this phone works until 2027-06-30 (server/vault.ts PHONE_ACCOUNTS_UNTIL); then only the server's.
@@ -799,6 +800,7 @@ struct LoginsView: View {
             finish = nil
             store.add(t)
             Push.shared.openTask = t.id
+            store.newChatMade(tr("Started a chat to connect {name}", ["name": title]), t.id)
         } catch {
             note = (false, "\(title): \(error.localizedDescription)")
         }

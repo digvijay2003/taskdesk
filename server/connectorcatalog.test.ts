@@ -19,7 +19,8 @@ const { catalogPage, catalogRows, topRows } = await import('./connectorcatalog.t
 const { ConnectorIndex } = await import('./connectorindex.ts');
 const { GithubList, githubEntry } = await import('./connectorgithub.ts');
 const { LOW_USAGE_REACH, PopularityData, lowUsage, oneReachPerDomain, popularityOf, rankOf, reachScore, readRanks, trustedDomain, usageScore } = await import('./connectorpopularity.ts');
-const { fetchIcon, iconHash, iconPath, privateAddress, resetIcons, serveIcon } = await import('./connectoricons.ts');
+const { fetchIcon, iconHash, iconPath, resetIcons, serveIcon } = await import('./connectoricons.ts');
+const { blockedAddress } = await import('./netaddr.ts');
 
 const kit: KitEntry[] = [
   // A setup that replaces the registry's same server (same address): the registry entry is left out.
@@ -590,8 +591,8 @@ function deps(o: { addr?: string; status?: number; type?: string; body?: Buffer;
 
 test('private, loopback, link-local and CGNAT addresses are refused, also inside IPv6', () => {
   for (const ip of ['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.16.5.4', '172.31.255.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '::1', '::', 'fc00::1', 'fd12::1', 'fe80::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::127.0.0.1', '::7f00:1', '64:ff9b::a00:1', '2002:a00:1::1', '192.0.2.1', '203.0.113.9', '2001:db8::1', '::ffff:198.51.100.1', 'not-an-ip'])
-    assert.equal(privateAddress(ip), true, ip);
-  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) assert.equal(privateAddress(ip), false, ip);
+    assert.equal(blockedAddress(ip), true, ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) assert.equal(blockedAddress(ip), false, ip);
 });
 
 test('fetchIcon: private address, http, a redirect to http, too big, not an image, wrong bytes', async () => {
@@ -683,4 +684,20 @@ test('githubEntry keeps a long display name whole at 100 characters', () => {
     },
   };
   assert.equal(githubEntry(item)?.displayName, 'd'.repeat(99));
+});
+
+test('catalogRows pre-sorts rows in popularity order for paging and search tie-breaks', () => {
+  const c = catalogRows({
+    kit: [],
+    registry: [
+      reg('com.example/z-tool', { title: 'zebra' }),
+      reg('com.example/a-tool-2', { title: 'Alpha' }),
+      reg('com.example/a-tool-1', { title: 'alpha' }),
+      reg('com.example/m-tool', { title: 'Middle' }),
+    ],
+  });
+  const want = ['com.example/a-tool-1', 'com.example/a-tool-2', 'com.example/m-tool', 'com.example/z-tool'];
+  assert.deepEqual(c.rows.map((r) => r.e.id), want);
+  assert.deepEqual(catalogPage(c, { source: 'registry' }, false).entries.map((e) => e.id), want);
+  assert.deepEqual(catalogPage(c, { q: 'tool' }, false).entries.map((e) => e.id), want);
 });

@@ -54,5 +54,5 @@ export function readWidth(id: PaneId, raw: string | null): number | null {
   return clampWidth(id, n);
 }
 
-/** The old docked-browser width (Browser.tsx before the shared dividers) is the pane's width now. Remove after 2027-06-30. */
+/** The old docked-browser width (Browser.tsx before the shared dividers) is the pane's width now. COMPAT-UNTIL 2027-07-01: the width older app versions saved under browserDockW. */
 export const OLD_DOCK_KEY = "browserDockW";

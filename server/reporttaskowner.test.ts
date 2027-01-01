@@ -18,7 +18,6 @@ process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'home');
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_KIT_SECRETS = 'file';
 process.env.TASKDESK_ACCOUNT_USAGE = 'off';
-delete process.env.TASKDESK_REPORT_URL;
 const person = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: id === 'ann', git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', 'Ann'), person('bob', 'Bob')] }));
 fs.mkdirSync(path.join(dir, 'home', 'td-ann'), { recursive: true });

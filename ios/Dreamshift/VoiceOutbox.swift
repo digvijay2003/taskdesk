@@ -61,6 +61,8 @@ final class VoiceOutbox: ObservableObject {
         /// connection waits for the next one (`MessageOutbox.triedSince`).
         var failedAt: Double?
         var autoAt: Double?
+        /// A message of mine pressed after it went through (`OutboxRules.overtakenBy`, #7396): it waits for Retry.
+        var overtaken: Bool?
         /// The item starts a task (New task): how.
         var newTask: NewTask?
         /// Dictated text sent before it was ready (DictationJobs): the chat shows a plain message, no audio.
@@ -88,6 +90,11 @@ final class VoiceOutbox: ObservableObject {
         var event: ChatEvent {
             ChatEvent(id: VoiceOutbox.prefix + id, at: at, kind: "user", text: typed, by: "person", mode: "continue", person: person,
                       voice: ChatEvent.VoiceInfo(id: voiceId ?? "", seconds: seconds, state: "pending", asText: asText))
+        }
+
+        /// As the order rule reads it (#7396): on its way, sent, or "Not sent".
+        var mine: OutboxRules.Mine {
+            OutboxRules.Mine(pressed: at, state: sent ? .sent : failed == nil ? .sending : .failed, overtaken: overtaken == true)
         }
     }
 
@@ -151,7 +158,22 @@ final class VoiceOutbox: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }), items[i].failed != nil else { return }
         items[i].failed = nil
         items[i].noAnswer = nil
+        // The person's Retry sends it even when a later message went through (#7396); `resendDue` never picks one.
+        items[i].overtaken = nil
         Task { await run(id, store: store, onFail: nil) }
+    }
+
+    /// This task's voice replies as the order rule reads them (`OutboxRules.Mine`, #7396).
+    func mine(taskId: String) -> [OutboxRules.Mine] {
+        items.filter { $0.taskId == taskId && $0.newTask == nil }.map(\.mine)
+    }
+
+    /// A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" voice replies pressed before it
+    /// wait for Retry now (`OutboxRules.overtakenBy`).
+    func wentThrough(taskId: String, pressed: Double) {
+        let hit: (Item) -> Bool = { $0.taskId == taskId && $0.newTask == nil && $0.overtaken != true && OutboxRules.overtakenBy($0.mine, went: pressed) }
+        guard items.contains(where: hit) else { return }
+        for i in items.indices where hit(items[i]) { items[i].overtaken = true }
     }
 
     /// The replies (not new tasks) that failed for want of an answer on this server: the tasks whose chat
@@ -170,8 +192,10 @@ final class VoiceOutbox: ObservableObject {
     func resendDue(taskId: String, now: Double, online: Bool, backAt: Double?, loadedAt: Double?, store: Store) {
         guard let backAt, let sid = store.api?.pairing.id else { return }
         let loadedSince = (loadedAt ?? -1) >= backAt
+        // Never one that a later message of mine went past or is on its way ahead of (`OutboxRules.newerWent`, #7396).
+        let all = items.filter { $0.taskId == taskId && $0.newTask == nil }.map(\.mine) + MessageOutbox.shared.items(for: taskId).map(\.mine)
         let due = items.filter { it in
-            it.taskId == taskId && it.newTask == nil && it.failed != nil && it.noAnswer == true && (it.sid == nil || it.sid == sid)
+            !OutboxRules.newerWent(it.mine, all) && it.taskId == taskId && it.newTask == nil && it.failed != nil && it.noAnswer == true && (it.sid == nil || it.sid == sid)
                 && OutboxRules.resendNow(at: it.at, state: .failed, OutboxRules.Ctx(
                     now: now, online: online, loadedSince: loadedSince,
                     triedSince: MessageOutbox.triedSince(it.autoAt, it.failedAt, backAt: backAt)))
@@ -189,13 +213,21 @@ final class VoiceOutbox: ObservableObject {
         items.removeAll { $0.id == id }
     }
 
+    /// A removed server's recordings go (`sid` nil: every one, the last server went).
+    func forget(sid: String?) {
+        for it in items where sid == nil || it.sid == sid { discard(it.id) }
+    }
+
     /// The chat from Dreamshift is in: the messages it shows leave the outbox.
     func settle(taskId: String, events: [ChatEvent]) {
         let shown = Set(events.compactMap { $0.kind == "user" ? $0.voice?.id : nil })
         guard !shown.isEmpty else { return }
         // Only when one went: `items` is @Published, and the chat calls this on every poll.
         let gone: (Item) -> Bool = { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
-        if items.contains(where: gone) { items.removeAll(where: gone) }
+        guard let went = items.filter(gone).map(\.at).max() else { return }
+        items.removeAll(where: gone)
+        // One the chat shows did go through (its answer may be lost): older ones wait for Retry, as after an answer.
+        Outboxes.wentThrough(taskId: taskId, pressed: went)
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
@@ -214,6 +246,8 @@ final class VoiceOutbox: ObservableObject {
             // Dreamshift has the recording and the message: the local copy of the audio is no longer needed.
             try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(it.file))
             update(id) { $0.sent = true }
+            // A later message of mine went through: older "Not sent" ones of this task wait for Retry (#7396).
+            Outboxes.wentThrough(taskId: it.taskId, pressed: it.at)
             // The chat normally shows it within a second (settle); this is only for a screen that was closed. Text made on
             // this phone went out as a plain message (no recording id to settle by): it leaves once the chat reloaded.
             if it.onDevice == true { items.removeAll { $0.id == id }; return }

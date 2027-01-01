@@ -213,11 +213,12 @@ export function repoState(repo, { sh = defaultSh, exists = defaultExists, offlin
     const r = sh('gh', ['pr', 'list', '--state', 'all', '--limit', '300', '--json', 'number,state,headRefName,headRefOid'], { cwd: repo.path, timeout: 8000 })
     if (r.ok) prList = r.out
   }
-  if (prList == null && cached.prs && now - (cached.at ?? 0) < 864e5) prList = cached.prs
+  const fetched = prList != null
+  if (!fetched && cached.prs && now - (cached.at ?? 0) < 864e5) prList = cached.prs
   const prs = parsePrs(prList ?? '[]')
-  if (!offline && cacheFile && (prList !== cached.prs || trunk !== cached.trunk)) {
+  if (!offline && cacheFile && (fetched || trunk !== cached.trunk)) {
     try {
-      writeJson(cacheFile, { ...readJson(cacheFile, {}), [repo.path]: { trunk, prs: prList ?? cached.prs, at: prList != null ? now : cached.at } })
+      writeJson(cacheFile, { ...readJson(cacheFile, {}), [repo.path]: { trunk, prs: prList ?? cached.prs, at: fetched ? now : cached.at } })
     } catch {}
   }
   for (const wt of worktrees) {

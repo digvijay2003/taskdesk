@@ -1,5 +1,6 @@
 // The file side of `taskdesk memory sync` (lib/memsync.mjs): list, read and write one memory folder.
-// Only node: built-ins, because the same source also runs on the server: memsync sends this file's text to
+// Only node: built-ins and the one whole-file write (writeatomic.cjs, built-ins only too), because the same source also
+// runs on the server: memsync sends this file's text, with writeatomic.cjs's text in place of its import, to
 // `node --input-type=module -e` over ssh, so the server needs no particular kit version for it.
 // Never deletes a memory file. A file it replaces is copied to the backup folder first, and it writes only when the
 // file is still the one the plan saw (sha1), so a file an agent changed in the meantime is left alone.
@@ -7,8 +8,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { writeFileAtomic } from './writeatomic.cjs'
 
-/** Memory files: one folder, *.md, no dot files (the temp files below start with a dot). */
+/** Memory files: one folder, *.md, no dot files (writeatomic.cjs's temp files start with a dot). */
 export const MEMORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]*\.md$/
 /** Backup folders (one per run that replaced something) kept per side. */
 export const KEEP_BACKUPS = 30
@@ -68,7 +70,10 @@ export function readMemory(dir, names) {
  */
 export function writeMemory(dir, { files, backup }) {
   dir = expandHome(dir)
-  fs.mkdirSync(dir, { recursive: true })
+  // The store keeps the folder and its notes private (lib/memstore.mjs, 0o700 and 0o600) and only the person may read
+  // them; a folder this side makes, and every note it brings or replaces, stay as private, also on a server where other
+  // people have an account of their own.
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const results = {}
   let backupDir = null
   for (const f of files) {
@@ -96,11 +101,7 @@ export function writeMemory(dir, { files, backup }) {
       }
       fs.copyFileSync(p, path.join(backupDir, f.name))
     }
-    const tmp = path.join(dir, `.${f.name}.memsync.tmp`)
-    fs.writeFileSync(tmp, buf, { mode: 0o644 })
-    const t = new Date(f.mtimeMs)
-    fs.utimesSync(tmp, t, t)
-    fs.renameSync(tmp, p)
+    writeFileAtomic(p, buf, { mode: 0o600, mtimeMs: f.mtimeMs })
     results[f.name] = 'ok'
   }
   if (backupDir) pruneBackups(path.dirname(backupDir))
@@ -139,9 +140,7 @@ export function removeMemory(dir, { names, at }) {
     results[name] = 'ok'
   }
   if (Object.values(results).includes('ok')) {
-    const tmp = path.join(dir, '.tombstones.json.memsync.tmp')
-    fs.writeFileSync(tmp, JSON.stringify(stones, null, 2), { mode: 0o600 })
-    fs.renameSync(tmp, path.join(dir, '.tombstones.json'))
+    writeFileAtomic(path.join(dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
   }
   return results
 }

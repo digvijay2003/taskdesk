@@ -20,6 +20,7 @@ object Notes {
         return t(p.key, vars)
     }
 
+    // COMPAT-UNTIL 2027-07-12: older servers without an event tone
     /** The tone of a row: the server's, else by its kind (an older server). */
     fun tone(e: ChatEvent): String = e.tone ?: if (e.kind == "error") "danger" else "info"
 

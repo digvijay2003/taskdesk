@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Says whether .github/workflows/testflight.yml builds (the job "decide"): writes build=true|false to $GITHUB_OUTPUT.
-# A push or a run by hand always builds. The nightly run builds master's head only when:
+# A push or a run by hand always builds. The hourly catch-up builds master's head only when:
 #   - the newest commit on master that touches the app (the workflow's push paths) has no ios-b tag on it or after it,
-#   - no scheduled run since 00:00 UTC built already (there is a cron time every hour of the night, GitHub drops most),
 #   - no other TestFlight run is waiting or running (it builds the change, or replaces itself with a newer one), and
 #   - no earlier run of a commit that carries the change got a runner: such a run built and failed for real (or
-#     uploaded and only missed its tag), and that needs a fix or a run by hand, not a new try every night. Runs GitHub
+#     uploaded and only missed its tag), and that needs a fix or a run by hand, not a new try every hour. Runs GitHub
 #     dropped from the queue ("not acquired by Runner", cancelled before a runner) never got one, so they are tried again.
 # Env: EVENT (github.event_name), REPO, GH_TOKEN (actions: read), GITHUB_SHA. Needs the full history with tags.
 set -euo pipefail
@@ -32,9 +31,8 @@ while read -r tag; do
 done < <(git tag -l 'ios-b*' --sort=-version:refname | head -20)
 
 runs="$(gh api "repos/$REPO/actions/workflows/testflight.yml/runs?per_page=50" \
-  -q '.workflow_runs[] | "\(.id) \(.status) \(.head_sha) \(.event) \(.head_branch) \(.created_at)"')"
-tonight="$(date -u +%Y-%m-%dT00:00:00Z)"
-while read -r id status sha event branch created; do
+  -q '.workflow_runs[] | "\(.id) \(.status) \(.head_sha) \(.event) \(.head_branch)"')"
+while read -r id status sha event branch; do
   [ -n "$id" ] || continue
   [ "$id" = "${GITHUB_RUN_ID:-}" ] && continue
   # A run by hand on another branch never uploads (the environment deploys from master only): a dry run of a pull
@@ -43,15 +41,9 @@ while read -r id status sha event branch created; do
   case "$status" in
     queued|in_progress|waiting|pending|requested) decide false "run $id is $status" ;;
   esac
-  carries=true
-  git merge-base --is-ancestor "$change" "$sha" 2>/dev/null || carries=false
-  night=false
-  if [ "$event" = schedule ] && [[ "$created" > "$tonight" ]]; then night=true; fi
-  [ "$carries$night" != falsefalse ] || continue
+  git merge-base --is-ancestor "$change" "$sha" 2>/dev/null || continue
   got="$(gh api "repos/$REPO/actions/runs/$id/jobs" -q '[.jobs[] | select(.name == "Build and upload" and (.runner_name // "") != "")] | length')"
-  [ "$got" != 0 ] || continue
-  [ "$carries" = true ] || decide false "run $id was tonight's build"
-  decide false "run $id of ${sha:0:8} built on a runner; fix it or run the workflow by hand"
+  [ "$got" = 0 ] || decide false "run $id of ${sha:0:8} built on a runner; fix it or run the workflow by hand"
 done <<< "$runs"
 
 decide true "${change:0:8} has no build yet"

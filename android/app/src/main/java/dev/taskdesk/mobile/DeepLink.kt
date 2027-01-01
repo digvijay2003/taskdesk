@@ -8,6 +8,7 @@ package dev.taskdesk.mobile
  */
 object DeepLink {
     /**
+     * COMPAT-UNTIL 2027-07-05: older apps that only open taskdesk:// links
      * The scheme of the links this app makes (`NetLinks.shareLink`). It stays `taskdesk` until every app in use knows
      * `dreamshift://` (older apps only open `taskdesk://`): the one place to switch it later.
      */

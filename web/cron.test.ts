@@ -4,9 +4,9 @@ import { cronText, nextRunText } from "./cron.ts";
 import { setLang, type Lang } from "./i18n.ts";
 
 setLang("en");
-// The date follows the system's locale, as in the app (en-GB: "1 Jan", en-US: "Jan 1"), like ago.test.ts.
+// The date is the app language's (langLocale: en-GB in English, "1 Jan"), as on the phones.
 const monthDay = (m: number, d: number) =>
-  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2024, m - 1, d)));
+  new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2024, m - 1, d)));
 // The weekday too: the app's English falls back to the system's locale (uiLocale), so the test must not hardcode "Monday".
 const weekDay = (d: number, style: "long" | "short" = "long") =>
   new Intl.DateTimeFormat(undefined, { weekday: style, timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + d)));

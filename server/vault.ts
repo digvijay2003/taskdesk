@@ -29,10 +29,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../shared/text/clip.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
+import { asciiFold } from '../kit/lib/letters.mjs';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -92,7 +96,7 @@ export type ProviderConfig = {
   signIn: Record<Mode, string>;
   /** Scopes of an approval's access token, per mode (the phone narrows the token where the provider can). */
   access: Record<Mode, string>;
-  /** Old apps (before connectors): mail only. */
+  /** Old apps (before connectors): mail only. COMPAT-UNTIL 2027-07-01: phone apps before connectors (phone-held accounts) */
   signInScope: string;
   accessScope: { read: string };
   authorizeExtra: Record<string, string>;
@@ -113,6 +117,7 @@ function savedClient(provider: ProviderId): string {
  * it to the server's own connector at "Asks you" (`movedToServer`). Then remove: `providers`, SCOPES' phone use,
  * `savedClient`, the phones' minting (ApproveActions.connector, vault/Approve.kt), kit/lib/protected.mjs.
  */
+// COMPAT-UNTIL 2027-07-01: phone-held accounts added in older phone apps (kit/lib/protected.mjs PHONE_ACCOUNTS_UNTIL too)
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30';
 
 /** The providers the phones mint a phone-held account's access with, until PHONE_ACCOUNTS_UNTIL (env var, a client
@@ -284,13 +289,10 @@ function save() {
     const old = s.grants.slice(0, -200).filter((g) => g.state === 'pending' || g.state === 'active');
     s.grants = [...old, ...s.grants.slice(-200)];
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1), { mode: 0o600 });
-  fs.renameSync(FILE + '.tmp', FILE);
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1), { mode: 0o600 });
 }
 
 const id = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const CONNECTOR = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
 /** The person's protected accounts (their sign-in on the phone). */
@@ -340,7 +342,8 @@ export function syncKitAsks(person: string, names: string[]) {
 
 /** The connector name for a new protected account: provider + a short word from the address (google-private …). */
 function connectorName(provider: ProviderId, email: string, label?: unknown, taken: string[] = []): string {
-  const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+  // Folded like every name → id rule (asciiFold): "Büro" gives buro, not b-ro. Made once and stored with the account.
+  const clean = (s: string) => asciiFold(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
   const fromLabel = typeof label === 'string' ? clean(label) : '';
   const [local, domain = ''] = email.split('@');
   const common = /^(gmail|googlemail|outlook|hotmail|live|msn|web|gmx|icloud|me|yahoo)\./.test(domain);
@@ -355,7 +358,7 @@ function connectorName(provider: ProviderId, email: string, label?: unknown, tak
 export function _addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
   if (provider !== 'microsoft' && provider !== 'google') throw new Error('Unknown provider.');
   const mail = String(email ?? '').trim().toLowerCase();
-  if (!EMAIL.test(mail)) throw new Error('No valid email address.');
+  if (!isEmail(mail)) throw new Error('No valid email address.');
   const s = load();
   const list = (s.accounts[person] ??= []);
   const write = opts.write === true;
@@ -478,7 +481,7 @@ export function pendingGrant(taskId: string, accountId: string, mode: Mode, pers
 }
 
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
   if (mode === 'write' && !input.account.write) throw new Error(`${accountLabel(input.account)} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);

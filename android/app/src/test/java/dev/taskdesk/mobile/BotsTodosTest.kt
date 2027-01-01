@@ -8,6 +8,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The Bot sheet (BotRules), New task (NewTaskRules) and To-dos › Done (TodoRules.done). */
 class BotsTodosTest {
@@ -86,13 +93,63 @@ class BotsTodosTest {
         assertEquals(listOf("Write the release notes" to null), rest)
     }
 
-    /** New task closed without Start puts the draft it took back (#3123, iPhone NewTaskDraftsTests): with the box's text
-     *  now, its error and project kept; a cleared box drops it. */
-    @Test fun cancelledNewTaskPutsTheDraftBack() {
-        val took = Store.Shared("Check the totals", emptyList(), "Offline", "reports")
-        assertEquals(took, NewTaskRules.back(took, "Check the totals\n", emptyList()))
-        assertEquals(Store.Shared("Check the totals twice", emptyList(), "Offline", "reports"), NewTaskRules.back(took, "Check the totals twice", emptyList()))
-        assertNull(NewTaskRules.back(took, "  ", emptyList()))
+    /** New chat opens only its own project: shared cases with web and iPhone. */
+    @Test fun draftOpenCases() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftopen.cases.json")!!.readText()).jsonObject
+        fun s(o: kotlinx.serialization.json.JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull
+        for (c in file["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val name = s(c, "name")
+            val all = c["drafts"]!!.jsonArray.map { it.jsonObject }
+            val result = NewTaskRules.take(all, s(c, "project")) { s(it, "project") }
+            assertEquals(name, all.firstOrNull { s(it, "id") == s(c, "take") }, result?.first)
+            val rest = result?.second ?: all
+            assertEquals(name, c["waiting"]!!.jsonArray.map { it.jsonPrimitive.content }, rest.map { s(it, "id") })
+            assertEquals(name, all.filter { s(it, "id") != s(c, "take") }, rest)
+        }
+    }
+
+    /** What a draft keeps when New chat closes without Start: every case of web/draftback.cases.json (the test resources
+     *  include web/), the cases web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. `sameId` is not
+     *  checked here: Android keeps the id by the words in Store's `keptIds`, outside `back`. */
+    @Test fun draftBackCases() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftback.cases.json")!!.readText()).jsonObject
+        val took = file["took"]!!.jsonObject.let { Store.Shared(it["text"]!!.jsonPrimitive.content, emptyList(), it["error"]!!.jsonPrimitive.content, "reports") }
+        val cases = file["cases"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size > 5)
+        for (c in cases) {
+            val name = c["name"]!!.jsonPrimitive.content
+            val b = c["box"]!!.jsonObject
+            fun s(o: kotlinx.serialization.json.JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull
+            val kept = NewTaskRules.back(took, NewTaskRules.Box(s(b, "text")!!, emptyList(), s(b, "folder"), s(b, "place"),
+                b["incognito"]!!.jsonPrimitive.boolean, b["developer"]!!.jsonPrimitive.boolean))
+            val want = c["want"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject
+            assertEquals(name, want?.let { Store.Shared(s(it, "text")!!, emptyList(), null, "reports", s(it, "folder"), s(it, "place")) }, kept)
+        }
+    }
+
+    /** Where a New chat runs: every case of web/draftplace.cases.json (the test resources include web/), the cases
+     *  web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. */
+    @Test fun draftPlaceCases() {
+        fun list(e: kotlinx.serialization.json.JsonElement) = e.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["default"]?.jsonPrimitive?.booleanOrNull == true) }
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftplace.cases.json")!!.readText()).jsonObject
+        val cases = file["cases"]!!.jsonArray
+        assertTrue(cases.size > 5)
+        for (c in cases.map { it.jsonObject }) {
+            // Absent: the file's list; null: not loaded (the phone's empty list).
+            val places = when (val p = c["places"]) { null -> list(file["places"]!!); is kotlinx.serialization.json.JsonNull -> emptyList(); else -> list(p) }
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["want"]?.jsonPrimitive?.contentOrNull,
+                NewTaskRules.place(c["picked"]?.jsonPrimitive?.contentOrNull, c["last"]?.jsonPrimitive?.contentOrNull, places))
+        }
+        val all = list(file["places"]!!)
+        // Undo gives the draft back with the place it started on (Store.newTask): it opens there again.
+        val undo = file["undo"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(undo.isNotEmpty())
+        for (u in undo) {
+            fun s(k: String) = u[k]?.jsonPrimitive?.contentOrNull
+            val kept = NewTaskRules.undoPlace(s("started"), u["incognito"]!!.jsonPrimitive.boolean)
+            assertEquals(s("name"), s("want"), kept)
+            assertEquals(s("name"), s("opens"), NewTaskRules.place(kept, s("later"), all))
+        }
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */

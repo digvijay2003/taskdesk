@@ -11,9 +11,10 @@ import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { Readable } from 'node:stream';
+import { signalGroup } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 
 export const SKIP_CODE = 1;
 export const SKIP_MARKER = 'TASKDESK_SKIP';
@@ -33,10 +34,10 @@ const skipped = (r: GateResult) => (!r.timedOut && r.code === SKIP_CODE) || !!r.
 /** What a gate's result means for the run (pure). */
 export function gateDecision(r: GateResult): GateDecision {
   if (skipped(r)) return { run: false };
-  const out = r.out.trim().slice(-MAX_OUT);
+  const out = clipEnd(r.out.trim(), MAX_OUT);
   if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Dreamshift: the gate of this run printed:]\n${out}` : '' };
   const why = r.timedOut ? `did not finish in ${GATE_TIMEOUT / 1000} s` : `exited with ${r.code}`;
-  const err = r.err.trim().slice(-1000);
+  const err = clipEnd(r.err.trim(), 1000);
   return { run: true, note: `\n\n[Dreamshift: the gate of this run ${why}, so the run starts anyway. Check the gate command (it is in the schedule).${err ? `\nIts error output: ${err}` : ''}${out ? `\nIts output: ${out}` : ''}]` };
 }
 
@@ -70,13 +71,8 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     void gateResult(proc, timeout, () => {
       // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
       // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
-      if (!owner && proc.pid) {
-        try {
-          process.kill(-proc.pid, 'SIGKILL');
-        } catch {
-          proc.kill('SIGKILL');
-        }
-      } else proc.kill('SIGKILL');
+      if (owner) proc.kill('SIGKILL');
+      else signalGroup(proc, 'SIGKILL');
     }).then(resolve);
   });
 }
@@ -120,7 +116,7 @@ export function gateResult(child: EventEmitter & { stdout: Readable | null; stde
 /** The file a fresh run keeps its memory between runs in (in the home of the user the session runs as). */
 export const statePath = (taskId: string, jobId: string) => `~/.taskdesk/workflow-state/${taskId}-${jobId}.md`;
 /** Where state files were before they moved out of `~/.claude` (provider-agnostic paths). A job whose file is still
- *  there keeps using it (`stateFileOf` in runner.ts), so it does not lose its memory. Remove after 2027-06-30. */
+ *  there keeps using it (`stateFileOf` in runner.ts), so it does not lose its memory. COMPAT-UNTIL 2027-07-01: state files of jobs from older versions */
 export const legacyStatePath = (taskId: string, jobId: string) => `~/.claude/workflow-state/${taskId}-${jobId}.md`;
 
 /** The start of the one line a scheduled run ends with when it found nothing for the person. */

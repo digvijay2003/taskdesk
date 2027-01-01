@@ -20,7 +20,7 @@ import { byAgent } from '../ctx.ts';
 import { encodeToken, isManagerId } from '../pwmanagers.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { personOf } from '../requestperson.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
@@ -130,7 +130,7 @@ export function register(router: Router) {
     // Read the lists again now (a login added in 1Password since the Mac's last round): it only asks the person's Mac to
     // read its item vaults, nothing is set up or shown, so the person's agents may ask too.
     if (what === 'sync' && parts.length === 3) {
-      const body = await readBody(req, 4096).catch(() => ({}) as Record<string, unknown>);
+      const body = await readOptionalBody(req, 4096);
       const asked = syncItemVaultsNow(p, typeof body.vault === 'string' ? body.vault : undefined);
       return json(res, 200, { asked, mac: asked.length > 0 });
     }

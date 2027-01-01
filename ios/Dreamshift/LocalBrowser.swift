@@ -108,6 +108,7 @@ enum PreviewTap: Equatable {
 
     static func of(_ raw: String, previews: [TaskPreview]) -> PreviewTap {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
         // A link to one of the task's own pages (`/local-browser/<token>/…` or legacy `/preview/<token>/…`).
         if s.hasPrefix("/local-browser/") || s.hasPrefix("/preview/") { return previews.first { $0.url == s }.map { .open($0) } ?? .other }
         guard let path = serverPath(s) else { return .other }
@@ -165,7 +166,7 @@ enum ChatPath {
     private static let dotName = re(#"^\.[A-Za-z0-9][A-Za-z0-9_.-]*$"#)
     private static let known = re(#"^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$"#)
     private static let version = re(#"^v?\d+(\.\d+)+$"#)
-    private static let single = re(#"^[^.]{2,}.*\.[A-Za-z]{1,5}$"#)
+    private static let single = re(#"^[^.]{2,}.*\.[A-Za-z][A-Za-z0-9]{0,4}$"#)
     private static let domain = re(#"\.(com|org|net|edu|gov|de|io|dev|ai|co|me|eu|id|us|uk|fr|ch|at|nl)$"#)
 
     /// A path part that is a shell word or a call, not a name (route folders like "(marketing)" stay).
@@ -269,14 +270,8 @@ enum PreviewLink: Equatable {
         }
         guard let u = URL(string: s), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http",
               let host = u.host?.lowercased(), !host.isEmpty else { return .note(unknown) }
-        if isLocal(host) { return .note(onComputer) }
+        if ThisMachine.host(host) { return .note(onComputer) }
         return .web(u)
-    }
-
-    /// The person's own computer: loopback names and addresses.
-    static func isLocal(_ host: String) -> Bool {
-        let h = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return h == "localhost" || h.hasSuffix(".localhost") || h == "::1" || h == "0.0.0.0" || h.hasPrefix("127.")
     }
 
     /// What a row says: the agent's label, else the page's host and path (web/previews.ts previewName).
@@ -1033,7 +1028,7 @@ private struct PreviewLoadError: LocalizedError {
 
     /// A page on a loopback port that no listener of this web view has (any more).
     private func isStale(_ u: URL) -> Bool {
-        guard let h = u.host?.lowercased(), PreviewLink.isLocal(h) else { return false }
+        guard let h = u.host?.lowercased(), ThisMachine.host(h) else { return false }
         return ports.owner(of: u) == nil && !isDirect(u)
     }
 
@@ -1317,6 +1312,86 @@ enum PickedBlock {
         var selector: String
         var url: String
     }
+
+    /// The lines for one picked element under its image number (0: no screenshot): web/picker.ts pickLines, the
+    /// `lines` cases of web/picker.cases.json.
+    static func lines(_ p: BrowserPick, n: Int) -> [String] {
+        var attrs: [String] = []
+        if let id = p.id, !id.isEmpty { attrs.append("id=\"\(id)\"") }
+        if !p.classes.isEmpty { attrs.append("class=\"\(p.classes.joined(separator: " "))\"") }
+        if let role = p.role, !role.isEmpty { attrs.append("role=\"\(role)\"") }
+        let open = "<\(p.tag)\(attrs.isEmpty ? "" : " " + attrs.joined(separator: " "))>"
+        let label = p.label ?? ""
+        let named = !p.text.isEmpty ? " \"\(one(p.text, 80))\"" : !label.isEmpty ? " \"\(one(label, 80))\"" : ""
+        let image = n > 0 ? "[image #\(n)]" : "element"
+        let title = p.title.isEmpty ? "" : one(p.title, 80) + " · "
+        var lines = ["- \(image): \(open)\(named)", "  page: \(title)\(p.url)", "  selector: \(p.selector)"]
+        if let f = p.frame, !f.isEmpty { lines.append("  inside a frame of another site (\(f)): only the frame itself could be picked") }
+        if let c = p.component {
+            let names = c.chain.filter { $0 != "?" }
+            var src = ""
+            if let file = c.file, !file.isEmpty {
+                src = file
+                if let l = c.line, l != 0 {
+                    src += ":\(l)"
+                    if let col = c.column, col != 0 { src += ":\(col)" }
+                }
+            }
+            let at = src.isEmpty ? "" : (c.compiled ?? "").isEmpty ? " · written at \(src)"
+                : " · at \(src) of the served, compiled module (its source map did not say; the source line differs)"
+            let who = names.isEmpty ? "component" : names.map { "<\($0)>" }.joined(separator: " in ")
+            lines.append("  \(c.framework): \(who)\(at)")
+        }
+        if let comment = p.comment, !comment.isEmpty { lines.append("  comment: \(one(comment, 600))") }
+        if let a = p.area {
+            lines.append("  area: the person marked \(num(a.width))×\(num(a.height)) px at \(num(a.x)),\(num(a.y)) (the screenshot shows it; the element is the smallest one around it)")
+        }
+        lines.append("  path: \(p.path)")
+        var box = "  box: \(num(p.rect.width))×\(num(p.rect.height)) px at \(num(p.rect.x)),\(num(p.rect.y)) in a \(num(p.viewport.width))×\(num(p.viewport.height)) viewport"
+        if p.dpr != 1 { box += " @\(num(p.dpr))x" }
+        if p.visible == nil { box += " (out of view)" }
+        lines.append(box)
+        let styles = p.styles.filter { $0.count == 2 }
+        if !styles.isEmpty { lines.append("  styles: " + styles.map { "\($0[0]): \($0[1])" }.joined(separator: "; ")) }
+        if !label.isEmpty && !p.text.isEmpty { lines.append("  label: \(one(label, 120))") }
+        lines.append("  html: \(one(p.html, 1500))")
+        // Each one line, whatever the page put into a selector or an address.
+        return lines.map { String(decoding: squeeze($0.utf16, isBreak, keepEnds: true), as: UTF16.self) }
+    }
+
+    private static func isBreak(_ u: UInt16) -> Bool { u == 10 || u == 13 || u == 0x2028 || u == 0x2029 }
+
+    /// JavaScript's \s (web/picker.ts cuts with it).
+    private static func jsSpace(_ u: UInt16) -> Bool {
+        (9...13).contains(u) || u == 32 || u == 0xA0 || u == 0x1680 || (0x2000...0x200A).contains(u) || u == 0x2028 || u == 0x2029
+            || u == 0x202F || u == 0x205F || u == 0x3000 || u == 0xFEFF
+    }
+
+    /// Each run of units `gap` takes as one space; without `keepEnds`, none at the start or the end.
+    private static func squeeze(_ s: String.UTF16View, _ gap: (UInt16) -> Bool, keepEnds: Bool) -> [UInt16] {
+        var out: [UInt16] = []
+        var pending = false
+        for u in s {
+            if gap(u) { pending = true; continue }
+            if pending && (keepEnds || !out.isEmpty) { out.append(32) }
+            pending = false
+            out.append(u)
+        }
+        if pending && keepEnds { out.append(32) }
+        return out
+    }
+
+    /// `s` on one line, cut at `max` UTF-16 units with "…", never through an emoji (the web's one(), clipDots).
+    private static func one(_ s: String, _ max: Int) -> String {
+        let t = String(decoding: squeeze(s.utf16, jsSpace, keepEnds: false), as: UTF16.self)
+        guard t.utf16.count > max else { return t }
+        var cut = UndoText.clip(t, max - 1)
+        while cut.hasSuffix(" ") { cut.removeLast() }
+        return cut + "…"
+    }
+
+    /// A number as JavaScript writes it in a text: 44, 2.625.
+    private static func num(_ d: Double) -> String { d == d.rounded() && abs(d) < 1e15 ? String(Int(d)) : String(d) }
 
     /// A message's text without its block, and the elements in it.
     static func split(_ text: String) -> (body: String, picks: [Shown]) {

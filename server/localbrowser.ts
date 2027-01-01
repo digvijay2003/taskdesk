@@ -21,12 +21,14 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked, type Tokens } from 'marked';
-import { urlEnd } from '../web/mdurl.ts';
+import { markedLinkEnd } from '../web/urlfind-marked.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
+import { frontMatterAsCode } from '../shared/frontmatter.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
 import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
@@ -39,6 +41,8 @@ import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 import { acceptLanguages, csvText } from '../web/csvtext.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
+// The old /preview/ address keeps serving: older versions saved it in chats (saved data, no end date; the `previews`
+// copy for phone apps up to 0.5.0 in mobile.ts has one).
 export const LEGACY_PREVIEW_PREFIX = '/preview/';
 export const isLocalBrowserPath = (p: string) => p.startsWith(LOCAL_BROWSER_PREFIX) || p.startsWith(LEGACY_PREVIEW_PREFIX);
 const FILE = () => path.join(DATA_DIR, 'local-browser.json');
@@ -122,10 +126,7 @@ function load(): LocalBrowserRoot[] {
 }
 function save(list: LocalBrowserRoot[]) {
   cache = list;
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 });
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list), { mode: 0o600 });
 }
 /** Tests: forget the cached list (another data folder). */
 export function resetLocalBrowser() {
@@ -283,7 +284,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   } catch {
     return { kind: 'missing' };
   }
-  if (!inside(realRoot, file)) return { kind: 'missing' };
+  if (!servableInside(realRoot, file)) return { kind: 'missing' };
   let fd: number;
   try {
     // O_NONBLOCK: a named pipe (FIFO) would block the open, and with it the whole service, until something writes to it;
@@ -299,7 +300,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
     const st = fs.fstatSync(fd);
     const opened = process.platform === 'linux' ? fs.readlinkSync(`/proc/self/fd/${fd}`) : file;
     if (!ownedByOwner(st, opened, root)) return { kind: 'missing' };
-    if (!inside(realRoot, opened)) return { kind: 'missing' };
+    if (!servableInside(realRoot, opened)) return { kind: 'missing' };
     if (st.isDirectory()) return { kind: 'dir', dir: opened, root, rel };
     if (!st.isFile()) return { kind: 'missing' };
     keep = true;
@@ -313,7 +314,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
 
 /** Whether `file` is the root or below it, and no part of it below the root (or the root's own name, when the root is
  *  a single file) looks like a secret. */
-function inside(realRoot: string, file: string): boolean {
+function servableInside(realRoot: string, file: string): boolean {
   if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return false;
   const rel = file === realRoot ? path.basename(file) : path.relative(realRoot, file).split(path.sep).join('/');
   return !secretName(rel);
@@ -392,7 +393,7 @@ function page(title: string, body: string, shim: string): string {
 }
 
 // Raw HTML in Markdown is shown as text: the page gets no markup (or scripts) the file did not mean as Markdown.
-const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, urlEnd); // bare links end as in the chat
+const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, markedLinkEnd); // bare links end as in the chat
 
 /** How deep lists and quotes may nest, counted per line from its leading `>`s, list markers and indent (two columns a
  *  level, so it counts high rather than low). marked recurses once a level: thousands overflow the stack, and its time
@@ -475,7 +476,7 @@ export function markdownPage(name: string, md: string, shim: string): string {
   let tokens: ReturnType<typeof md2html.lexer>;
   let html: string;
   try {
-    tokens = md2html.lexer(md);
+    tokens = md2html.lexer(frontMatterAsCode(md));
     html = md2html.parser(tokens);
   } catch {
     // Whatever marked throws on (a RangeError from a nesting the guard missed): the text, never a dead request.
@@ -541,7 +542,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  // _taskdesk: the segment before the rename, still served (a viewer opened before an update loads its files there).
+  // COMPAT-UNTIL 2027-07-01: viewers opened before the rename load from _taskdesk/
   const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);

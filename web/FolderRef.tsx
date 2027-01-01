@@ -8,7 +8,8 @@ import { useT } from "./i18n.ts";
 import { Empty, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
-import { folderLabel, homePath, matchFolders } from "./folderrefs.ts";
+import { folderLabel, matchFolders } from "./folderrefs.ts";
+import { tildify } from "../shared/items/toolitem.ts";
 
 type Row = { label: string; name: string; where: string; section: string };
 
@@ -52,7 +53,7 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
       const parts = p.split("/");
       return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: tr("In {folder}", { folder: baseName }) };
     });
-    const out = matchFolders((others ?? []).map(homePath), q, 20).map((p) => {
+    const out = matchFolders((others ?? []).map(tildify), q, 20).map((p) => {
       const parts = p.split("/");
       return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: tr("Other folders") };
     });

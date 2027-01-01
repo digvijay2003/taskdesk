@@ -11,19 +11,19 @@ test('a refused custom repeat stays with its waiting draft and the next retry (#
   const newerRepeat: Repeat = { ...REPEAT_OFF, kind: 'week', weekday: 4, time: '14:30' };
   saveWaiting([{ ...failed, error: 'Invalid cron' }]);
   saveDraft('Write release notes', 'Docs', undefined, undefined, newerRepeat);
-  assert.equal(toCron(openDraft(readWaiting()).repeat ?? REPEAT_OFF), '30 14 * * 4');
+  assert.equal(toCron(openDraft(readWaiting()).draft.repeat ?? REPEAT_OFF), '30 14 * * 4');
 
   saveDraft();
-  const restored = openDraft(readWaiting());
+  const restored = openDraft(readWaiting()).draft;
   saveWaiting([]);
   saveDraft(restored.text, restored.project, restored.folder, restored.id, restored.repeat);
   assert.deepEqual(restored, failed);
   assert.equal(toCron(restored.repeat ?? REPEAT_OFF), repeat.cron);
-  assert.deepEqual(openDraft([]), failed);
+  assert.deepEqual(openDraft([]).draft, failed);
 
   // The person can explicitly turn it off, or start a different task, without inheriting this schedule.
   saveDraft(restored.text, restored.project, undefined, undefined, REPEAT_OFF);
-  assert.equal(openDraft([]).repeat, undefined);
+  assert.equal(openDraft([]).draft.repeat, undefined);
   saveDraft();
-  assert.deepEqual(openDraft([]), { text: '', project: null });
+  assert.deepEqual(openDraft([]).draft, { text: '', project: null });
 });

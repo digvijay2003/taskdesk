@@ -4,6 +4,8 @@
 // takes the person to the bottom again. The same rules run in the phone apps (iPhone `ChatScroll.swift`, Android
 // `ChatScroll.kt`) over `chatscroll.cases.json`: change them together.
 
+import { plural } from "./i18n.ts";
+
 /** How far from the bottom still counts as at the bottom: rounding of fractional pixels only, not a real scroll. */
 export const BOTTOM_SLACK = 4;
 
@@ -62,8 +64,9 @@ export function showsJumpDown(atEnd: boolean, newCount: number): boolean {
   return !atEnd && newCount === 0;
 }
 
+/** "1 new message" / "3 new messages" on the pill, in the app's language (iPhone and Android: ChatScroll.pillText). */
 export function pillText(n: number): string {
-  return n === 1 ? "1 new message" : `${n} new messages`;
+  return plural("1 new message", "{n} new messages", n);
 }
 
 /** A card that just opened while the chat follows the bottom: where to scroll so it reads from its top. A card taller

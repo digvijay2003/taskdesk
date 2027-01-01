@@ -18,6 +18,20 @@ final class PicksTests: XCTestCase {
         }
     }
 
+    /// The block's lines for a pick (web/picker.ts pickLines): the `lines` cases, from a pick of the preview's script or a
+    /// server browser one.
+    func testSharedLines() throws {
+        struct Lines: Decodable { var lines: [Line] }
+        struct Line: Decodable { var name: String; var n: Int; var pick: BrowserPick?; var info: ServerPick?; var lines: [String] }
+        let url = try XCTUnwrap(Bundle(for: PicksTests.self).url(forResource: "picker.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Lines.self, from: Data(contentsOf: url)).lines
+        XCTAssertGreaterThanOrEqual(cases.count, 4)
+        for c in cases {
+            let pick = try XCTUnwrap(c.pick ?? c.info.map(BrowserPick.init(server:)), c.name)
+            XCTAssertEqual(PickedBlock.lines(pick, n: c.n), c.lines, c.name)
+        }
+    }
+
     func testHeadMatchesTheWeb() {
         XCTAssertEqual(PickedBlock.head, "Elements picked in the local browser (each one's screenshot is the image named):")
     }

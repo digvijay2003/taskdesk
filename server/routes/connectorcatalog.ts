@@ -11,9 +11,11 @@
 //        A connector that signs in starts its sign-in the same way POST /api/logins/login does (startSignin).
 //   GET  /api/connectors/prompt?id=&name=&failed=   { prompt }: the brief of the task that connects one service
 //        (connectprompt.ts). `id`: any id the catalog shows (a setup, the person's team entry, a GitHub or registry
-//        entry; a registry name a setup replaces is the setup) or a pick's id (GET /api/logins `catalog`). `name`: a
-//        connector of it that is there already (a retry after a failed sign-in, slack-2): the brief finishes that one.
-//        Read only, an agent may read it.
+//        entry; a registry name a setup replaces is the setup), a pick's id (GET /api/logins `catalog`), or a pasted
+//        https address of an MCP server. `name`: a connector of it that is there already (a retry after a failed
+//        sign-in, slack-2): the brief finishes that one. Read only, an agent may read it; for a pasted https address
+//        it runs `taskdesk add <address> --plan`, which asks that address which login it wants (intentional: an agent
+//        can run `taskdesk add` in its own shell anyway).
 // Team manifests of the server: /etc/taskdesk/connectors.d/*.json on a server (readable by every person's Linux user;
 // the data folder is not), <data>/connectors.d/*.json on a computer for one person (TASKDESK_TEAM_CONNECTORS_DIR
 // overrides both), written by an admin on the file system (no route writes there); the kit reads them through that env name.
@@ -45,7 +47,9 @@ import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
 import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
+import { isEmail } from '../../kit/lib/mailaddr.mjs';
+import { githubApp } from '../github.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
  *  the data folder, which a person's Linux user cannot read). */
@@ -132,7 +136,6 @@ let demoCatalog: Catalog | null = null;
 
 const PRINTABLE_BAD = /[\p{Cc}\p{Cs}\u2028\u2029]/u;
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}$/;
 const VAR_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
 const LEVELS = new Set(['free', 'approval', 'never']);
 
@@ -207,7 +210,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   const account = body.account === undefined || body.account === null || body.account === '' ? undefined : accountName(String(body.account).slice(0, 200));
   if (account !== undefined && !ACCOUNT.test(account)) throw new Bad('An account name has lower-case letters, digits and dashes (up to 40).');
   const email = body.email === undefined || body.email === null || body.email === '' ? undefined : String(body.email);
-  if (email !== undefined && !EMAIL.test(email)) throw new Bad('That is not an email address.');
+  if (email !== undefined && !isEmail(email)) throw new Bad('That is not an email address.');
   const vars = nameMap(body.vars, 'values');
   for (const [k, v] of Object.entries(vars)) {
     if (!VAR_NAME.test(k)) throw new Bad(`${k.slice(0, 100)} is not a value name.`);
@@ -231,6 +234,9 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (!target) throw new Bad('Pick a connector of the catalog, or give an https address of an MCP server.');
   const who = [...(account ? ['--account', account] : []), ...(email ? ['--email', email] : [])];
   const plan = planOf(await kitJson(w.kit, ['add', target, ...who, '--plan'], { env: kitEnv(), timeoutMs: SLOW }));
+  // GitHub: its own device sign-in adds the connector (kit/lib/providers/github.mjs); `add` refuses before it.
+  const provider = plan.kind === 'account' ? (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id || e.id === plan.name)?.auth?.provider : undefined;
+  if (provider === 'github' && !(await githubApp(w.person ?? undefined)).signedIn) return { status: 200, body: { name: plan.name, next: 'signin', device: 'github' } };
   // One rule for every connector (catalog entry or pasted address): never over a connector that works, and another
   // account of a connected service needs a name of its own. Without one, the 400's `missing.account` names the
   // accounts it has, so every app's form asks for the name (web, iPhone, Android alike). A connector of exactly this
@@ -301,7 +307,6 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (row?.state === 'ok') return { status: 200, body: { name, next: 'done' } };
   // A Microsoft account signs in with a code (POST /api/logins/device), GitHub with its own device sign-in.
   if (row?.codeLogin) return { status: 200, body: { name, next: 'signin', device: 'microsoft' } };
-  const provider = (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id)?.auth?.provider;
   if (provider === 'github') return { status: 200, body: { name, next: 'signin', device: 'github' } };
   const s = await startSignin(ctx, req, p, { name, ...(body.app === true ? { app: true } : {}), ...(typeof body.redirect === 'string' ? { redirect: body.redirect } : {}) });
   // Added either way: a sign-in that cannot start says why, and the row's "Sign in" starts it later.
@@ -352,13 +357,18 @@ async function workingOf(w: Who, id: string): Promise<string[]> {
 }
 
 async function pickOf(w: Who, id: string): Promise<Pick | null> {
-  if (!id || id.length > 300) return null;
+  if (!id || id.length > 500) return null;
   const row = (await catalogOf(w)).catalog.find(id);
   if (row) {
     const e = row.e;
     return { id: e.name, title: e.title, about: e.about, how: howOf({ auth: e.auth } as Manifest), add: e.id };
   }
-  return findPick(id);
+  const found = findPick(id);
+  if (found) return found;
+  const target = DEMO ? null : addTarget(id);
+  if (!target?.startsWith('https://')) return null;
+  const plan = planOf(await kitJson(w.kit, ['add', target, '--plan'], { env: kitEnv(), timeoutMs: SLOW }));
+  return { id: plan.name, title: new URL(target).host, about: '', how: howOf({ auth: { kind: plan.kind } } as Manifest), add: target };
 }
 
 export function register(router: Router) {
@@ -372,7 +382,12 @@ export function register(router: Router) {
       const sp = url.searchParams;
       const name = sp.get('name')?.trim() || undefined;
       if (name && !NEW_CONNECTOR_NAME.test(name)) return json(res, 400, { error: 'A connector name is lower-case letters, digits and dashes.' });
-      const e = await pickOf(w, sp.get('id')?.trim() ?? '');
+      let e: Pick | null;
+      try {
+        e = await pickOf(w, sp.get('id')?.trim() ?? '');
+      } catch (err) {
+        return kitFail(res, err);
+      }
       if (!e) return json(res, 404, { error: 'No such service.' });
       const failed = sp.get('failed') ? clip(sp.get('failed')!, 500) || undefined : undefined;
       // Connected already: the brief adds another account under a name of its own, never over one that works.

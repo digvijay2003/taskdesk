@@ -2,7 +2,7 @@
 // (POST /api/tasks with `repeat`, routes/tasks.ts) both go through `addJob`, so both keep the same rules.
 import { randomUUID } from 'node:crypto';
 import { isOneDateCron } from '../web/repeat.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { type By, activity } from './activity.ts';
 import { nameJobs } from './runner.ts';
 import { nextCron, timeLabel, zoneForEdit, zoneOrNull } from './cronzone.ts';

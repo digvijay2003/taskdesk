@@ -5,10 +5,11 @@
 // and the answer is gzipped with an ETag, so an unchanged list costs one small 304. Pure, tested in tasklist.test.ts.
 
 import type { Task } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { viewFor } from '../web/view.ts';
 import { HEAVY } from '../web/tasksync.ts';
 import { matches as searchMatches } from '../web/search.ts';
+import { hasPr, prQuery } from '../web/prs.ts';
 
 export { HEAVY };
 
@@ -28,7 +29,8 @@ export function slimTask<T extends Partial<Task>>(t: T): T {
   return out as T;
 }
 
-/** Fields of a task the iPhone app never reads (its TaskItem decodes none of them): `?for=phone` leaves them out.
+/** Fields of a task the phone apps never read (neither the iPhone's nor Android's TaskItem decodes them): `?for=phone`
+ *  leaves them out.
  *  The phone loads the whole list again whenever any task changes, every few seconds while agents work, and decodes
  *  and merges it each time; on a server with a thousand chats these and full prompts were about half of it. `prs`
  *  stays: the phones' chat search finds a chat by its pull request like the web's (web/prs.ts; "owner/repo#123", about
@@ -69,7 +71,7 @@ export function phoneTask<T extends Partial<Task>>(t: T, now = Date.now()): T {
   return out as T;
 }
 
-/** `?for=phone`: the iPhone app's list (`phoneTask`). Other apps and agents get the list as before. */
+/** `?for=phone`: the phone apps' list (`phoneTask`). Other apps and agents get the list as before. */
 export const forPhone = (url: URL) => url.searchParams.get('for') === 'phone';
 
 /** `?archived=none`: the list without the archive (the apps load it in pages, `archivePage`). Without it the whole
@@ -109,9 +111,9 @@ export const MAX_PAGE = 200;
 
 export type ArchivePage<T> = { tasks: T[]; /** The cursor of the next page, null at the end. */ next: string | null; /** How many tasks the archive holds (matching `q`). */ total?: number };
 
-/** Every term somewhere in the task's title, prompt, brief, folder or id (case and accents do not count). */
-export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { brief?: string }, q: string): boolean {
-  return searchMatches([t.title, t.prompt, t.brief, t.cwd, t.id], q);
+/** Every term somewhere in the task's title, prompt, brief, folder or id, or a pull request its chat names. */
+export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd' | 'prs'> & { brief?: string }, q: string, pr = prQuery(q)): boolean {
+  return searchMatches([t.title, t.prompt, t.brief, t.cwd, t.id], q) || (!!pr && hasPr(t.prs, pr));
 }
 
 /**
@@ -119,7 +121,7 @@ export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { bri
  * `limit`: how many (default 50, at most 200); `q`: only tasks that match all its words. The cursor is a position,
  * not an offset, so a task archived meanwhile neither repeats nor skips a row.
  */
-export function archivePage<T extends Pick<Task, 'id' | 'title' | 'prompt' | 'cwd' | 'status' | 'archivedAt' | 'updatedAt'> & { brief?: string }>(
+export function archivePage<T extends Pick<Task, 'id' | 'title' | 'prompt' | 'cwd' | 'status' | 'archivedAt' | 'updatedAt' | 'prs'> & { brief?: string }>(
   list: T[],
   opts: { before?: string | null; limit?: number | null; q?: string | null; /** the viewer: the same `viewFor` rule as `archiveCounts` */ person?: string | null },
 ): ArchivePage<T> {
@@ -127,11 +129,12 @@ export function archivePage<T extends Pick<Task, 'id' | 'title' | 'prompt' | 'cw
   const limit = Math.min(MAX_PAGE, asked > 0 ? asked : PAGE);
   const cur = parseCursor(opts.before);
   const q = opts.q ?? '';
+  const pr = prQuery(q);
   const person = opts.person ?? null;
   let total = 0;
   const after: T[] = [];
   for (const t of list) {
-    if (t.status !== 'archived' || viewFor(t as never, person) !== 'archived' || !matches(t, q)) continue;
+    if (t.status !== 'archived' || viewFor(t as never, person) !== 'archived' || !matches(t, q, pr)) continue;
     // The total includes earlier pages, but only the remaining rows need sorting.
     total++;
     if (!cur || archivedTime(t) < cur.time || (archivedTime(t) === cur.time && t.id < cur.id)) after.push(t);

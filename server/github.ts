@@ -97,7 +97,7 @@ function whoAmI(person: Person | undefined): Promise<string | null> {
       child.stderr?.resume();
       const timer = setTimeout(() => child.kill(), 15_000);
       child.once('error', () => (clearTimeout(timer), resolve(null)));
-      child.once('exit', (code) => (clearTimeout(timer), resolve(code === 0 && !out.over ? parseLogin(out.text) : null)));
+      child.once('close', (code) => (clearTimeout(timer), resolve(code === 0 && !out.over ? parseLogin(out.text) : null)));
       return;
     }
     execFile('gh', ['api', 'user', '--jq', '.login'], { env: cleanEnv(), timeout: 15_000 }, (err, out) => resolve(err ? null : parseLogin(String(out))));

@@ -742,6 +742,7 @@
   "Show card": "Afficher la carte",
   "File not found on this server": "Fichier introuvable sur ce serveur",
   "Sends when you are back online": "Envoyé dès que vous êtes de nouveau en ligne",
+  "Waits for Retry: you wrote again since": "En attente de « Réessayer » : vous avez réécrit depuis",
   "A message is still going out. Switch when it is sent.": "Un message est encore en cours d’envoi. Changez une fois qu’il est envoyé.",
   "Edit: back into the reply box": "Modifier : remettre dans le champ de réponse",
   "Send it again": "Envoyer à nouveau",
@@ -749,7 +750,7 @@
   "Allowed": "Autorisé",
   "Declined": "Refusé",
   "Chats are shared on this server": "Les chats sont partagés sur ce serveur",
-  "Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it.": "Tes coéquipiers peuvent lire tes chats et y écrire. Ce qu'ils envoient attend ton accord : cela n'atteint ton agent qu'une fois que tu l'autorises.",
+  "Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it.": "Vos coéquipiers peuvent lire vos chats et y écrire. Ce qu'ils envoient attend votre accord : cela n'atteint votre agent qu'une fois que vous l'autorisez.",
   "Not transcribed: {error}": "Non transcrit : {error}",
   "The transcription failed.": "La transcription a échoué."
 }

@@ -421,7 +421,10 @@ export type WithItemsOptions = ToItemOptions & {
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
 const closesCard = (ev: ItemEvent) => ev.kind === 'user' && !ev.hidden && !ev.explain && ev.by === 'person' && !isVoiceEmpty(ev);
-const movesOn = (ev: ItemEvent) =>
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not an
+ *  Explain, not a question the agent only answered (`asks`), not a voice message in which nothing was said. Dreamshift's
+ *  note of a person's act (`handover`: a merge) counts as theirs. */
+export const movesOn = (ev: ItemEvent) =>
   ev.kind === 'user' && !ev.hidden && (ev.by === 'person' || ev.by === 'coordinator' || !!ev.handover) && !ev.explain && !ev.asks && ev.mode !== 'wait' && !isVoiceEmpty(ev);
 
 /** Whether an event (or its item) is a running subagent that stays visible when its turn folds. */
@@ -450,6 +453,56 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
 const doneChosen = (ev: ItemEvent) =>
   num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
 
+/** The open done card: the newest done event that no person message moved on after (`movesOn`), with no next step
+ *  chosen, not closed and not still deciding (report_done while the orchestrator decides). Its index, or -1. One rule
+ *  for the chat items, the web's dock (web/dock.ts openDoneOf) and the messengers (server/channels.ts openDone). */
+export function openDoneAt(list: readonly ItemEvent[]): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i];
+    if (ev.hidden) continue;
+    if (movesOn(ev)) return -1;
+    if (ev.kind === 'done') return !doneChosen(ev) && !str(ev.closed) && ev.deciding !== true ? i : -1;
+  }
+  return -1;
+}
+
+/** A done card that stands: not rewound, not one the orchestrator still decides on (`deciding`, report_done before it
+ *  decided) and not one it turned back (`turnedBack`, "Not done yet"). Only such a card is the agent's done report: it
+ *  closes the cards before it (a bug-report offer), ends a decision stack's watch, completes the step list, and it is
+ *  the one `doneReportOf` finds. A card closed otherwise (Back to Bots) still stands. */
+export const doneStands = (ev: { kind?: unknown } & Record<string, unknown>): boolean =>
+  ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true;
+
+/** The done report: the newest done card that stands (`doneStands`). One still deciding or turned back is not; the card
+ *  before it stays the report. Its to-dos are the ones counted and ticked: one rule for Task.openTodos
+ *  (server/now.ts), the card to-dos' issues (server/issues.ts), a tick or edit by index (the `todo` action,
+ *  server/todos.ts), a finished blocker's summary (issues.ts `doneBlockers`) and the web's ticks shown at once
+ *  (web/App.tsx). Its next steps are not picked from here: a pick goes to `pickedDoneOf`, which never falls back to an
+ *  older card. The web runs the "doneReport" cases of web/dock.cases.json; the phones use only `doneStands`. */
+export function doneReportOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (doneStands(list[i] as unknown as ItemEvent)) return list[i] as Extract<E, { kind: 'done' }>;
+  }
+  return undefined;
+}
+
+/** The done card a next step or its reminder picked by index belongs to: the newest done card that was not rewound,
+ *  never an older one. While the orchestrator still decides on it the pick waits (`deciding`); once it turned it back
+ *  ("Not done yet") the card has no steps to pick (`turnedBack`). An older card's steps are never picked in that
+ *  window: no app shows it open then (`openDoneAt`), so its step N is one the person was never offered. One rule for
+ *  `next` and `remind` (server/routes/tasks.ts), a teammate's held pick (server/teammatemsg.ts) and the web's picks
+ *  (web/App.tsx). */
+export function pickedDoneOf<E extends { kind: unknown }>(list: readonly E[]): { card: Extract<E, { kind: 'done' }> } | { refused: 'deciding' | 'turnedBack' } | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i] as unknown as ItemEvent;
+    if (ev.kind !== 'done' || ev.hidden) continue;
+    if (ev.deciding === true) return { refused: 'deciding' };
+    if (ev.turnedBack === true) return { refused: 'turnedBack' };
+    return { card: list[i] as Extract<E, { kind: 'done' }> };
+  }
+  return undefined;
+}
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -468,18 +521,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       break;
     }
   }
-  let openDone = -1;
-  if (!archived) {
-    for (let i = list.length - 1; i >= 0; i--) {
-      const ev = list[i];
-      if (ev.hidden) continue;
-      if (movesOn(ev)) break;
-      if (ev.kind === 'done') {
-        if (!doneChosen(ev) && !str(ev.closed)) openDone = i;
-        break;
-      }
-    }
-  }
+  const openDone = archived ? -1 : openDoneAt(list);
   for (let i = 0; i < list.length; i++) {
     const it = items[i];
     if (!it || it.type !== 'request') continue;
@@ -663,13 +705,6 @@ export function foldSliceForWire<E extends object>(list: (E & { item?: ChatItem 
     if (x.id === foldId || firstId === foldId) return x.rows.map((i) => list[visibleIdx[i]]);
   }
   return [];
-}
-
-/** When a task's running turn started, for toItem: Infinity when none runs (every open step was interrupted). */
-export function liveSinceOf(task: { busy?: boolean; status?: string; turnStartedAt?: number | null } | null | undefined): number | undefined {
-  if (!task) return undefined;
-  if (!(task.busy || task.status === 'working')) return Infinity;
-  return typeof task.turnStartedAt === 'number' ? task.turnStartedAt : undefined;
 }
 
 /** WithItemsOptions derived from a task. */

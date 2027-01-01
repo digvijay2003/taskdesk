@@ -187,6 +187,7 @@ export const FR_LOGINS: Record<string, string> = {
   "{name} deleted.": "{name} supprimé.",
   "A new name; agents, login_fill and your phone keep using the vault · R": "Un nouveau nom ; les agents, login_fill et votre téléphone continuent d’utiliser le coffre · R",
   "Delete vault": "Supprimer le coffre",
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Pour voir ou retirer ses clés et connexions de connecteurs, ouvrez Paramètres › Mots de passe et clés › Clés ou Paramètres › Connecteurs. Le coffre pourra être supprimé une fois qu’il n’y en aura plus.",
   "Search title, site, username · /": "Rechercher un titre, site, identifiant · /",
   "Add a login, card or note": "Ajouter un identifiant, une carte ou une note",
   "Add item": "Ajouter un élément",

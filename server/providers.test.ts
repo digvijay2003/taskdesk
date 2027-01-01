@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstSignedInModels, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { roomOf } from './fallback.ts';
+import { providerLimit } from '../web/vendors.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -115,10 +117,18 @@ test('parseCodexRateLimits reads single and multi-bucket Codex rate-limit snapsh
     }),
     [
       { group: 'Codex', window: '5h', pct: 25, resetsAt: 1_796_485_410_000 },
-      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000 },
+      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000, oneModel: true },
     ],
   );
   assert.deepEqual(parseCodexRateLimits(null), []);
+});
+
+test('a full ChatGPT plan with an empty meter of one model has no room', () => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const week = (usedPercent: number) => ({ primary: { usedPercent, windowDurationMins: 10080, resetsAt } });
+  const usage = parseCodexRateLimits({ rateLimitsByLimitId: { codex: week(100), codex_bengalfox: { limitName: 'GPT-5.3-Codex-Spark', ...week(0) } } });
+  assert.equal(roomOf(usage), 0);
+  assert.deepEqual(providerLimit({ usage }), { resetsAt: resetsAt * 1000 });
 });
 
 test('parseOpenRouterUsage turns resetting spending caps into usage windows and ignores prepaid balances', () => {
@@ -441,5 +451,51 @@ test('a provider hint that names the app has its German, Spanish and French text
     // The rename (#4736) changed the keys to Dreamshift but not three hints written as Taskdesk\'s: they showed in English.
     if (!info.hint || !/Dreamshift|Taskdesk/.test(info.hint)) continue;
     for (const [lang, table] of [['de', DE_SERVER], ['es', ES_SERVER], ['fr', FR_SERVER]] as const) assert.ok(table[info.hint], `${kind}: no ${lang} text for "${info.hint}"`);
+  }
+});
+
+test('firstSignedInModels: a signed-out account\'s built-in list only stands when nobody is signed in', async () => {
+  const lists: Record<string, { signedIn: boolean; models: string[] }> = {
+    out: { signedIn: false, models: ['retired-model', 'new-model'] },
+    in: { signedIn: true, models: ['new-model'] },
+  };
+  const read = async (id: string) => lists[id];
+  assert.deepEqual(await firstSignedInModels(['out', 'in'], read), ['new-model']);
+  assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
+  assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
+});
+
+test('editing or re-adding a provider shows its new pinned models and Automatic tiers at once', async () => {
+  const { addProvider, getProvider, providerModels, removeProvider, tierModelsFor, updateProvider } = await import('./providers.ts');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'catalog/one' }, { id: 'catalog/two' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as typeof fetch;
+  const p = addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['old/favourite'] });
+  try {
+    const before = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersBefore = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(before.includes('old/favourite'));
+    assert.equal(tiersBefore.strong, 'old/favourite');
+
+    updateProvider(p.id, { models: ['new/favourite'] });
+    const after = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersAfter = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(after.includes('new/favourite'), JSON.stringify(after));
+    assert.ok(!after.includes('old/favourite'), JSON.stringify(after));
+    assert.equal(tiersAfter.strong, 'new/favourite');
+
+    await removeProvider(p.id);
+    addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['third/favourite'] });
+    const readded = (await providerModels(getProvider('openrouter'))).map((m) => m.id);
+    assert.ok(readded.includes('third/favourite'), JSON.stringify(readded));
+    assert.ok(!readded.includes('new/favourite'), JSON.stringify(readded));
+  } finally {
+    globalThis.fetch = realFetch;
+    if (getProvider(p.id)) await removeProvider(p.id);
   }
 });

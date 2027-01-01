@@ -21,6 +21,8 @@ const TOKEN = '123456789:AAtesttokentesttokentesttokentest01';
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 let queue: unknown[] = [];
 let nextId = 1;
+/** Files the fake refuses as a photo, by name, with the answer it gives. */
+const refusedPhotos = new Map<string, { status: number; description: string }>();
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
@@ -28,8 +30,12 @@ const api = http.createServer((req, res) => {
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '');
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
-    const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    // A file comes as a multipart form: its name is enough here.
+    const file = /^multipart\//.test(req.headers['content-type'] ?? '') ? (/filename="([^"]+)"/.exec(raw)?.[1] ?? '') : null;
+    const body = file !== null ? { file } : raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     calls.push({ method: m[2], body });
+    const no = m[2] === 'sendPhoto' && file ? refusedPhotos.get(file) : undefined;
+    if (no) return (res.statusCode = no.status), send({ ok: false, error_code: no.status, description: no.description });
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
     if (m[2] === 'getUpdates') {
       const ups = queue;
@@ -103,6 +109,30 @@ test('a file over 20 MB is said so, and its caption still counts', async () => {
   queue.push(big);
   const sent = (re: RegExp) => calls.some((c) => c.method === 'sendMessage' && re.test(String(c.body.text)));
   await until('both replies sent', () => sent(/up to 20 MB/) && sent(/fresh chat/), 3000);
+});
+
+test('a round video message is read like a video (#9172)', async () => {
+  calls.length = 0;
+  const round = msg(1001, '');
+  Object.assign(round.message, { text: undefined, video_note: { file_id: 'n', file_size: 30_000_000 } });
+  queue.push(round);
+  await until('the file limit is said', () => calls.some((c) => c.method === 'sendMessage' && /up to 20 MB/.test(String(c.body.text))), 3000);
+});
+
+const upload = (name: string) => {
+  const f = path.join(dir, 'data', 'uploads', name);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, 'x');
+  return f;
+};
+const sentFiles = () => calls.filter((c) => c.body.file).map((c) => `${c.method} ${c.body.file}`);
+
+test('a full-page screenshot Telegram refuses as a photo goes out as a file', async () => {
+  calls.length = 0;
+  // Width and height together over 10,000 px.
+  refusedPhotos.set('page.png', { status: 400, description: 'Bad Request: PHOTO_INVALID_DIMENSIONS' });
+  await ch.say(null, 'The page', [upload('page.png')], { strict: true });
+  assert.deepEqual(sentFiles(), ['sendPhoto page.png', 'sendDocument page.png']);
 });
 
 test('an account taken off the list gets nothing more, even when it wrote last', async () => {

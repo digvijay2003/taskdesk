@@ -55,35 +55,5 @@
     "Move “Canva” from Server to Server Items"
    ]
   }
- ],
- "slugs": [
-  {
-   "name": "Privat (auf Anfrage)",
-   "slug": "privat-auf-anfrage"
-  },
-  {
-   "name": "Privat · geschützt",
-   "slug": "privat-geschutzt"
-  },
-  {
-   "name": "Server Prod (Freigabe)",
-   "slug": "server-prod-freigabe"
-  },
-  {
-   "name": "Müller & Söhne",
-   "slug": "muller-sohne"
-  },
-  {
-   "name": "  --Ärger--  ",
-   "slug": "arger"
-  },
-  {
-   "name": "日本",
-   "slug": "vault"
-  },
-  {
-   "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-   "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  }
  ]
 }

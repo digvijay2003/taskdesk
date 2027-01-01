@@ -193,6 +193,39 @@ test('picks: full-width digits and commas, as a Japanese or Chinese keyboard typ
   assert.deepEqual(ch.routeReply([ask], '２').body, { text: 'B', askId: 'a' });
 });
 
+test('a done card goes out once the orchestrator lets it open, and not when it says the work is not done', async () => {
+  sent.length = 0;
+  const done = (summary: string) => store.addEvent(task.id, { kind: 'done', summary, links: [], deciding: true } as never);
+  const shipped = done('Shipped.');
+  await settle();
+  assert.equal(sent.length, 0, 'still deciding');
+  store.patchEvent(task.id, shipped.id, { deciding: false });
+  await settle();
+  assert.equal(sent.length, 1);
+  const early = done('Almost.');
+  store.patchEvent(task.id, early.id, { closed: 'Not done yet.' });
+  store.patchEvent(task.id, early.id, { deciding: false });
+  await settle();
+  assert.equal(sent.length, 1, 'a card the orchestrator turned back never goes out');
+});
+
+test('an open card goes out once: a later update (a ticked to-do, a question on it) never sends it again', async () => {
+  sent.length = 0;
+  const done = store.addEvent(task.id, { kind: 'done', summary: 'Booked.', links: [], todos: [{ text: 'Pay' }] } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [] } as never);
+  await settle();
+  const once = sent.length;
+  assert.ok(once >= 1);
+  ch.forgetSent(); // a restart
+  store.patchEvent(task.id, done.id, { todos: [{ text: 'Pay', done: true }] });
+  store.patchEvent(task.id, ask.id, { qa: [{ q: 'Why?', a: 'Because.' }] });
+  await settle();
+  assert.equal(sent.length, once);
+  // Close both, so the next tests start without an open card.
+  store.patchEvent(task.id, ask.id, { answered: 'A' });
+  store.patchEvent(task.id, done.id, { chosen: 0 });
+});
+
 test('outgoingMd: a card goes out in the language it is given', () => {
   const ev = askEv({ id: 'm', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], multi: true });
   assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);
@@ -208,6 +241,18 @@ test('a question the agent text just asked goes out once: the card adds only its
   assert.equal(sent[1].parts.join(''), '_Tap one, or write several numbers (e.g. 1, 3)._');
   assert.deepEqual(sent[1].choices, [{ label: 'Morning briefing' }, { label: 'Evening check' }], 'the buttons still pick');
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('a card with several questions goes out with all of them, and a number is no answer to the first alone', async () => {
+  sent.length = 0;
+  // Asked in the text already: the card still brings the first question's choices, since no buttons show them.
+  store.addEvent(task.id, { kind: 'assistant', text: 'Two things before I book. Which hotel do you want?' } as never);
+  const ask = addAsk({ question: 'Which hotel do you want?', options: [{ label: 'Adler' }, { label: 'Post' }], more: [{ question: 'Breakfast?', options: [{ label: 'Yes' }, { label: 'No' }] }] });
+  await until('the card', () => sent.length > 1);
+  assert.match(sent[1].parts.join(''), /Which hotel do you want\?[^]*1\. Adler[^]*Breakfast\?[^]*1\. Yes/);
+  assert.equal(sent[1].choices, undefined, 'no button answers the whole card');
+  assert.equal(ch.routeReply(store.getEvents(task.id), '1').body.text, '1');
+  store.patchEvent(task.id, ask.id, { answered: '1' });
 });
 
 test('a scheduled run whose text stayed in the chat still sends its card with the question', async () => {
@@ -247,6 +292,14 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');
   assert.equal(ch.cardAsk(ev, false, 'en', true), '_Answer with a number, or write._');
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
+});
+
+test('a card the agent text just asked keeps its numbered choices where no buttons show them', () => {
+  const ev = askEv({ id: 'f', question: 'Which flight should I book?', options: [{ label: 'LH 123 at 9:00' }, { label: 'BA 456 at 11:30' }] });
+  const asked = 'Both arrive in time. Which flight should I book?';
+  assert.equal(ch.outgoingMd(ev, false, 'en', asked)!.text, '1. LH 123 at 9:00\n2. BA 456 at 11:30\n\n_Answer with a number, or write._');
+  assert.equal(ch.outgoingMd(ev, true, 'en', asked)!.text, '_Tap a choice, or write._', 'the buttons show them');
+  assert.equal(ch.outgoingMd(ev, false, 'en', `${asked}\n1. LH 123 at 9:00\n2. BA 456 at 11:30`)!.text, '_Answer with a number, or write._', 'the text listed them');
 });
 
 test('Dreamshift’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
@@ -392,6 +445,32 @@ test('toChatText: an autolink keeps its address, a type in angle brackets stays,
   assert.equal(ch.toChatText('It returns Promise<void> and a Map<string, number> now'), 'It returns Promise<void> and a Map<string, number> now');
   assert.equal(ch.toChatText('<details><summary>Log</summary>a<br/>b</details> <a href="https://example.com">x</a>'), 'Loga\nb x');
   assert.equal(ch.toChatText('After <b>this</b> and <EM>that</EM>'), 'After this and that');
+});
+
+test("a done card's button picks its next step, also while a question is open", async () => {
+  const done = store.addEvent(task.id, { kind: 'done', summary: 'Draft is ready.', links: [], nextSteps: [{ label: 'Publish the post', kind: 'here' }] });
+  const ask = addAsk({ question: 'Pay the invoice?', options: [{ label: 'Pay it' }, { label: 'Wait' }] });
+  await ch.inbound(null, 'email', { text: '1', pick: true, card: done.id });
+  const said = await until('the pick is in the chat', () => {
+    const evs = store.getEvents(task.id);
+    return evs.slice(evs.findIndex((e) => e.id === ask.id)).find((e) => e.kind === 'user');
+  });
+  assert.equal((said as { text: string }).text, 'Publish the post');
+});
+
+test('a message dictated in the app reaches the messenger and the chat log once its words are ready', async () => {
+  const { _resetVoice, saveVoice } = await import('./voice.ts');
+  const { readChat } = await import('./chatlog.ts');
+  const { callApi } = await import('./tools.ts');
+  const said = 'Book the table for eight';
+  _resetVoice(async () => said);
+  // Send while the dictation is still written down: the reply goes with the recording, without its words.
+  const { id } = saveVoice(Buffer.concat([Buffer.from('RIFF0000WAVEfmt '), Buffer.alloc(28)]), null);
+  await callApi({ person: null, actor: { kind: 'system' } }, 'POST', `/api/tasks/${task.id}/reply`, { text: '', mode: 'continue', voice: id, voiceText: true });
+  await until('the words in the chat', () => store.getEvents(task.id).some((e) => e.kind === 'user' && e.text === said));
+  await settle();
+  assert.equal(sent.filter((m) => m.parts.join('') === `💻 In Dreamshift: ${said}`).length, 1, 'in the messenger, once');
+  assert.equal(readChat(null).filter((e) => e.from === 'person' && e.text === said).length, 1, 'in the chat log, once');
 });
 
 // Last in the file: what the delivered caption starts in the chat reaches no other test's count.

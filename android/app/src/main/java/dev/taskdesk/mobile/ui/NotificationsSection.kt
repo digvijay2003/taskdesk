@@ -224,7 +224,11 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
             )
             Head(tr(SettingsTree.Notifications.REACHES))
             NotifyKinds.all.forEach { k ->
-                Toggle(tr(k.title), tr(k.detail), k.id !in off, true, icon = { KindMark(k.id) }) { v -> Push.setKind(ctx, k.id, v) }
+                Toggle(tr(k.title), tr(k.detail), k.id !in off, true, icon = { KindMark(k.id) }) { v ->
+                    Push.setKind(ctx, k.id, v)
+                    // Undo (the web's Z) turns the kind back.
+                    dev.taskdesk.mobile.SettingsUndo.record(tr(if (v) "{name} on" else "{name} off", "name" to tr(k.title))) { Push.setKind(ctx, k.id, !v) }
+                }
             }
             HelpText(tr("What you turn off still waits in the app. This device only."), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }

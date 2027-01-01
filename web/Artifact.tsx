@@ -117,6 +117,7 @@ const sharePage = (url: string) => !inElectron && typeof location !== "undefined
  *  this computer like the page itself, and it is an origin of its own, so it frames safely. */
 const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
 const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && SHARE_LOCAL.test(url));
+// COMPAT-UNTIL 2027-07-06: desktop apps that refuse http(s) sites (no localBrowser/webPreview)
 /** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
  *  refuses them, so only one that says it can. */
 const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { dreamshiftApp?: { localBrowser?: unknown; webPreview?: unknown } }).dreamshiftApp?.localBrowser === "function" || typeof (window as Window & { dreamshiftApp?: { webPreview?: unknown } }).dreamshiftApp?.webPreview === "function");

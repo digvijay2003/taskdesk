@@ -183,3 +183,39 @@ test("the owner's code sent from a number of the owner's binds nothing; the gues
     wa.setBaileysForTest(null);
   }
 });
+
+test('logged out on the phone: the shares end, and a number linked later sends the guest nothing', async () => {
+  const owner = { person: 'owner', actor: { kind: 'person', person: 'owner' } } as const;
+  const guest = { person: 'guest', actor: { kind: 'person', person: 'guest' } } as const;
+  wa.setAllow(owner, ['+1 555 0100']);
+  wa.setAllow(guest, [`+${GUEST_PHONE}`]);
+  const linkAs = async (number: string) => {
+    const line = fakeBaileys(number);
+    wa.setBaileysForTest(line.mock as never);
+    const linking = wa.link('owner');
+    await until('the socket listens', () => line.handlers['messages.upsert']);
+    line.handlers['connection.update']({ qr: 'qr' });
+    await linking;
+    line.handlers['connection.update']({ connection: 'open' });
+    return line;
+  };
+  try {
+    const line = await linkAs(LINE);
+    const { code } = wa.invite(owner, 'guest');
+    line.handlers['messages.upsert']({ type: 'notify', messages: [{ key: { id: 'out1', remoteJid: jid(GUEST_PHONE), fromMe: false }, message: { conversation: code }, messageTimestamp: Math.floor(Date.now() / 1000) }] });
+    await until('joined', () => wa.readConfig('guest').line === 'owner');
+    wa.invite(owner, 'guest'); // a second code, still open
+
+    line.handlers['connection.update']({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
+
+    const later = await linkAs('15550444');
+    await say('guest', 'A scheduled message.');
+    assert.deepEqual(later.sent, [], 'nothing of the guest goes out on the new number');
+    assert.deepEqual(wa.readConfig('owner').guests, {});
+    assert.deepEqual(wa.readConfig('owner').invites, {});
+    assert.equal(wa.readConfig('guest').line, null);
+  } finally {
+    await wa.unlink('owner');
+    wa.setBaileysForTest(null);
+  }
+});

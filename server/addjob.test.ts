@@ -257,3 +257,12 @@ test('moving a routine twice keeps its original state even when a rename would f
     assert.equal(fs.readFileSync(stateFileOf(to, moved.id, moved.stateTaskId), 'utf8'), 'last report 42');
   }
 });
+
+test('POST /api/tasks with repeat does not create an auto issue for the repeating chat', async () => {
+  const { listIssues } = await import('./issues.ts');
+  const created = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { prompt: 'Daily check', cwd: dir, provider: 'claude', model: 'opus', repeat: { cron: '0 9 * * *' } });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const id = (created.body as { id: string }).id;
+  assert.equal(store.getTask(id)!.workflow!.jobs.length, 1);
+  assert.deepEqual(listIssues(null, { task: id }).issues, []);
+});

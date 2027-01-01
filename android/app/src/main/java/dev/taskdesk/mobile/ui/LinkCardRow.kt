@@ -27,18 +27,6 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.LinkCard
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.tr
-import java.text.DateFormat
-import java.util.Calendar
-import java.util.Date
-
-/** When an activity happened: the time today, else the day and the time. */
-private fun cardTime(ms: Double): String {
-    val at = Calendar.getInstance().apply { timeInMillis = ms.toLong() }
-    val now = Calendar.getInstance()
-    val today = at.get(Calendar.YEAR) == now.get(Calendar.YEAR) && at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
-    val f = if (today) DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale)
-    return f.format(Date(ms.toLong()))
-}
 
 /**
  * A page or visual card in the chat (the web's PageCard and widget card, iOS LinkCardRow): icon, title, where it opened
@@ -62,7 +50,7 @@ fun LinkCardRow(e: ChatEvent, card: LinkCard) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(card.title.shown(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(card.sub.shown() + " · " + cardTime(e.at), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(card.sub.shown() + " · " + activityTime(e.at), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (open != null) OutlinedButton(onClick = open, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
             Text(tr("Open"), style = MaterialTheme.typography.labelMedium)

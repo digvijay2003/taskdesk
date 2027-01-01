@@ -1,0 +1,53 @@
+name: Server upgrade
+description: >-
+  Installs a baseline commit of the deploy checkout /opt/taskdesk-deploy on this fresh VM (single user, no automatic
+  updates), updates it to the candidate with the real updater, and checks that the service answers again
+  (scripts/smoke-server-upgrade.mjs --disposable-vm). The one install-and-update recipe of ci.yml's server-upgrade job
+  and server-upgrade-smoke.yml: the caller clones the repository into /opt/taskdesk-deploy and picks the two commits.
+
+inputs:
+  baseline:
+    description: Commit installed first (it must be in /opt/taskdesk-deploy)
+    required: true
+  candidate:
+    description: Commit the updater moves to
+    required: true
+  deploy-branch:
+    description: '1 when the baseline sits on a release/X.Y branch (an older installer only takes trunk commits)'
+    required: false
+    default: '0'
+
+runs:
+  using: composite
+  steps:
+    - name: Check out the baseline in the deploy checkout
+      shell: bash
+      env:
+        BASELINE: ${{ inputs.baseline }}
+      run: sudo git -C /opt/taskdesk-deploy checkout --quiet --detach "$BASELINE"
+    - name: Make the runner's Node available to the systemd units
+      shell: bash
+      run: |
+        # The installer finds Node on PATH, but both services start /usr/bin/node.
+        if [[ ! -e /usr/bin/node ]]; then sudo ln -s "$(command -v node)" /usr/bin/node; fi
+        /usr/bin/node --version
+    - name: Install the baseline (single user, no automatic updates)
+      shell: bash
+      env:
+        DEPLOY_BRANCH: ${{ inputs.deploy-branch }}
+      run: |
+        # SKIP_MESH_ENGINE is the newer name; an older baseline may only know SKIP_TAILSCALE.
+        sudo env DEPLOY_BRANCH="$DEPLOY_BRANCH" TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 \
+          SKIP_MESH_ENGINE=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 /opt/taskdesk-deploy/scripts/install-server.sh
+    - name: Update to the candidate and check that it answers
+      shell: bash
+      env:
+        BASELINE: ${{ inputs.baseline }}
+        CANDIDATE: ${{ inputs.candidate }}
+      run: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm "$BASELINE" "$CANDIDATE"
+    - name: Service state on failure
+      if: failure()
+      shell: bash
+      run: |
+        sudo systemctl status taskdesk taskdesk.socket --no-pager || true
+        sudo journalctl -u taskdesk -u taskdesk.socket -n 60 --no-pager -o cat || true

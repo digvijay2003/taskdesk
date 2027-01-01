@@ -1,7 +1,7 @@
 // clipboard_set in the window (web/clipboard.ts): which window acts and how, the window's id, the toast's line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipAction, clipLine, hereDue, windowClient, HERE_EVERY } from './clipboard.ts';
+import { clipAction, clipLine, clipWritten, hereDue, windowClient, HERE_EVERY } from './clipboard.ts';
 
 test('clipAction: only the window the server picked acts; the desktop app writes, a browser offers Copy', () => {
   const m = { id: 'c1', text: 'hello', client: 'me' };
@@ -41,4 +41,13 @@ test('clipboard toast text clips without splitting a character', () => {
   const note = 'n'.repeat(79);
   assert.equal(clipLine({ text: first + '🚀 tail' }), first + '…');
   assert.equal(clipLine({ text: 'copied', note: note + '🚀' }), note);
+});
+
+test('clipWritten: only a write the browser took counts as copied', async () => {
+  let written = '';
+  assert.equal(await clipWritten({ writeText: async (t: string) => { written = t; } }, 'the prompt'), true);
+  assert.equal(written, 'the prompt');
+  // Chrome rejects a page without clipboard permission (NotAllowedError): the button must not read "Copied".
+  assert.equal(await clipWritten({ writeText: async () => { throw new Error('NotAllowedError'); } }, 'the prompt'), false);
+  assert.equal(await clipWritten(undefined, 'the prompt'), false);
 });

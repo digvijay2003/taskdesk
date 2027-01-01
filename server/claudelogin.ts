@@ -15,7 +15,7 @@ import nodeHttp from 'node:http';
 import type { SetupView } from './tokenstore.ts';
 import { type Login, type RenewAdapter, RenewError, refreshService } from './auth/refresh.ts';
 import { type FullLogin, readFullLogin, readToken, writeFullLogin } from './tokenstore.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const AUTHORIZE_URL = 'https://claude.com/cai/oauth/authorize';

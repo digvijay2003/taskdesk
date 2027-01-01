@@ -5,49 +5,10 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 
-/** A child process as far as ending it goes (a ChildProcess, an ACP agent's process). */
-type Ending = { pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (signal?: NodeJS.Signals) => boolean; once: (event: 'exit', f: () => void) => unknown; off: (event: 'exit', f: () => void) => unknown };
-
-/** Sends `signal` to the process group of a child spawned `detached` (a child of it holds its pipes too), else, where
- *  there is none (Windows, a group already gone), to the child alone. Never throws. */
-export function signalGroup(child: Pick<Ending, 'pid' | 'kill'>, signal: NodeJS.Signals): void {
-  try {
-    if (!child.pid) throw new Error('no group');
-    process.kill(-child.pid, signal);
-  } catch {
-    try {
-      child.kill(signal);
-    } catch {
-      // gone
-    }
-  }
-}
-
-/**
- * Ends a child process, the one way for every engine and command: SIGTERM, then SIGKILL once `graceMs` passed without
- * its exit (`graceMs: 0`: SIGKILL at once). `group`: its whole process group (spawned `detached`). Resolves when it
- * exited (at once for one that already ended), and `graceMs` + 1 s after the stop at the latest: a wrapper that never
- * says it ended, or a process that never started, never holds up its caller for long.
- */
-export function endProcess(child: Ending, opts: { graceMs: number; group?: boolean }): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  const send = (signal: NodeJS.Signals) => {
-    if (opts.group) signalGroup(child, signal);
-    else if (child.exitCode === null && child.signalCode === null) child.kill(signal);
-  };
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(hard);
-      clearTimeout(cap);
-      child.off('exit', done);
-      resolve();
-    };
-    const hard = setTimeout(() => send('SIGKILL'), opts.graceMs);
-    const cap = setTimeout(done, opts.graceMs + 1000);
-    child.once('exit', done);
-    if (opts.graceMs > 0) send('SIGTERM');
-  });
-}
+// Ending a child (SIGTERM, then SIGKILL; its process group, its tree on Windows): one helper for the service, the kit, the
+// scripts and the desktop app, in kit/lib.
+import { endProcess } from '../kit/lib/endprocess.cjs';
+export { endProcess, signalGroup } from '../kit/lib/endprocess.cjs';
 
 export type CappedOutput = {
   /** What came in, at most `cap` bytes (as text). */
@@ -110,8 +71,8 @@ export function runCapped(cmd: string, args: string[], opts: { cwd?: string; env
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
-      // Its own process group to end it whole; Windows has none (and a detached child there gets a console window), so
-      // there `child.kill` below ends git alone.
+      // Its own process group to end it whole; Windows has none (and a detached child there gets a console window):
+      // there `endProcess` below ends its tree.
       child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       return resolve({ code: null, out: '', over: false, timedOut: false });

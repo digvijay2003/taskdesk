@@ -1,5 +1,8 @@
 package dev.taskdesk.mobile
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,6 +57,20 @@ class ComposerExtrasTest {
         assertTrue(RepeatSchedule.cronProblem("0 9 15 6 *") != null)
     }
 
+    /** The home folder as ~: every case of shared/items/tildify.cases.json, the same cases shared/items/tildify.test.ts
+     *  and the iPhone's ComposerExtrasTests run. */
+    @Test
+    fun homePathCases() {
+        val text = javaClass.classLoader!!.getResource("tildify.cases.json")!!.readText()
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        assertTrue(cases.size > 0)
+        for (c in cases) {
+            val o = c.jsonObject
+            val input = o["in"]!!.jsonPrimitive.content
+            assertEquals(input, o["out"]!!.jsonPrimitive.content, FolderRefs.homePath(input))
+        }
+    }
+
     @Test
     fun folderRefsTriggerLabelAndMatch() {
         assertTrue(FolderRefs.atTrigger("@"))
@@ -61,9 +78,6 @@ class ComposerExtrasTest {
         assertFalse(FolderRefs.atTrigger("a@"))
         assertTrue(FolderRefs.atTrigger("看一下＠"))
         assertEquals("@src/ui/", FolderRefs.folderLabel("src/ui/"))
-        assertEquals("~/project", FolderRefs.homePath("/home/alex/project"))
-        assertEquals("~/project", FolderRefs.homePath("/Users/alex/project"))
-        assertEquals("/Users/Shared/projects/site", FolderRefs.homePath("/Users/Shared/projects/site"))
         assertEquals("check @src/ui/ ", FolderRefs.insertFolder("check @", "@src/ui/", replaceTrailingAt = true))
         assertEquals("check @src/ui/ ", FolderRefs.insertFolder("check", "@src/ui/", replaceTrailingAt = false))
         assertEquals(listOf("src/ui", "docs/guide"), FolderRefs.matchFolders(listOf("docs/guide", "src/ui"), "ui"))

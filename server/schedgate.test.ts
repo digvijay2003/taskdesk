@@ -12,7 +12,7 @@ fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
 const { gateDecision, runGate, gateFailure, isFailedEnd, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
 const store = await import('./store.ts');
-const { tick } = await import('./runner.ts');
+const { tick, runJobNow } = await import('./runner.ts');
 const { cleanEnv } = await import('./env.ts');
 const { isServer } = await import('./mode.ts');
 
@@ -268,18 +268,29 @@ test('two jobs due at the same time both run: the second waits for the next free
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '0 9 * * 1', prompt: 'weekly', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
   const job = (id: string) => store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === id)!;
   tick();
-  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
   assert.equal(job('b').nextRunAt, due, 'the second still waits');
   // Tick again before yielding to the gate's child process, as when a gate takes longer than 30 s.
   tick();
   assert.equal(job('b').nextRunAt, due, 'the second stays due while the first gate is pending');
   await until('first gate finished', () => job('a').lastCheckAt);
+  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
   tick();
   await until('second gate finished', () => job('b').lastCheckAt);
   assert.ok(job('b').nextRunAt > Date.now(), 'then the second ran');
   assert.equal(job('a').tally?.checks, 1, 'the first gate was checked once');
   assert.equal(job('b').tally?.checks, 1, 'the second gate was checked once');
   assert.equal(job('a').tally?.runs ?? 0, 0, 'a skipped check is no run');
+});
+
+test('a job stays due until its gate has answered, so a restart meanwhile does not lose the run', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Slow gate' });
+  const due = Date.now() - 1000;
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'sleep 0.2; exit 1', fresh: true }] } });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  tick();
+  assert.equal(job().nextRunAt, due, 'still due while its gate runs');
+  await until('the gate answered', () => job().lastCheckAt);
+  assert.ok(job().nextRunAt > Date.now(), 'then it moves on');
 });
 
 test('routines a sleeping computer left hours overdue wait their turn instead of being skipped', async () => {
@@ -292,6 +303,68 @@ test('routines a sleeping computer left hours overdue wait their turn instead of
   tick();
   await until("b's gate answered", () => job('b').lastCheckAt);
   assert.equal(job('b').tally?.checks, 1, 'the second was checked too, not planned for tomorrow');
+});
+
+test('a run its gate said yes to waits while the person writes, and starts with what the gate found', async () => {
+  // A gate with its own cursor: it reports the news once.
+  const news = path.join(dir, 'news');
+  fs.writeFileSync(news, 'one new mail');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch' });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'mail', nextRunAt: Date.now() - 1000, gate: `test -s ${news} && cat ${news} && : > ${news}`, fresh: true }] } });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  tick();
+  store.updateTask(t.id, { busy: true });
+  await until('the gate answered', () => job().tally?.checks);
+  tick();
+  assert.equal(job().tally?.runs ?? 0, 0, 'no run while the chat is busy');
+  store.updateTask(t.id, { busy: false });
+  tick();
+  const ran = store.getTask(t.id)!;
+  store.deleteTask(t.id); // before the run's turn starts
+  assert.equal(ran.workflow!.jobs[0].tally?.runs, 1);
+  assert.match(ran.freshRun?.input ?? '', /one new mail/);
+  assert.ok(ran.workflow!.jobs[0].nextRunAt > Date.now(), 'then its next time as usual');
+  assert.equal(ran.workflow!.jobs[0].tally?.checks, 1, 'the gate was asked once');
+});
+
+test('Run now on a run its gate said yes to: the run takes the output, the next time moves on, the gate is not asked again', async () => {
+  const news = path.join(dir, 'news-now');
+  fs.writeFileSync(news, 'two new mails');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch, by hand' });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '* * * * *', prompt: 'mail', nextRunAt: Date.now() - 1000, gate: `test -s ${news} && cat ${news} && : > ${news}`, fresh: true }] } });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  tick();
+  store.updateTask(t.id, { busy: true });
+  await until('the gate answered', () => job().tally?.checks);
+  tick();
+  store.updateTask(t.id, { busy: false });
+  const at = Date.now();
+  assert.equal(runJobNow(t.id, 'a'), null);
+  const ran = store.getTask(t.id)!;
+  assert.match(ran.freshRun?.input ?? '', /two new mails/, 'the output goes along');
+  assert.match(ran.freshRun?.input ?? '', /Run now/);
+  // tick's rule (nextTime): the cron's next time at least MIN_GAP away, not the next minute (an hourly run started at
+  // 09:59:30 goes on at 11:00, not 30 s later).
+  assert.ok(ran.workflow!.jobs[0].nextRunAt >= at + 4 * 60_000, 'its next time at least MIN_GAP away');
+  tick();
+  const after = store.getTask(t.id)!.workflow!.jobs[0];
+  store.deleteTask(t.id);
+  assert.equal(after.tally?.runs, 1, 'no second run');
+  assert.equal(after.tally?.checks, 1, 'the gate was asked once');
+});
+
+test('after a restart a run its gate said yes to starts once the chat is free, without its output and without the gate', () => {
+  // As stored before the restart: the check marked at the due time, no run since; the output was only in memory.
+  const due = Date.now() - 60_000;
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch, restarted' });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'mail', nextRunAt: due, lastCheckAt: due, gate: 'exit 1', fresh: true }] } });
+  tick();
+  const ran = store.getTask(t.id)!;
+  store.deleteTask(t.id);
+  assert.equal(ran.workflow!.jobs[0].tally?.runs, 1, 'the run starts');
+  assert.equal(ran.workflow!.jobs[0].tally?.checks ?? 0, 0, 'the gate is not asked');
+  assert.match(ran.freshRun?.input ?? '', /output was lost in a restart/);
+  assert.ok(ran.workflow!.jobs[0].nextRunAt > Date.now(), 'then its next time as usual');
 });
 
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
@@ -337,6 +410,17 @@ test('a pending gate cannot start a paused or deleted routine, or one with a new
     const shouldLaunch = edit !== null && !('paused' in edit) && !('gate' in edit);
     assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
     if (shouldLaunch) assert.deepEqual(launches[0], { ...job, ...edit }, 'it starts as the job is now');
+    assert.notEqual(store.getTask(task.id)!.workflow?.jobs[0]?.nextRunAt, job.nextRunAt, 'not due again at the next tick');
     store.deleteTask(task.id);
   }
+});
+
+test('a gate\'s output and error tails never start with half an emoji', () => {
+  // An odd number of units after the cut point: a plain slice of the last 4000 (1000) starts with a pair's low half.
+  const out = `${'😀'.repeat(2500)}z`;
+  const err = `${'😀'.repeat(600)}z`;
+  const d = gateDecision(r(2, out, err));
+  assert.equal(d.run, true);
+  const note = d.run ? d.note : '';
+  assert.ok(!/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(note), 'no lone low surrogate');
 });

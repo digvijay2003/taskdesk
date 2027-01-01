@@ -23,7 +23,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 
 ## More
 
-- [recipes.md](recipes.md): worked examples to copy: a daily GitHub check that costs nothing on quiet days, a labelled GitHub issue that starts a chat, and a weekly check for docs that a change made out of date
+- [recipes.md](recipes.md): worked examples to copy: a daily GitHub check that costs nothing on quiet days, a labelled GitHub issue that starts a chat, a weekly check for docs that a change made out of date, and a nightly test of your web app that speaks up only when something breaks
 - [mesh.md](mesh.md): the Dreamshift network: your devices reach the server with an invite link, no VPN app
 - [passwords.md](passwords.md): Dreamshift's own password manager for logins, cards and one-time codes
 - [deploy.md](deploy.md): your own server in one step (cloud-init or one command), with the providers and sizes
@@ -32,7 +32,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [server-security.md](server-security.md): Server Security: updates and a watch on what the internet can reach, in Settings › Maintenance
 - [server-parity.md](server-parity.md): what works on a server compared with a local install
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
-- [android.md](android.md): the Android app (Google Play coming soon, internal test until then): build it, pair it, push
+- [android.md](android.md): the Android app (on Google Play): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
 - [secrets.md](secrets.md): the Keys page: API keys, tokens and provider keys for programs and agents
 - [phone-setup.md](phone-setup.md): set Dreamshift up from the phone app alone, without the desktop app

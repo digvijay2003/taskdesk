@@ -17,7 +17,7 @@ trap 'exec 9>&- 2>/dev/null || true; kill "$NET" 2>/dev/null || true; rm -rf "$W
 
 (cd "$ROOT/mesh" && go build -o "$WORK/desktopcheck" ./internal/desktopcheck)
 mkfifo "$WORK/in"
-"$WORK/desktopcheck" -codes 1 -bob 1 <"$WORK/in" >"$WORK/codes" 2>"$WORK/net.log" &
+"$WORK/desktopcheck" -codes 1 -bob 1 -policy "$ROOT/deploy/headscale-policy.hujson" <"$WORK/in" >"$WORK/codes" 2>"$WORK/net.log" &
 NET=$!
 exec 9>"$WORK/in" # keeps the network up until the end
 for _ in $(seq 1 240); do [ "$(wc -l <"$WORK/codes")" -ge 2 ] && break; kill -0 "$NET" 2>/dev/null || { cat "$WORK/net.log"; exit 1; }; sleep 0.5; done

@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
 
 const DAY = 86_400_000;
 const SYSTEM_PREFERENCES = '/etc/apt/preferences.d';
@@ -80,14 +81,6 @@ export function pinsFile(waiting, days) {
   );
 }
 
-function writeAtomic(file, text, mode) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, file);
-}
-
 function argsOf(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
@@ -129,7 +122,7 @@ function main() {
   const now = Date.now();
   if (cmd === 'off') {
     fs.rmSync(args.pins, { force: true });
-    writeAtomic(args.out, `${JSON.stringify({ at: now, on: false, waiting: [], now: [] }, null, 1)}\n`, 0o644);
+    writeFileAtomic(args.out, `${JSON.stringify({ at: now, on: false, waiting: [], now: [] }, null, 1)}\n`, { mode: 0o644 });
     console.log('safety delay off: updates go in as before');
     return;
   }
@@ -140,12 +133,12 @@ function main() {
   } catch {}
   const updates = parseSimulate(args.sim ? fs.readFileSync(args.sim, 'utf8') : simulate());
   const p = plan(updates, state, days, now);
-  writeAtomic(args.state, `${JSON.stringify(p.state)}\n`, 0o600);
+  writeFileAtomic(args.state, `${JSON.stringify(p.state)}\n`, { mode: 0o600 });
   const pins = pinsFile(p.waiting, days);
-  if (pins) writeAtomic(args.pins, pins, 0o644);
+  if (pins) writeFileAtomic(args.pins, pins, { mode: 0o644 });
   else fs.rmSync(args.pins, { force: true });
   const brief = (u) => ({ pkg: u.pkg, from: u.from, to: u.to, origin: u.origins[0] ?? '', ...(u.since ? { since: u.since } : {}), ...(u.until ? { until: u.until } : {}) });
-  writeAtomic(args.out, `${JSON.stringify({ at: now, on: true, days, now: p.now.slice(0, 300).map(brief), waiting: p.waiting.slice(0, 300).map(brief) }, null, 1)}\n`, 0o644);
+  writeFileAtomic(args.out, `${JSON.stringify({ at: now, on: true, days, now: p.now.slice(0, 300).map(brief), waiting: p.waiting.slice(0, 300).map(brief) }, null, 1)}\n`, { mode: 0o644 });
   console.log(`updates: ${p.now.length} may go in, ${p.waiting.length} wait (${days} days)`);
 }
 

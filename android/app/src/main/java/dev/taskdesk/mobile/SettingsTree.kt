@@ -56,7 +56,8 @@ object SettingsTree {
     )
 
     /** Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
-     *  has their rows now (Network's blocks are on Environments). Kept until 2027-06-30 (the web's MOVED in web/App.tsx). */
+     *  has their rows now (Network's blocks are on Environments). Kept as long as the web's MOVED in web/App.tsx. */
+    // COMPAT-UNTIL 2027-07-01: old section ids in links of older servers, notifications and saved pages
     val moved = mapOf("general" to "places", "features" to "app", "phone" to "places", "network" to "places")
 
     fun section(id: String): Section = sections.first { it.id == (moved[id] ?: id) }

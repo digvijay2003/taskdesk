@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 function upstreamText() {
   const dir = process.env.CREDENTIALS_DIRECTORY;
@@ -97,4 +98,4 @@ function main() {
     .listen(listen.port, listen.host, () => console.log(`proxy-forward: listening on ${listen.host}:${listen.port}`));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

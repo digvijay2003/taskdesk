@@ -13,4 +13,4 @@ button.
 `server/relogin.ts` retains only the read-only target exclusion helpers (`codexReloginTargets`, `blocksReloginProvider`,
 `reloginRunner`) for historical recovery tasks already in a user's store. Both phone apps now open the Claude sign-in
 form (`POST /api/accounts/add`) from the Account Switcher; `POST /api/accounts/:id/relogin` remains on the mobile
-allowlist only for older app builds and returns a clear message pointing to Settings › AI providers.
+allowlist only for older app builds (until the `COMPAT-UNTIL` date next to it in `server/mobile.ts`), and returns a clear message pointing to Settings › AI providers.

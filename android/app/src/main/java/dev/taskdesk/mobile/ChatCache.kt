@@ -41,13 +41,17 @@ class ChatCache(ctx: Context) {
 
     fun events(id: String): List<ChatEvent> = read(name(id)) { json.decodeFromString(ListSerializer(ChatEvent.serializer()), it) }.orEmpty()
     fun saveEvents(id: String, list: List<ChatEvent>) = saveEventsText(id, encodeEvents(list))
-    /** A chat as saved (its newest KEEP_EVENTS), worked out off the main thread (Store). */
-    fun encodeEvents(list: List<ChatEvent>): String = json.encodeToString(ListSerializer(ChatEvent.serializer()), list.takeLast(KEEP_EVENTS))
+    /** A chat as saved (its end: the newest KEEP_EVENTS and the cards above them, ChatEnd), worked out off the main
+     *  thread (Store). */
+    fun encodeEvents(list: List<ChatEvent>): String = json.encodeToString(ListSerializer(ChatEvent.serializer()), ChatEnd.trim(list, KEEP_EVENTS))
     fun saveEventsText(id: String, text: String) {
         write(name(id), text)
         // Only the newest chats stay.
         dir.listFiles { f -> f.name.startsWith("chat-") }?.sortedByDescending { it.lastModified() }?.drop(KEEP_CHATS)?.forEach { it.delete() }
     }
+
+    /** Whether a copy of this chat is kept (the prefetch sends its ETag only then). */
+    fun hasEvents(id: String): Boolean = File(dir, name(id)).exists()
 
     fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
@@ -55,13 +59,69 @@ class ChatCache(ctx: Context) {
     private fun <T> read(name: String, parse: (String) -> T): T? = runCatching { File(dir, name).takeIf { it.exists() }?.readText()?.let(parse) }.getOrNull()
     private fun write(name: String, text: String): Boolean =
         // The folder moves away while another server is current (ServerFiles): made again when it is not there.
-        runCatching { dir.mkdirs(); val tmp = File(dir, "$name.tmp"); tmp.writeText(text); tmp.renameTo(File(dir, name)) }.getOrDefault(false)
+        runCatching { WholeFile.writeText(File(dir, name), text) }.getOrDefault(false)
 
     companion object {
         /** The saved list's ETag, next to tasks.json. */
         const val ETAG = "tasks.etag"
         const val KEEP_CHATS = 30
         const val KEEP_EVENTS = 400
+    }
+}
+
+/**
+ * Which chats load ahead after the list changed (`Store.prefetch`), the iPhone's `ChatCache.prefetch` rule: not an
+ * archived task, not one at work (its chat changes with every step: the open chat's own poll loads it) nor the open
+ * chat, each chat at most every [EVERY_MS], only when the task's `updatedAt` changed since its chat was last loaded,
+ * newest first, at most [MAX] per run. Pure, tested in ChatCacheTest.
+ */
+object ChatPrefetch {
+    /** The prefetch asks for one chat at most this often: a chat changes with every event of its task. */
+    const val EVERY_MS = 60_000L
+    const val MAX = 12
+
+    fun pick(tasks: List<TaskItem>, loadedAt: Map<String, Double>, askedAt: Map<String, Long>, now: Long, open: String?): List<TaskItem> =
+        tasks.filter { t ->
+            t.id != open && t.status != "archived" && t.status != "working" && !t.busy && loadedAt[t.id] != t.updatedAt &&
+                askedAt[t.id].let { it == null || now - it >= EVERY_MS }
+        }.sortedByDescending { it.updatedAt }.take(MAX)
+}
+
+/**
+ * A chat's end (web/chattail.ts chatEnd, the server's page rule): its last `keep` visible events and, above them, the
+ * newest question, done card and decision stack when the run has none of that kind, every older stack that still has
+ * work and a suggestion that still waits. Pure; ChatEndTest runs web/chatend.cases.json.
+ */
+object ChatEnd {
+    data class End(val at: List<Int>, val start: Int, val older: Int)
+
+    fun of(list: List<ChatEvent>, keep: Int): End {
+        val at = mutableListOf<Int>()
+        var i = list.size - 1
+        while (i >= 0 && at.size < keep) { if (list[i].hidden == null) at.add(i); i-- }
+        val start = at.lastOrNull() ?: -1
+        val run = at.size
+        val taken = HashSet<Int>()
+        fun above(all: Boolean, want: (ChatEvent) -> Boolean) {
+            for (j in i downTo 0) {
+                if (list[j].hidden != null || !want(list[j])) continue
+                if (taken.add(j)) at.add(j)
+                if (!all) return
+            }
+        }
+        for (kind in listOf("ask", "done", "stack")) if (at.none { list[it].kind == kind }) above(false) { it.kind == kind }
+        above(true) { it.kind == "stack" && it.closed == null && it.cards.orEmpty().any(Stacks::unfinished) }
+        above(false) { it.proposal != null && Cards.askIsOpen(it) }
+        var older = run - at.size
+        for (j in i downTo 0) if (list[j].hidden == null) older++
+        return End(at.sorted(), start, older)
+    }
+
+    /** The chat cut back to its end; the same list when it is short. */
+    fun trim(list: List<ChatEvent>, keep: Int): List<ChatEvent> {
+        if (list.size <= keep) return list
+        val end = of(list, keep)
+        return if (end.start < 0) list else end.at.map { list[it] }
     }
 }
 

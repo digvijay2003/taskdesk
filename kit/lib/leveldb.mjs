@@ -20,7 +20,7 @@ const TABLE_MAGIC = 0xdb4775248b80fb57n
 
 // ---------- checksums and varints ----------
 
-const CRC_TABLE = (() => {
+const CRC32C_TABLE = (() => {
   const t = new Uint32Array(256)
   for (let i = 0; i < 256; i++) {
     let c = i
@@ -32,7 +32,7 @@ const CRC_TABLE = (() => {
 
 export function crc32c(buf) {
   let c = 0xffffffff
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8)
+  for (const b of buf) c = CRC32C_TABLE[(c ^ b) & 0xff] ^ (c >>> 8)
   return (c ^ 0xffffffff) >>> 0
 }
 const mask = c => ((((c >>> 15) | (c << 17)) >>> 0) + 0xa282ead8) >>> 0

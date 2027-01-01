@@ -3,6 +3,7 @@
 import type { OutsideSession, SessionEngine, SessionPick, SessionSource } from './api.ts';
 import { t } from './i18n.ts';
 import { agoText } from './ago.ts';
+import { calendarDays } from './dayyear.ts';
 
 export const ENGINE_LABEL: Record<SessionEngine, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 
@@ -35,12 +36,6 @@ export function batches<T>(list: T[], n = PICKS_PER_REQUEST): T[][] {
   return out;
 }
 
-/** Count local dates for both the heading and the row, even when a day lasts 23 or 25 hours. */
-function daysAgo(at: number, now: number): number {
-  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-  return Math.round((midnight(now) - midnight(at)) / 864e5);
-}
-
 /** "5 min ago", "3 h ago", "2 days ago", from two weeks on the date (agoText of web/ago.ts). */
 export const ago = (at: number, now = Date.now()): string => agoText(at, now, { dayAfter: 14 });
 
@@ -56,7 +51,7 @@ export function enginesFound(rows: Row[]): string {
 
 /** The heading a row sits under in the pick list: Today, Yesterday, This week, This month, Older. */
 export function dayGroup(at: number, now = Date.now()): string {
-  const d = daysAgo(at, now);
+  const d = calendarDays(at, now);
   if (d <= 0) return 'Today';
   if (d === 1) return 'Yesterday';
   if (d <= 6) return 'This week';

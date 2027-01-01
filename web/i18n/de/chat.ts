@@ -290,7 +290,6 @@ export const DE_CHAT: Record<string, string> = {
   '{provider} could not finish the turn. Dreamshift goes on when another subscription has room.':
     '{provider} konnte den Durchgang nicht beenden. Dreamshift macht weiter, sobald ein anderes Abo Luft hat.',
   '{provider} was removed. Pick another model to go on.': '{provider} wurde entfernt. Wähle ein anderes Modell, um weiterzumachen.',
-  'Switched to {name}': 'Gewechselt zu {name}',
   'Switching to {name}…': 'Wechsle zu {name}…',
   'Continue on {name}': 'Mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',
@@ -622,6 +621,7 @@ export const DE_CHAT: Record<string, string> = {
   "{n} of {count} commands not run": "{n} von {count} Befehlen nicht ausgeführt",
   "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
   // Offline: the reply box keeps its text, nothing is sent
+  "Offline: view only. Nothing is sent until Dreamshift is reachable again.": "Offline: nur ansehen. Nichts wird gesendet, bis Dreamshift wieder erreichbar ist.",
   "Offline: your reply stays in the box. Send it once Dreamshift is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Dreamshift wieder erreichbar ist.",
   // A chat whose load failed (#1322)
   "The chat did not load": "Der Chat ließ sich nicht laden",
@@ -764,5 +764,6 @@ export const DE_CHAT: Record<string, string> = {
   "Type it in the reply box": "Schreib es ins Eingabefeld",
   "Field {n} of {of}": "Feld {n} von {of}",
   "Sends when you are back online": "Wird gesendet, sobald du wieder online bist",
+  "Waits for Retry: you wrote again since": "Wartet auf „Nochmal“: Du hast seitdem wieder geschrieben",
   "It did not reach the server (the connection dropped or Dreamshift restarted). It goes out by itself once the connection is back; Retry sends it now.": "Es hat den Server nicht erreicht (die Verbindung brach ab oder Dreamshift startete neu). Es geht von selbst raus, sobald die Verbindung wieder da ist; „Nochmal“ schickt es jetzt.",
 };

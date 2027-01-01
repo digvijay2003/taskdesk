@@ -3,12 +3,13 @@
 // Server page (ios/Dreamshift/ServerView.swift, android ServerPage.kt). Admins of a server only; the API answers 403 else.
 import { useCallback, useEffect, useState } from "react";
 import { api, type GuardMode, type ServerSecurityState } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch } from "./Settings.tsx";
 import { Badge, Button, Segmented, Select, SetRowsSkeleton } from "./ui.tsx";
 import { ago } from "./md.tsx";
 import { dayAndTime } from "./ago.ts";
 import { Input } from "./components/ui/input.tsx";
+import { clipEnd } from "../shared/text/clip.ts";
 
 export const MODE_LABEL: Record<GuardMode, string> = {
   full: "Dreamshift takes care of it (recommended)",
@@ -22,13 +23,13 @@ export const NO_GUARANTEE = "No guarantee: Server Security lowers the risk, it d
 export function scanLine(s: NonNullable<ServerSecurityState["guard"]>["scan"], tr: (k: string, v?: Record<string, string | number>) => string): string {
   if (!s) return tr("No scan yet: the first runs within the hour");
   const parts = [tr("checked {t} ago", { t: ago(s.at) })];
-  parts.push(s.counts.act ? tr(s.counts.act === 1 ? "{n} needs action" : "{n} need action", { n: s.counts.act }) : tr("nothing needs action"));
+  parts.push(s.counts.act ? plural("{n} needs action", "{n} need action", s.counts.act, undefined, tr) : tr("nothing needs action"));
   if (s.counts.watch) parts.push(tr("{n} to watch", { n: s.counts.watch }));
   return parts.join(" · ");
 }
 
-/** A long path keeps its end ("…/bin/headscale"). Pure. */
-export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${s.slice(-(max - 1))}` : s);
+/** A long path keeps its end ("…/bin/headscale"), never starting on the second half of an emoji. Pure. */
+export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${clipEnd(s, max - 1)}` : s);
 
 export function ServerSecurity({ openTask }: { openTask: (id: string) => void }) {
   const tr = useT();
@@ -98,7 +99,7 @@ export function ServerSecurity({ openTask }: { openTask: (id: string) => void })
           ))}
           {g.updates && g.updates.waiting.length > 0 && (
             <SetRow label={tr("Safety delay")} tip={g.updates.waiting.map((u) => `${u.pkg} ${u.to}`).join("\n")}>
-              {tr(g.updates.waiting.length === 1 ? "{n} update waits" : "{n} updates wait", { n: g.updates.waiting.length })}
+              {plural("{n} update waits", "{n} updates wait", g.updates.waiting.length)}
               <span className="muted">
                 {" "}
                 · {g.updates.waiting.slice(0, 3).map((u) => u.pkg).join(", ")}

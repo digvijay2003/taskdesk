@@ -20,6 +20,7 @@ import { DATA_DIR } from './store.ts';
 export { DOMAIN_RANKS_URL, KEEP_RANKS, LOW_USAGE_REACH, PICKS_SIZE, REACH_WEIGHT, SHARED_HOSTS, USAGE_FLOOR, hostOf, lowUsage, oneReachPerDomain, packageKey, popularityOf, rankOf, reachScore, readRanks, repoKey, trustedDomain, usageScore } from '../kit/lib/popularity.mjs';
 export type { Parts, Scored } from '../kit/lib/popularity.mjs';
 import { DOMAIN_RANKS_URL, readRanks } from '../kit/lib/popularity.mjs';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 // --- The data ------------------------------------------------------------------------------------------------------
 
@@ -213,10 +214,7 @@ export class PopularityData implements PopularityLookup {
     // Kept as rank,domain lines (about 1.4 MB for the top 100,000), so a restart reads the same ranks back: a domain
     // per line alone would give each one its position, not its rank (the list has gaps).
     const lines = [...ranks.entries()].sort((a, b) => a[1] - b[1]).map(([d, r]) => `${r},${d}`);
-    await fs.promises.mkdir(this.dir, { recursive: true });
-    const tmp = `${this.ranksFile}.${process.pid}.tmp`;
-    await fs.promises.writeFile(tmp, `${lines.join('\n')}\n`);
-    await fs.promises.rename(tmp, this.ranksFile);
+    await writeFileAtomicAsync(this.ranksFile, `${lines.join('\n')}\n`);
     this.s.ranks = { at: this.now(), try: r0.try, url, etag: r.headers.get('etag'), modified: r.headers.get('last-modified'), bytes };
   }
 
@@ -284,10 +282,7 @@ export class PopularityData implements PopularityLookup {
   }
 
   private async save() {
-    await fs.promises.mkdir(this.dir, { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.promises.writeFile(tmp, JSON.stringify(this.s));
-    await fs.promises.rename(tmp, this.file);
+    await writeFileAtomicAsync(this.file, JSON.stringify(this.s));
   }
 }
 

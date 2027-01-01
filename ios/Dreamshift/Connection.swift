@@ -80,6 +80,7 @@ enum SendKeys {
     nonisolated(unsafe) private static var open: [String: (key: String, at: Date)] = [:]
     static let keep: TimeInterval = 600
 
+    /// COMPAT-UNTIL 2027-07-12: older servers that do not dedup keyed sends
     /// The server dedups keyed sends (its answers say `X-Taskdesk-Idempotent: 1`; older servers do not).
     nonisolated(unsafe) static var serverDedups = false
 

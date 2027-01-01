@@ -99,6 +99,17 @@ class PreviewsTest {
         assertEquals("/srv/work/site/index.html", f.previews!![0].path)
     }
 
+    /** A server before `localBrowserPages` sends only `previews`: they are the task's local browser pages. */
+    @Test
+    fun olderServersPreviewsAreTheLocalBrowserPages() {
+        val old = json.decodeFromString(TaskItem.serializer(), """{"id":"t1","previews":[{"url":"/preview/a/x.html","label":"X","at":5}]}""")
+        assertNull(old.localBrowserPages)
+        assertEquals(listOf(TaskItem.PreviewRef("/preview/a/x.html", "X", 5.0)), old.effectiveLocalBrowserPages)
+        val both = json.decodeFromString(TaskItem.serializer(), """{"id":"t2","localBrowserPages":[{"url":"/local-browser/a/y.html","label":"Y","at":6}],"previews":[{"url":"/preview/a/x.html","label":"X","at":5}]}""")
+        assertEquals(listOf("/local-browser/a/y.html"), both.effectiveLocalBrowserPages.map { it.url })
+        assertTrue(json.decodeFromString(TaskItem.serializer(), """{"id":"t3"}""").effectiveLocalBrowserPages.isEmpty())
+    }
+
     // #1413: the agent's newest page waits until it is opened on this phone; pages from before the app tracked it do not.
     @Test
     fun unseenIsTheNewestPageUntilOpened() {
@@ -163,6 +174,21 @@ class PicksTest {
                 Picks.Shown(q["n"]!!.jsonPrimitive.int, s("what"), s("source"), s("selector"), s("url"))
             }
             assertEquals(want, picks)
+        }
+    }
+
+    /** The block's lines for a pick (web/picker.ts pickLines): the `lines` cases, from a pick of the preview's script or a server browser one. */
+    @Test
+    fun everyLinesCase() {
+        val text = javaClass.classLoader!!.getResource("picker.cases.json")!!.readText()
+        val cases = Json.parseToJsonElement(text).jsonObject["lines"]!!.jsonArray
+        assertTrue(cases.size >= 4)
+        for (c in cases) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val pick = o["pick"]?.let { BrowserTools.json.decodeFromJsonElement(BrowserPick.serializer(), it) }
+                ?: BrowserPick.fromServer(BrowserTools.json.decodeFromJsonElement(ServerPick.serializer(), o["info"]!!))
+            assertEquals(name, o["lines"]!!.jsonArray.map { it.jsonPrimitive.content }, Picks.lines(pick, o["n"]!!.jsonPrimitive.int))
         }
     }
 

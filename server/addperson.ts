@@ -27,8 +27,9 @@ import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { secretsDir } from './tokenstore.ts';
 import { canonicalLink } from '../web/deeplink.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import reserved from '../shared/people/reserved-ids.json' with { type: 'json' };
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const PEOPLE_STATUS = process.env.TASKDESK_PEOPLE_STATUS ?? '/var/lib/taskdesk-people/status.json';
 export const PEOPLE_DIR = path.join(DATA_DIR, 'people');
@@ -218,9 +219,7 @@ export const requestWaiting = (): boolean => fs.existsSync(REQUEST_FILE);
 export function writeRequest(req: PersonRequest | RemoveRequest): void {
   if (!fs.existsSync(PEOPLE_DIR)) throw new Error('This server cannot add people from the app yet: an admin runs scripts/install-server.sh once.');
   if (fs.existsSync(REQUEST_FILE)) throw new Error('Another person is being added. Wait until it is done.');
-  const tmp = `${REQUEST_FILE}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(req)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, REQUEST_FILE);
+  writeFileAtomic(REQUEST_FILE, `${JSON.stringify(req)}\n`, { mode: 0o600 });
 }
 
 /** The way from a server for one person (no people.json) to a team server: the commands an admin runs once over SSH.

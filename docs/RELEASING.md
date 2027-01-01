@@ -103,14 +103,16 @@ Server, desktop app and phone app belong on the same channel: SERVER = DESKTOP =
 
 ## Channels and promotion
 
-Server, desktop and phones share one version line. Each stable or beta ships server and desktop. A manual beta
-can also include iPhone, Android, or both, after the maintainer approves the selected platforms. The stable promotion
-inherits the exact selection and phone builds from its source beta. Edge builds keep their usual cadence.
+Server, desktop and phones share one version line. Each stable or beta ships server and desktop, and a beta takes
+iPhone and Android too by default (`platforms=all`, decided by the maintainer on 31.12.2026, so both stores move like
+the desktop app). A narrower selection (`server,desktop`, `ios`, `android`) leaves phones out, for example while a
+store review blocks one. The stable promotion inherits the exact selection and phone builds from its source beta.
+Edge builds keep their usual cadence.
 
 A phone stays on its current store version until a release includes it. For example, a server and desktop on
 0.5.0 may work with iPhone 0.4.0. The next iPhone release takes the version of its selected commit, so gaps are
-expected. The release agent proposes a phone release for a user-facing fix, a group of phone features, or a
-server change that needs an updated phone app. Check the store review state before proposing it.
+expected. The release agent leaves a phone out only for a reason it names in its report (a store review still
+running, no build of that phone on or before the commit).
 
 The server supports every phone build on a production store or public beta channel, even across minor versions.
 Keep requests and responses compatible, and check for server capabilities before using a new one. Keep the
@@ -135,7 +137,7 @@ The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
-| `edge` | every merge to `master` (iPhone and desktop: the newest merge, built once a night; Android: once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
+| `edge` | every merge to `master` (the phone apps: the newest merge, built once an hour; desktop: once a night) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
 | `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.dreamshift.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
 | `stable` | tag `vX.Y.Z` | the App Store | Play production | the files on the release `vX.Y.Z`, the download links (release `desktop`) and the apt/dnf repositories |
 
@@ -152,11 +154,11 @@ Who is on which channel: `edge` is the maintainers (their installs follow every 
 
 A beta takes the newest `master` commit with green checks and a desktop build of its own unless another commit is named. The desktop app is built once a night, so that is last night's commit; for a newer one run `desktop-release.yml` by hand first and promote its commit when the build is out (about 50 minutes).
 
-A promotion ships server and desktop. A phone build goes out only when the maintainer's go for that phone release names it (`platforms=ios|android|all`). If Apple is still reviewing another build, retry that beta's iPhone job after review ends.
+A promotion ships server and desktop, and a beta both phones (`platforms=all`, the default). Pick `server,desktop`, `ios` or `android` only to leave a phone out (a review still running, Android held below). If Apple is still reviewing another build, retry that beta's iPhone job after review ends.
 
 - **Hold Android (automatic):** a promotion never interrupts a Google review. Play's commit defaults to cancelling whatever is in review and sending everything again, so `scripts/play-promote.mjs` commits with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`: while earlier changes are in review (the app's first review, a store listing, another release), Play refuses, the script deletes its edit, changes nothing and exits 3 ("Android held"). `promote.yml` runs the Android job before the tag, so a held promotion stops before anything is tagged; promote again once the review has ended, or without Android (server and desktop then go out alone). The hourly internal uploads (`play-upload.mjs`) use the same flag and skip instead. `PLAY_PROMOTE=off` stays as an extra manual stop: the planner then refuses every release that selects Android.
 - **Play Console by hand only for what the API cannot do:** sending a new track or release to Google from the Console (or pausing and resuming a track there) restarts a running review just the same and leaves no trace in the repository. Releases go through `promote.yml`; when something must be done in the Console, write it into the release round (docs/release-round.md) with the time.
-- **Live on Google Play** means `scripts/play-public.mjs` says so (the store page answers 200 for everyone, checked every 3 hours by `.github/workflows/play-public.yml`), never a Console status: the Console shows "Published" for a submission whose track can still be paused, and the opt-in page cannot be checked without a Google sign-in. The check turns red when the store page and `PLAY_PUBLIC` in `web/phoneapp.ts` disagree; flip `PLAY_PUBLIC` and the website's Google Play badges (`dreamshiftdev/website`: `site.js`, `mobile.html`, `download.html`) in the same round.
+- **Live on Google Play** means `scripts/play-public.mjs` says so (the store page answers 200 for everyone, checked every 3 hours by `.github/workflows/play-public.yml`), never a Console status: the Console shows "Published" for a submission whose track can still be paused, and the opt-in page cannot be checked without a Google sign-in. The check turns red when the store page and `PLAY_PUBLIC` in `web/phoneapp.ts` disagree; flip `PLAY_PUBLIC` and the website's Google Play badges (`dreamshiftdev/website`: `site.js`, `mobile.html`, `download.html`) in the same round. It also reads those three pages on https://dreamshift.dev and turns red when their Google Play badges (store link or "Coming soon") disagree with the store page.
 - **Try it:** `gh workflow run promote.yml -f to=beta -f dry_run=true` only prints the plan; it goes with the report (or the card, when one is needed).
 
 **The release train.** The rules, decided by the maintainer on 14.12.2026:
@@ -188,7 +190,7 @@ So a change reaches `beta` on the next workday and `stable` with the next train 
   1. Fix it on `master` first (a normal pull request, `queue:hotfix`), so the next version has it too.
   2. Branch `release/X.Y` off the stable's tag (`git switch -c release/0.4 v0.4.0`; a later hotfix of the same stable reuses it), cherry-pick the fix, and raise `package.json`, `ios/project.yml` and `android/VERSION` to the next patch (`0.4.1`) with its CHANGELOG section, in a pull request into `release/0.4`.
   3. Builds of the branch's head run on push to `release/X.Y` (`ci.yml`, `desktop-release.yml`, `testflight.yml`, `android-release.yml`) without touching `edge`: `desktop-release.yml` tags the build (its tag message names the branch) but leaves `desktop-edge` alone, so desktop apps on `edge` never get it, while the hotfix's own `vX.Y.Z` release carries its files; `android-release.yml` uploads to the Play `alpha` track instead of `internal`; `testflight.yml` builds with the patch version (`0.4.1`), which stays below `master`'s minor (`0.5.0`) in TestFlight. (The GitHub environments `desktop-release`, `testflight` and `play` allow `release/*` alongside `master`.)
-  4. Promote from the release branch (server and desktop by default; include a phone only with `-f platforms=ios|android|all` after separate approval for that platform, and stable inherits that exact selection):
+  4. Promote from the release branch (pass `-f platforms=server,desktop` unless the hotfix needs a phone: the branch's phone builds land on TestFlight and Play `alpha`, not where a promotion picks them up by default; stable inherits that exact selection):
      - Follow the release notes review below with `to=beta` and `branch=release/0.4` (and the approved phone selection, if any). This tags `v0.4.1-beta.1` on the branch's head, ignoring newer-minor betas on `master` and pre-stable `0.4.0` betas.
      - After the focused test round, at least 2 hours on beta without a new error group, follow the same review with `to=stable` and `branch=release/0.4`. This tags `v0.4.1` and promotes the same platforms selected on its source beta.
   5. The hotfix's betas (`v0.4.1-beta.N`, an older minor than `master`'s `package.json`) are not on `master`: the next beta from `master` never counts them as its last beta (`trunkTags` in `release-lib.mjs`), so it is not refused as "older than the last beta" and its notes start at the last stable on `master`'s line.
@@ -296,7 +298,7 @@ file on its release and warns; a stable fails.
 
 ### Release token
 
-Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
+Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write), Pull requests (read and write; only `acp-pins.yml` uses it, for its weekly pull request, which then runs CI like one a person opens) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
 
 1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
 2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
@@ -304,7 +306,7 @@ Tags on a commit whose workflow files differ from `master`'s need a token with t
 
 Set it up (a repository admin, once):
 
-1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
+1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the four permissions above, "Only on this account". Create it.
 2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
 3. In a checkout of this repository:
 
@@ -488,7 +490,7 @@ the app does not offer Codex), a Node.js of its own (`runtime/`, the version and
 (`bin/taskdesk`) and `BUILD.json`. So the app's fingerprint covers the service too: every change to server/, web/ or
 kit/ on `master` makes a new desktop release. The Windows app does not carry it yet. `build-desktop.mjs --mac` builds
 `dist-desktop/Taskdesk-darwin-<arch>/Taskdesk.app` for one architecture (`--mac-arch arm64|x64`, default this Mac's own;
-`universal` joins both file by file with lipo: only the bridge below), the main executable `Contents/MacOS/Taskdesk`,
+the main executable `Contents/MacOS/Taskdesk`,
 ad hoc signed so it starts on the Mac that built it; `--installer` adds an unsigned `Taskdesk-<arch>.dmg` to try it). Nothing is written into the app at runtime. Signing it means
 every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pty's `pty.node` and `spawn-helper`,
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
@@ -572,9 +574,8 @@ Node twice. Each architecture now has its own dmg (about 220 MB, installed about
 website and README link both (Apple silicon, Intel). The app picks its feed by `process.arch` (`macAssets` in
 `electron/updater.cjs`). **The bridge** (ended): apps installed from the earlier universal releases looked for exactly
 `Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release, so `desktop-release.yml` built a universal
-app (zip and feed only, no dmg) until **2026-12-20** (`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested); that
-app already updates into its own architecture's zip. The workflows no longer build it (`scripts/mac-sign.test.mjs`);
-`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs` and `universal` in `mac-sign.mjs` can go too. The old fixed link `Taskdesk.dmg` keeps working until
+app (zip and feed only, no dmg) until **2026-12-20**; that app already updates into its own architecture's zip, and the
+`universal` build, its names in `mac-sign.mjs` and `electron/updater.cjs` are gone. The old fixed link `Taskdesk.dmg` keeps working until
 2027-03-31: the channel workflow puts a copy of `Taskdesk-arm64.dmg` under that name on `desktop` and `desktop-beta`
 (the website, `app.sh` and saved links still use it). After that date, and once the website links the two new names,
 remove that copy step.
@@ -621,7 +622,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: the nightly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
+- iPhone app: the hourly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
 
 ## Licenses
 

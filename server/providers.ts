@@ -9,6 +9,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,13 +36,13 @@ import { AGENT_SIGNED_OUT } from './turnfailure.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
-import { isLocalHost } from './localhosts.ts';
+import { isLocalNetwork } from '../kit/lib/localaddr.mjs';
 export type { Engine } from './engines.ts';
 export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
@@ -104,7 +105,7 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
-  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. */
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-05: clients without loginMethods */
   loginCommand?: string;
   /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
   loginMethods: LoginMethod[];
@@ -257,26 +258,11 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
-/** A host on this computer or the person's own networks: what the server browser keeps local (isLocalHost in
- *  localhosts.ts: loopback, private ranges, 100.64.0.0/10, localhost, .local), also written IPv4-mapped, and besides
- *  link-local 169.254.0.0/16, IPv6 unique local and link-local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
- *  the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached). */
+/** A host on this computer or the person's own networks: isLocalNetwork (kit/lib/localaddr.mjs), and besides *.ts.net
+ *  (a VPN of the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached, and not a local
+ *  network for the server browser or a webhook: a tailnet name can be public through Funnel). */
 export function nearHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  const v4 = mappedV4(h) ?? h;
-  if (isLocalHost(v4) || /^[a-z0-9.-]+\.(lan|internal|home\.arpa|ts\.net)$/.test(h) || /^169\.254\.\d{1,3}\.\d{1,3}$/.test(v4)) return true;
-  // Unique local fc00::/7, link-local fe80::/10.
-  return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
-}
-
-/** The IPv4 address of an IPv4-mapped IPv6 one: ::ffff:a.b.c.d, or as the URL parser writes it, ::ffff:7f00:1. */
-function mappedV4(h: string): string | null {
-  const dotted = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  if (dotted) return dotted[1];
-  const hex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (!hex) return null;
-  const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
-  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  return isLocalNetwork(host) || /^[a-z0-9.-]+\.ts\.net$/.test(host.toLowerCase().replace(/\.$/, ''));
 }
 /** Is this address on this computer or the person's own networks? Only there a custom endpoint goes without a key by itself. */
 export function nearAddress(url: string): boolean {
@@ -373,10 +359,7 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   const file = path.join(DATA_DIR, `last-${kind}-account`);
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
   const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
-  if (removing && last > saved) {
-    fs.writeFileSync(file + '.tmp', String(last));
-    fs.renameSync(file + '.tmp', file);
-  }
+  if (removing && last > saved) writeFileAtomic(file, String(last));
   return last;
 }
 
@@ -457,6 +440,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const dup = duplicateProviderError(next, list, id);
   if (dup) throw new Error(dup);
   invalidateProviderStatus(id);
+  dropProviderCaches(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -510,6 +494,7 @@ export async function removeProvider(id: string) {
   }
   providerShares.forget(id);
   invalidateProviderStatus(id);
+  dropProviderCaches(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
   save(loadSaved().filter((p) => p.id !== id));
 }
@@ -898,6 +883,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
   };
   const out: UsageWindow[] = [];
   const seen = new Set<string>();
+  const hasCodex = entries.some(([x]) => x === 'codex');
   for (const [id, snap] of entries) {
     if (!snap || typeof snap !== 'object') continue;
     const rawName = typeof snap.limitName === 'string' && snap.limitName.trim() ? snap.limitName.trim() : '';
@@ -911,7 +897,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
       const k = `${group}\u0000${window}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt) });
+      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt), ...(id !== 'codex' && hasCodex ? { oneModel: true } : {}) });
     }
   }
   return out;
@@ -1073,14 +1059,36 @@ export async function renewCodexLogin(person: string | null | undefined, account
 /** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Dreamshift reads. */
 type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
 
+/** The first answer from a signed-in account; with none signed in, the first list there is. Pure, tested. */
+export async function firstSignedInModels<S, M>(sources: S[], read: (source: S) => Promise<{ signedIn: boolean; models: M[] }>): Promise<M[]> {
+  let builtIn: M[] = [];
+  for (const source of sources) {
+    const { signedIn, models } = await read(source).catch(() => ({ signedIn: false, models: [] as M[] }));
+    if (signedIn && models.length) return models;
+    if (!builtIn.length) builtIn = models;
+  }
+  return builtIn;
+}
+
+/** The models of Codex provider `p`: its own sign-in first, then the further accounts in the person's order. A
+ *  signed-out Codex still answers `model/list`, with the list built into the CLI (retired models included), so that
+ *  answer only stands when no account is signed in. */
+function codexGroupModels(p: Provider, person: string | null | undefined): Promise<CodexListed[]> {
+  const accounts = [p, ...orderedAccountsOf(p.id, person).filter((a) => a.id !== p.id)];
+  const sources = accounts.flatMap((a) => (person === undefined ? [codexLister()] : credentialSources(a, person)).map((who) => ({ who, account: accountOf(a) })));
+  return firstSignedInModels(sources, async ({ who, account }) => (who === undefined ? { signedIn: false, models: [] } : codexModelList(who, account)));
+}
+
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
- *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
-async function codexModelList(person: string | null | undefined, account?: string): Promise<CodexListed[]> {
+ *  lets the person set (reasoning levels, service tiers; codexOptions), and whether that Codex is signed in. No models
+ *  when it does not answer. */
+async function codexModelList(person: string | null | undefined, account?: string): Promise<{ signedIn: boolean; models: CodexListed[] }> {
   const bin = codexCli();
-  if (!bin) return [];
+  if (!bin) return { signedIn: false, models: [] };
   type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000, account)) as { data?: Raw[] } | null | undefined;
-  return (raw?.data ?? [])
+  const [identity, listed] = await codexRequests(bin, person, ['account/read', 'model/list'], 8_000, account);
+  const signedIn = !!(identity as { account?: unknown } | null | undefined)?.account;
+  const models = ((listed as { data?: Raw[] } | null | undefined)?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
     .map((m) => ({
       id: m.id as string,
@@ -1092,6 +1100,7 @@ async function codexModelList(person: string | null | undefined, account?: strin
       serviceTiers: m.serviceTiers,
       additionalSpeedTiers: m.additionalSpeedTiers,
     }));
+  return { signedIn, models };
 }
 
 /** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
@@ -1116,10 +1125,7 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
   if (p.kind === 'codex') {
-    for (const who of credentialSources(p, person)) {
-      list = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (list.length) break;
-    }
+    list = await codexGroupModels(p, person);
   } else if (p.kind === 'antigravity') {
     let cat: AgyCatalog = { models: [], current: null };
     for (const who of credentialSources(p, person)) {
@@ -1536,12 +1542,12 @@ export function refusedModel(error: string | null | undefined): string | null {
 }
 
 /** Claude Code prints the same "[claude-code:unrecognized_model]" line as a mere notice for a Claude model newer than
- *  itself, and runs it. With a model we list the line is never why a turn failed: without it the real reason shows, and a
- *  bare crash is one again (crashRetryDelay). */
-export function dropModelNotice(error: string): string {
+ *  itself and for every other company's model, and runs it. With a model we list, or when the provider had an `outage`,
+ *  the line is never why the turn failed: without it the real reason shows, and a bare crash is one again (crashRetryDelay). */
+export function dropModelNotice(error: string, outage = false): string {
   const rest = error.replace(/\[claude-code:unrecognized_model\] (\{[^\n]*\})\s*/g, (line, json: string) => {
     const model = json.match(/"model"\s*:\s*"([^"\\\n]+)"/)?.[1];
-    return model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model)) ? '' : line;
+    return outage || (model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model))) ? '' : line;
   });
   return rest === error ? error : rest.replace(/\. stderr:\s*$/, '').trim();
 }
@@ -1637,25 +1643,31 @@ const modelCache = new Map<string, { at: number; models: Model[] }>();
 const MODELS_CACHE_MS = 5 * 60_000;
 const MODELS_EMPTY_MS = 30_000;
 
-async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+async function getJson(url: string, headers: Record<string, string> = {}, redirect: RequestRedirect = 'follow'): Promise<unknown> {
+  const r = await fetch(url, { headers, redirect, signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
+}
+
+function chatModelIds(body: unknown): string[] {
+  const { data } = body as { data?: { id?: unknown }[] };
+  return (data ?? []).map((m) => m?.id).filter((id): id is string => typeof id === 'string' && !!id.trim() && !/embed|rerank/i.test(id));
 }
 
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+/** The models a provider offers: its favourites first, then what its API lists.
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
-  const cacheKey = ['acp', 'antigravity', 'codex'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
+  const cacheKey = ['acp', 'antigravity', 'codex', 'anthropic'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
   const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   let agyList: AgyCatalog | undefined;
+  let unread = false;
   try {
     if (p.kind === 'acp') {
       // What the credential's sessions reported (the status probe, every turn): the shared source's list when that
@@ -1681,9 +1693,12 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       // capabilities keeps all its models, as before.
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
       ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
-    } else if (p.kind === 'lmstudio') {
-      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
-      ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if ((p.kind === 'lmstudio' || p.kind === 'anthropic') && p.baseUrl) {
+      const key = p.kind === 'anthropic' && !p.keyless && p.key ? readSharedKeyFor(p, person).key : null;
+      const headers: Record<string, string> = key ? { 'x-api-key': key, Authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' } : {};
+      // A custom endpoint's key must stay at its own address.
+      const j = await getJson(`${withoutV1(p.baseUrl)}/v1/models`, headers, key ? 'error' : 'follow');
+      ids.push(...chatModelIds(j));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };
       learnNames(j.data ?? []);
@@ -1691,6 +1706,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     }
   } catch {
     // offline or not running: only the favourites
+    unread = true;
   }
   // Codex: its live list with each model's options (favourites first); only the favourites when it does not answer.
   let codexListed: CodexListed[] = [];
@@ -1702,12 +1718,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     ] as CodexListed[];
   if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
   if (p.kind === 'codex' && !DEMO) {
-    const whos = person === undefined ? [codexLister()] : credentialSources(p, person);
-    for (const who of whos) {
-      if (who === undefined) continue;
-      codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (codexListed.length) break;
-    }
+    codexListed = await codexGroupModels(p, person);
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
@@ -1736,9 +1747,9 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     const named = p.kind === 'acp' && !id && resolved && ids.includes(resolved) ? `Default (${label})` : label; // i18n-ignore: a model's name
     return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: named, ...(options?.length ? { options } : {}) };
   });
-  // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
+  // A list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
   // Codex left every picker with only "Default model" for that long.
-  const emptyList = !DEMO && ((p.kind === 'codex' && !codexListed.length) || (p.kind === 'antigravity' && !models.length));
+  const emptyList = !DEMO && (unread || (p.kind === 'codex' && !codexListed.length) || (p.kind === 'antigravity' && !models.length));
   modelCache.set(cacheKey, { at: emptyList ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
   return models;
 }
@@ -1769,14 +1780,23 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
   return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
-/** Drops a provider's cached model lists (every person's for an ACP agent, Codex or Antigravity). */
+/** Drops a provider's cached model lists for everyone. */
 export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
 
+/** Drops a provider's model catalogs and Automatic tiers after it is edited or removed. */
+function dropProviderCaches(id: string) {
+  dropModels(id);
+  for (const k of agyCatalogs.keys()) if (k === id || k.startsWith(`${id}\0`)) agyCatalogs.delete(k);
+  for (const k of tierCache.keys()) if (k.endsWith(`\0${id}`)) tierCache.delete(k);
+}
+
 export function refreshSignInModels(p: Provider, person?: string | null) {
   invalidateProviderStatus(p.id);
-  modelCache.delete(scopedModelKey(p, person));
+  // A custom endpoint's list is asked with the key, which other members may use through a share: theirs go too.
+  if (p.kind === 'anthropic') dropModels(p.id);
+  else modelCache.delete(scopedModelKey(p, person));
   agyCatalogs.delete(scopedModelKey(p, person));
   tierCache.delete(`${person ?? ''}\0${p.id}`);
 }
@@ -1868,7 +1888,7 @@ export const AGENT_TRAINING: Record<string, Training> = {
  *  (server/env.ts `TELEMETRY_OFF`), Codex's config (`CODEX_TELEMETRY_OFF`), each ACP agent's audited switches
  *  (server/telemetry.test.ts `ACP`; agents without a switch Dreamshift can set have no line). */
 export const KIND_TURNED_OFF: Partial<Record<Kind, string>> = {
-  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and auto-updates.',
+  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and feedback.',
   codex: 'Dreamshift turns off Codex’s usage data and feedback.',
 };
 export const AGENT_TURNED_OFF: Record<string, string> = {
@@ -2234,19 +2254,19 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const out = checked.result.ok ? '' : checked.result.out;
     return { ...base, ready: false, status: antigravityErrorStatus(out), loginCommand: login };
   }
-  // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
+  if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+  // A local server needs to be up and have a model before a task can start.
   try {
     // A local server's list must be the live one, not the picker's cached list with the favourites.
     if (p.kind === 'ollama' || p.kind === 'lmstudio') modelCache.delete(p.id);
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     if (!models) return { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
-    return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
+    return { ...base, ready: false, status: `Not running at ${url}` };
   } finally {
     // The list above was without the favourite models: it must not stay in the cache for the model picker (also on failure).
     modelCache.delete(p.id);

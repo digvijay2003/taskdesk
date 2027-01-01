@@ -13,8 +13,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fold, foldMap } from './fold.mjs'
-import { slug, writeFileAtomic } from './util.mjs'
+import { keyIn, PRIVATE_KEY } from './keyformats.mjs'
+import { slug } from './util.mjs'
 import { clip as clipText } from './clip.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -70,6 +72,64 @@ const noteName = (s) => {
   const name = slugOf(t)
   if (!t || (name && !OTHER_SCRIPT.test(t))) return name
   return hashedName(t)
+}
+
+/** Normalize a note's project path for owner matching: under `home` as `~/…`, without resolving relative paths against cwd. */
+const normProject = (p, home) => {
+  if (!p) return null
+  const h = path.resolve(home)
+  const expanded = expand(String(p).trim(), h)
+  return path.isAbsolute(expanded) ? homeRelative(path.resolve(expanded), h) : expanded.replace(/\/+$/, '')
+}
+
+const sameOwner = (have, want, home) => {
+  const hp = normProject(have.project, home)
+  const wp = normProject(want.project, home)
+  if (hp || wp) return hp === wp
+  const claudeProj = (s) => typeof s === 'string' && s.startsWith('claude-code:')
+  if (claudeProj(have.source) || claudeProj(want.source)) return have.source === want.source
+  return true
+}
+
+/** True only when `<stem>--<suffix>.md` is an import-generated suffixed note of the same project. */
+const sameSuffixedProject = (have, suffix, want, home) => {
+  const hp = normProject(have.project, home)
+  const wp = normProject(want.project, home)
+  if (!hp || hp !== wp) return false
+  const where =
+    typeof have.source === 'string' && have.source.startsWith('claude-code:')
+      ? have.source.slice('claude-code:'.length)
+      : have.source === 'codex'
+        ? path.basename(hp)
+        : null
+  if (!where) return false
+  const expected = slugOf(where) || 'other'
+  return suffix === expected || (suffix.startsWith(`${expected}-`) && /^\d+$/.test(suffix.slice(expected.length + 1)))
+}
+
+/**
+ * The file an imported item writes: one rule for the imports of Claude Code, Codex and Antigravity (#6155). Its own
+ * name when that is free or already its own; else `<name>--<where>` (the project or item it came from), and a number
+ * after that when that is taken too (slugOf cuts at 60 characters, so two of those can meet as well, #7787). `owners`
+ * (file → the item's key) is kept in .imported.json, so every later import gives the item the same file. A note on disk
+ * without a local owner counts as taken unless its saved project/source is this item's own.
+ */
+function ownName(owners, file, key, where, onDisk, home, want) {
+  if (owners[file] === key) return file
+  const stem = file.slice(0, -3)
+  const baseNote = onDisk.get(file)
+  if (baseNote && !owners[file] && sameOwner(baseNote, want, home)) return file
+  for (const [f, have] of onDisk) {
+    if (!f.startsWith(`${stem}--`)) continue
+    if (owners[f] === key) return f
+    if (!owners[f] && sameSuffixedProject(have, f.slice(stem.length + 2, -3), want, home)) return f
+  }
+  const free = (f) => (!owners[f] && !onDisk.has(f)) || owners[f] === key
+  if (free(file)) return file
+  const base = `${stem}--${slugOf(where) || 'other'}`
+  let f = `${base}.md`
+  for (let n = 2; !free(f); n++) f = `${base}-${n}.md`
+  return f
 }
 
 // ---------- one note ----------
@@ -170,19 +230,12 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
 // ---------- secrets ----------
 
-/** Text that looks like a secret (keys, tokens, private keys, a password written out). null: none found. */
+/** Text that looks like a secret (keys and tokens by keyformats.mjs, private keys, a password written out). null: none found. */
 export function secretIn(text) {
+  if (PRIVATE_KEY.test(text)) return 'a private key'
+  const key = keyIn(text)
+  if (key) return key
   const checks = [
-    [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
-    [/\b(?:sk|rk|pk)-(?:live|test|proj|ant|or)?-?[A-Za-z0-9_-]{20,}/, 'an API key'],
-    // Stripe writes its secret and restricted keys with underscores (sk_live_…, rk_test_…), not dashes.
-    [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{20,}/, 'a Stripe key'],
-    // Fine-grained tokens (github_pat_…) are GitHub's default now; the classic ones start with ghp_, gho_ and kin.
-    [/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/, 'a GitHub token'],
-    [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
-    [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS key'],
-    [/\bAIza[0-9A-Za-z_-]{30,}/, 'a Google API key'],
-    [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'a token (JWT)'],
     [/\b(?:password|passwort|passwd|pwd|secret|api[_ -]?key|token)\s*[:=]\s*\S{6,}/i, 'a password or key written out'],
     // A connection string with its password in it (postgres://app:…@db, mongodb+srv://…, redis://:…@host).
     // Placeholders (<password>, ${DB_PASS}, $PASS, {{pass}}, ***, the word password) and a password equal to
@@ -222,7 +275,6 @@ const readJson = (p, fallback) => {
     return fallback
   }
 }
-const writeAtomic = (p, text, mtimeMs = null) => writeFileAtomic(p, text, { mtimeMs })
 
 export class Store {
   constructor(dir, home = os.homedir()) {
@@ -304,7 +356,7 @@ export class Store {
         lines.set(f, line)
       },
       write: () => {
-        if (text !== this.indexText()) writeAtomic(path.join(this.dir, INDEX), text)
+        if (text !== this.indexText()) writeFileAtomic(path.join(this.dir, INDEX), text, { mode: 0o600 })
       },
     }
   }
@@ -327,7 +379,7 @@ export class Store {
     }
     for (const [f, n] of notes) if (!seen.has(f)) out.push(indexLine(n))
     const text = out.length ? `${out.join('\n')}\n` : ''
-    if (text !== this.indexText()) writeAtomic(path.join(this.dir, INDEX), text)
+    if (text !== this.indexText()) writeFileAtomic(path.join(this.dir, INDEX), text, { mode: 0o600 })
     return text
   }
 
@@ -360,6 +412,9 @@ export class Store {
     const given = typeof input.name === 'string' ? input.name.trim().replace(/\.md$/, '') : ''
     let name = given && all.some((n) => n.name === given) ? given : noteName(from)
     if (!name) throw new Error('name is required')
+    // A new name the slug cuts at 60 characters gets the hashed name (and keeps it): two long names with one beginning
+    // stay two notes, the same name again finds its note (#7841). Imports keep theirs apart the same way by owner (ownName).
+    if (given && name !== given && slug(given).replace(/-+$/, '').length > 60) name = hashedName(given)
     // The slug is cut at 60 characters, so a name made from the description can be another note's: this one gets the
     // hashed name then (and keeps it), instead of replacing that note.
     if (!input.name) {
@@ -383,7 +438,7 @@ export class Store {
       source: input.source ?? existing?.source ?? null,
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
-    writeAtomic(this.file(name), renderNote(meta, text))
+    writeFileAtomic(this.file(name), renderNote(meta, text), { mode: 0o600 })
     // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
     // index agents get never keeps a description the note no longer has.
     const ix = this.indexEdit()
@@ -402,7 +457,7 @@ export class Store {
       const at = new Date(Math.max(now, stones[f] + RESTORE_MARGIN_MS))
       fs.utimesSync(this.file(name), at, at)
       delete stones[f]
-      writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+      writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     }
     return { name, created: !existing, updated: !!existing }
   }
@@ -417,7 +472,7 @@ export class Store {
     fs.renameSync(p, path.join(trash, `${now}-${f}`))
     const stones = this.tombstones()
     stones[f] = now
-    writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+    writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
     pruneTrash(trash, now)
     return { name: f.slice(0, -3), forgotten: true }
@@ -437,7 +492,7 @@ export class Store {
     const at = new Date(Math.max(Date.now(), (stones[f] ?? 0) + RESTORE_MARGIN_MS))
     fs.utimesSync(this.file(f), at, at)
     delete stones[f]
-    writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+    writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
     return { name: f.slice(0, -3), restored: true }
   }
@@ -631,7 +686,7 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   // Which source file each imported note came from (dest file → source path), so two projects' notes of one name do not
   // replace each other.
   const owners = state['\u0000owners'] ?? {}
-  const taken = new Set(Object.values(owners))
+  const onDisk = new Map(store.notes().map((n) => [n.file, n]))
   const res = { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: folders }
   const ix = store.indexEdit()
   for (const dir of folders) {
@@ -666,9 +721,13 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
         continue
       }
       const projectDir = dir.includes(`${path.sep}.claude${path.sep}projects${path.sep}`) ? path.basename(path.dirname(dir)) : null
+      // Claude Code's notes lack the source; a note from a project's folder says which project it came from and only
+      // matters there (its folder, when the encoded name still leads to one).
+      const { meta, body } = parseNote(text)
+      const project = meta.project ?? (projectDir ? projectPath(projectDir, home) : null)
+      const source = meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`
       // The same name from another folder than the one it came from first: its own name, with the project.
-      let fname = f
-      if (owners[fname] && owners[fname] !== src) fname = `${f.slice(0, -3)}--${slugOf(projectDir ?? path.basename(dir)) || 'other'}.md`
+      const fname = ownName(owners, f, src, projectDir ?? path.basename(dir), onDisk, home, { project, source })
       if (fname !== f) res.renamed.push(`${f.slice(0, -3)} → ${fname.slice(0, -3)}`)
       if (stones[fname] && stones[fname] >= mtime) {
         res.skipped++
@@ -685,14 +744,9 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
         fs.mkdirSync(trash, { recursive: true })
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      // Claude Code's notes lack the source; a note from a project's folder says which project it came from and only
-      // matters there (its folder, when the encoded name still leads to one).
-      const { meta, body } = parseNote(text)
-      const project = meta.project ?? (projectDir ? projectPath(projectDir, home) : null)
-      const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
-      writeAtomic(dest, out, mtime)
+      const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source, project }, body)
+      writeFileAtomic(dest, out, { mode: 0o600, mtimeMs: mtime })
       owners[fname] = src
-      taken.add(src)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
       const had = ix.line(fname)
@@ -705,8 +759,8 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   }
   ix.write()
   state['\u0000owners'] = owners
-  writeAtomic(stateFile, JSON.stringify(state, null, 2))
-  writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+  writeFileAtomic(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
+  writeFileAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
   store.reindex()
   return res
 }
@@ -771,7 +825,8 @@ export function codexItems(dir, home = os.homedir()) {
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
       const sub = noteName(title)
       if (!sub) continue
-      items.push({ key: `${mem.src}#${title}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null })
+      // Two groups of one title (one per folder) are two items: the folder is part of the key.
+      items.push({ key: `${mem.src}#${title}${cwd ? `#${cwd}` : ''}`, name: `codex-${sub}`, where: cwd ? path.basename(cwd) : 'other', ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null })
     }
   }
   const profile = [sum && sectionOf(sum.text, 'User Profile'), mem && sectionOf(mem.text, 'User Profile')].filter(Boolean).join('\n')
@@ -813,7 +868,7 @@ export function antigravityItems(dir) {
     } catch {}
     const sub = noteName(title) || noteName(id)
     if (!sub) continue
-    items.push({ key: ki, name: `antigravity-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'reference', description: str('summary', 'description') ?? title, body: body || str('summary', 'description'), mtime: mtime || Date.now(), project: null })
+    items.push({ key: ki, name: `antigravity-${sub}`, where: id, ...(sub === slugOf(title) ? {} : { title }), type: 'reference', description: str('summary', 'description') ?? title, body: body || str('summary', 'description'), mtime: mtime || Date.now(), project: null })
   }
   return items
 }
@@ -833,6 +888,9 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
   fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 })
   const stateFile = path.join(store.dir, '.imported.json')
   const state = readJson(stateFile, {})
+  // The same files the Claude Code import owns (ownName): one map, so no import takes another's note.
+  const owners = state['\u0000owners'] ?? {}
+  const onDisk = new Map(store.notes().map((n) => [n.file, n]))
   const stones = store.tombstones()
   const ix = store.indexEdit()
   for (const s of sources) {
@@ -844,10 +902,21 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
     }
     for (const it of items) {
       if (!it.name || !NOTE_FILE.test(`${it.name}.md`)) continue
-      const text = `${it.description}\n${it.body}`
-      const sha = sha1(`${it.name}\n${text}`)
       const key = `${s.source}:${it.key}`
+      const fname = ownName(owners, `${it.name}.md`, key, it.where, onDisk, home, { project: it.project, source: s.source })
+      const name = fname.slice(0, -3)
+      const text = `${it.description}\n${it.body}`
+      const sha = sha1(`${name}\n${text}`)
+      // A store from before the owners map: a file this item wrote and still holds its text is this item's. Under the
+      // old rule two items of one name wrote one file, the newer replaced the older: only the one whose text is there
+      // claims it; a forgotten file is nobody's, so it stays forgotten.
+      const dest = path.join(store.dir, fname)
+      const claim = () => {
+        if (owners[fname] || !fs.existsSync(dest)) return
+        if (parseNote(fs.readFileSync(dest, 'utf8')).body === clip(it.body.trim())) owners[fname] = key
+      }
       if (state[key] === sha) {
+        claim()
         res.skipped++
         continue
       }
@@ -856,14 +925,14 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         res.secrets.push(it.key)
         continue
       }
-      const fname = `${it.name}.md`
+      if (fname !== `${it.name}.md`) res.renamed.push(`${it.name} → ${name}`)
       if (stones[fname] && stones[fname] >= it.mtime) {
         res.skipped++
         continue
       }
-      const dest = path.join(store.dir, fname)
       const have = fs.existsSync(dest) ? { text: fs.readFileSync(dest, 'utf8'), mtime: Math.floor(fs.statSync(dest).mtimeMs) } : null
       if (have && have.mtime >= it.mtime) {
+        claim()
         res.skipped++
         continue
       }
@@ -873,20 +942,22 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
       const description = clipText(oneLine(it.description), LIMITS.description)
-      writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
+      writeFileAtomic(dest, renderNote({ name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), { mode: 0o600, mtimeMs: it.mtime })
+      owners[fname] = key
       if (stones[fname]) delete stones[fname]
-      ;(have ? res.updated : res.imported).push(it.name)
+      ;(have ? res.updated : res.imported).push(name)
       const had = ix.line(fname)
       const kept = had ? lineTitle(had) : undefined
       if (!had || kept) {
         const title = kept || (it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined)
-        ix.put(fname, indexLine({ name: it.name, file: fname, title, description }))
+        ix.put(fname, indexLine({ name, file: fname, title, description }))
       }
     }
   }
   ix.write()
-  writeAtomic(stateFile, JSON.stringify(state, null, 2))
-  writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+  state['\u0000owners'] = owners
+  writeFileAtomic(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
+  writeFileAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
   store.reindex()
   return res
 }
@@ -954,7 +1025,7 @@ export function adoptClaude({ home = os.homedir(), store = STORE_SETTING } = {})
   if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Dreamshift leaves it' }
   const backup = `${file}.before-taskdesk-memory`
   if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup)
-  writeAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`)
+  writeFileAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`, { mode: 0o600 })
   return { changed: true, from }
 }
 
@@ -974,7 +1045,7 @@ export function unadoptClaude({ home = os.homedir(), store = STORE_SETTING } = {
   const next = { ...s }
   if (typeof before.autoMemoryDirectory === 'string') next.autoMemoryDirectory = before.autoMemoryDirectory
   else delete next.autoMemoryDirectory
-  writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`)
+  writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
   return { changed: true, to: next.autoMemoryDirectory ?? null }
 }
 

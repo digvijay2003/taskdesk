@@ -22,6 +22,7 @@ const store = await import('./store.ts');
 const issues = await import('./issues.ts');
 const { callApi } = await import('./tools.ts');
 const { needsPerson } = await import('../web/view.ts');
+const { heldMessageOf } = await import('../web/takeover.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 
 const agentOf = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
@@ -68,6 +69,16 @@ test('a handed-over Bot brings its done-card to-dos to the new owner', async () 
   assert.equal(issues.findIssue('bob', todo.id)?.assignee, 'bob');
   assert.ok(issues.myTodos('bob', { cards: true }).some((i) => i.id === todo.id), 'the new owner has it');
   assert.ok(!issues.myTodos('ann', { cards: true }).some((i) => i.id === todo.id), 'the old owner does not');
+});
+
+test("a teammate's message that waits for the old owner's OK waits for the new owner's after a handover", async () => {
+  const t = bot();
+  await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'please also add the changelog' });
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner has the card');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'bob'), 'the new owner has the card');
+  assert.ok(!heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner does not');
 });
 
 test('a folder the new owner does not have: their home', async () => {
@@ -584,13 +595,20 @@ test('a reminder’s follow-up ends with a handover; a follow-up names who set i
   assert.match(String(sent[0][1]), /^\[The reminder Bob set on this chat is due\.\]\nCheck again/);
 });
 
-test('a task waiting for the old owner’s computer stops for the new owner (#3722)', async () => {
+test('a task waiting for the old owner’s computer or a crash retry stops for the new owner (#3722)', async () => {
   const t = store.createTask({ prompt: 'Draft a release', cwd: dir, model: 'opus', owner: 'ann' });
   store.updateTask(t.id, { status: 'working', macWait: Date.now(), busy: false });
   assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
   assert.equal((await take(ctx('bob'), t.id)).status, 200);
   const moved = store.getTask(t.id)!;
   assert.deepEqual([moved.owner, moved.macWait, moved.status, moved.pending], ['bob', null, 'input', 'stopped']);
+  // A crash retry ends the same way: nothing would start its turn again.
+  const r = store.createTask({ prompt: 'Draft a release', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(r.id, { status: 'working', busy: false, wakeups: { due: [{ reason: 'retry', at: Date.now() + 60_000 }] } } as never);
+  assert.equal((await offerTask(ctx('ann'), r.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), r.id)).status, 200);
+  const retried = store.getTask(r.id)!;
+  assert.deepEqual([retried.owner, retried.status, retried.pending, retried.wakeups ?? null], ['bob', 'input', 'stopped', null]);
 });
 
 test('handover routeQuestions: owner moves questions to new owner; keep preserves prior routing', async () => {
@@ -690,4 +708,19 @@ test('End Bot clears an open handover offer and closes its card; Undo brings bac
   assert.equal(undo.status, 200, JSON.stringify(undo.body));
   assert.equal(store.getTask(t.id)!.ownerOffer, null, 'Undo does not restore the offer');
   assert.equal(store.getTask(t.id)!.workflow?.jobs.length, 1, 'Undo brings back the kept routine');
+});
+
+test('handover drops waiting unread messages so they do not run as the new owner', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const ev = store.addEvent(t.id, { kind: 'user', text: 'old owner wait', by: 'person', mode: 'wait', queued: true, sendingNow: true });
+  store.updateTask(t.id, { unread: [{ text: 'old owner wait', evIds: [ev.id] }] });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  const now = store.getTask(t.id)!;
+  assert.equal(now.owner, 'bob');
+  assert.deepEqual(now.unread, []);
+  const e = store.getEvents(t.id).find((x) => x.id === ev.id) as unknown as { queued?: boolean; sendingNow?: boolean; text?: string };
+  assert.equal(e.queued, false);
+  assert.equal(e.sendingNow, false);
+  assert.equal(e.text, 'old owner wait');
 });

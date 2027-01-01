@@ -17,16 +17,6 @@ const ch = await import('./channels.ts');
 type Ev = Parameters<typeof wa.outgoing>[0];
 const ev = (e: Record<string, unknown>): Ev => ({ id: String(e.id ?? Math.random()), at: 1, ...e }) as Ev;
 
-test('numbers: country code kept, formats normalized, junk refused', () => {
-  assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
-  assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
-  assert.equal(wa.normalizeNumber('15550123'), '15550123');
-  assert.equal(wa.normalizeNumber('+49 (0) 170 1234567'), '491701234567'); // private-scan: allow made-up number
-  assert.equal(wa.normalizeNumber('0049 (0)170 1234567'), '491701234567');
-  assert.equal(wa.normalizeNumber('12'), null);
-  assert.equal(wa.normalizeNumber('abc'), null);
-});
-
 test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', async () => {
   assert.equal(await wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
   assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
@@ -318,6 +308,43 @@ test('the own WhatsApp number is refused as the linked one', async () => {
     assert.throws(() => wa.setAllow(person, ['+15550177', '+15550188']), /linked to/);
     await wa.unlink('gina');
   } finally {
+    wa.setBaileysForTest(null);
+  }
+});
+
+test('a round video message is read like a video (#9172)', async () => {
+  wa.setAllow({ person: 'hana', actor: { kind: 'person', person: 'hana' } }, ['+1 555 0100']);
+  const fake = fakeBaileys('15550188');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('hana');
+    await until('the socket listens', () => fake.handlers['messages.upsert']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    fake.handlers['connection.update']({ connection: 'open' });
+    const message = { ptvMessage: { mimetype: 'video/mp4', fileLength: 150_000_000 } };
+    fake.handlers['messages.upsert']({ type: 'notify', messages: [{ key: { id: 'round', remoteJid: '15550100@s.whatsapp.net', fromMe: false }, message, messageTimestamp: Math.floor(Date.now() / 1000) }] });
+    await until('the file limit is said', () => fake.sent.some((t) => /up to 100 MB/.test(t)));
+  } finally {
+    await wa.unlink('hana');
+    wa.setBaileysForTest(null);
+  }
+});
+
+test('while linking, the status has the code as text and, for older apps, as a QR image', async () => {
+  const fake = fakeBaileys('15550199');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('ivy');
+    await until('the socket listens', () => fake.handlers['connection.update']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    const st = await wa.status('ivy');
+    assert.equal(st.state, 'linking');
+    assert.equal(st.qrText, 'qr-data');
+    assert.match(st.qr ?? '', /^data:image\/png;base64,[A-Za-z0-9+/=]{100,}$/);
+  } finally {
+    await wa.unlink('ivy');
     wa.setBaileysForTest(null);
   }
 });

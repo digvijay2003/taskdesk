@@ -1,5 +1,5 @@
 {
-  "_": "Typed text as the app reads it (web/textin.ts): the plain form, numbers, trigger signs and the slash draft. Run by web/textin.test.ts, iOS TextInTests and Android TextInTest; change them together.",
+  "_": "Typed text as the app reads it (web/textin.ts): the plain form, numbers, trigger signs, the slash draft and \"spaces\": every code point (hex) of JavaScript's \\s, the list each app spells out (Android JsSpace, iOS TextIn.jsSpace), checked on the web against \\s itself. Run by web/textin.test.ts, iOS TextInTests and Android TextInTest; change them together.",
   "plain": [
     { "in": "１２３", "out": "123", "why": "full-width digits" },
     { "in": "ＡＢＣｄｅｆ", "out": "ABCdef", "why": "full-width letters" },
@@ -53,6 +53,12 @@
     { "text": "你好；称呼", "sign": ";", "max": 40, "out": { "start": 2, "query": "称呼" }, "why": "the full-width sign and a Chinese name" },
     { "text": "สวัสดี;x", "sign": ";", "max": 40, "out": { "start": 6, "query": "x" }, "why": "after Thai" },
     { "text": "Hi ;fo bar", "sign": ";", "max": 40, "out": null, "why": "a space ended it" },
+    { "text": "a\u00a0@", "sign": "@", "max": 0, "out": { "start": 2, "query": "" }, "why": "after a no-break space" },
+    { "text": "a\u2009@", "sign": "@", "max": 0, "out": { "start": 2, "query": "" }, "why": "after a thin space" },
+    { "text": "a\u000b@", "sign": "@", "max": 0, "out": { "start": 2, "query": "" }, "why": "after a vertical tab" },
+    { "text": "a\ufeff@", "sign": "@", "max": 0, "out": { "start": 2, "query": "" }, "why": "after U+FEFF, a space for JavaScript's \\s" },
+    { "text": "a\u0085@", "sign": "@", "max": 0, "out": null, "why": "the next-line sign U+0085 is no space for JavaScript's \\s" },
+    { "text": "a\u200b@", "sign": "@", "max": 0, "out": null, "why": "a zero-width space is no space" },
     { "text": "", "sign": ";", "max": 40, "out": null, "why": "empty" }
   ],
   "slash": [
@@ -68,5 +74,6 @@
     { "in": "、然后", "out": null },
     { "in": "hello /x", "out": null, "why": "only at the start" },
     { "in": "", "out": null }
-  ]
+  ],
+  "spaces": ["0009", "000A", "000B", "000C", "000D", "0020", "00A0", "1680", "2000", "2001", "2002", "2003", "2004", "2005", "2006", "2007", "2008", "2009", "200A", "2028", "2029", "202F", "205F", "3000", "FEFF"]
 }

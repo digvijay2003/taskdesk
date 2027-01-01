@@ -28,6 +28,7 @@ import { defaultProvider, looksReady } from './modelready.ts';
 import { getProvider, tierModelsFor, type Provider } from './providers.ts';
 import { tierModels } from './fallback.ts';
 import { extract } from '../kit/retro/extract.mjs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const RETRO_CRON = '30 3 * * *';
 const FILE = path.join(DATA_DIR, 'retro.json');
@@ -53,11 +54,9 @@ function load(): Record<string, Entry> {
     return {};
   }
 }
-/** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */
+/** Written whole, so a stop in the middle of a save leaves the old file, not a cut-off one. */
 function save(s: Record<string, Entry>) {
-  const tmp = `${FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(s, null, 2));
 }
 
 /** A task's retro job: a workflow job that runs the nightly retro. */

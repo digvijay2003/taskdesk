@@ -11,7 +11,7 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimMint, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, type MacKey, answerRemint, approveLogin, boxFor, claimMint, computerByNode, computersOf, denyLogin, failLogin, getLoginGrant, keyAfterSwitch, loginGrantsOf, macAskOf, onLoginGrantChange, onMintEvent, openLoginGrants, setRemintReach, vaultsOf } from './sitelogins.ts';
 import { guardNotify, macGuardOf, macReachable, onMacCaps, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
@@ -59,6 +59,7 @@ function askTargets(g: LoginGrant) {
     // else the phone decides.
     if (keyAfterSwitch(g.person, m)) continue;
     const a = macAskOf(g, m.publicKey);
+    // COMPAT-UNTIL 2027-07-06: desktop apps before logins-mint (they get logins-ask)
     // A sealed connector's sign-in only to a computer that mints (its hello says `logins-mint`): an app from before
     // would show a dialog whose yes the server refuses.
     if (a) out.push({ m, a, cap: g.mint ? MINT_CAP : 'logins-ask' });
@@ -116,7 +117,7 @@ async function onMintMessage(p: string, g: LoginGrant, m: Record<string, unknown
     return;
   }
   if (m.t === 'logins-minted') return void answerRemint(p, g.id, who, m);
-  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac');
+  if (m.t === 'logins-mint-failed' && g.claimedBy === who) return void failLogin(p, g.id, m.error, 'mac', undefined, who, m);
 }
 
 /** The Mac's answer (Touch ID there): the opened tokens, or no. Tokens never go into a log. */
@@ -137,8 +138,9 @@ export async function onMacLoginsEvent(person: string | null, m: Record<string, 
     console.log(`[logins] ${g.id}: denied on the Mac`);
     return;
   }
-  // A mint request goes on after its claim (approving); every other one only while it is open.
-  if (g.state !== 'pending' && !(g.mint && g.state === 'approving')) return;
+  // A mint request goes on after its claim, and its answer counts also after the request ended (a late one still brings
+  // the rotated sign-in and ends the device's refresh, approveLogin); every other one only while it is open.
+  if (g.state !== 'pending' && !g.mint) return;
   // A computer that was removed (or whose guard is off, without a bound key) approves nothing, also from a dialog shown
   // before.
   if (!from || !computerTrusted(p, from)) {
@@ -186,6 +188,13 @@ export function dismissAllOnMac(person: string, node?: string | null, publicKey?
     else dismissEverywhere(person, g.id);
   }
 }
+
+// A computer is asked for a later refresh only while it is connected (asks are never queued for it).
+setRemintReach((g) => {
+  if (!g.claimedBy?.startsWith('computer:')) return true;
+  const target = computersOf(g.person).find((m) => computerWho(m) === g.claimedBy);
+  return !!target && macReachable(macPerson(g.person), MINT_CAP, target.node ?? null);
+});
 
 // A sealed connector's mint request: claimed (the other computers close their dialog), a refresh later in the
 // approval (only the computer that claimed it), the approval over (every computer drops what it holds for it).

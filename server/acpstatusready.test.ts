@@ -114,3 +114,12 @@ test("an agent's default model shows once by its name, the default row says it i
   assert.equal(models.find((m) => m.id === 'm1')?.label, 'Model One');
   assert.equal(models.find((m) => m.id === 'm1')?.isDefault, true);
 });
+
+test('a client without loginMethods still gets the first sign-in command as loginCommand', async () => {
+  setMode('signed-out');
+  const st = await providers.providerStatus(grok(), null, { refresh: true });
+  assert.equal(st.ready, false);
+  assert.ok(st.loginCommand, 'loginCommand is sent');
+  assert.match(st.loginCommand!, /'login' '--device-auth'$/);
+  assert.equal(st.loginMethods.find((m) => m.kind === 'terminal')?.command, st.loginCommand);
+});

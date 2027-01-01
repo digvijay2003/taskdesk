@@ -44,14 +44,19 @@ function run(t, args = [], extra = {}) {
       TASKDESK_FIRST_LOGIN: path.join(t.dir, 'first-login.sh'),
       TASKDESK_DATA: t.dir,
       TASKDESK_NOW: String(NOW),
+      TASKDESK_HS_ETC: path.join(t.dir, 'hs'),
+      TASKDESK_HS_OWNER: `${os.userInfo().username}:${spawnSync('id', ['-gn'], { encoding: 'utf8' }).stdout.trim()}`,
       ...extra,
     },
   })
   const ran = fs.existsSync(path.join(t.dir, 'ran'))
+  const policyFile = path.join(t.dir, 'hs', 'policy.hujson')
+  const policy = fs.existsSync(policyFile) ? fs.readFileSync(policyFile, 'utf8') : null
+  const hups = fs.existsSync(path.join(t.dir, 'hup')) ? fs.readFileSync(path.join(t.dir, 'hup'), 'utf8') : ''
   const file = path.join(t.state, 'mesh.json')
   const out = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   fs.rmSync(t.dir, { recursive: true, force: true })
-  return { status: r.status, ran, out, stdout: r.stdout }
+  return { status: r.status, ran, out, stdout: r.stdout, policy, hups }
 }
 
 test('no network: runs mesh.sh once and notes the success', () => {
@@ -65,6 +70,36 @@ test('the network is there: nothing runs, nothing printed', () => {
   const r = run(setup({ env: 'TASKDESK_MESH_CONTROL=https://192-0-2-10.sslip.io\n' }), ['--now'])
   assert.equal(r.ran, false)
   assert.equal(r.out, null)
+  assert.equal(r.stdout, '')
+})
+
+const POLICY = fs.readFileSync(path.join(path.dirname(SCRIPT), '..', '..', 'deploy', 'headscale-policy.hujson'), 'utf8')
+const THERE = 'TASKDESK_MESH_CONTROL=https://192-0-2-10.sslip.io\n'
+
+// Headscale's access rule as a server set up before cache-network-maps has it.
+function withPolicy(t, text) {
+  fs.mkdirSync(path.join(t.dir, 'hs'))
+  fs.writeFileSync(path.join(t.dir, 'hs', 'policy.hujson'), text)
+  fs.writeFileSync(path.join(t.dir, 'bin', 'systemctl'), `#!/usr/bin/env bash\necho "$*" >>"${t.dir}/hup"\n`, { mode: 0o755 })
+  return t
+}
+
+test('the network is there: an older access rule is replaced and Headscale reads it again (SIGHUP, no restart)', () => {
+  const old = '{"tagOwners":{"tag:taskdesk":[]},"acls":[{"action":"accept","src":["autogroup:member"],"dst":["tag:taskdesk:*"]}]}\n'
+  const r = run(withPolicy(setup({ env: THERE }), old))
+  assert.equal(r.status, 0)
+  assert.equal(r.ran, false)
+  assert.equal(r.policy, POLICY)
+  assert.match(POLICY, /"cache-network-maps"/)
+  assert.equal(r.hups, 'kill -s HUP --kill-whom=main taskdesk-headscale.service\n')
+  assert.match(r.stdout, /access rule updated/)
+  assert.equal(r.out, null)
+})
+
+test('the network is there and its rule is current: quiet, Headscale untouched', () => {
+  const r = run(withPolicy(setup({ env: THERE }), POLICY))
+  assert.equal(r.policy, POLICY)
+  assert.equal(r.hups, '')
   assert.equal(r.stdout, '')
 })
 

@@ -145,7 +145,7 @@ test('start on a Mac in /Applications writes the job and loads it again; install
   const lc = fakeLaunchctl();
   const execFile = (cmd, args, cb) => (calls.push([cmd, ...args].join(' ')), lc.execFile(cmd, args, cb));
   const fsx = fakeFs();
-  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false } });
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, writeFileAtomic: fsx.writeFileSync, fetchOk: async () => false } });
   assert.equal(r.mode, 'launchd');
   await new Promise((res) => setImmediate(res));
   assert.match(fsx.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], /TASKDESK_DESKTOP/);
@@ -153,7 +153,7 @@ test('start on a Mac in /Applications writes the job and loads it again; install
 
   const theirs = fakeFs({ '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist': '<plist>install.sh</plist>' });
   const calls2 = [];
-  const r2 = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (...a) => calls2.push(a), spawn: () => assert.fail('no child'), log: () => {}, fs: theirs, fetchOk: async () => false } });
+  const r2 = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (...a) => calls2.push(a), spawn: () => assert.fail('no child'), log: () => {}, fs: theirs, writeFileAtomic: theirs.writeFileSync, fetchOk: async () => false } });
   assert.equal(r2.mode, 'install.sh');
   assert.equal(theirs.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], '<plist>install.sh</plist>');
   assert.equal(calls2.length, 0);
@@ -165,7 +165,7 @@ test('no launchd job while a service someone runs by hand answers on the port; w
   const fsx = fakeFs();
   let answers = true;
   const lc = fakeLaunchctl();
-  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), lc.execFile(cmd, a, cb)), wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => answers } });
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), lc.execFile(cmd, a, cb)), wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, writeFileAtomic: fsx.writeFileSync, fetchOk: async () => answers } });
   await new Promise((res) => setImmediate(res));
   assert.equal(fsx.files[plist], undefined);
   assert.equal(calls.length, 0);
@@ -224,7 +224,7 @@ test('a bundled Mac service is replaced only once its tasks are idle', async () 
     bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin',
     appPath: '/Applications/Taskdesk.app', env: {}, uid: 501,
     deps: { execFile: (cmd, args, cb) => { calls.push([cmd, ...args]); lc.execFile(cmd, args, cb); }, wait: noWait, spawn: () => assert.fail('no child'),
-      log: () => {}, fs, fetchOk: async () => true, canReplace: async () => idle },
+      log: () => {}, fs, writeFileAtomic: fs.writeFileSync, fetchOk: async () => true, canReplace: async () => idle },
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fs.files[plist], old);
@@ -245,7 +245,7 @@ test('a launchd load that failed is tried again: by retry() and at the next star
   const calls = lc.calls;
   // First start: the plist is written, every bootstrap fails (launchd keeps failing): five tries, then it gives up.
   const fs = fakeFs();
-  const r = L.start({ ...args, deps: { execFile: lc.execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs, fetchOk: async () => false } });
+  const r = L.start({ ...args, deps: { execFile: lc.execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs, writeFileAtomic: fs.writeFileSync, fetchOk: async () => false } });
   for (let i = 0; i < 20; i++) await tick();
   assert.deepEqual(calls, ['bootout', 'print', ...Array(5).fill(['bootstrap', 'print']).flat()]);
   // The start page's retry loads it once launchd works again.
@@ -260,7 +260,7 @@ test('a launchd load that failed is tried again: by retry() and at the next star
   const calls2 = [];
   const exec2 = (cmd, a, cb) => (calls2.push(a[0]), cb && cb(a[0] === 'print' ? new Error('not loaded') : null));
   const fs2 = fakeFs({ [plist]: fs.files[plist] });
-  L.start({ ...args, deps: { execFile: exec2, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fs2, fetchOk: async () => false } });
+  L.start({ ...args, deps: { execFile: exec2, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fs2, writeFileAtomic: fs2.writeFileSync, fetchOk: async () => false } });
   await tick();
   assert.deepEqual(calls2, ['print', 'bootstrap', 'kickstart']);
 
@@ -292,7 +292,7 @@ test('an app update swaps the launchd job: it waits until launchd let the old jo
   const waits = [];
   const r = L.start({
     bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501,
-    deps: { execFile: lc.execFile, wait: async (ms) => waits.push(ms), spawn: () => assert.fail('no child'), log: (m) => logs.push(m), fs, fetchOk: async () => true, canReplace: async () => true },
+    deps: { execFile: lc.execFile, wait: async (ms) => waits.push(ms), spawn: () => assert.fail('no child'), log: (m) => logs.push(m), fs, writeFileAtomic: fs.writeFileSync, fetchOk: async () => true, canReplace: async () => true },
   });
   // The start itself swaps the outdated job (no task works); keepServiceLoaded sees busy() meanwhile.
   assert.equal(r.busy(), true);
@@ -518,14 +518,14 @@ test('Dreamshift folders: moved after launchd let the old job go and before the 
   const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
   const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.2', platform: 'darwin' });
   const fsx = fakeFs({ [plist]: L.launchdPlist({ bundle, env, home: '/Users/alice' }) });
-  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false, canReplace: async () => true, moveFolders } });
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, writeFileAtomic: fsx.writeFileSync, fetchOk: async () => false, canReplace: async () => true, moveFolders } });
   for (let i = 0; i < 30 && r.busy(); i++) await new Promise((res) => setImmediate(res));
   assert.deepEqual(order.slice(0, order.indexOf('bootstrap') + 1), ['bootout', 'print', 'print', 'print', 'move (job loaded: false)', 'bootstrap']);
 
   // An existing job that is not swapped (the same plist) never moves anything: its service runs on the folders.
   const seen = [];
   const same = fakeFs({ [plist]: L.launchdPlist({ bundle, env: L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.3', platform: 'darwin' }), home: '/Users/alice' }) });
-  L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: fakeLaunchctl({ loaded: true }).execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: same, fetchOk: async () => false, moveFolders: () => seen.push('move') } });
+  L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: fakeLaunchctl({ loaded: true }).execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: same, writeFileAtomic: same.writeFileSync, fetchOk: async () => false, moveFolders: () => seen.push('move') } });
   await new Promise((res) => setImmediate(res));
   assert.deepEqual(seen, []);
 

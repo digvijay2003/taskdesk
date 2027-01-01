@@ -49,7 +49,7 @@ private fun uriSafe(raw: String): String {
 object Omnibox {
     private val SCHEME = Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE)
     private val WEB = Regex("""^https?://""", RegexOption.IGNORE_CASE)
-    private val FULL_WITH_PATH = Regex("""^https?://[^${Quotes.WS}/?#]+[/?#]""", RegexOption.IGNORE_CASE)
+    private val FULL_WITH_PATH = Regex("""^https?://[^${JsSpace.CLASS}/?#]+[/?#]""", RegexOption.IGNORE_CASE)
     private val BARE_SCHEME = Regex("""^(javascript|vbscript|data|blob|file|about|view-source|mailto|tel|sms|intent):""", RegexOption.IGNORE_CASE)
     private val LOCAL = Regex("""^(localhost|\[::1])(:[0-9]+)?([/?#]|$)""", RegexOption.IGNORE_CASE)
     private val NAMED = Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:[0-9]+)?([/?#]|$)""")
@@ -116,11 +116,59 @@ internal fun numberLike(s: String): Boolean {
         fun between(a: Pt, b: Pt) = PickRect(min(a.x, b.x), min(a.y, b.y), abs(a.x - b.x), abs(a.y - b.y))
     }
 }
-@Serializable data class BrowserPick(val name: String, val selector: String, val rect: PickRect, val url: String = "", val component: String = "")
+/**
+ * One picked element: `Picked` of web/picker.ts, as the preview's script (web/phone-pick.js) gives it (its styles as
+ * [name, value] pairs, in their order) or made from a server browser pick ([fromServer], the web's pagePick).
+ */
+@Serializable data class BrowserPick(
+    val url: String = "", val title: String = "", val tag: String = "element", val id: String? = null,
+    val classes: List<String> = emptyList(), val selector: String = "", val path: String = "", val text: String = "",
+    val html: String = "", val role: String? = null, val label: String? = null, val rect: Box = Box(), val visible: Box? = null,
+    val viewport: Size = Size(), val dpr: Double = 1.0, val styles: List<List<String>> = emptyList(),
+    val component: Component? = null, val frame: String? = null, val comment: String? = null, val area: Box? = null,
+    /** The element's box as fractions of the visible web view (what the snapshot is cropped to). */
+    val crop: Box? = null,
+) {
+    @Serializable data class Box(val x: Double = 0.0, val y: Double = 0.0, val width: Double = 0.0, val height: Double = 0.0) {
+        fun rect() = PickRect(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+    }
+    @Serializable data class Size(val width: Double = 0.0, val height: Double = 0.0)
+    @Serializable data class Component(
+        val framework: String = "", val chain: List<String> = emptyList(), val file: String? = null,
+        val line: Int? = null, val column: Int? = null, val compiled: String? = null,
+    )
+
+    /** Where a note pinned to it sits in the server browser's page (its rect, as the server keeps pins). */
+    fun pinRect() = mapOf("x" to rect.x, "y" to rect.y, "w" to rect.width, "h" to rect.height)
+
+    companion object {
+        private val NAME = Regex("^([a-zA-Z0-9-]+)(?:#([^.\\s]+))?((?:\\.[^.\\s]+)*)")
+
+        /** A server browser pick in the shape of a local one (web/picker.ts pagePick), for the same block. */
+        fun fromServer(i: ServerPick): BrowserPick {
+            val m = NAME.find(i.name)
+            return BrowserPick(
+                url = i.url, title = i.title, tag = m?.groupValues?.get(1)?.lowercase() ?: "element",
+                id = m?.groupValues?.get(2)?.ifEmpty { null }, classes = (m?.groupValues?.get(3) ?: "").split('.').filter { it.isNotEmpty() },
+                selector = i.selector, path = i.selector, text = i.text, html = i.html,
+                rect = Box(i.rect.x.toDouble(), i.rect.y.toDouble(), i.rect.w.toDouble(), i.rect.h.toDouble()),
+                viewport = Size(i.viewport.w, i.viewport.h),
+            )
+        }
+    }
+}
+
+/** What the server browser's picker tells of an element (`info` of server/browser.ts PICK_JS, the web's PickInfo): its rect in page pixels. */
+@Serializable data class ServerPick(
+    val url: String = "", val title: String = "", val name: String = "", val selector: String = "", val text: String = "",
+    val html: String = "", val rect: PickRect = PickRect(0f, 0f, 0f, 0f), val viewport: Viewport = Viewport(),
+) {
+    @Serializable data class Viewport(val w: Double = 0.0, val h: Double = 0.0)
+}
 
 @Serializable data class BrowserTools(
     val t: String, val id: String? = null, val list: List<BrowserItem> = emptyList(),
-    val steps: List<BrowserItem> = emptyList(), val step: BrowserItem? = null, val info: BrowserPick? = null,
+    val steps: List<BrowserItem> = emptyList(), val step: BrowserItem? = null, val info: ServerPick? = null,
     val shot: String? = null, val data: String? = null, val name: String? = null,
 ) {
     companion object {
@@ -129,15 +177,22 @@ internal fun numberLike(s: String): Boolean {
 }
 
 data class BrowserDraft(val url: String, val image: ByteArray? = null, val pick: BrowserPick? = null, val prompt: String = "") {
+    companion object {
+        /**
+         * A capture of the preview as the person sees it: the page line of the draft and of its pick is the address the
+         * app shows for [webUrl] ([shown]: a share link or a task file's path for a listener page), never the phone's
+         * loopback listener the preview loads from.
+         */
+        fun shown(webUrl: String, image: ByteArray, pick: BrowserPick?, shown: (String) -> String): BrowserDraft {
+            val page = shown(webUrl)
+            return BrowserDraft(page, image, pick?.copy(url = page))
+        }
+    }
+
     fun message(note: String, path: String?): String {
         fun clean(s: String) = s.replace(Regex("[\\r\\n]+"), " ").take(2048)
-        val label = if (path == null) "element" else "[image #1]"
         val text = when {
-            pick != null -> buildString {
-                append(Picks.HEAD + "\n- " + label + ": " + clean(pick.name))
-                append("\n  selector: " + clean(pick.selector) + "\n  page: " + clean(url))
-                if (pick.component.isNotBlank()) append("\n  react: " + clean(pick.component))
-            }
+            pick != null -> (listOf(Picks.HEAD) + Picks.lines(pick, if (path == null) 0 else 1)).joinToString("\n")
             image != null -> "Screenshot of " + clean(url)
             else -> ""
         }

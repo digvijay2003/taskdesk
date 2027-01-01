@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-usageaccounts-'));
+Object.defineProperty(process, 'platform', { value: 'darwin' });
 delete process.env.TASKDESK_MODE;
 Object.assign(process.env, { HOME: root, USER: 'me', TASKDESK_DATA: path.join(root, 'data'), PATH: `${root}/bin:${process.env.PATH}` });
 const put = (file: string, text: string) => {

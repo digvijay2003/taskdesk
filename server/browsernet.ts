@@ -22,8 +22,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
-import { localPacFunction } from './localhosts.ts';
+import { localPacFunction } from '../kit/lib/localaddr.mjs';
 import { homeData } from './datahome.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 // A proxy may carry a login (`user:pass@`): the residential IP set up in the app (homeip.ts). Only the local proxy
 // (browserproxy.ts) can use one; a PAC script cannot, so those routes stay out of it.
@@ -194,10 +195,8 @@ export function loadHomeIp(env: NodeJS.ProcessEnv = process.env): HomeIpFile {
 
 export function saveHomeIp(value: HomeIpFile, env: NodeJS.ProcessEnv = process.env) {
   const file = homeIpFile(env);
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const clean = Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined));
-  fs.writeFileSync(file + '.tmp', JSON.stringify(clean, null, 2), { mode: 0o600 });
-  fs.renameSync(file + '.tmp', file);
+  writeFileAtomic(file, JSON.stringify(clean, null, 2), { mode: 0o600, dirMode: 0o700 });
   homeIpCache = null;
 }
 
@@ -233,9 +232,7 @@ export function saveSiteRoute(site: string, exit: string | null, env: NodeJS.Pro
   if (exit === null) delete routes[s];
   else routes[s] = exit;
   const file = siteRoutesFile(env);
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(routes, null, 2), { mode: 0o600 });
-  fs.renameSync(file + '.tmp', file);
+  writeFileAtomic(file, JSON.stringify(routes, null, 2), { mode: 0o600, dirMode: 0o700 });
   return routes;
 }
 

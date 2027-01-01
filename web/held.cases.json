@@ -1,0 +1,42 @@
+{
+  "about": "A shared chat runs as its owner: a teammate's action (an answer, a next step, Resume, a side chat, \u2026) waits on a card for the owner's OK (server/teammatemsg.ts holdRequest). The server then answers 200 with held: true and the text to show. Every app reads every answer of a change with this one rule (web/held.ts, Held.swift, Held.kt) and shows `text` instead of its own \"Sent\". Read by web/held.test.ts, HeldTests.swift and HeldTest.kt.",
+  "cases": [
+    {
+      "name": "a held action: the server's text",
+      "answer": {
+        "ok": true,
+        "held": true,
+        "card": "e1",
+        "text": "Sent to Ann: it reaches the agent once they allow it."
+      },
+      "text": "Sent to Ann: it reaches the agent once they allow it."
+    },
+    {
+      "name": "an action that went through: nothing",
+      "answer": {
+        "ok": true
+      },
+      "text": null
+    },
+    {
+      "name": "a side chat that opened: nothing",
+      "answer": {
+        "ok": true,
+        "newTaskId": "t2",
+        "task": {
+          "id": "t2"
+        }
+      },
+      "text": null
+    },
+    {
+      "name": "no text to show: nothing",
+      "answer": {
+        "ok": true,
+        "held": true,
+        "text": "  "
+      },
+      "text": null
+    }
+  ]
+}

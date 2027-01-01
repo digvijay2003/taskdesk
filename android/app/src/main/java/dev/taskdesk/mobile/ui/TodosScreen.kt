@@ -86,7 +86,7 @@ class TodoActions(
     val addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit = { _, _ -> },
     /** Removes a group; its to-dos stay, without a group. */
     val editGroup: (TodoGroup, String, String) -> Unit,
-    val removeGroup: (String) -> Unit = {},
+    val removeGroup: (TodoGroup) -> Unit = {},
     /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
     val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
 )
@@ -210,7 +210,7 @@ fun TodosScreen(
         NameColorDialog(tr("Group"), g.name, g.color, { removing = null }, {
             removing = null
             if (filter == g.id) filter = null
-            actions.removeGroup(g.id)
+            actions.removeGroup(g)
         }) { name, color ->
             removing = null
             actions.editGroup(g, name, color ?: g.color)

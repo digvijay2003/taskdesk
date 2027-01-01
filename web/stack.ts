@@ -2,6 +2,7 @@
 // for, the counts. Pure. The iPhone (ios/Dreamshift/Stack.swift) and Android (Stack.kt) port these rules and run the
 // cases of stack.cases.json, like web/stack.test.ts: change them together.
 import type { ChatEvent, StackCard, StackData } from './api.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
 
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
@@ -22,6 +23,13 @@ export function shownReset(seen: Shown, now: Shown): 'none' | 'items' | 'all' {
 
 /** A card that waits for the person: open, or brought back by the agent. */
 export const waitingCard = (c: Pick<StackCard, 'state'>) => c.state === 'open' || c.state === 'back';
+/** A pick the agent did not get yet. The card's status does not change that: the agent may still act on the answer
+ *  before this one. */
+export const unsentPick = (c: { state: string; decision?: { sent?: boolean } | null }) => !!c.decision && !c.decision.sent && c.state !== 'withdrawn';
+/** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
+ *  (server/stack.ts unfinished, chattail.ts chatEnd). */
+export const unfinishedCard = (c: { state: string; decision?: { sent?: boolean } | null }) =>
+  c.state === 'open' || c.state === 'back' || c.state === 'running' || unsentPick(c);
 /** Every card the person sees in the order (not the withdrawn ones). */
 export const shownCards = (s: StackData) => s.cards.filter((c) => c.state !== 'withdrawn');
 
@@ -35,12 +43,13 @@ export function openStackOf(events: ChatEvent[]): StackEv | null {
 }
 
 /** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded by a
- *  newer done card: stays in the dock as a live progress monitor until every card finishes or the person closes it. */
+ *  newer done report (`doneStands`: not a card the orchestrator still decides on or turned back): stays in the dock as
+ *  a live progress monitor until every card finishes or the person closes it. */
 export function monitorStackOf(events: ChatEvent[]): StackEv | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.hidden) continue;
-    if (e.kind === 'done') return null;
+    if (doneStands(e)) return null;
     if (e.kind === 'stack' && !e.closed) {
       if (e.cards.some(waitingCard)) return null;
       if (e.cards.some((c) => c.state === 'decided' || c.state === 'running')) return e;
@@ -49,9 +58,8 @@ export function monitorStackOf(events: ChatEvent[]): StackEv | null {
   return null;
 }
 
-/** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
-export const unsentCards = (cards: StackCard[]): StackCard[] =>
-  cards.filter((c) => c.state === 'decided' && !!c.decision && !c.decision.sent);
+/** Picks still inside the 5 s grace window (not yet handed to the agent). */
+export const unsentCards = (cards: StackCard[]): StackCard[] => cards.filter(unsentPick);
 
 /** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
 export function graceDueAt(cards: StackCard[]): number | null {

@@ -34,12 +34,9 @@ function emit(task: string) {
 
 /** Points the reply box of `t.task` at a card and focuses it (`focus: false`: only points it, a card that just came in
  *  must not take the box). */
-export function setCardTarget(t: CardTarget, opts?: { focus?: boolean }) {
-  if (t.field !== undefined && t.had === undefined) {
-    // The form's next field keeps what is known: the message was there before the form, not before this field.
-    const prev = targets.get(t.task);
-    t.had = prev?.card === t.card && prev.field !== undefined ? prev.had : drafts.get(t.task)?.get().trim();
-  }
+export function setCardTarget(target: CardTarget, opts?: { focus?: boolean }) {
+  // A copy: the card's own object stays as it gave it.
+  const t = { ...target, had: carriedHad(targets.get(target.task), target, drafts.get(target.task)?.get()) };
   targets.set(t.task, t);
   emit(t.task);
   if (opts?.focus !== false) drafts.get(t.task)?.focus();
@@ -90,9 +87,21 @@ export function takeTargetDraft(task: string): string {
   return text;
 }
 
+// The pure rules of a form's field and the reply box: the same on the iPhone (`CardTarget.carried`, `fieldText`,
+// `holdsMessage`) and Android (`CardTargetRule`); all three run the cases of web/cardtarget.cases.json.
+type FieldTarget = Pick<CardTarget, "card" | "field" | "had">;
+
+/** What a target remembers as the box's text when a form points it at a field (`had`): what the box holds now (`box`,
+ *  undefined without a reply box), but the form's next field keeps what is known (the message was there before the
+ *  form, not before this field). A target without a field remembers nothing; one that knows it keeps it. */
+export function carriedHad(prev: FieldTarget | null | undefined, t: FieldTarget, box: string | undefined): string | undefined {
+  if (t.field === undefined || t.had !== undefined) return t.had;
+  return prev?.card === t.card && prev.field !== undefined ? prev.had : box?.trim();
+}
+
 /** The reply box's text as the value of the form field `t` points at (docs/cards.md "Form"): what the person typed
  *  for it, never the message that already waited in the box when the form came in (`had`). Null: nothing for the
- *  field. The same rule on the iPhone (`CardTarget.fieldText`) and Android (`ComposerLink.fieldText`). */
+ *  field. */
 export function fieldText(t: Pick<CardTarget, "field" | "had"> | null | undefined, box: string): string | null {
   const text = box.trim();
   return t?.field !== undefined && text && text !== t.had ? text : null;
@@ -100,10 +109,13 @@ export function fieldText(t: Pick<CardTarget, "field" | "had"> | null | undefine
 
 /** The box holds the person's own message while a form points it at a field: it is no field's value (Send sends it as
  *  a message, a field's value is not put over it). */
+export function holdsMessageIn(t: Pick<CardTarget, "field" | "had"> | null | undefined, box: string): boolean {
+  return t?.field !== undefined && !!box.trim() && fieldText(t, box) === null;
+}
+
+/** holdsMessageIn for the chat `task`'s target and reply box. */
 export function holdsMessage(task: string): boolean {
-  const t = targets.get(task);
-  const text = drafts.get(task)?.get().trim() ?? "";
-  return t?.field !== undefined && !!text && fieldText(t, text) === null;
+  return holdsMessageIn(targets.get(task), drafts.get(task)?.get() ?? "");
 }
 
 /** The value typed in the reply box for the form `card` points at, and which field: it leaves the box. The person's own

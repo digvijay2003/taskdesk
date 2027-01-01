@@ -16,6 +16,14 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
+    /** A new to-do's page closes only once the add went through (web/issues.ts addThenClear): `error` is the add's
+     *  answer, null once added; a failed add keeps the page open with the typed title and its error. True when added. */
+    fun addThenClose(error: String?, close: () -> Unit): Boolean {
+        if (error != null) return false
+        close()
+        return true
+    }
+
     /** A new group's key from its name (web/issues.ts groupKeyFor, the "groupKeys" cases of web/issues.cases.json):
      *  initials of several words, else the first letters, a letter first, made unique against `taken` with a digit. */
     fun groupKeyFor(name: String, taken: List<String>): String {
@@ -37,8 +45,8 @@ object IssueRules {
         return cut.ifEmpty { null }
     }
 
-    /** The spaces of JavaScript's `\s`, which the web's rule folds (Java's own `\s` is only ASCII). */
-    private val SPACES = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+    /** The spaces of JavaScript's `\s` (JsSpace), which the web's rule folds. */
+    private val SPACES = Regex("[${JsSpace.CLASS}]+")
 
     /** A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first. */
     fun isGroupKey(k: String) = Regex("[A-Z][A-Z0-9]{0,5}").matches(k)
@@ -316,6 +324,9 @@ object IssueRules {
     /** Whether a to-do shows on the To-dos tab at all: never the issues agents do (web/issues.ts forPeople). */
     fun forPeople(i: Issue) = i.assignee != "agent"
 
+    /** How many open to-dos a group shows, without the issues agents do (web/issues.ts groupOpenCount). */
+    fun groupOpenCount(items: List<Issue>, id: String) = items.count { it.group == id && forPeople(it) && !closed(it) }
+
     /** The filter, the same words as the task lists (web/issues.ts WHO): Mine (the default: what I do myself) or
      *  Everyone (the whole team's list with what nobody does yet). Shown only with several people (`whoShown`). */
     enum class Who(private val en: String) {
@@ -381,6 +392,18 @@ object IssueRules {
             next == null -> prev + 1
             else -> (prev + next) / 2
         })
+    }
+
+    /** A refresh while the editor is open must not turn someone else's changes into local edits. */
+    fun changedFields(opened: Map<String, Any?>, current: Issue, fields: Map<String, Any?>): Map<String, Any?> {
+        val previous = previousFields(current, fields.keys)
+        return fields.filter { (key, value) -> opened[key] != value && previous[key] != value }
+    }
+
+    /** The agent already gets the current notes. Only a local edit is an extra instruction. */
+    fun handOffNote(opened: Map<String, Any?>, current: Issue, notes: String): String? {
+        val draft = notes.trim()
+        return notes.takeIf { draft.isNotEmpty() && draft != (opened["notes"] as? String)?.trim() && draft != current.notes.orEmpty().trim() }
     }
 
     /** Only undo fields that changed. Clearing a due date also removes its reminders. */

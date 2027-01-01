@@ -1,6 +1,6 @@
 // Settings › Maintenance (docs/care.md): the pure parts of the section in web/App.tsx, tested in web/care.test.ts.
 import type { UpdateChannel, VersionInfo } from "./api.ts";
-import { t as tr } from "./i18n.ts";
+import { t as tr, plural } from "./i18n.ts";
 import { agoText } from "./ago.ts";
 
 export type CareReports = "issue" | "off";
@@ -74,7 +74,7 @@ export function updateLine(u: CareStatus["update"]): { text: string; warn: boole
   if (u.state === "failed") return { text: u.message ? tr("The last update failed: {message}", { message: u.message }) : tr("The last update failed"), warn: true };
   if (u.mode === "server" && u.auto === false) return { text: tr("Automatic updates are off"), warn: true };
   if (behind && behind.commits > 0) {
-    const gap = behind.commits === 1 ? tr("{n} change behind", { n: behind.commits }) : tr("{n} changes behind", { n: behind.commits });
+    const gap = plural("{n} change behind", "{n} changes behind", behind.commits);
     return { text: u.mode === "server" ? gap : tr("{gap}; this computer updates within 5 minutes", { gap }), warn: behind.stale };
   }
   return { text: u.mode === "server" && u.channel ? tr("Up to date · automatic · {channel}", { channel: channelName(u.channel).toLowerCase() }) : tr("Up to date · automatic"), warn: false };

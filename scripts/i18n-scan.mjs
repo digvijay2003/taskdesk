@@ -4,11 +4,11 @@
 // A string on a line with `i18n-ignore` (or right below such a line) is skipped: names, code, key caps.
 import { parseAst } from 'vite';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T_CALLS = new Set(['t', 'tr', 'translate', 'tn', 'tNodes', 'translateNodes']);
+const T_CALLS = new Set(['t', 'tr', 'translate', 'tn', 'tNodes', 'translateNodes', 'plural']);
 const ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'label', 'data-tip', 'hint', 'tip', 'emptyText', 'sub', 'desc', 'heading', 'empty']);
 // Names and words that read the same in German: never flagged alone.
 const SAME = /^(Dreamshift|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Esc|Enter|Tab|Shift|Cmd|Ctrl|Alt|Option|esc|cron|Markdown|HTML|JSON|PDF|SVG|QR|1Password|Bitwarden|KeePassXC|Cua Driver|Touch ID|Face ID|Gmail|Notion|Sentry|Stripe|Cloudflare|Headscale|Xcode|TestFlight|Electron|Node|pnpm|git|gh|Admin|admin|Beta|beta|Stable|stable|Edge|edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Model|Modell|Login|Logins|Token|Tokens|Cache|Push|Web Push)$/;
@@ -111,18 +111,28 @@ export function webFiles() {
     .map((f) => join('web', f));
 }
 
-export function scanWeb(files) {
-  const list = files?.length ? files : webFiles();
-  return list.flatMap((f) => scanSource(f, readFileSync(join(root, f), 'utf8')));
+function readSource(file) {
+  try {
+    return readFileSync(resolve(root, file), 'utf8');
+  } catch (e) {
+    throw new Error(`cannot read ${file}: ${e.message}`);
+  }
 }
 
-// Every literal key passed to t()/tr()/tNodes() (translate(lang, key): the second argument), for the German check.
+export function scanWeb(files) {
+  const list = files?.length ? files : webFiles();
+  return list.flatMap((f) => scanSource(f, readSource(f)));
+}
+
+// Every literal key passed to t()/tr()/tNodes()/plural() (translate(lang, key): the second argument; plural(one,
+// other, n): both), for the German check.
 export function keysUsed(files) {
   const list = files?.length ? files : webFiles();
   const out = [];
   for (const file of list) {
+    const src = readSource(file);
     let ast;
-    try { ast = parseAst(readFileSync(join(root, file), 'utf8'), { lang: 'tsx' }); } catch { continue; }
+    try { ast = parseAst(src, { lang: 'tsx' }); } catch (e) { throw new Error(`parse error in ${file}: ${e.message}`); }
     const visit = (n) => {
       if (n.type === 'CallExpression') {
         const name = calleeName(n.callee);
@@ -136,6 +146,8 @@ export function keysUsed(files) {
             else if (arg?.type === 'ParenthesizedExpression') add(arg.expression);
           };
           add(n.arguments[name === 'translate' || name === 'translateNodes' ? 1 : 0]);
+          // plural(one, other, n): both texts are keys.
+          if (name === 'plural') add(n.arguments[1]);
         }
       }
       for (const c of children(n)) visit(c);
@@ -145,25 +157,30 @@ export function keysUsed(files) {
   return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const args = process.argv.slice(2);
   const json = args.includes('--json');
   const files = args.filter((a) => !a.startsWith('--'));
-  if (args.includes('--missing')) {
-    const { DE } = await import('../web/i18n/de.ts');
-    const miss = [...new Map(keysUsed(files).filter((k) => !(k.key in DE)).map((k) => [k.key, k])).values()];
-    for (const m of miss) console.log(`${m.file}  ${JSON.stringify(m.key)}`);
-    console.error(`${miss.length} keys without German`);
-    process.exit(miss.length ? 1 : 0);
+  try {
+    if (args.includes('--missing')) {
+      const { DE } = await import('../web/i18n/de.ts');
+      const miss = [...new Map(keysUsed(files).filter((k) => !(k.key in DE)).map((k) => [k.key, k])).values()];
+      for (const m of miss) console.log(`${m.file}  ${JSON.stringify(m.key)}`);
+      console.error(`${miss.length} keys without German`);
+      process.exit(miss.length ? 1 : 0);
+    }
+    const hits = scanWeb(files);
+    if (json) console.log(JSON.stringify(hits, null, 1));
+    else {
+      for (const h of hits) console.log(`${h.file}:${h.line}  ${h.text}`);
+      const per = {};
+      for (const h of hits) per[h.file] = (per[h.file] ?? 0) + 1;
+      console.error(Object.entries(per).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${n}\t${f}`).join('\n'));
+      console.error(`${hits.length} untranslated`);
+    }
+    process.exit(hits.length ? 1 : 0);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
   }
-  const hits = scanWeb(files);
-  if (json) console.log(JSON.stringify(hits, null, 1));
-  else {
-    for (const h of hits) console.log(`${h.file}:${h.line}  ${h.text}`);
-    const per = {};
-    for (const h of hits) per[h.file] = (per[h.file] ?? 0) + 1;
-    console.error(Object.entries(per).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${n}\t${f}`).join('\n'));
-    console.error(`${hits.length} untranslated`);
-  }
-  process.exit(hits.length ? 1 : 0);
 }

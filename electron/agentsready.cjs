@@ -63,7 +63,7 @@ function agentsHere(bins, { home, dirs, platform = process.platform, exists = fs
   return out;
 }
 
-/** What a computer sent, checked; null when it sent nothing usable (an older app). For the server. */
+/** What a computer sent, checked; null when it sent nothing usable (an older app). For the server. COMPAT-UNTIL 2027-07-06: older desktop apps that send no agent list */
 function agentsThereOf(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};

@@ -7,10 +7,23 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
+const origFetch = globalThis.fetch
+const origPath = process.env.PATH
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckacct-')))
+const binDir = path.join(root, 'bin')
+fs.mkdirSync(binDir, { recursive: true })
+fs.writeFileSync(path.join(binDir, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+process.env.PATH = `${binDir}${path.delimiter}${origPath ?? ''}`
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
+globalThis.fetch = async () => { throw new Error('offline') }
+test.after(() => {
+  globalThis.fetch = origFetch
+  if (origPath === undefined) delete process.env.PATH
+  else process.env.PATH = origPath
+  fs.rmSync(root, { recursive: true, force: true })
+})
 const { accountRename, addConnector, annotate, loadConnectors, renameConnector, saveConnectors, serviceOf } = await import('../lib/connectors.mjs')
 
 test('an --account name with no Latin letter or digit is refused, and the existing connector stays as it was', async () => {

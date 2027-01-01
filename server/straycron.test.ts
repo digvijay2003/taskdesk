@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type WorkflowJob, activeNonBotJobs, askScheduleReminder, formatJobList, jobLabel, jobSetKey, nonBotScheduleNote, notDoneWhileScheduled } from './straycron.ts';
+import { type WorkflowJob, activeNonBotJobs, askScheduleReminder, formatJobList, jobSetKey, nonBotScheduleNote, notDoneWhileScheduled } from './straycron.ts';
 
 function job(overrides: Partial<WorkflowJob> = {}): WorkflowJob {
   return {
@@ -23,14 +23,10 @@ test('activeNonBotJobs returns only unpaused jobs on non-Bot, non-channel tasks'
   assert.deepEqual(activeNonBotJobs(undefined), []);
 });
 
-test('jobLabel prefers title and truncates long prompts cleanly', () => {
-  assert.equal(jobLabel(job({ title: '  Master CI watch  ' })), 'Master CI watch');
-  assert.equal(jobLabel(job({ title: undefined, prompt: 'Short prompt' })), 'Short prompt');
-  const long = jobLabel(job({ title: undefined, prompt: 'A'.repeat(60) }));
-  assert.equal(long.length, 48);
-  assert.ok(long.endsWith('…'));
-  // An emoji across the cut goes whole: half of it is a broken character.
-  assert.equal(jobLabel(job({ title: undefined, prompt: `${'A'.repeat(46)}😀 and more` })), `${'A'.repeat(46)}…`);
+test('formatJobList names a job as the app does (jobLabel), by its cron when it has neither title nor prompt', () => {
+  assert.equal(formatJobList([job({ title: 'Rent watch (Example Street 5' })]), '"Rent watch" (*/10 * * * *)');
+  assert.equal(formatJobList([job({ title: undefined, prompt: 'Check the build. Then report.' })]), '"Check the build" (*/10 * * * *)');
+  assert.equal(formatJobList([job({ title: undefined, prompt: '' })]), '"*/10 * * * *" (*/10 * * * *)');
 });
 
 test('nonBotScheduleNote lists active jobs and skips Bots and paused-only tasks', () => {

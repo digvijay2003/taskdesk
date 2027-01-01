@@ -77,3 +77,20 @@ test('keyLabel: symbols on the Mac, words elsewhere', () => {
   assert.equal(keyLabel('Shift+A', 'linux'), 'Shift+A');
   assert.equal(keyLabel('G T', 'darwin'), 'G T');
 });
+
+test('keysToSpec, specToKeys and isMenuAccel: Plus token and no native accelerator for bare or Shift-only keys', () => {
+  assert.equal(p.keysToSpec('⌘+'), 'Cmd+Plus');
+  assert.equal(p.specToKeys('Cmd+Plus'), '⌘+');
+  assert.equal(p.keyLabel('Cmd+Plus', 'darwin'), '⌘+');
+  assert.equal(p.keyLabel('Cmd+Plus', 'win32'), 'Ctrl+Plus');
+  assert.equal(p.keysToSpec('C'), 'C');
+  assert.equal(p.keysToSpec('⇧N'), 'Shift+N');
+  assert.equal(p.keysToSpec('G T'), null);
+  assert.equal(p.isMenuAccel('Cmd+N'), true);
+  assert.equal(p.isMenuAccel('Alt+N'), true);
+  assert.equal(p.isMenuAccel('Cmd+Plus'), true);
+  assert.equal(p.isMenuAccel('C'), false);
+  assert.equal(p.isMenuAccel('Shift+N'), false);
+  assert.equal(p.isMenuAccel('Enter'), false);
+  assert.equal(p.isMenuAccel(null), false);
+});

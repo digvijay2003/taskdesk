@@ -30,9 +30,10 @@ Now write to your bot.
 ### What works
 
 - Text with formatting (bold, italic, code, links), long answers in several messages.
-- Questions come with buttons; tap one, or answer with a number or in your own words.
+- Questions come with buttons; tap one, or answer with a number or in your own words. A card with several questions comes as one message without buttons: answer one line each.
 - Done reports list the next steps as buttons.
 - Voice notes are written down (the same transcription as everywhere in Dreamshift); photos, files and videos reach the agent as files (up to 20 MB, the bot limit).
+- The agent's pictures come as photos; one that is too large or too long for a Telegram photo (a full-page screenshot) comes as a file.
 - Reply to a message to quote it; the agent sees the quote.
 - The agent reacts to your message with an emoji (Telegram's own set) and shows "typing…" while it works.
 - Commands: `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists them.
@@ -71,7 +72,7 @@ Now write to the app in its direct message.
 ### What works
 
 - Text with formatting (bold, italic, strike, code, links), long answers in several messages.
-- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing.
+- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing. A card with several questions comes as one message without buttons: answer one line each.
 - Done reports list the next steps as buttons.
 - Audio clips are written down; photos and files reach the agent as files (up to 100 MB; the bot says so when one does not load), and the agent can send pictures and videos back.
 - The agent reacts to your message with an emoji.
@@ -111,7 +112,7 @@ Now write to the bot in its direct message. Write there, not in a server channel
 ### What works
 
 - Text with formatting (bold, italic, strike, code, links), long answers in several messages.
-- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing.
+- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing. A card with several questions comes as one message without buttons: answer one line each.
 - Done reports list the next steps as buttons.
 - Voice messages are written down; photos and files reach the agent as files (up to 100 MB; the bot says so when one does not load), and the agent can send pictures and videos back.
 - "typing…" while the agent works, and the agent reacts to your message with an emoji.
@@ -148,7 +149,7 @@ Now write to the agent's mailbox, or answer its mails.
 ### What works
 
 - Your mail goes to the agent; nothing you wrote is cut. Your own words come first; what is below them (a quoted or forwarded mail, a signature, a P.S. after it) follows as one marked block, so the agent knows it is not the message itself. Only a quote of the agent's own mail in the same thread is left out (it wrote it). Commands and link codes read your own words only. The agent answers in the same thread (`In-Reply-To`, `References`), as plain text.
-- Questions come as a numbered list: answer with the number, or in your own words. Done reports list the next steps the same way.
+- Questions come as a numbered list: answer with the number, or in your own words (several questions on one card: one line each). Done reports list the next steps the same way.
 - Attachments reach the agent as files (up to 25 MB each; Dreamshift says so when one does not load, and your text still arrives, also from a mail too big to load whole; voice messages are written down), and the agent can send pictures and videos back as attachments.
 - Commands: a mail that only says `new` starts a fresh chat, `stop` stops the agent, `help` lists them.
 - Dreamshift watches the mailbox with IMAP IDLE, so a mail reaches the agent within seconds (a server without IDLE: within 30 s).

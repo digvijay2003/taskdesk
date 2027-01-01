@@ -7,7 +7,7 @@
 // of the user's own or of strict mode stay as they are. Built-in servers (Claude in Chrome, the desktop
 // app's tools) are not in ~/.claude.json and are never touched. Without an "only" list nothing changes.
 import path from 'node:path'
-import { CONFIG_DIR, HOME, KIT, readJson, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, KIT, readJson, readJsonForWrite, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
@@ -42,7 +42,7 @@ export const registeredServers = () => Object.keys(readJson(CLAUDE_JSON, {}).mcp
 export function applyMcpAllowlist(profiles) {
   const allow = allowlist(profiles)
   const deny = toDeny(registeredServers(), allow)
-  const s = readJson(SETTINGS, {})
+  const s = readJsonForWrite(SETTINGS)
   const before = JSON.stringify(s.deniedMcpServers ?? null)
   const prev = new Set(readJson(OURS, { names: [] }).names)
   const others = (s.deniedMcpServers ?? []).filter(e => !(e.serverName && prev.has(e.serverName)))

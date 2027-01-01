@@ -5,7 +5,8 @@ import type { ChatEvent, Option, Task } from './store.ts';
 import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
 import { EDIT_TOOLS } from './gitplace.ts';
-import { clip } from '../web/imagerefs.ts';
+import { matches } from '../web/search.ts';
+import { clip } from '../shared/text/clip.ts';
 import { scrubSecrets } from './secretmask.ts';
 import { botOf } from './bots.ts';
 
@@ -381,7 +382,7 @@ type HistoryEntry = { at: number; kind: HistoryKind; text: string };
 export function readHistory(opts: ReadHistoryOpts): string {
   const { task, events, toolCalls, ownerLabel, personName, isPersonMessage, isThinking } = opts;
   const kindSet = opts.kinds?.length ? new Set<HistoryKind>(opts.kinds) : null;
-  const words = (opts.query ?? '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const query = opts.query ?? '';
   const order = opts.order === 'oldest' ? 'oldest' : 'newest';
   const offset = Math.max(0, Math.floor(opts.offset ?? 0));
   const limit = Math.min(100, Math.max(1, Math.floor(opts.limit ?? 30)));
@@ -447,8 +448,7 @@ export function readHistory(opts: ReadHistoryOpts): string {
 
   const matched = entries.filter((e) => {
     if (kindSet && !kindSet.has(e.kind)) return false;
-    if (words.length && !words.every((w) => e.text.toLowerCase().includes(w))) return false;
-    return true;
+    return matches(e.text, query);
   });
 
   if (!matched.length) {

@@ -6,7 +6,7 @@
 // the person and its team may change it too. Pure functions shared by the server and the web, tested in
 // server/worklist.test.ts; server/worklist.ts adds how a routine's run ended.
 
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type WorkStatus = 'backlog' | 'doing' | 'done';
 export const STATUSES: readonly WorkStatus[] = ['backlog', 'doing', 'done'];

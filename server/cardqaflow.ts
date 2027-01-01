@@ -7,7 +7,7 @@ import { addQuestion, answerFromChat, answerQuestion, defaultQuestion, openQuest
 import { scheduleFlush } from './stackflow.ts';
 import type { StackCard } from './stack.ts';
 import { asksQuestion } from './asks.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type AskTarget = { cardId: string; index?: number } | { stack: string; card: string; index?: number };
 

@@ -2,9 +2,8 @@
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
 import { norm } from "./inboxsearch.ts";
-import { humanSize } from "./sidepane.ts";
 import { firstNameOf } from "./snippets.ts";
-import { urlChar, urlEnd } from "./urlfind.ts";
+import { cssUrlRule, urlChar, urlEnd } from "./urlfind.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -82,27 +81,47 @@ export function recipientsLine(to: string | undefined, cc: string | undefined, m
 // Sign-off lines after which a mail's tail (name, title, address, legal footer) folds away. One short line. "ß" is
 // also "ss", as Swiss German writes it ("Freundliche Grüsse", "Mit freundlichen Grüssen"), and "ü" also "ue", as a
 // keyboard or system without umlauts writes it ("Viele Gruesse"). English business mail's "Thanks & Regards" (also
-// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one list: the Email
-// channel reads it too (`commandOf` in server/email.ts).
-const SIGNOFF =
-  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|thanks (and|&) (best |kind |warm )?regards|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
-
-/** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"). */
-// "Gruß Reiner", "Viele Grüße, Jakob", "Best, Jane Doe": a sign-off with the name on the same line.
-// The longer English ones need their comma: "All the best Christmas Markets" is a sentence.
-const SIGNOFF_WORD =
-  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely|thanks (and|&) regards),$/i;
+// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one
+// list: the Email channel reads it too (`commandOf` in server/email.ts). Each entry says whether the name may follow on
+// the same line: "name" ("Gruß Reiner", "Best, Jane Doe"), "comma" only after its comma ("All the best, Jane": "All
+// the best Christmas Markets" is a sentence), "" never ("Danke Google", "Beste Freunde").
+const SIGNOFFS: [string, "name" | "comma" | ""][] = [
+  ["(best |kind )?regards", "name"],
+  ["warm regards|best wishes", "comma"],
+  ["(with |many |warmest |kindest |many thanks and best )(regards|wishes)|(warm |kind )wishes|wishes|many thanks and best", ""],
+  ["thanks (and|&) regards", "comma"],
+  ["thanks (and|&) (best |kind |warm )regards", ""],
+  ["best|cheers|thanks", "name"],
+  ["kind|warm|thanks (again|a lot)|thank you|many thanks", ""],
+  ["all the best|sincerely", "comma"],
+  ["sincerely yours|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon", ""],
+  ["mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en", "name"],
+  ["(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en", ""],
+  ["(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?(gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg)", "name"],
+  ["danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)", ""],
+  ["(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement", ""],
+];
+const anyOf = (kinds: string[]) => SIGNOFFS.filter(([, k]) => kinds.includes(k)).map(([p]) => p).join("|");
+const SIGNOFF = new RegExp(`^(${anyOf(["name", "comma", ""])})[\\s,.!]*$`, "i");
+/** The part before the name: a "name" sign-off with or without its comma, a "comma" one with it. */
+const SIGNOFF_BEFORE_NAME = new RegExp(`^(${anyOf(["name"])})[,!]?$|^(${anyOf(["comma"])}),$`, "i");
 const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
-  for (const n of [1, 2]) if (words.length > n && SIGNOFF_WORD.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
+  for (const n of [1, 2]) if (words.length > n && SIGNOFF_BEFORE_NAME.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
   return false;
 };
+/** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"), also with the name after it. */
 export const isSignoff = (line: string) => {
   const l = line.trim().replace(/\s+/g, " ");
   return l.length <= 40 && (SIGNOFF.test(l) || signoffWithName(l));
 };
 
+// The full stop of every script (".", "!", "?", "。", "؟", "।", "։") and the trailing "…" (no Sentence_Terminal, but
+// "Ich melde mich…" ends a sentence too): one rule for a word's end and the line's end.
+const STOP = String.raw`\p{Sentence_Terminal}…`;
+const ENDS_SENTENCE = new RegExp(`[${STOP}]$`, "u");
+const LOWER_WORD = new RegExp(String.raw`^\p{Ll}[\p{Ll}'’-]+[,;:${STOP}]*$`, "u");
 /** Whether the line below a sign-off goes on with the message ("Could you send it by Friday?") and starts no signature:
  *  a name, title or company has hardly any lower-case words ("Jane Doe, Head of Sales"). "iPhone", "e:" and addresses
  *  are no words here, and a "> " line is a quote. */
@@ -110,9 +129,9 @@ export const isProse = (line: string) => {
   const l = line.trim();
   if (l.startsWith(">")) return false;
   // Scripts without letter case can't match the lowercase word check below.
-  if (/\p{Lo}/u.test(l) && /\p{Sentence_Terminal}$/u.test(l)) return true;
-  const lower = l.split(/\s+/).filter((w) => /^\p{Ll}[\p{Ll}'’-]+[,.;:!?]*$/u.test(w)).length;
-  return lower >= 3 || (lower > 0 && /\p{Sentence_Terminal}$/u.test(l));
+  if (/\p{Lo}/u.test(l) && ENDS_SENTENCE.test(l)) return true;
+  const lower = l.split(/\s+/).filter((w) => LOWER_WORD.test(w)).length;
+  return lower >= 3 || (lower > 0 && ENDS_SENTENCE.test(l));
 };
 
 /** A plain-text mail as Superhuman shows it: the body up to the sign-off (or the "-- " signature line), the rest
@@ -142,11 +161,12 @@ export function trimText(text: string): { body: string; rest: string } {
 
 export type Seg = { text: string; href?: string };
 
-// A web address in plain text. Brackets count after the host and in pairs ("…/wiki/Mercury_(planet)"), so the ")" of
-// "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it,
-// also that of every other script (urlChar in web/urlfind.ts); the ASCII signs after it are cut by urlEnd.
+// A web address in plain text, with a scheme or a bare "www." (whose href gets "https://"). Brackets count after
+// the host and in pairs ("…/wiki/Mercury_(planet)"), so the ")" of "(see https://example.com/x)" and the "(" of
+// "https://example.com(new)" stay text, like the punctuation after it, also that of every other script (urlChar in
+// web/urlfind.ts); the ASCII signs after it are cut by urlEnd.
 const PAIR = String.raw`\((?:[^\s<>()]|\([^\s<>()]*\))*\)`;
-const WEB_URL = String.raw`https?:\/\/${urlChar("<>()/?#")}+(?:[/?#](?:${urlChar("<>()")}|${PAIR})*)?`;
+const WEB_URL = String.raw`(?:https?:\/\/|(?<![\w@.])www\.)${urlChar("<>()/?#")}+(?:[/?#](?:${urlChar("<>()")}|${PAIR})*)?`;
 
 // A letter, digit, _ or - of a mail address: Latin letters with their accents (jürgen@x, also as u + U+0308). Other
 // scripts stay out: Chinese or Hindi text may stand right before an address without a space.
@@ -168,12 +188,16 @@ export function linkify(text: string): Seg[] {
       // The signs after a web address (urlEnd) stay text, and the search goes on right after it, so an address in
       // what it left ("https://example.com'jo@example.com") is still found.
       const url = m[1] ? urlEnd(m[1]) : "";
-      if (m[1] && !/^https?:\/\/./i.test(url)) {
+      if (m[1] && !/^(?:https?:\/\/|www\..)/i.test(url)) {
         re.lastIndex = i + 1;
         continue;
       }
       if (i > last) out.push({ text: t.slice(last, i) });
-      out.push(m[1] ? { text: url, href: url } : { text: m[2], href: `mailto:${m[2]}` });
+      out.push(
+        m[1]
+          ? { text: url, href: /^www\./i.test(url) ? `https://${url}` : url }
+          : { text: m[2], href: `mailto:${m[2]}` },
+      );
       last = re.lastIndex = i + (m[1] ? url.length : m[0].length);
     }
     if (last < t.length) out.push({ text: t.slice(last) });
@@ -208,11 +232,6 @@ export function linkify(text: string): Seg[] {
   }
   plain(src.slice(last));
   return out;
-}
-
-/** "1.2 MB" for an attachment's size, the side pane's rule: a size just under 1 MB reads "1.0 MB", not "1024 KB". */
-export function fileSize(n: number): string {
-  return n ? humanSize(n) : "";
 }
 
 /** Mail whose HTML sets its own colours (newsletters, layouts) shows on a white sheet in dark mode, like Gmail; plain
@@ -251,8 +270,8 @@ export function replyRecipients(from: string, to: string | undefined, cc: string
 
 /** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. */
 export function proxyCss(css: string, via: (u: string) => string | null): string {
-  return css.replace(/url\(\s*(["']?)\s*((?:https?:)?\/\/(?:[^()"'\s]|\([^()"'\s]*\))+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
-    const p = via(u);
+  return css.replace(cssUrlRule(), (_, dq: string, sq: string, bare: string) => {
+    const p = via(dq ?? sq ?? bare);
     return p ? `url("${p}")` : "none";
   });
 }

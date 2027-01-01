@@ -9,8 +9,8 @@ import java.time.temporal.TemporalAccessor
 /**
  * Every day and date the app writes, in the app's language (I18n.localeOf): the day and month ("24 Dec", German
  * "24. Dez.", French "24 déc.", Spanish "24 dic"), the short weekday, and the rule for a time that may lie weeks back or
- * ahead. One place instead of a "d. MMM" pattern per screen. Pure, tested (DateTextTest); ios/Dreamshift/DateText.swift
- * keeps the same rules.
+ * ahead. One place instead of a "d. MMM" pattern per screen. Pure; DateTextTest runs the cases of web/datetext.cases.json,
+ * the same the web (web/dayyear.ts) and ios/Dreamshift/DateText.swift run.
  */
 object DateText {
     /** The day and month ("24 Dec"; German writes the day with a dot, "24. Dez."), with the year when `year`. */
@@ -19,8 +19,9 @@ object DateText {
         return DateTimeFormatter.ofPattern(if (year) "$dm yyyy" else dm, I18n.localeOf(lang)).format(t)
     }
 
-    /** The short weekday ("Tue", "Di.", "mar.", "mar"). */
-    fun weekday(t: TemporalAccessor, lang: Lang = I18n.lang): String = DateTimeFormatter.ofPattern("EEE", I18n.localeOf(lang)).format(t)
+    /** The short weekday as it stands alone ("Tue", "Di", "mar.", "mar"), as the web and the iPhone write it ("EEE"
+     *  would write German's "Di." of a weekday inside a date). */
+    fun weekday(t: TemporalAccessor, lang: Lang = I18n.lang): String = DateTimeFormatter.ofPattern("ccc", I18n.localeOf(lang)).format(t)
 
     /** "09:30" today, "Tue 09:30" within six days before or after, else the day and time ("24 Dec 09:30", "3 Jan 2027
      *  09:30" in another year). For a time weeks away (a Bot's next or last run), where "Tue 09:30" would read as this

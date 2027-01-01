@@ -58,7 +58,7 @@ function usable(r: Read | null, now: number): r is Read {
 const strip = (r: Read): CodexTokens => ({ accessToken: r.accessToken, chatgptAccountId: r.chatgptAccountId, chatgptPlanType: r.chatgptPlanType });
 
 const LATE = Symbol('late');
-function within<T>(job: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | typeof LATE> {
+function withinOrLate<T>(job: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | typeof LATE> {
   if (signal?.aborted) return Promise.resolve(LATE);
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
@@ -125,7 +125,7 @@ export function sharedCodexAuth(p: Pick<Provider, 'id' | 'kind'>, person: string
       if (fresh(r, deps.now())) return give(r);
       if (!r) throw signedOut();
       // Due: renew first, but a token that still works goes out when the renewal takes long or fails.
-      const ok = await within(renew(), answerWithin, signal);
+      const ok = await withinOrLate(renew(), answerWithin, signal);
       if (signal?.aborted) throw new Error('stopped');
       const after = ok === LATE ? r : await read();
       if (usable(after, deps.now())) return give(after);
@@ -151,7 +151,7 @@ export function sharedCodexAuth(p: Pick<Provider, 'id' | 'kind'>, person: string
         return give(now);
       }
       const rejected = stale ?? now.accessToken;
-      const ok = await within(renew(), Math.max(1, deadline - deps.now()));
+      const ok = await withinOrLate(renew(), Math.max(1, deadline - deps.now()));
       if (ok === LATE) throw notRenewed();
       const r = await read();
       if (!r) throw signedOut();

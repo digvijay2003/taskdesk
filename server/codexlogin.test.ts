@@ -31,9 +31,15 @@ function fakeAppServer(opts: { port?: number; state?: string; loginId?: string; 
     stdout,
     stderr,
     killed: false,
-    kill() {
+    exitCode: null as number | null,
+    signalCode: null as NodeJS.Signals | null,
+    kill(signal: NodeJS.Signals = 'SIGTERM') {
       this.killed = true;
-      queueMicrotask(() => proc.emit('close', 0));
+      queueMicrotask(() => {
+        proc.signalCode = signal;
+        proc.emit('exit', null, signal);
+        proc.emit('close', null, signal);
+      });
       return true;
     },
   });

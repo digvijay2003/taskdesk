@@ -30,14 +30,19 @@ enum KeychainNames {
     static func migrate() {
         guard !UserDefaults.standard.bool(forKey: doneKey) else { return }
         var done = true
-        for (new, old) in legacy {
-            let ctx = LAContext()
-            ctx.interactionNotAllowed = true
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: old, kSecUseAuthenticationContext as String: ctx]
-            let s = SecItemUpdate(q as CFDictionary, [kSecAttrService as String: new] as CFDictionary)
-            if s != errSecSuccess && s != errSecItemNotFound { done = false }
-        }
+        for (new, old) in legacy where !rename(from: old, to: new) { done = false }
         if done { UserDefaults.standard.set(true, forKey: doneKey) }
+    }
+
+    /// Moves every item of service `from` to `to` by its service attribute alone (no secret is read, so no Face ID).
+    /// True when nothing is left under `from`.
+    @discardableResult
+    static func rename(from: String, to: String) -> Bool {
+        let ctx = LAContext()
+        ctx.interactionNotAllowed = true
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: from, kSecUseAuthenticationContext as String: ctx]
+        let s = SecItemUpdate(q as CFDictionary, [kSecAttrService as String: to] as CFDictionary)
+        return s == errSecSuccess || s == errSecItemNotFound
     }
 
     /// A plain item's data (no Face ID on the item itself), under the current or the old name.

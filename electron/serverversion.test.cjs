@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { UPDATE_COMMAND, oldServiceNotice, dueOnce, isLocal } = require('./serverversion.cjs');
+const { UPDATE_COMMAND, oldServiceNotice, dueOnce } = require('./serverversion.cjs');
 
 const remote = 'https://taskdesk.example.com';
 
@@ -28,7 +28,6 @@ test('errors, sign-in problems and restarts say nothing', () => {
 });
 
 test('the local service gets the Update Now hint, no root command', () => {
-  assert.ok(isLocal('http://127.0.0.1:5270'));
   const n = oldServiceNotice('http://127.0.0.1:5270', 404, null);
   assert.equal(n.command, null);
   assert.match(n.detail, /Update Now/);

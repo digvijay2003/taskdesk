@@ -5,6 +5,7 @@ import Foundation
 /// on top of every view but Archive, oldest pin first, and leaves them out below.
 enum Pins {
     /// When `who` pinned the task (0: not). The older one-for-all `pinned` counts as the owner's pin (single-user: "").
+    /// COMPAT-UNTIL 2027-07-12: the `pinned` part, for older servers with one pin for all
     static func at(_ t: TaskItem, _ who: String) -> Double {
         if let own = t.pins?[who], own > 0 { return own }
         if let old = t.pinned, old > 0, (t.owner ?? "") == who { return old }

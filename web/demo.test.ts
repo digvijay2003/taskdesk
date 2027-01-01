@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import data from './demo.json' with { type: 'json' };
 import { dayIn, finishWork, handle, nextFinish, seed } from './demo.ts';
+import { installDemo } from './demomode.ts';
+import { THEME_KEY } from './theme.ts';
 import { DEMO_LEAVE_URL, DEMO_OPEN_URL, demoHere, leaveKey, tryKey } from './demolink.ts';
 import { myId, setMe } from './team.ts';
 import { isUnread } from './unread.ts';
@@ -10,6 +12,27 @@ const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const RELATIVE = ['ago', 'remindInDays', 'pinnedAgo', 'dueInDays', 'dueTime', 'doneAgo', 'folder'];
 const get = (s: ReturnType<typeof seed>, path: string, now = NOW) => handle(s, 'GET', path, null, now).body as never;
 const post = (s: ReturnType<typeof seed>, path: string, body: unknown, now = NOW) => handle(s, 'POST', path, body, now);
+
+test('practice inherits the appearance without changing the real app storage', (t) => {
+  for (const theme of ['light', 'dark', null]) {
+    const real = new Map([['taskdesk-lang', 'de'], ['draft', 'real app draft']]);
+    if (theme) real.set(THEME_KEY, theme);
+    const browser = {
+      localStorage: { getItem: (key: string) => real.get(key) ?? null },
+      fetch: globalThis.fetch,
+      WebSocket: globalThis.WebSocket,
+    };
+    Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+    t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+    installDemo(NOW, { still: true });
+    const storage = browser.localStorage as Storage;
+    assert.equal(storage.getItem(THEME_KEY), theme);
+    assert.equal(storage.getItem('taskdesk-lang'), 'de');
+    assert.equal(storage.getItem('draft'), null);
+    storage.setItem(THEME_KEY, theme === 'dark' ? 'light' : 'dark');
+    assert.equal(real.get(THEME_KEY) ?? null, theme);
+  }
+});
 
 test('the demo starts with exactly the sample tasks, to-dos and issues of web/demo.json', () => {
   const s = seed(NOW);
@@ -142,8 +165,13 @@ test('demo To-dos labels, groups, delete and restore follow the server', () => {
   assert.equal(edited.name, 'Side quests');
   assert.equal(edited.color, '#123456');
   assert.equal((post(s, '/api/issues/groups', { name: 'Apis' }).body as { key: string }).key, 'API2');
+  const inIg2 = s.issues.filter((i) => i.group === 'ig2').map((i) => i.id);
   handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
   assert.ok(s.issues.every((i) => i.group !== 'ig2'));
+  // Undo: the same group back, its to-dos in it.
+  assert.equal((post(s, '/api/issues/restore', { group: 'ig2' }).body as { id: string }).id, 'ig2');
+  assert.deepEqual(s.issues.filter((i) => i.group === 'ig2').map((i) => i.id), inIg2);
+  handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
 
   assert.equal(handle(s, 'DELETE', '/api/issues/i-CO-12', null, NOW).status, 200);
   assert.ok(s.issues.every((i) => i.id !== 'i-CO-12'));
@@ -168,4 +196,15 @@ test('the demo and practice start directly as Dreamshift without showing the reb
   const me = get(s, '/api/me') as { brandRevealed?: boolean };
   assert.equal(settings.brandRevealed, true);
   assert.equal(me.brandRevealed, true);
+});
+
+test('creating and renaming to-do groups persists in demo state with distinct ids', () => {
+  const s = seed(NOW);
+  const gA = post(s, '/api/todos/groups', { name: 'Errands' }).body as { id: string; name: string };
+  const gB = post(s, '/api/todos/groups', { name: 'Travel' }).body as { id: string; name: string };
+  assert.notEqual(gA.id, gB.id);
+  assert.ok((get(s, '/api/todos') as { groups: { id: string }[] }).groups.some((g) => g.id === gB.id));
+  post(s, `/api/todos/groups/${gB.id}`, { name: 'Trips', color: '#10b981' });
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.name, 'Trips');
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.color, '#10b981');
 });

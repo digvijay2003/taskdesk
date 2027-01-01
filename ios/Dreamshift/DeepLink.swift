@@ -5,6 +5,7 @@ import Foundation
 /// handler (onOpenURL, Pairing, NetLinks) sees `taskdesk://` only. `taskdesk://` is accepted forever. DeepLinkTests
 /// runs every case; Android's DeepLink.kt is the same rule.
 enum DeepLink {
+    /// COMPAT-UNTIL 2027-07-05: older apps that only open taskdesk:// (links stay taskdesk)
     /// The scheme of the links this app makes (`NetLinks.shareLink`). It stays `taskdesk` until every app in use knows
     /// `dreamshift://` (older apps only open `taskdesk://`): the one place to switch it later.
     static let linkScheme = "taskdesk"

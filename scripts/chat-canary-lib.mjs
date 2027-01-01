@@ -8,6 +8,7 @@ import { fieldsReply } from '../web/cardparts.ts';
 import { askIsOpen, combineReplies, withNote } from '../web/dock.ts';
 import { ATTACHED, fileLine } from '../web/imagerefs.ts';
 import { openStackOf } from '../web/stack.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
 
 export { combineReplies, fieldsReply, withNote };
 
@@ -83,13 +84,14 @@ export function openStack(events) {
 /** A message that moves the chat on: not a question on a card (cardQ, Explain). */
 const movesOn = (e) => e.kind === 'user' && !e.cardQ && !e.explain;
 
-/** The newest done card after the person's last message, or null. */
+/** The newest done report after the person's last message, or null: a card the orchestrator still decides on or
+ *  turned back is none (`doneStands`). */
 export function lastDone(events) {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (!shown(e)) continue;
     if (movesOn(e)) return null;
-    if (e.kind === 'done') return e;
+    if (doneStands(e)) return e;
   }
   return null;
 }

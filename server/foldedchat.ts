@@ -44,7 +44,9 @@ export function foldedPage<E extends { id: string; item?: ChatItem } = ChatEvent
     const o = { ...opts, live };
     const events = foldEventsForWire(shape(page.events, o), o);
     if (!inside && events.length < limit && page.older && count < CHAT_PAGE) {
-      n = Math.min(CHAT_PAGE, count * 4);
+      // Read on in proportion to the rows the events so far gave, a tenth more so a third try is rare: growing
+      // fourfold answered a Bot's page of 300 with ~680 rows, twice what the phones asked for (mobilewire.test.ts).
+      n = Math.min(CHAT_PAGE, Math.max(count + 1, Math.ceil((count * limit * 1.1) / Math.max(1, events.length))));
       continue;
     }
     // The next older page goes on from a row the web has: the fold leaves some events out (a plan step).

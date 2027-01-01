@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 // "Use Gemini" recommendation, the Advanced switches with the clean-up model, and the language search. The phone only shows
 // and asks: downloads run on the server, and a key typed here goes straight into its call (never kept, shown or logged).
 
+// COMPAT-UNTIL 2027-07-12: servers before the phone's Speech service
 /** The Speech service row: opens [SpeechServicePage]; a server before it shows only where speech becomes text. */
 @Composable
 internal fun SpeechServiceRow(s: SpeechSettings, isServer: Boolean, offline: Boolean, open: () -> Unit, useGemini: () -> Unit) {

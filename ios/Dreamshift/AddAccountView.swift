@@ -200,7 +200,7 @@ struct AddClaudeCard: View {
     @State private var error: String?
     @State private var poll: Task<Void, Never>?
 
-    private var isEmail: Bool { email.trimmingCharacters(in: .whitespaces).range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"#, options: .regularExpression) != nil }
+    private var isEmail: Bool { MailAddress.isEmail(email.trimmingCharacters(in: .whitespaces)) }
 
     private var adding: Bool { if case .add = mode { return true }; return false }
     private var connectors: Bool {

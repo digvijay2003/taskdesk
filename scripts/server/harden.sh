@@ -37,7 +37,7 @@ case "${1:-}" in
   "") ;;
   --lockdown) MODE=lockdown ;;
   --undo-lockdown) MODE=undo ;;
-  -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--lockdown, --undo-lockdown, --dry-run)" ;;
 esac
 need_root

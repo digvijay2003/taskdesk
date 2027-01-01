@@ -16,13 +16,14 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import readline from 'node:readline';
+import { jsonLines, type JsonLines } from '../kit/lib/jsonlines.mjs';
 import { personHome } from './authz.ts';
 import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { endProcess } from './capout.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 
 export type CodexLoginState = 'starting' | 'url' | 'done' | 'failed' | 'cancelled';
 
@@ -133,7 +134,7 @@ export function forwardToCodexLoopback(port: number, cbPath: string, query: stri
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type SpawnChild = Pick<ChildProcess, 'stdin' | 'stdout' | 'stderr' | 'kill'> & { once: (ev: string, fn: (...a: any[]) => void) => unknown; unit?: string };
+type SpawnChild = Pick<ChildProcess, 'stdin' | 'stdout' | 'stderr' | 'kill' | 'pid' | 'exitCode' | 'signalCode'> & { once: (ev: string, fn: (...a: any[]) => void) => unknown; off: (ev: string, fn: (...a: any[]) => void) => unknown; unit?: string };
 export type CodexLoginDeps = {
   spawnAppServer?: (p: Provider, person: string | null) => SpawnChild;
   forward?: (port: number, cbPath: string, query: string) => Promise<{ status: number; ok: boolean }>;
@@ -149,8 +150,7 @@ type Flow = CodexLoginView & {
   oauthState: string | null;
   callbackPath: string | null;
   child: SpawnChild | null;
-  rl: readline.Interface | null;
-  killTimer: NodeJS.Timeout | null;
+  rl: JsonLines | null;
   exited: Promise<void>;
   markExited: () => void;
   timer: NodeJS.Timeout;
@@ -205,20 +205,7 @@ function stopChild(f: Flow) {
     void f.stopUnit(c.unit).catch(() => {});
     return;
   }
-  try {
-    c.kill('SIGTERM');
-  } catch {
-    // already exited
-  }
-  f.killTimer = setTimeout(() => {
-    try {
-      c.kill('SIGKILL');
-    } catch {
-      // already exited
-    }
-    f.markExited();
-  }, SIGKILL_AFTER_MS);
-  f.killTimer.unref?.();
+  void endProcess(c, { graceMs: SIGKILL_AFTER_MS }).then(f.markExited);
 }
 
 function finish(f: Flow, state: 'done' | 'failed' | 'cancelled', message: string) {
@@ -312,7 +299,6 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     callbackPath: null,
     child: null,
     rl: null,
-    killTimer: null,
     exited,
     markExited,
     timer: setTimeout(() => finish(f, 'failed', 'The sign-in took too long. Start it again.'), flowMs),
@@ -351,10 +337,6 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
   // The last 1,000 units, never starting on the second half of an emoji.
   child.stderr?.on('data', (d: string) => (stderr = clipEnd(stderr + d, 1000)));
   const onEnded = (code: number | null) => {
-    if (f.killTimer) {
-      clearTimeout(f.killTimer);
-      f.killTimer = null;
-    }
     f.markExited();
     if (f.state === 'starting' || f.state === 'url') {
       const hint = stderr.trim().split('\n').pop() || `Codex exited (${code ?? 'signal'})`;
@@ -367,15 +349,9 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
   });
   // `close` waits for stdout/stderr pipes to flush so the last stderr line is captured; `exit` is a fallback for fakes.
   child.once('close', onEnded);
-  child.once('exit', () => {
-    if (f.killTimer) {
-      clearTimeout(f.killTimer);
-      f.killTimer = null;
-    }
-    f.markExited();
-  });
+  child.once('exit', () => f.markExited());
 
-  const rl = readline.createInterface({ input: stdout, crlfDelay: Infinity });
+  const rl = jsonLines(stdout);
   f.rl = rl;
   rl.on('error', () => {});
   rl.on('line', (line) => {

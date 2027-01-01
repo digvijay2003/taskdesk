@@ -1201,6 +1201,70 @@
       "want": null
     },
     {
+      "name": "monitorStackOf: a done card the orchestrator still decides on does not supersede it",
+      "fn": "monitorStackOf",
+      "events": [
+        {
+          "id": "s1",
+          "at": 1,
+          "kind": "stack",
+          "title": "Old",
+          "cards": [
+            {
+              "id": "a",
+              "question": "Q a",
+              "links": [],
+              "options": [{ "label": "Go" }],
+              "rev": 1,
+              "state": "decided",
+              "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 1, "sent": true }
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "at": 2,
+          "kind": "done",
+          "summary": "All set",
+          "deciding": true
+        }
+      ],
+      "want": "s1"
+    },
+    {
+      "name": "monitorStackOf: a done card the orchestrator turned back does not supersede it",
+      "fn": "monitorStackOf",
+      "events": [
+        {
+          "id": "s1",
+          "at": 1,
+          "kind": "stack",
+          "title": "Old",
+          "cards": [
+            {
+              "id": "a",
+              "question": "Q a",
+              "links": [],
+              "options": [{ "label": "Go" }],
+              "rev": 1,
+              "state": "decided",
+              "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 1, "sent": true }
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "at": 2,
+          "kind": "done",
+          "summary": "All set",
+          "closed": "Not done yet.",
+          "turnedBack": true,
+          "deciding": false
+        }
+      ],
+      "want": "s1"
+    },
+    {
       "name": "monitorStackOf: null when closed",
       "fn": "monitorStackOf",
       "events": [
@@ -1273,6 +1337,53 @@
       },
       "now": 22500,
       "want": { "count": 2, "dueAt": 25000, "sec": 3 }
+    },
+    {
+      "name": "graceInfo: an unsent pick counts whatever status the agent set, not on a withdrawn card",
+      "fn": "graceInfo",
+      "stack": {
+        "title": "Status first",
+        "cards": [
+          {
+            "id": "a",
+            "question": "Q a",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "running",
+            "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 10000, "sent": false }
+          },
+          {
+            "id": "b",
+            "question": "Q b",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "done",
+            "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 11000, "sent": false }
+          },
+          {
+            "id": "c",
+            "question": "Q c",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "failed",
+            "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 12000, "sent": false }
+          },
+          {
+            "id": "d",
+            "question": "Q d",
+            "links": [],
+            "options": [{ "label": "Go" }],
+            "rev": 1,
+            "state": "withdrawn",
+            "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 13000, "sent": false }
+          }
+        ]
+      },
+      "now": 12500,
+      "want": { "count": 3, "dueAt": 17000, "sec": 5 }
     },
     {
       "name": "graceInfo: sent picks have no grace window",

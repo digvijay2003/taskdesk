@@ -12,7 +12,7 @@ import { StepNumber, Button } from './ui.tsx';
 import { Mascot } from './Mascot.tsx';
 import { BrandWordmark, TourLogo } from './Logo.tsx';
 import { useT } from './i18n.ts';
-import { isTyping } from './typing.ts';
+import { isTyping, ownEnter } from './typing.ts';
 import type { PhaseId } from './setupflow.ts';
 import { FITS, crowded } from './setupbar.ts';
 
@@ -155,7 +155,7 @@ export function footKey(e: KeyboardEvent, foot: Foot): boolean {
     return true;
   };
   if (e.key === 'Enter' && !e.shiftKey) {
-    if (e.target instanceof HTMLTextAreaElement) return false;
+    if (e.target instanceof HTMLTextAreaElement || ownEnter(e)) return false;
     if (foot.primary && !foot.primary.disabled && !foot.primary.busy) return act(foot.primary.onClick);
     e.preventDefault();
     return true;

@@ -1,7 +1,7 @@
-import type { ChildProcess } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { ChildProcess } from 'node:child_process';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import { endProcess } from './capout.ts';
-import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { type CodexLogin, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { commandText } from '../web/slash.ts';
 
 export type ContextUsage = { used: number; capacity: number };
@@ -43,8 +43,8 @@ export async function readCodexContext(child: ChildProcess, threadId: string) {
   return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
 }
 
-/** `auth`: a teammate's shared sign-in (codextokens.ts); compacting is a model call. */
-export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexAuth) {
+/** `auth`: a teammate's shared sign-in (codextokens.ts) or the provider's API key; compacting is a model call. */
+export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexLogin) {
   return threadOperation(child, threadId, { kind: 'compact', signal }, auth);
 }
 
@@ -62,14 +62,14 @@ export async function revertCodexThread(child: ChildProcess, threadId: string, b
   return !!await threadOperation(child, threadId, { kind: 'revert', beforeTurnId });
 }
 
-async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexAuth): Promise<Result | undefined> {
+async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexLogin): Promise<Result | undefined> {
   const compact = operation.kind === 'compact' ? operation.signal : undefined;
   const { stdin, stdout, stderr } = child;
   if (!stdin || !stdout) {
     child.kill();
     return;
   }
-  const lines = createInterface({ input: stdout, crlfDelay: Infinity });
+  const lines = jsonLines(stdout);
   stderr?.resume();
   return new Promise((resolve) => {
     let finished = false;
@@ -97,14 +97,14 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     lines.on('line', (line) => {
       try {
         const m = JSON.parse(line);
-        if (auth && isTokenRefresh(m)) {
+        if (auth && 'refresh' in auth && isTokenRefresh(m)) {
           void tokenRefreshAnswer(m, auth).then((a) => !finished && send(a));
         } else if (auth && m.method === 'account/login/completed' && m.params?.success === false) {
           finish();
         } else if (m.id === 1 && m.result && auth) {
-          // A shared sign-in: Codex takes the owner's token first (account/login/start), then the operation goes on.
+          // A login (the owner's token or the key): Codex takes it first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
-          auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
+          codexLoginParams(auth, compact).then((params) => !finished && send({ id: 9, method: 'account/login/start', params }), () => finish());
         } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
           if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {
@@ -147,10 +147,11 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     });
     compact?.addEventListener('abort', abort, { once: true });
     if (compact?.aborted) return finish();
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth ? { experimentalApi: true } : null } });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth && 'refresh' in auth ? { experimentalApi: true } : null } });
   });
 }
 
 /** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then
- *  (endProcess: killed hard after `graceMs`, no longer than one second more). One that never started is no wait. */
-export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }));
+ *  (endProcess: killed hard after `graceMs`, no longer than one second more). A live remote MacProc has no pid. */
+export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> =>
+  child instanceof ChildProcess && child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }).then(() => {});

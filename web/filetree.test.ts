@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NO_FILES, chatPath, closeFile, fileUrlPath, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, takeFileLine } from "./filetree.ts";
+import { FILE_REFRESH_MS, NO_FILES, chatPath, closeFile, dirsToRefresh, fileUrlPath, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, shouldRefreshFile, takeFileLine, takesDiskCopy } from "./filetree.ts";
 
 test("readQuery: names by words, ? for text, empty for nothing", () => {
   assert.deepEqual(readQuery("  "), { kind: "none" });
@@ -75,6 +75,11 @@ test("chatPath: route folders and files of Next.js, SvelteKit, Remix and TanStac
   for (const s of ["$HOME/x.ts", "$(pwd)/a.ts", "fn(a.ts)", "(a.ts)", "app/(a/b.ts", "app/x$.ts", "app/$(pwd)/a.ts", "app/`x`/a.ts", "app/(a;b)/c.ts"]) assert.equal(chatPath(s, cwd), null, s);
 });
 
+test("fileUrlPath: a linked video, sound or script at the top of the folder names its file", () => {
+  for (const name of ["demo.mp4", "reply.mp3", "setup.ps1"]) assert.deepEqual(fileUrlPath(`file:///home/u/proj/${name}`, "/home/u/proj"), { path: name }, name);
+  assert.equal(chatPath("python3.11", "/home/u/proj"), null);
+});
+
 test("fileUrlPath: a file:// link in a folder with a space, or on Windows, names its file", () => {
   assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/report.pdf", "/Users/alice/My Project"), { path: "report.pdf" });
   assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/out/deck.pptx", "/Users/alice/My Project/"), { path: "out/deck.pptx" });
@@ -102,4 +107,21 @@ test("a repeated click requests a fresh jump and a consumed jump does not replay
   assert.notStrictEqual(first.line, second.line);
   assert.strictEqual(takeFileLine(second, first.line!), second);
   assert.deepEqual(takeFileLine(second, second.line!), { open: ["notes.md"], active: "notes.md" });
+});
+
+test("Files tab refresh runs every 10 s only when visible with no unsaved edit, save or error", () => {
+  assert.equal(FILE_REFRESH_MS, 10_000);
+  assert.equal(shouldRefreshFile(true, false, "idle"), true);
+  assert.equal(shouldRefreshFile(true, false, "saved"), true);
+  assert.equal(shouldRefreshFile(false, false, "idle"), false);
+  assert.equal(shouldRefreshFile(true, true, "idle"), false);
+  assert.equal(shouldRefreshFile(true, false, "saving"), false);
+  assert.equal(shouldRefreshFile(true, false, "error"), false);
+  assert.deepEqual(dirsToRefresh(["", "src", "src", "web/ui"]), ["", "src", "web/ui"]);
+});
+
+test("after a refused save, Reload from disk replaces the unsaved text", () => {
+  // Reload drops the edit first, so nothing waits any more, but the refused save still shows until the file is here.
+  assert.equal(takesDiskCopy(false, "error", true), true);
+  assert.equal(takesDiskCopy(true, "error", false), false); // the background refresh never replaces an unsaved edit
 });

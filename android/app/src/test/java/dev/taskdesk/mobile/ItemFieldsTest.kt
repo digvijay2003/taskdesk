@@ -16,9 +16,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The chat rows read from the item: every case of shared/items/itemonly.cases.json (written by
- *  server/phoneitems.test.ts; the same cases as the iPhone's ItemFieldsTests). Each case is one row in both shapes of
- *  the events page: `old` (a server, or a request, without `item=1`) and `wire` (with it: each field once, in the
- *  item). Filled from its item (ItemFields), each shape reads as `filled`, so the screens draw the same row. */
+ *  server/phoneitems.test.ts; the same cases as the iPhone's ItemFieldsTests). Each case is one row in the shapes of
+ *  the events page: `old` (a server, or a request, without `item=`), `wire` (`item=2`: each field once, in the item)
+ *  and, where it differs, `wire1` (`item=1`, of the builds before: a few small values on the event too). Filled from
+ *  its item (ItemFields), each shape reads as `filled`, so the screens draw the same row. */
 class ItemFieldsTest {
     private val cases by lazy {
         val text = javaClass.classLoader!!.getResource("itemonly.cases.json")!!.readText()
@@ -36,7 +37,9 @@ class ItemFieldsTest {
             assertNotNull(name(c), wire.item)
             assertEquals("${name(c)}: item-only", shown(read(c, "filled")), shown(ItemFields.fill(wire)))
             assertEquals("${name(c)}: older shape", shown(read(c, "filled")), shown(ItemFields.fill(read(c, "old"))))
+            if (c["wire1"] != null) assertEquals("${name(c)}: item=1", shown(read(c, "filled")), shown(ItemFields.fill(read(c, "wire1"))))
         }
+        assertTrue("item=1 differs for an agent text, a status line and a compaction", cases.count { it["wire1"] != null } >= 3)
     }
 
     @Test fun aToolStepGoesAsItsItem() {
@@ -50,6 +53,10 @@ class ItemFieldsTest {
         assertTrue(e.result.orEmpty().startsWith("Exit code 1"))
         val edit = ItemFields.fill(read(byName["an edit with its lines"]!!, "wire"))
         assertEquals(listOf(2, 1), listOf(edit.added, edit.removed))
+        // `item=2`: a status line's icon and tone come from the item.
+        val status = read(byName["a status line"]!!, "wire")
+        assertNull(status.tone)
+        assertEquals(listOf("warn", "warn"), ItemFields.fill(status).let { listOf(it.icon, it.tone) })
         val user = read(byName["a message of the person"]!!, "wire")
         assertNull(user.text)
         assertEquals("Please fix the login", ItemFields.fill(user).text)

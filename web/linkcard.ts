@@ -28,6 +28,7 @@ function webUrl(raw: unknown): { url: string; host: string } | null {
   return { url: s, host: m[3].toLowerCase() + (m[4] ?? '') };
 }
 
+// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
 /** A visual's page: the task's own local browser address (`/local-browser/…` or legacy `/preview/…`), or a web page. */
 function widgetUrl(raw: unknown): string | null {
   const s = typeof raw === 'string' ? raw.trim() : '';

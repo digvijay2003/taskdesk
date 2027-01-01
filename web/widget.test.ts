@@ -72,6 +72,8 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
   assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwurfe.html');
   assert.equal(fileName('***'), 'visual.html');
+  // Letters NFKD does not split are spelled, not dropped.
+  assert.equal(fileName('Søren Łódź'), 'soren-lodz.html');
 });
 
 test('versions: the widgets with the same title, oldest first, without rewound ones', () => {

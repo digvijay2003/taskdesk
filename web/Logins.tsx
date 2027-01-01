@@ -21,11 +21,15 @@ import { ConnectorCatalog, ConnectorLogo, type RowNote } from './ConnectorCatalo
 import { accountName, type BriefEntry } from './connectorBrowse.ts';
 import { useCatalogPage } from './catalogstore.ts';
 import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { numberKey } from './keys.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, useT, langLocale } from './i18n.ts';
+import { dayMonth } from './ago.ts';
+import { dayText } from './dayyear.ts';
 import { SecretLink, openPasswords, openSecret } from './secretlink.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
+import { useAfterUndo } from './useAfterUndo.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -76,7 +80,7 @@ function statusOf(c: LoginConnector, secrets: LoginSecret[]): { icon: ReactNode;
       return { icon: <I.clock />, tip };
     }
     case 'account':
-      return c.expiresAt ? { icon: <I.calendar />, tip: t('signed in until {date}', { date: new Date(c.expiresAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }) }) } : null;
+      return c.expiresAt ? { icon: <I.calendar />, tip: t('signed in until {date}', { date: dayMonth(Date.parse(c.expiresAt), Date.now()) }) } : null;
     case 'protected':
       return { icon: <I.clock />, tip: subOf(c, secrets) };
     default:
@@ -115,7 +119,7 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   if (groupOf(c) === 'protected') {
     const until = c.error?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
     // The day as that calendar day here (parseDay), not midnight UTC, which reads as the day before west of UTC.
-    const works = until ? t('works on your phone until {date}', { date: (parseDay(until) ?? new Date(until)).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
+    const works = until ? t('works on your phone until {date}', { date: dayText((parseDay(until) ?? new Date(until)).getTime(), true, langLocale()) }) : '';
     return [c.email, works].filter(Boolean).join(' · ') || t('sign-in on your phone');
   }
   // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
@@ -141,7 +145,7 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
             .join(', ')
         : t('Uses a key');
     case 'account':
-      return `${c.email ?? t('Account on the server')}${c.expiresAt ? ` · ${t('signed in until {date}', { date: new Date(c.expiresAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }) })}` : ''}`;
+      return `${c.email ?? t('Account on the server')}${c.expiresAt ? ` · ${t('signed in until {date}', { date: dayMonth(Date.parse(c.expiresAt), Date.now()) })}` : ''}`;
     case 'protected':
       // The access already says "Sign-in on your phone"; the account tells two of them apart.
       return c.email ?? t('sign-in on your phone');
@@ -258,6 +262,8 @@ export function Logins({
     api.logins().then(setData).catch((e) => setError((e as Error).message));
   }, []);
   useEffect(load, [load]);
+  // Z of a rename (the undo table's step): the rows and the catalog's "connected" read again.
+  useAfterUndo('connectors', () => (load(), setCatalogV((v) => v + 1)));
   const openedLevel = useRef(false);
   useEffect(() => {
     if (!openLevel || !data || openedLevel.current) return;
@@ -533,6 +539,7 @@ export function Logins({
       }
       if (isTyping(e) || document.querySelector('.cc-sheet')) return;
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
+      const n = numberKey(e);
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
       else if (e.key === 'f' && onFolders) key(onFolders);
@@ -542,10 +549,10 @@ export function Logins({
         const name = pointed.current ?? firstRow();
         const c = data.connectors.find((x) => x.name === name && x.canRename) ?? data.connectors.find((x) => x.canRename);
         if (c) key(() => startRename(c));
-      } else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      } else if (leveling && data && n && n <= 3) {
         // 1 2 3 in an open level form: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
         const c = data.connectors.find((x) => x.name === leveling);
-        const l = LEVELS[Number(e.key) - 1].value;
+        const l = LEVELS[n - 1].value;
         if (c && levelsOf(c).includes(l)) key(() => setLevel(c, l));
       }
     };
@@ -723,10 +730,11 @@ export function Logins({
                 className="logins-levelmenu"
                 onKeyDown={(e) => {
                   // 1 2 3: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
-                  const i = ['1', '2', '3'].indexOf(e.key);
-                  if (i < 0) return;
+                  const digit = numberKey(e);
+                  if (!digit || digit > LEVELS.length) return;
+                  const l = LEVELS[digit - 1];
                   e.preventDefault();
-                  if (levelsOf(c).includes(LEVELS[i].value)) setLevel(c, LEVELS[i].value);
+                  if (levelsOf(c).includes(l.value)) setLevel(c, l.value);
                 }}
               >
                 {LEVELS.map((l, i) => {

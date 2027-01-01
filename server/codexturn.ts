@@ -16,14 +16,14 @@
 // is older than APP_SERVER_MIN or does not know the method throws `AppServerUnavailable`, and runner.ts runs the turn
 // through the SDK instead. Tests: codexturn.test.ts (recorded sessions in fixtures/codex-appserver/).
 import type { ChildProcess } from 'node:child_process';
-import readline from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from '@openai/codex-sdk';
 import { sessionHookTrust } from './codexhooks.ts';
-import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { type CodexAuth, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { type SessionState, codexSessionEvents } from './sessionstate.ts';
 import { codexFailure } from './turnfailure.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };
@@ -391,7 +391,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     wake = null;
     w?.();
   };
-  const lines = readline.createInterface({ input: stdout, crlfDelay: Infinity });
+  const lines = jsonLines(stdout);
   lines.on('line', (line) => {
     const n = ++read;
     const t = line.trim();
@@ -532,8 +532,8 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     write({ method: 'initialized' });
     if (opts.auth) {
       // The owner's current token (renewed first when it is about to expire); a failure is the turn's: the sign-in is gone.
-      const tokens = await opts.auth.tokens(signal);
-      const login = yield* answer(request('account/login/start', loginParams(tokens)), 60_000, 'account/login/start');
+      const params = await codexLoginParams(opts.auth, signal);
+      const login = yield* answer(request('account/login/start', params), 60_000, 'account/login/start');
       if (login.error?.code === -32601) throw new AppServerUnavailable('Codex app-server has no external sign-in');
       if (login.error) throw new Error(`Codex did not take the shared sign-in: ${login.error.message ?? ''}`);
     }

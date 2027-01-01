@@ -24,7 +24,8 @@ import { setAside } from './setaside.ts';
 import { readOut } from './inboxsend.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -64,10 +65,7 @@ function save(person: string | null, data: InboxData) {
   data.threads = keptThreads(data.threads, MAX_THREADS, new Set([...out.items.filter((i) => i.state === 'waiting' || i.state === 'sending').map((i) => i.thread), ...out.followups.map((f) => f.thread)].filter((x): x is string => !!x)));
   cache.set(key(person), data);
   const file = fileOf(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(data, null, 1), { mode: 0o600 });
   broadcast({ type: 'inbox', person });
 }
 
@@ -385,6 +383,7 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     body.messages.forEach((raw, i) => {
       const m = raw && typeof raw === 'object' ? cleanMessage(raw as Record<string, unknown>, i) : null;
       if (!m) return;
+      let upTo = byId.get(m.id)?.upTo;
       // One channel echo replaces only the closest matching send we recorded without its id.
       if (m.fromMe && !byId.has(m.id)) {
         let closest: InboxMessage | undefined;
@@ -392,9 +391,12 @@ export function upsertThread(person: string | null, body: Record<string, unknown
           if (closest && Math.abs(x.at - m.at) >= Math.abs(closest.at - m.at)) continue;
           if (isSentCopy(x, m)) closest = x;
         }
-        if (closest) byId.delete(closest.id);
+        if (closest) {
+          upTo = closest.upTo;
+          byId.delete(closest.id);
+        }
       }
-      byId.set(m.id, m);
+      byId.set(m.id, upTo === undefined ? m : { ...m, upTo });
     });
     t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
   }
@@ -501,8 +503,8 @@ export function updateThread(person: string | null, id: string, body: Record<str
   return t;
 }
 
-/** The person pressed Send: the draft waits for the agent, who sends exactly this text (`sendNote`). */
-export function requestSend(person: string | null, id: string, text?: unknown): { thread: InboxThread; source: InboxSource } {
+/** The person pressed Send: the draft waits for the agent, who sends exactly this text (`sendNote`). `upTo`: what it answers. */
+export function requestSend(person: string | null, id: string, text?: unknown, upTo?: number): { thread: InboxThread; source: InboxSource } {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
@@ -519,6 +521,7 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   if (!t.draft?.text.trim()) throw new Error('There is no draft to send');
   t.draft.state = 'sending';
   t.draft.sendingAt = Date.now();
+  t.draft.upTo = upTo;
   t.draft.error = undefined;
   t.updatedAt = Date.now();
   save(person, data);
@@ -530,15 +533,28 @@ export function restoreHeldDraft(person: string | null, id: string, draft: NonNu
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) return;
+  const upTo = t.draft?.upTo;
   t.draft = { ...draft, state: 'ready', at: Date.now() };
   delete t.draft.sendingAt;
   delete t.draft.error;
-  if (pendingText !== undefined) t.pendingSend = { text: pendingText.slice(0, 20000), at: Date.now() };
+  if (pendingText !== undefined) t.pendingSend = { text: pendingText.slice(0, 20000), at: Date.now(), upTo };
   t.updatedAt = Date.now();
   save(person, data);
 }
 
-/** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
+/** The sent reply as the conversation's newest message, and the conversation Done, unless a message came in that the
+ *  reply does not answer or another draft waits. */
+function addReply(t: InboxThread, body: Record<string, unknown>, text: string, upTo: number | undefined) {
+  const at = Date.now();
+  const mine: InboxMessage = { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000), upTo };
+  t.messages = [...t.messages, mine].slice(-MAX_MESSAGES);
+  t.lastAt = at;
+  if (t.draft) return;
+  if (t.messages.every((o) => o.fromMe || answers(mine, o))) t.state = 'done';
+  else if (t.state === 'draft') t.state = 'needs';
+}
+
+/** The agent's report after a send: sent (the text becomes the newest message, the thread is done) or failed. */
 export function markSent(person: string | null, id: string, body: Record<string, unknown>, sentText?: string): InboxThread {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
@@ -551,11 +567,7 @@ export function markSent(person: string | null, id: string, body: Record<string,
       // The failed report is for the held text; a newer ready draft stays as it is.
       if (!t.draft) t.draft = { text: pending.text, at: Date.now(), by: 'person', state: 'failed', error };
     } else {
-      const at = Date.now();
-      const text = sentText || pending.text;
-      t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
-      t.lastAt = at;
-      if (!t.draft) t.state = 'done';
+      addReply(t, body, sentText || pending.text, pending.upTo);
     }
     t.updatedAt = Date.now();
     save(person, data);
@@ -581,12 +593,9 @@ export function markSent(person: string | null, id: string, body: Record<string,
     t.draft.state = 'failed';
     t.draft.error = error;
   } else {
-    const at = Date.now();
-    const text = sentText || t.draft.text;
-    t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+    const { text, upTo } = t.draft;
     t.draft = undefined;
-    t.state = 'done';
-    t.lastAt = at;
+    addReply(t, body, sentText || text, upTo);
   }
   t.updatedAt = Date.now();
   save(person, data);
@@ -594,13 +603,13 @@ export function markSent(person: string | null, id: string, body: Record<string,
 }
 
 /** A message the person sent outside the draft (a forward): it shows at once; the draft and the state stay. */
-export function recordSent(person: string | null, id: string, body: { messageId?: string; url?: string; text: string; to?: string }): InboxThread {
+export function recordSent(person: string | null, id: string, body: { messageId?: string; url?: string; text: string; to?: string; upTo?: number }): InboxThread {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
   const at = Date.now();
   const mid = str(body.messageId, 200) ?? `sent-${at}`;
-  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: clip(body.text, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: clip(body.text, 20000), to: str(body.to, 400), url: str(body.url, 1000), upTo: body.upTo }].slice(-MAX_MESSAGES);
   t.lastAt = at;
   t.updatedAt = at;
   save(person, data);
@@ -630,10 +639,16 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
   return woke;
 }
 
+/** What a reply written now answers: everything up to the newest message from someone else (`InboxMessage.upTo`). */
+export const answersUpTo = (t: Pick<InboxThread, 'messages'>): number => lastOther(t)?.at ?? 0;
+/** Whether the person's message `mine` comes after `other`: one sent from here only when `other` was there when it was
+ *  written (it can wait, and mail can come in unseen until it goes out), any other one by its time. */
+const answers = (mine: InboxMessage, other: InboxMessage) => (mine.upTo === undefined ? mine.at > other.at : mine.upTo >= other.at);
+
 /**
- * Every message from someone else has a later message of the person in the same line: the main line, or the Slack
- * thread it is a reply in (a reply in a thread also answers that thread's root). A reply in one Slack thread of a DM
- * never answers the DM's other messages. A ready draft written after the person's last message means a reply is still
+ * Every message from someone else has a message of the person that `answers` it in the same line: the main line, or the
+ * Slack thread it is a reply in (a reply in a thread also answers that thread's root). A reply in one Slack thread of a
+ * DM never answers the DM's other messages. A ready draft written after the person's last message means a reply is still
  * due. Email threads have no `reply`, so there it is "the newest message is mine". Pure, tested.
  */
 export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean {
@@ -644,7 +659,7 @@ export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean 
   const line = (m: InboxMessage) => (m.reply && m.reply !== m.id && ids.has(m.reply) ? m.reply : '');
   const lastMine = Math.max(...mine.map((m) => m.at));
   if (t.draft?.state === 'ready' && t.draft.at > lastMine) return false;
-  return msgs.every((o) => o.fromMe || mine.some((m) => m.at > o.at && (line(m) === line(o) || m.reply === o.id)));
+  return msgs.every((o) => o.fromMe || mine.some((m) => answers(m, o) && (line(m) === line(o) || m.reply === o.id)));
 }
 
 /** When Dreamshift last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */

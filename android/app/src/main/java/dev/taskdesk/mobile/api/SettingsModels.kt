@@ -35,7 +35,8 @@ import kotlinx.serialization.Serializable
     val notes: List<MemoryNoteMeta> = emptyList(), val lint: MemoryLint = MemoryLint(), val trash: List<MemoryTrash> = emptyList(),
 )
 @Serializable data class MemoryImport(val imported: List<String> = emptyList(), val updated: List<String> = emptyList())
-@Serializable data class NameAnswer(val name: String = "")
+/** `created`: POST /api/memory/notes made a new note (false: it went into one that was there). */
+@Serializable data class NameAnswer(val name: String = "", val created: Boolean = false)
 
 /** Settings › Messenger apps: the assistant chat's messengers (GET /api/chat) and WhatsApp's short state (GET /api/whatsapp). */
 @Serializable data class ChatChannel(val id: String = "", val label: String = "", val linked: Boolean = false, val live: Boolean = false)

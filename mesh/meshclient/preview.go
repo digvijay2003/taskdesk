@@ -334,14 +334,17 @@ func (l *previewListener) sameOrigin(r *http.Request) bool {
 	// and Chrome calls a navigation that an app started "cross-site" even after the redirect. A page that
 	// navigates away cannot read what it opens (another origin); scripts, fetches and frames stay refused.
 	navigation := strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") && strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "document")
-	switch strings.ToLower(r.Header.Get("Sec-Fetch-Site")) {
+	site := strings.ToLower(r.Header.Get("Sec-Fetch-Site"))
+	switch site {
 	case "", "same-origin", "none":
 	default:
 		if !navigation {
 			return false
 		}
 	}
-	if o := r.Header.Get("Origin"); o != "" && o != self {
+	// A page with `Referrer-Policy: no-referrer` (Helmet's default) sends its own form posts with `Origin: null`; only
+	// Sec-Fetch-Site, which a page cannot set, then tells that they are its own.
+	if o := r.Header.Get("Origin"); o != "" && o != self && !(o == "null" && site == "same-origin") {
 		return false
 	}
 	if ref := r.Header.Get("Referer"); ref != "" {

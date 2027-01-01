@@ -158,6 +158,7 @@ if [ "$DEB" = 1 ]; then
   [ -f "$deb" ] || fail "no $deb"
   sudo apt-get install -y -qq "$deb" >/dev/null
   [ -x /usr/bin/dreamshift-desktop ] || fail "no /usr/bin/dreamshift-desktop"
+  # COMPAT-UNTIL 2027-04-01: the old launcher taskdesk-desktop (electron/linux.cjs OLD_NAMES_UNTIL)
   if [ "$(date -u +%Y%m%d)" -le 20270331 ]; then [ -x /usr/bin/taskdesk-desktop ] || fail "no /usr/bin/taskdesk-desktop (old name)"; fi
   [ "$(stat -c %a /opt/Dreamshift/chrome-sandbox)" = 4755 ] || fail "chrome-sandbox is $(stat -c %a /opt/Dreamshift/chrome-sandbox)"
   [ "$(stat -c %U /opt/Dreamshift/chrome-sandbox)" = root ] || fail "chrome-sandbox not owned by root"

@@ -39,6 +39,19 @@ test('ui open_artifact keeps the page on the task; other actions do not', async 
   assert.deepEqual(store.getTask(t.id)!.localBrowserPages?.map((p) => [p.url, p.label]), [['https://host.example.com:5701/', 'Pricing']]);
 });
 
+test('ui close_artifact, the old name a saved prompt may still use, closes the local browser', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+  const ui = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
+  const heard: { type?: string; action?: string; taskId?: string }[] = [];
+  const off = store.onChange((m) => heard.push(m as (typeof heard)[number]));
+  try {
+    await ui.handler({ action: 'close_artifact' });
+  } finally {
+    off();
+  }
+  assert.deepEqual(heard.filter((m) => m.type === 'ui').map((m) => [m.action, m.taskId]), [['close_local_browser', t.id]]);
+});
+
 test('ui open_local_browser with a Settings address keeps it as the task\'s settingsAsk, not as a page (the phone apps open it)', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const ui = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'ui')!;
@@ -196,6 +209,30 @@ test('widget: kept in the page list of the local browser at its own address; a n
     denied.close();
   } finally {
     srv.close();
+  }
+});
+
+test('widget: older apps get the page opened by a message; the old /widget-preview route still answers its address', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+  const widget = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'widget')!;
+  const heard: { type?: string; action?: string; url?: string; widget?: boolean; taskId?: string }[] = [];
+  const off = store.onChange((m) => heard.push(m as (typeof heard)[number]));
+  try {
+    await widget.handler({ title: 'Plan', html: '<p>plan</p>' });
+  } finally {
+    off();
+  }
+  const url = store.getTask(t.id)!.localBrowserPages![0].url;
+  const msg = heard.find((m) => m.type === 'ui');
+  assert.deepEqual([msg?.action, msg?.url, msg?.widget, msg?.taskId], ['open_local_browser', url, true, t.id]);
+  const ev = store.getEvents(t.id).find((e) => e.kind === 'activity' && (e as { act?: string }).act === 'widget')!;
+  for (const route of ['widget-preview', 'widget-local-browser']) {
+    const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/${route}`, { event: ev.id });
+    assert.equal(r.status, 200, route);
+    assert.equal((r.body as { url: string }).url, url, route);
+    assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/${route}`, { event: 'nope' })).status, 404, route);
   }
 });
 

@@ -9,7 +9,7 @@
 // vercel-<account>). Keep a plugin's own server anyway: "keepPluginServers": ["plugin:vercel:vercel"] in config.json.
 import fs from 'node:fs'
 import path from 'node:path'
-import { CONFIG_DIR, HOME, readJson, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, readJson, readJsonForWrite, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const INSTALLED = path.join(HOME, '.claude', 'plugins', 'installed_plugins.json')
@@ -100,10 +100,11 @@ export function covered(plugins, connectors, keep = []) {
  * are. Returns one line per change ("- plugin:vercel:vercel (vercel-acme covers it)"), empty when nothing changed.
  */
 export function applyPluginServers({ settings = SETTINGS, installed = INSTALLED, ours = OURS, config = CONFIG, connectors = CONNECTORS } = {}) {
-  const keep = readJson(config, {}).keepPluginServers ?? []
+  // A config.json that does not parse would lose the kept servers: it throws before settings.json is written.
+  const keep = readJsonForWrite(config).keepPluginServers ?? []
   const want = covered(pluginServers({ installed, settings }), readJson(connectors, { connectors: {} }).connectors, Array.isArray(keep) ? keep : [])
   const prev = new Set(readJson(ours, { names: [] }).names ?? [])
-  const s = readJson(settings, {})
+  const s = readJsonForWrite(settings)
   const before = JSON.stringify(s.deniedMcpServers ?? null)
   const wanted = new Set(want.map(w => w.id))
   // Ours that are no longer covered go; everyone else's stay.

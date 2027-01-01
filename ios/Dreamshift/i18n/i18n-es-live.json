@@ -99,7 +99,7 @@
   "Errors and limits": "Errores y límites",
   "Errors and logs": "Errores y registros",
   "Performance": "Rendimiento",
-  "Measured by this phone, at most once a day. Goes along with Errors and logs.": "Medido por este móvil, como máximo una vez al día. Se envía junto con Errores y registros.",
+  "Measured by this phone. Goes along with Errors and logs.": "Medido por este móvil. Se envía junto con Errores y registros.",
   "Every change as it is merged, for the people who build Dreamshift": "Cada cambio en cuanto se fusiona, para quienes desarrollan Dreamshift",
   "Everyone of the server can update it now.": "Todo el mundo en el servidor ya puede actualizarlo.",
   "{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys": "Solicitudes de {biometry}: cuentas protegidas, tu ordenador, inicios de sesión, tarjetas, códigos SMS, passkeys",

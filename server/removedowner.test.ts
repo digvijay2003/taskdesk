@@ -26,12 +26,37 @@ fs.writeFileSync(path.join(dir, 'people.json'), JSON.stringify({ people: [ana] }
 
 const store = await import('./store.ts');
 const { resumeOnServerAccount, startTimers } = await import('./runner.ts');
+const { leaveGoneOwners } = await import('./removeperson.ts');
+const { reloadPeople } = await import('./people.ts');
 
-test("a removed person's chat that waits at a Claude limit: the check at start does not throw", () => {
+test("a chat of someone taken out of people.json by hand that waits at a Claude limit: it leaves them at the start", () => {
   const bobs = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'bob' }).id;
   store.updateTask(bobs, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + 9e6 } as never);
+  assert.equal(leaveGoneOwners(), 1);
   assert.doesNotThrow(() => resumeOnServerAccount());
-  assert.equal(store.getTask(bobs)!.pending, 'limit');
+  assert.deepEqual([store.getTask(bobs)!.pending, store.getTask(bobs)!.limitResetsAt], ['stopped', null]);
+  assert.equal(leaveGoneOwners(), 0);
+});
+
+test('someone taken out of people.json while the service runs: their chat in Working stops once the file is read again', () => {
+  const cid = { ...ana, id: 'cid', name: 'cid', linuxUser: 'td-cid', admin: false, gateway: { port: 7401 } };
+  fs.writeFileSync(path.join(dir, 'people.json'), JSON.stringify({ people: [ana, cid] }));
+  reloadPeople();
+  const cids = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'cid' }).id;
+  store.updateTask(cids, { status: 'working', sessionId: 's1' } as never);
+  fs.writeFileSync(path.join(dir, 'people.json'), JSON.stringify({ people: [ana] }));
+  reloadPeople();
+  const t = store.getTask(cids)!;
+  assert.deepEqual([t.status, t.pending, t.sessionId ?? null], ['input', 'stopped', null]);
+});
+
+test('a turn of a removed person the service lost at a restart (busy without a run) stops and is never resumed', () => {
+  const lost = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'dan' }).id;
+  store.updateTask(lost, { status: 'working', busy: true, sessionId: 's2' } as never);
+  assert.equal(leaveGoneOwners(), 1);
+  const t = store.getTask(lost)!;
+  assert.deepEqual([t.status, t.pending, !!t.busy], ['input', 'stopped', false]);
+  assert.equal(leaveGoneOwners(), 0);
 });
 
 test("a removed person's chat in Needs you: the smart order clock still goes on for the others", async (t) => {

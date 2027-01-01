@@ -57,7 +57,7 @@ class FormsKeepTextTest {
         val turn = StateRestorationTester(compose)
         turn.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-                NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = { _, _ -> }, onDictate = { _, _ -> }, onStart = {})
+                NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {})
             }
         }
         compose.onNodeWithContentDescription("Attach").performClick()
@@ -72,7 +72,7 @@ class FormsKeepTextTest {
     fun aNewScheduledChatKeepsItsRepeatWhenThePhoneTurns() {
         val turn = StateRestorationTester(compose)
         turn.setContent {
-            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = { _, _ -> }, onDictate = { _, _ -> }, onStart = {}, startRepeat = true)
+            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {}, startRepeat = true)
         }
         compose.onNodeWithText("Every weekday 9:00").performClick()
         compose.onNodeWithText("Every day").performSemanticsAction(SemanticsActions.OnClick)
@@ -109,7 +109,7 @@ class FormsKeepTextTest {
     fun aNewProjectKeepsItsNameOverARecreation() {
         val turn = StateRestorationTester(compose)
         turn.setContent {
-            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = { _, _ -> }, onDictate = { _, _ -> }, onStart = {},
+            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {},
                 onCreateProject = { _, _, _, _, _ -> null })
         }
         compose.onNodeWithText("No project").performClick()

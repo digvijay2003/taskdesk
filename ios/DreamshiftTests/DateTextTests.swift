@@ -1,41 +1,47 @@
 import XCTest
 @testable import Dreamshift
 
-/// DateText: one day-and-month text in each language the app speaks (the same rules as Android's DateText.kt).
+/// DateText: every case of web/datetext.cases.json, the same cases web/dayyear.test.ts and Android's DateTextTest run.
+/// Times there are wall-clock times; read here in UTC.
 final class DateTextTests: XCTestCase {
-    private let en = Locale(identifier: "en_GB"), de = Locale(identifier: "de_DE")
-    private let fr = Locale(identifier: "fr_FR"), es = Locale(identifier: "es_ES")
-
-    private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12, _ mi: Int = 0) -> Date {
-        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))!
+    struct Cases: Decodable { var cases: [Case] }
+    struct Case: Decodable {
+        var name: String, lang: String, want: String
+        var day: String?, year: Bool?, weekday: String?, stamp: String?, now: String?
     }
 
-    func testDayAndMonthInEachLanguage() {
-        let d = at(2026, 12, 24)
-        XCTAssertEqual(DateText.day(d, locale: en), "24 Dec")
-        // German writes the day with a dot.
-        XCTAssertEqual(DateText.day(d, locale: de), "24. Dez.")
-        XCTAssertTrue(DateText.day(d, locale: fr).hasPrefix("24 déc"))
-        XCTAssertTrue(DateText.day(d, locale: es).hasPrefix("24 dic"))
-        XCTAssertEqual(DateText.day(d, year: true, locale: en), "24 Dec 2026")
-        XCTAssertEqual(DateText.day(d, year: true, locale: de), "24. Dez. 2026")
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func at(_ s: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = utc
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return f.date(from: s)!
     }
 
-    func testWeekdayAndTime() {
-        let d = at(2026, 12, 24, 9, 5)
-        XCTAssertEqual(DateText.weekday(d, locale: en), "Thu")
-        // The system's German short weekday: "Do" on iOS (Java writes "Do.").
-        XCTAssertTrue(DateText.weekday(d, locale: de).hasPrefix("Do"))
-        XCTAssertEqual(DateText.time(d), "09:05")
+    func testCases() throws {
+        let url = try XCTUnwrap(Bundle(for: DateTextTests.self).url(forResource: "datetext.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
+        XCTAssertGreaterThanOrEqual(cases.count, 30)
+        for c in cases {
+            let locale = (Lang(rawValue: c.lang) ?? .en).locale
+            let got: String
+            if let d = c.day {
+                got = DateText.day(at(d), year: c.year ?? false, locale: locale, zone: utc)
+            } else if let d = c.weekday {
+                got = DateText.weekday(at(d), locale: locale, zone: utc)
+            } else {
+                got = DateText.stamp(at(c.stamp ?? ""), now: at(c.now ?? ""), locale: locale, zone: utc)
+            }
+            XCTAssertEqual(got, c.want, c.name)
+        }
     }
 
-    /// A time weeks away names its date; within six days its weekday; today its time.
-    func testStamp() {
-        let now = at(2026, 12, 18, 12)
-        XCTAssertEqual(DateText.stamp(at(2026, 12, 18, 8), now: now, locale: en), "08:00")
-        XCTAssertEqual(DateText.stamp(at(2026, 12, 22, 9), now: now, locale: en), "Tue 09:00")
-        XCTAssertEqual(DateText.stamp(at(2026, 11, 27, 9), now: now, locale: en), "27 Nov 09:00")
-        XCTAssertEqual(DateText.stamp(at(2027, 1, 8, 9), now: now, locale: en), "8 Jan 2027 09:00")
-        XCTAssertEqual(DateText.stamp(at(2026, 11, 27, 9), now: now, locale: de), "27. Nov. 09:00")
+    func testTimeAndZone() {
+        XCTAssertEqual(DateText.time(at("2026-12-24T09:05"), zone: utc), "09:05")
+        // 23:30 UTC on the 18th is the 19th, 08:30 in Tokyo: another day there (a Bot's first check in its own zone).
+        let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+        XCTAssertEqual(DateText.stamp(at("2026-12-18T23:30"), now: at("2026-12-18T12:00"), locale: Lang.en.locale, zone: tokyo), "Sat 08:30")
     }
 }

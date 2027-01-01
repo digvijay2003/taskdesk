@@ -8,7 +8,7 @@
 .dock-suggest-md { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
 
 .panel.bot-details-panel { padding: 14px; gap: 12px; overflow-wrap: anywhere; }
-.bot-details-panel .bot-detail-card, .goal-card .goal-section {
+.bot-details-panel .bot-detail-card {
   flex: none; min-width: 0; gap: 8px; padding: 12px 14px;
   background: var(--surface); border-radius: var(--radius-bubble);
   box-shadow: var(--shadow-card), 0 3px 8px -4px rgb(var(--ink-rgb) / 0.12);
@@ -23,35 +23,23 @@
 .bot-profile-edit-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .bot-detail-heading .bot-paused { padding: 0; height: auto; }
 .bot-paused svg { width: 12px; height: 12px; }
-.bot-usage, .goal-history { color: var(--ink-muted); font-size: var(--fs-xs); }
-.bot-details-panel :is(.bot-work-summary, .bot-metric, .bot-usage-toggle) {
+.bot-usage { color: var(--ink-muted); font-size: var(--fs-xs); }
+.bot-details-panel :is(.bot-work-summary, .bot-usage-toggle) {
   display: flex; align-items: center; justify-content: flex-start; gap: 8px;
   height: auto; width: calc(100% + 12px); margin-inline: -6px; padding: 7px 6px;
   white-space: normal; text-align: left; font-size: var(--fs-sm); font-weight: 400;
 }
-.bot-detail-card .bot-metric > span:first-child, .bot-work-title { min-width: 0; flex: 1; }
-.bot-metric > svg, .bot-work-summary > svg, .bot-usage-toggle > svg { color: var(--ink-muted); flex: none; }
-.bot-detail-card .bot-metric > svg { width: 12px; height: 12px; }
-.bot-metric strong { font-weight: 600; font-variant-numeric: tabular-nums; max-width: 42%; text-align: right; }
-.bot-goal-preview .bot-metric[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
-.bot-goal-preview-content:not([hidden]) {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 7px 0 0;
-}
-.bot-goal-preview-content .goal-head { width: 100%; }
-.bot-goal-preview-content > .btn { align-self: flex-end; }
-.bot-detail-card .bot-goals-more { width: 100%; color: var(--ink-muted); }
-.bot-goals-more[aria-expanded=true] svg, .bot-usage-toggle[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.bot-work-title { min-width: 0; flex: 1; }
+.bot-work-summary > svg, .bot-usage-toggle > svg { color: var(--ink-muted); flex: none; }
+.bot-usage-toggle[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 .bot-details-panel .work .select-btn { width: 100%; }
 .bot-details-panel .bot-usage-toggle { font-weight: 600; color: var(--ink); padding-block: 3px; }
 .bot-usage-toggle > svg:last-child { margin-left: auto; }
-.goal-history .bot-section-toggle { color: var(--ink); width: 100%; justify-content: space-between; }
-.goal-history .bot-section-toggle[aria-expanded=true] > svg { transform: rotate(180deg); }
 .bot-usage-rows { margin: 6px 0 0; color: var(--ink-muted); font-size: var(--fs-xs); }
-.bot-usage-row, .goal-reading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 8px 0; }
-.bot-usage-row + .bot-usage-row, .goal-reading + .goal-reading { border-top: 1px solid var(--line); }
-.bot-usage-rows dd, .goal-history strong { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bot-usage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 8px 0; }
+.bot-usage-row + .bot-usage-row { border-top: 1px solid var(--line); }
+.bot-usage-rows dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bot-usage-budget { color: var(--ink-muted); }
-.goal-reading > span { grid-column: 1 / -1; }
 .scrim:has(> .bot-details-sheet) { padding: 0; place-items: stretch end; }
 .dialog.bot-details-sheet {
   width: min(390px, 100vw); height: 100dvh; padding: 0; border-radius: 0; background: var(--sidebar);
@@ -59,27 +47,15 @@
 .bot-details-sheet .bot-details-panel {
   display: flex; min-height: 0; height: 100%; padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
 }
-.dialog.goal-card { max-height: 82dvh; overflow-y: auto; overflow-wrap: anywhere; border-radius: var(--radius-bubble); background: var(--sidebar); }
-.goal-card > * { flex: none; }
-.goal-summary, .goal-readout { display: flex; align-items: center; gap: 8px; }
-.goal-summary h2 { flex: 1; min-width: 0; }
-.goal-readout { justify-content: space-between; flex-wrap: wrap; font-size: var(--fs-sm); }
-.goal-readout strong { font-size: var(--fs-xl); }
-.goal-card p { color: var(--ink-muted); font-size: var(--fs-xs); margin: 0; }
-.goal-source { font-size: var(--fs-sm); }
 .goal-head .goal-trend { width: 100%; display: block; font-size: var(--fs-xs); }
 .goal-trend text:not([fill]) { fill: var(--ink-muted); }
 .goal-trend text { pointer-events: none; }
-.goal-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 4px 0; }
-.goal-card .goal-actions { justify-content: flex-end; gap: 4px; }
-.goal-actions .job-btns { margin: 0; gap: 2px; }
-.goal-actions input { min-width: 0; width: 100%; }
 
-.bot-details-panel :is(.bot-metric, .bot-work-summary, .work-item, .work-routine) {
+.bot-details-panel :is(.bot-work-summary, .work-item, .work-routine) {
   padding: 9px 10px; margin-inline: 0; width: 100%; background: var(--surface);
   border-radius: var(--radius-md); box-shadow: var(--shadow-card);
 }
-.bot-details-panel :is(.bot-metric, .bot-work-summary):hover { background: var(--surface-hover); }
+.bot-details-panel .bot-work-summary:hover { background: var(--surface-hover); }
 .bot-details-panel .work-routine { padding: 5px 6px; margin-bottom: 0; gap: 0; }
 .bot-details-panel .work-rtoggle { min-width: 0; height: auto; justify-content: flex-start; }
 .bot-details-panel .work-ricons .icon-btn.on { background: var(--surface-strong); }
@@ -119,6 +95,8 @@
 .rim { pointer-events: all; overflow: visible; }
 .rim-gaze, .rim[data-looking] .rim-eyes { display:none; }
 .rim[data-looking] .rim-gaze { display:block; transform:translate(var(--look-x),var(--look-y)); }
+/* Safari repaints too small an area behind the moving eyes and leaves thin marks; the clear stroke widens it. */
+.rim-gaze rect { stroke:transparent; stroke-width:4; }
 .rim[data-looking] .rim-mouth { transform:translate(var(--mouth-x),var(--mouth-y)); }
 .rim-head, .rim-eyes, .rim-detail { transform-box:fill-box; transform-origin:center; }
 @media (prefers-reduced-motion:no-preference) {
@@ -242,17 +220,10 @@
 .bot-settings-section code { overflow-wrap: anywhere; }
 .dialog.goal-editor { width: min(460px, calc(100vw - 32px)); max-height: 85dvh; overflow-y: auto; }
 .goal-editor .goal-trend { display: block; width: 100%; font-size: var(--fs-xs); }
-.goal-card .goal-editor p, .goal-card .goal-editor [role=alert] { margin: 0; padding: 0; font-size: var(--fs-sm); }
 .goal-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .goal-tracking-facts { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: var(--fs-sm); }
 .goal-tracking-facts dt { color: var(--ink-muted); }
 .goal-tracking-facts dd { margin: 0; }
-.goal-card .icon-btn svg { width:16px; height:16px; stroke-width:2.2; }
-.goal-card .icon-btn[aria-pressed=true] { color:var(--ink); background:var(--surface-hover); }
-.goal-card .goal-tools { gap:2px; }
-@media (pointer:coarse) {
-  .goal-card .icon-btn { width:34px; height:34px; }
-}
 .face-glyphs button > svg.rim { width: 56px; height: 56px; }
 .seg button > svg.rim { width: 28px; height: 28px; flex: none; }
 .phone .pt-icon > svg.rim { width: 26px; height: 26px; } /* design-lint: allow match optical size of 20px tab bar icons */

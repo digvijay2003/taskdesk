@@ -93,19 +93,57 @@ extension View {
     /// The page's search field, pinned at the top on the page's background: rows never go under a blur or a dimming,
     /// and a drag on the list puts the keyboard away.
     func pinnedSearch(_ text: Binding<String>, prompt: String, shows: Bool = true, syncing: Bool = false, onSearch: (() -> Void)? = nil) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
-            if shows {
-                SearchField(text: text, prompt: prompt, syncing: syncing, onSearch: onSearch)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    // Only behind the field itself, not up under the navigation bar: a background that reached into
-                    // the top safe area covered the page's title (Chats and To-dos showed an empty band instead).
-                    .background(Palette.bg, ignoresSafeAreaEdges: [])
+        modifier(PinnedSearch(text: text, prompt: prompt, shows: shows, syncing: syncing, onSearch: onSearch))
+    }
+}
+
+/// `pinnedSearch`: the field above the list. While the list is pulled down past its top (pull to refresh), the field
+/// moves down by the same distance, so it stays under the page's title: the large title moves with the pull, and a
+/// field that stayed put had the title drawn over it ("Chats" over "Search chats").
+private struct PinnedSearch: ViewModifier {
+    let text: Binding<String>
+    let prompt: String
+    let shows: Bool
+    let syncing: Bool
+    let onSearch: (() -> Void)?
+    /// How far the list is pulled past its top, in whole points; 0 while it scrolls normally, so a scroll sets nothing.
+    @State private var pull: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if shows {
+                    SearchField(text: text, prompt: prompt, syncing: syncing, onSearch: onSearch)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
+                        // Only behind the field itself, not up under the navigation bar: a background that reached into
+                        // the top safe area covered the page's title (Chats and To-dos showed an empty band instead).
+                        .background(Palette.bg, ignoresSafeAreaEdges: [])
+                        .offset(y: pull)
+                }
             }
+            .scrollDismissesKeyboard(.immediately)
+            .modifier(PullDistance(pull: $pull))
+    }
+}
+
+/// Writes how far the list is pulled past its top. iOS 18 and later (`onScrollGeometryChange`); iOS 17 keeps the field
+/// where it is.
+private struct PullDistance: ViewModifier {
+    @Binding var pull: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { g in
+                max(0, -(g.contentOffset.y + g.contentInsets.top)).rounded()
+            } action: { _, new in
+                pull = new
+            }
+        } else {
+            content
         }
-        .scrollDismissesKeyboard(.immediately)
     }
 }
 

@@ -39,7 +39,8 @@ import { cleanEnv } from './env.ts';
 import { connectorsFromClaude, sameAsScan } from '../kit/lib/wincomputer.mjs';
 import { builtinRuns } from '../kit/lib/manifest.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
 /** The order the list shows. */
@@ -224,7 +225,7 @@ export function claudeStatus(out: string): { loggedIn: boolean | null; email: st
   try {
     const j = JSON.parse(out) as { loggedIn?: unknown; email?: unknown; account?: { email?: unknown } };
     const email = typeof j.email === 'string' ? j.email : typeof j.account?.email === 'string' ? j.account.email : null;
-    return { loggedIn: typeof j.loggedIn === 'boolean' ? j.loggedIn : null, email: email && /^[^\s@]+@[^\s@]+$/.test(email) ? email : null };
+    return { loggedIn: typeof j.loggedIn === 'boolean' ? j.loggedIn : null, email: isEmail(email) ? email : null };
   } catch {
     return { loggedIn: null, email: null };
   }

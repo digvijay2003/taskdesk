@@ -31,7 +31,7 @@ Dreamshift's own password manager (docs/passwords.md, the default way): `server/
 
 Encoding of an import file (`text` in `server/pwimport.ts`): read with `csvText` (`web/csvtext.ts`), whose rule lives in the `todos-issues` note.
 
-Separator of a CSV import: `csvSeparator` (`server/csvsep.ts`), the same rule as the to-do import (Excel's `sep=` line, else the most of , ; or tab in the header; comma when none). Change it there, never in a copy. Tests in `server/pwimport.test.ts` and `server/issueimport.test.ts`.
+Rows and separator of a CSV import: `parseCsv` from the one CSV reader `server/csvsep.ts`, whose rule lives in the `todos-issues` note. Change it there, never in a copy.
 
 Import of app logins (`okUrl` in `server/pwimport.ts`): Google Password Manager's `android://<certificate hash>@<package>/` (the Chrome, Edge and Brave CSV) is read as `androidapp://<package>`, the form the phone app fills by, and the package must pass the same check; the hash is dropped. Test in `server/pwimport.test.ts`.
 

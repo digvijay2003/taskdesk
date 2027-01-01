@@ -5,7 +5,7 @@
 // and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports, and after the import ⌘↵ is Done (back to
 // Your computer): the results end the list, they never lead back to the same ticks (people imported again and again). The person's own click only (the server
 // refuses agents).
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -18,7 +18,7 @@ import { Notice, Badge, Select, Kbd, SkeletonRows } from "./ui.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { useT } from "./i18n.ts";
-import { inOverlay } from "./typing.ts";
+import { isTyping } from "./typing.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
 export type ImportControls = { ticked: number; busy: boolean; reading: boolean; unread: boolean; failed: boolean; results: ImportResult[] | null; run: () => void; scan: () => void };
@@ -137,7 +137,7 @@ export function ImportComputer({
   // The keys, as one function: the tour calls it, else a window listener does.
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false);
   onKey.current = (e: KeyboardEvent) => {
-    if ((e.target instanceof Element && e.target.closest("input, textarea, select")) || inOverlay(e)) return false;
+    if (isTyping(e)) return false;
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !onControls) {
       // After an import ⌘↵ is Done, never the same import again.
       if (results) onDone?.();
@@ -153,7 +153,9 @@ export function ImportComputer({
       doScan(true);
       return true;
     }
-    const id = (Object.keys(keys) as ImportPartId[]).find((k) => keys[k] === e.key);
+    const digit = numberKey(e)?.toString();
+    if (!digit) return false;
+    const id = (Object.keys(keys) as ImportPartId[]).find((k) => keys[k] === digit);
     if (id && !results) {
       toggle(id);
       return true;

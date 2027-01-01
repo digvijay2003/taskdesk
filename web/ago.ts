@@ -1,7 +1,7 @@
 // "How long ago" for every place that says it (#859): Bots, Browser, Issues, the sessions dialog, AI providers, the
 // usage page, and the chat's compact times (agoShort). One rule, so the same span reads the same everywhere.
 // Pure, tested in ago.test.ts. The words follow the UI language (web/i18n.ts; English when none is set).
-import { t, uiLocale } from "./i18n.ts";
+import { langLocale, t } from "./i18n.ts";
 import { dateText } from "./dayyear.ts";
 
 /**
@@ -40,20 +40,21 @@ export function agoText(at: number, now: number, opts?: { seconds?: boolean; dat
 }
 
 /** "18 Dec" for a day of this year; another year's day names its year ("20 Dec 2025"), so "5 Jan" seen on
- *  3 Jan 2027 never reads as two days ago. `locale`: the UI's (uiLocale) unless the caller has its own. */
-export function dayMonth(at: number, now: number, locale: string | string[] | undefined = uiLocale()): string {
+ *  3 Jan 2027 never reads as two days ago. `locale`: the app language's (langLocale: en-GB in English, as on the
+ *  phones) unless the caller has its own. */
+export function dayMonth(at: number, now: number, locale: string | string[] | undefined = langLocale()): string {
   return dateText(at, now, { day: "numeric", month: "short" }, locale);
 }
 
 /** A time days away with its day ("Fri 25 Dec, 15:00"): a weekday alone reads as today for a time a week away
  *  (Server Security's "Pause for 7 days"). The phones show the date with the time too (ServerGuard.dateTime). */
-export function dayAndTime(at: number, locale: string | string[] | undefined = uiLocale()): string {
+export function dayAndTime(at: number, locale: string | string[] | undefined = langLocale()): string {
   return new Date(at).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** When a limit resets that is more than a day away: "Fri, 9:00 AM" within six days, else its day ("1 Jan"): a weekday
  *  alone reads as this week for a monthly limit. The phones show the date too (resetText, RemindTimes.text). */
-export function resetDay(at: number, now: number, locale: string | string[] | undefined = uiLocale()): string {
+export function resetDay(at: number, now: number, locale: string | string[] | undefined = langLocale()): string {
   if (at - now >= 6 * 86_400_000) return dayMonth(at, now, locale);
   return new Intl.DateTimeFormat(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(at);
 }

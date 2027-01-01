@@ -44,8 +44,8 @@ test('a session from another year shows its year, one from this year does not', 
   const today = new Date(2026, 11, 18, 12).getTime();
   const lastYear = new Date(2025, 11, 20, 12).getTime();
   const thisYear = new Date(2026, 10, 1, 12).getTime();
-  assert.equal(ago(lastYear, today), new Date(lastYear).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
-  assert.equal(ago(thisYear, today), new Date(thisYear).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+  assert.equal(ago(lastYear, today), new Date(lastYear).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
+  assert.equal(ago(thisYear, today), new Date(thisYear).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
 });
 
 test('day groups', () => {

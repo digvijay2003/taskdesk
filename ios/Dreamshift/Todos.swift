@@ -178,11 +178,12 @@ extension Store {
         }
     }
 
-    func deleteTodoGroup(_ id: String) async -> Bool {
+    func deleteTodoGroup(_ g: TodoGroup) async -> Bool {
         guard let api else { return false }
         do {
-            try await api.deleteTodoGroup(id)
+            try await api.deleteTodoGroup(g.id)
             await refresh()
+            issueUndo(tr("Removed the group “{name}”", ["name": g.name]), todos: true) { try await $0.restoreIssueGroup(g.id) }
             return true
         } catch {
             notice = error.localizedDescription
@@ -203,6 +204,7 @@ extension Store {
         do {
             let t = try await api.todoTask(todo, note: note)
             await refresh()
+            newChatMade(tr("Handed “{text}” to an agent", ["text": UndoText.clip(e.text, 40)]), t.id)
             return t.id
         } catch {
             notice = error.localizedDescription
@@ -257,7 +259,7 @@ struct TodoGroupChips: View {
                                 let next = ((colors.firstIndex(of: g.color) ?? -1) + 1) % colors.count
                                 saveGroup(g, name: g.name, color: colors[next])
                             }
-                            Button(role: .destructive) { Task { if await store.deleteTodoGroup(g.id), filter == g.id { filter = "all" } } } label: { Label(tr("Remove group (its to-dos stay)"), systemImage: "trash") }
+                            Button(role: .destructive) { Task { if await store.deleteTodoGroup(g), filter == g.id { filter = "all" } } } label: { Label(tr("Remove group (its to-dos stay)"), systemImage: "trash") }
                         }
                 }
                 Chip(action: { adding = true }) { Image(systemName: "plus").iconSize(.small, weight: .semibold) }

@@ -5,7 +5,8 @@
 // Builds and deploys are never cancelled for it: servers update themselves from master, the slow builds run after the
 // merge. Repository and trunk: MERGE_QUEUE_REPO, MERGE_QUEUE_TRUNK (defaults below).
 //
-//   merge-queue.mjs run              the loop (systemd user service taskdesk-merge-queue)
+//   merge-queue.mjs run              the loop (systemd user service taskdesk-merge-queue); it also closes outside PRs
+//                                    over the limit every 10 minutes (pr-limit.mjs next to this file)
 //   merge-queue.mjs once             one pass, then exit
 //   merge-queue.mjs status           what the queue sees right now (read-only)
 //   merge-queue.mjs inspect <pr>     one PR as the queue sees it (read-only)
@@ -19,6 +20,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { closeOverLimit, limitDue } from './pr-limit.mjs';
 
 const REPO = process.env.MERGE_QUEUE_REPO || 'dreamshiftdev/dreamshift';
 const [OWNER, NAME] = REPO.split('/');
@@ -1149,6 +1151,17 @@ function takeLock() {
   writeFileSync(file, String(process.pid));
 }
 
+// The PR limit (pr-limit.mjs) from the loop, every EVERY_MS there, also while the queue is paused: it merges nothing.
+function prLimit(state, now = Date.now()) {
+  if (!limitDue(state.prLimitAt, now)) return;
+  state.prLimitAt = now;
+  try {
+    for (const o of closeOverLimit({ repo: REPO })) log(`#${o.number}: closed, over the PR limit (${o.login}, ${o.open} open)`);
+  } catch (err) {
+    log('PR limit failed:', err.message);
+  }
+}
+
 async function main() {
   const [cmd = 'status', ...rest] = process.argv.slice(2);
   if (cmd === 'status') return printStatus(await pass(loadState(), { dryRun: true }));
@@ -1177,6 +1190,7 @@ async function main() {
       } catch (err) {
         log('pass failed:', err.message);
       }
+      if (cmd === 'run') prLimit(state);
       saveState(state);
       if (cmd === 'once') return;
       await sleep(TICK_MS);

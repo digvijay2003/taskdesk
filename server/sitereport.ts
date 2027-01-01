@@ -17,6 +17,7 @@ import { appVersion } from './bugreport.ts';
 import { hardSiteOf } from './hardsites.ts';
 import type { BlockExit, BlockHow } from './siteblock.ts';
 import { homeData } from './datahome.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const SITE_SCHEMA = 'taskdesk.site-report/1';
 export const DEFAULT_SITE_REPORT_URL = 'https://site-reports.taskdesk.dev/v1/report';
@@ -51,10 +52,7 @@ function load(env: NodeJS.ProcessEnv): State {
 }
 
 function save(s: State, env: NodeJS.ProcessEnv) {
-  const f = file(env);
-  fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(f + '.tmp', JSON.stringify(s), { mode: 0o600 });
-  fs.renameSync(f + '.tmp', f);
+  writeFileAtomic(file(env), JSON.stringify(s), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** This install's id for one site: the same server reports the same site under the same id, other sites under others. */

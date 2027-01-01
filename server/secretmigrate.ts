@@ -19,13 +19,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { isMultiplayer, listPeople, type Person } from './people.ts';
+import { getPerson, isMultiplayer, listPeople, onPersonAdded, type Person } from './people.ts';
 import { type ImportResult, LINK_NAME, importSecrets, kitKeyHash, kitLinkHash, linkValue, linksAllowed, newKitKey } from './kitlink.ts';
 import { kitJson, kitText } from './kit.ts';
 import { caps } from './mode.ts';
 import { OWN_SERVICES, envSecrets } from './secrets.ts';
 import { purgeSecretsOf } from './pwstore.ts';
-import { getPerson } from './people.ts';
 import { providerKeyNames, readProviderKey } from './tokenstore.ts';
 import { dropLocalCopy, keychainRead, keychainWrite, localValues, secretBackend } from '../kit/lib/secrets.mjs';
 import { parseLink } from '../kit/lib/vaultlink.mjs';
@@ -133,9 +132,12 @@ export function startSecretMoves(port: number, delayMs = 20_000) {
       console.log(`[secrets] kit link: ${(e as Error).message}`);
     }
   } else {
+    const link = (p: Person) => ensurePersonLink(p, port).catch((e) => console.log(`[secrets] ${p.id}: kit link: ${(e as Error).message}`));
     void (async () => {
-      for (const p of listPeople()) await ensurePersonLink(p, port).catch((e) => console.log(`[secrets] ${p.id}: kit link: ${(e as Error).message}`));
+      for (const p of listPeople()) await link(p);
     })();
+    // A person added while the service runs (Settings › Team) gets their link now, not at the next start.
+    onPersonAdded((p) => void link(p));
   }
   if (process.env.TASKDESK_SECRETS_MOVE === 'off') return;
   const t = setTimeout(() => {

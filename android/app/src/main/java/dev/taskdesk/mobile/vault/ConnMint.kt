@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.vault
 
 import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.ApiException
 import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.secure.Sealed
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
@@ -235,8 +237,18 @@ object ConnMint {
     /** Until then a phone whose claim brought no sign-in (a server from before it sent one) also writes a rotated
      *  refresh token into the sign-in's files; with a newer server only into the mint part, and the kit writes the
      *  files (kit/lib/credseal.mjs importCred). The same date as electron/connmint.cjs and web/connmint.cases.json. */
+    // COMPAT-UNTIL 2027-07-01: older servers whose connector claim brings no sign-in (CLAIM_MINT_COMPAT_UNTIL, the same in the three apps)
     const val CLAIM_MINT_COMPAT_UNTIL = 1_814_313_600_000L // 2027-06-30T00:00:00Z
     fun clearRotate(oldServer: Boolean, now: Long = System.currentTimeMillis()): Boolean = oldServer && now < CLAIM_MINT_COMPAT_UNTIL
+
+    /** Whether a later refresh may run, from the server's answer to `remint-start` (server/mobile.ts): only while it
+     *  still waits for it. A server from before the check (404) refreshes as before until the same date.
+     *  The cases are `remintStart` in web/connmint.cases.json. */
+    fun remintStart(status: Int?, ok: Boolean?, now: Long = System.currentTimeMillis()): Boolean {
+        // COMPAT-UNTIL 2027-07-01: servers from before the remint-start check (404; CLAIM_MINT_COMPAT_UNTIL ends 2027-06-30)
+        if (status == 404) return now < CLAIM_MINT_COMPAT_UNTIL
+        return status == 200 && ok == true
+    }
 
     /** The bundle with the new refresh token in its mint part. `clear` (an older server, [clearRotate]): also in place of
      *  the old one wherever it holds it in the clear, the OAuth entry, a Google token file, the one entry of a plain
@@ -403,6 +415,9 @@ object MintHolder {
                 runCatching { api.call("/api/vault/logins/$id/minted", "POST", emptyMap<String, Any?>()) }
                 return
             }
+            // A push or a poll can come after the server stopped waiting (answered, taken over by another approval):
+            // then a refresh here would use a refresh token another device may have rotated since. Only the server knows.
+            if (!mayStart(id, api)) return
             val ans = try {
                 ConnMint.mintHeld(entry.held)
             } catch (_: Exception) {
@@ -410,9 +425,34 @@ object MintHolder {
                 runCatching { api.call("/api/vault/logins/$id/minted", "POST", emptyMap<String, Any?>()) }
                 return
             }
-            runCatching { api.call("/api/vault/logins/$id/minted", "POST", ans) }
+            // The provider may have rotated the refresh token: the answer carries the only copy, so it is sent again on
+            // a network error, never replaced by an empty one.
+            for (attempt in 0 until 3) {
+                if (attempt > 0) kotlinx.coroutines.delay(attempt * 2_000L)
+                try {
+                    api.call("/api/vault/logins/$id/minted", "POST", ans)
+                    return
+                } catch (e: ApiException) {
+                    if (e.code in 1..499) return
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
         } finally {
             synchronized(lock) { inFlight -= id }
         }
+    }
+
+    private suspend fun mayStart(id: String, api: Api): Boolean = try {
+        val r = api.call("/api/vault/logins/$id/remint-start", "POST", emptyMap<String, Any?>())
+        val ok = (json.parseToJsonElement(r) as? JsonObject)?.get("ok")?.let { (it as? JsonPrimitive)?.booleanOrNull }
+        ConnMint.remintStart(200, ok)
+    } catch (e: ApiException) {
+        ConnMint.remintStart(e.code, null)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        ConnMint.remintStart(null, null)
     }
 }

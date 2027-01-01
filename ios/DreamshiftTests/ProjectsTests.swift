@@ -37,4 +37,17 @@ final class ProjectsTests: XCTestCase {
         XCTAssertEqual(Projects.sections([main, side], info, folded: [], showEmpty: false),
                        [ProjectSection(projectId: "p1", name: "Launch", count: 2, ids: ["main", "side"])])
     }
+
+    /// A server without /api/projects answers 404 (the demo without `-demoProjects` too): no projects, no error.
+    func testOlderServerWithoutTheRouteHasNoProjects() async throws {
+        UserDefaults.standard.removeObject(forKey: "demoProjects")
+        defer { UserDefaults.standard.removeObject(forKey: "demoProjects"); Demo.reset() }
+        Demo.reset()
+        let none = try await API(pairing: Demo.pairing).projects()
+        XCTAssertNil(none)
+        UserDefaults.standard.set(true, forKey: "demoProjects")
+        Demo.reset()
+        let some = try await API(pairing: Demo.pairing).projects()
+        XCTAssertEqual(some?.projects.isEmpty, false)
+    }
 }

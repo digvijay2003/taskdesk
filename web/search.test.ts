@@ -55,3 +55,10 @@ test("all modern Hangul syllables fold and highlight alike in NFC and NFD", () =
     assert.deepEqual(highlight(syllable, decomposed), [[0, 1]]);
   }
 });
+
+test("Later and Scheduled say that no chat matches while a search hides their rows, not that they are empty", () => {
+  const src = readFileSync(new URL("./TaskPages.tsx", import.meta.url), "utf8");
+  const later = src.slice(src.indexOf("function LaterPage"), src.indexOf("function ScheduledPage"));
+  const scheduled = src.slice(src.indexOf("function ScheduledPage"));
+  for (const page of [later, scheduled]) assert.match(page, /c\.query\.trim\(\) \? \(\s*<SearchEmpty\b[^>]* query=\{c\.query\}/);
+});

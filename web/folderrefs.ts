@@ -48,7 +48,3 @@ export function matchFolders(paths: string[], q: string, max = 60): string[] {
     .map((x) => x.p);
 }
 
-/** A full path for the label: the home folder as ~ (macOS /Users/<name>, Linux /home/<name>). */
-export function homePath(p: string): string {
-  return p.replace(/^\/(?:Users\/(?!Shared(?:\/|$))|home\/)[^/]+(?=\/|$)/, '~');
-}

@@ -53,6 +53,23 @@ test('parses removed ranges, blame headers and changed lines', () => {
   assert.deepEqual([...c.added], [['d', 1], ['e', 1]]);
 });
 
+test('removing lines starting with "-- " does not overwrite the diff path', () => {
+  const diff = [
+    'diff --git a/schema.sql b/schema.sql',
+    '--- a/schema.sql',
+    '+++ b/schema.sql',
+    '@@ -2,2 +2,0 @@',
+    '--- old sql comment',
+    '-SELECT 1;',
+    '@@ -8 +6,0 @@',
+    '--- /dev/null',
+    '@@ -12 +10,0 @@',
+    '-SELECT 2;',
+    '',
+  ].join('\n');
+  assert.deepEqual([...removedRanges(diff)], [['schema.sql', [[2, 2], [8, 1], [12, 1]]]]);
+});
+
 test('a commit counts as named by its PR number or its hash', () => {
   const sha = '156637eba8f1d60c0fac03f3a5c6cca4b2729149';
   const subject = 'Shared server: hold loopback ports (#8232)';

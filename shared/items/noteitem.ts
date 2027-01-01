@@ -35,7 +35,7 @@ type Def = [key: string, tone: NoteTone, icon: NoteIcon, displayKey?: string];
 /** The first line of a forked chat (server/routes/tasks.ts fork): what came before it was copied, not new work. */
 export const FORKED_FROM = 'Forked from “{title}” before “{text}”.';
 /** The first line of a forked chat. The key is set here, not matched from the English text, so a fork of a chat with no
- *  title or of a message with no text (an image only) still has it (web/undo.ts chatWentOn finds the fork by it). */
+ *  title or of a message with no text (an image only) still has it (chatwenton.ts chatWentOn finds the fork by it). */
 export const forkedFromNote = (title: string, text: string) => ({ kind: 'status' as const, ...noteByKey(FORKED_FROM, { title, text }) });
 
 /** Lines other code asks about by name (shared/items/hiddenrows.ts, server/runner.ts): each is a key of the tables
@@ -48,6 +48,12 @@ export const NOTE_LINES = {
   movedQuota: '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
   movedSignedOut: '{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
   movedRoom: '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.',
+  choosingFolder: 'Dreamshift is choosing the folder…',
+  choosingPlace: 'Dreamshift is choosing where this task runs…',
+  madeFolder: 'Dreamshift made a new folder {dir}: {reason}.',
+  choseFolder: 'Dreamshift chose the folder {dir}: {reason}.',
+  chosePlace: 'Dreamshift chose {place}: {reason}.',
+  restartedBeforeStart: 'Dreamshift restarted before this task started: it starts in the folder it has now.',
 } as const;
 
 /** Status lines (server/runner.ts, server/routes/tasks.ts, server/streams.ts, server/placement.ts, server/places.ts,
@@ -76,12 +82,12 @@ const STATUS: Def[] = [
   ['Created the empty folder {dir} on your computer (it was not there).', 'info', 'folder'],
   ['Setup on {place}: {error}', 'warn', 'warn'],
   ['Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.', 'warn', 'warn'],
-  ['Dreamshift is choosing the folder…', 'info', 'folder'],
-  ['Dreamshift is choosing where this task runs…', 'info', 'computer'],
-  ['Dreamshift made a new folder {dir}: {reason}.', 'info', 'folder'],
-  ['Dreamshift chose the folder {dir}: {reason}.', 'info', 'folder'],
-  ['Dreamshift chose {place}: {reason}.', 'info', 'computer'],
-  ['Dreamshift restarted before this task started: it starts in the folder it has now.', 'info', 'folder'],
+  [NOTE_LINES.choosingFolder, 'info', 'folder'],
+  [NOTE_LINES.choosingPlace, 'info', 'computer'],
+  [NOTE_LINES.madeFolder, 'info', 'folder'],
+  [NOTE_LINES.choseFolder, 'info', 'folder'],
+  [NOTE_LINES.chosePlace, 'info', 'computer'],
+  [NOTE_LINES.restartedBeforeStart, 'info', 'folder'],
   // The session and the engine (runner.ts)
   ["Private chat: without the server's connectors ({list})", 'info', 'lock'],
   ['Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.', 'info', 'lock'],

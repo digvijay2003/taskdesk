@@ -298,7 +298,7 @@ private fun InboxList(box: InboxState, data: Mailbox.InboxData) {
             items(rows, key = { it.id }) { t ->
                 Column(Modifier.fillMaxWidth().clickable { box.open(t.id) }.padding(vertical = 10.dp)) {
                     Text(t.title, fontWeight = if (t.unread == true) FontWeight.Bold else FontWeight.Medium, maxLines = 2)
-                    Text(t.summary ?: t.messages.lastOrNull()?.text.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(MailText.preview(t.summary?.ifEmpty { null } ?: t.messages.lastOrNull()?.text.orEmpty()), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     Text(listOfNotNull(data.sources.find { it.id == t.source }?.title, stamp(t.last)).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                 }
                 HorizontalDivider()
@@ -507,7 +507,7 @@ private fun ThreadPage(box: InboxState, thread: Mailbox.Thread, openTask: (Strin
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             source?.let { Text(it.title, style = MaterialTheme.typography.labelLarge) }
-            thread.summary?.let { Text(it) }
+            thread.summary?.let { MailText.readable(it) }?.ifEmpty { null }?.let { Text(it) }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (thread.state != "done") TextButton({ change(mapOf("state" to "done", "snoozeUntil" to null)) }) { Text(tr("Done")) }
                 if (thread.state == "done" || thread.snoozeUntil != null) TextButton({
@@ -525,7 +525,7 @@ private fun ThreadPage(box: InboxState, thread: Mailbox.Thread, openTask: (Strin
             Column {
                 Text(msg.from, fontWeight = FontWeight.Medium)
                 Text(stamp(msg.at), style = MaterialTheme.typography.labelSmall)
-                SelectionContainer { Text(msg.text) }
+                SelectionContainer { Text(MailText.readable(msg.text)) }
                 if (slack) {
                     val reactions = messages.firstOrNull { it.id == msg.id }?.reactions.orEmpty()
                     val emoji = mapOf("white_check_mark" to "✅", "eyes" to "👀", "raised_hands" to "🙌", "+1" to "👍", "heart" to "❤️", "joy" to "😂", "tada" to "🎉", "pray" to "🙏")

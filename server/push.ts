@@ -14,6 +14,7 @@
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
+import { forLists } from '../web/sidechats.ts';
 import { isPriority } from '../web/priority.ts';
 import { noMarks } from '../web/headline.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
@@ -22,10 +23,10 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isSuggestion, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
-import { chatLive } from './channels.ts';
+import { chatLive, isChatTask } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
@@ -33,6 +34,8 @@ import { onMintEvent } from './sitelogins.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { onServer } from './people.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -58,7 +61,7 @@ export type Device = { token: string; env: ApnsEnv; person: string | null; name?
 // ---------- several servers on one phone (docs/multi-server-push.md) ----------
 
 /** A phone's id for this server: optional, a string of at most 256 characters without control characters. '' and
- *  undefined: none (an older app). Anything else is refused. */
+ *  undefined: none (an older app). Anything else is refused. COMPAT-UNTIL 2027-07-05: phone apps that send no sid */
 export function sidOf(raw: unknown): string | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   if (typeof raw !== 'string' || raw.length > 256 || /[\u0000-\u001f\u007f]/.test(raw)) throw new Error('Bad sid');
@@ -179,9 +182,7 @@ export const phoneSeen = (person: string | null, now = Date.now()) => now - (loa
 
 // Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveDevices(list: Device[]) {
-  const tmp = `${DEVICES_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, DEVICES_FILE);
+  writeFileAtomic(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
@@ -305,6 +306,19 @@ export function shouldRetract(before: View | undefined, after: View): boolean {
   return before === 'input' && after !== 'input';
 }
 
+/** Whether a task now in Needs input gets a push notification (called after the debounce in startPush). */
+export function shouldPushTask(now: Task): boolean {
+  if (viewOf(now) !== 'input') return false;
+  // The assistant chat (channels.ts): the current chat already reached the person when a messenger is up; an old chat
+  // after /new notifies only when the shared list rule shows it in Needs you (fixedBotShown).
+  if (now.channel === 'whatsapp' && (isChatTask(now) ? chatLive(now.owner ?? null) : !fixedBotShown(now))) return false;
+  // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
+  if (now.channel === 'inbox') return false;
+  // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
+  if (quietAway(now, 'input')) return false;
+  return true;
+}
+
 const WHY: Record<string, string> = {
   ask: 'Question',
   done: 'Done',
@@ -320,11 +334,15 @@ const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
-  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
+  // A done card that does not stand (still deciding, turned back: `doneStands`) is not the done report.
+  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || doneStands(e) || e.kind === 'error');
+  // The done and the error line pass over a card Dreamshift suggests by itself (isSuggestion): the offer to report an
+  // error comes right behind that error (bugreport.ts offerReport) and would take its place.
+  const ended = events.findLast((e) => (e.kind === 'ask' && !isTakeover(e) && !isSuggestion(e)) || doneStands(e) || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
-  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
-  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${plain(last.text)}`;
+  else if (task.pending === 'done' && ended?.kind === 'done') body = `Done: ${plain(ended.summary)}`;
+  else if (task.pending === 'error' && ended?.kind === 'error') body = `Error: ${plain(ended.text)}`;
   else if (task.asking && task.status === 'working') {
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
@@ -562,17 +580,27 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   return false;
 }
 
-/** The tasks in Needs input of this person (single-user: all): the phones' badge and the desktop app's count and
- *  notifications for its other saved servers (GET /api/me/needs-you, electron/watch.cjs). */
+const listed = (t: Task, now: number) => !isHiddenTask(t) || fixedBotShown(t, now);
+const waitsFor = (t: Task, person: string | null, now: number) =>
+  (person !== null && t.owner !== person && offeredTo(t, person)) ||
+  (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)));
+
+/** The tasks in Needs input of this person (single-user: all), side chats included: the desktop app's watcher
+ *  notifies per chat from this (GET /api/me/needs-you, electron/watch.cjs). */
 export function needingFor(person: string | null, now = Date.now()): Task[] {
   // Only what the lists show (server/mobile.ts, web/App.tsx): a hidden task (store.ts isHiddenTask: the assistant's
   // chat between its answers, the Inbox's conversation sessions) counts only as a fixed Bot with a row (fixedbots.ts).
   // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
-  return listTasks().filter((t) => (!isHiddenTask(t) || fixedBotShown(t, now)) && ((person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))));
+  return listTasks().filter((t) => listed(t, now) && waitsFor(t, person, now));
 }
 
-/** The badge: how many tasks need this person (needingFor). */
-export const badgeFor = (person: string | null): number => needingFor(person).length;
+/** The rows in Needs you of this person: side chats folded into their main chat as the lists show them (forLists). */
+export function needingRowsFor(person: string | null, now = Date.now()): Task[] {
+  return forLists(listTasks().filter((t) => listed(t, now))).filter((t) => waitsFor(t, person, now));
+}
+
+/** The badge: how many rows Needs you lists for this person (needingRowsFor). */
+export const badgeFor = (person: string | null): number => needingRowsFor(person).length;
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
 export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask, kind?: NotifyKind) => (s: WebSub) => reaches(s.person, (p) => needsPerson(task, p)) && (!kind || wants(s, kind));
@@ -827,13 +855,7 @@ export function startPush() {
       setTimeout(() => {
         due.delete(t.id);
         const now = getTask(t.id);
-        if (!now || viewOf(now) !== 'input') return;
-        // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
-        if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
-        // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
-        if (now.channel === 'inbox') return;
-        // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
-        if (quietAway(now, 'input')) return;
+        if (!now || !shouldPushTask(now)) return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );

@@ -5,7 +5,7 @@
 import type { ChatItem, ItemStatus, ReasoningItem } from '../../shared/contracts/chatitem.gen.ts';
 import { capThought } from '../../shared/items/thinking.ts';
 import { THINKING_TOOL, toolItem } from '../../shared/items/toolitem.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { lineCount } from '../agentloop.ts';
 
 /** What an engine's native event stream provides directly without Dreamshift guessing. */

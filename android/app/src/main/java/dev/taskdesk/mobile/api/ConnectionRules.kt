@@ -84,6 +84,7 @@ object SendKeys {
     const val KEEP_MS = 600_000L
     private val open = HashMap<String, Pair<String, Long>>()
 
+    // COMPAT-UNTIL 2027-07-12: older servers that do not dedup keyed sends
     /** The server dedups keyed sends (its answers say `X-Taskdesk-Idempotent: 1`; older servers do not). */
     @Volatile var serverDedups = false
 

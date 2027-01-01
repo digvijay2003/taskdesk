@@ -4,8 +4,8 @@
 // electron/updater.cjs) and a server an admin updates (server/serverupdate.ts, also from the Linux desktop app and the
 // browser). Pure, tested in updateprogress.test.ts.
 
-import { t as tr, uiLocale } from './i18n.ts';
-import { clip } from './imagerefs.ts';
+import { t as tr, uiLocale, plural } from './i18n.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type UpdatePhase =
   | 'starting' // asked, nothing reported yet
@@ -164,6 +164,7 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
 type ServerFacts = { state?: string; message?: string; pending?: boolean; running?: string; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number };
 /** The server's own state when the admin asked (the answer of POST /api/server-update): its times are the server's clock. */
 export type ServerBefore = Pick<ServerFacts, 'running' | 'checkedAt' | 'updatedAt'>;
+// COMPAT-UNTIL 2027-07-12: older servers without times or commit in the update answer
 /** Undefined when the answer has none of them (an older server): then the ask's own time applies (`serverFeed`). */
 export const serverBefore = (s: ServerFacts | null | undefined): ServerBefore | undefined =>
   s && (s.running || s.checkedAt || s.updatedAt) ? { running: s.running, checkedAt: s.checkedAt, updatedAt: s.updatedAt } : undefined;
@@ -185,7 +186,7 @@ export function serverFeed(s: ServerFacts | null, askedAt: number, unreachable =
   if (s.state === 'waiting') {
     // "2 tasks working · by 14:32 at the latest"
     const parts: string[] = [];
-    if (s.working) parts.push(tr(s.working === 1 ? '{n} chat working' : '{n} chats working', { n: s.working }));
+    if (s.working) parts.push(plural('{n} chat working', '{n} chats working', s.working));
     if (s.waitUntil) parts.push(tr('by {time} at the latest', { time: new Date(s.waitUntil).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }));
     return { ...base, phase: 'waiting', message: parts.length ? parts.join(' · ') : s.message };
   }

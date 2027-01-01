@@ -506,7 +506,7 @@ describe('service: multiplayer', () => {
     const r = await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/rename', { title: 'Hijacked' });
     assert.equal(r.status, 403);
     assert.equal(r.json().error, 'Only Bob can rename this chat.');
-    for (const a of ['archive', 'delete', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@taskdesk.invalid', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
+    for (const a of ['archive', 'delete', 'undo-create', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@taskdesk.invalid', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
     assert.equal((await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/terminal', {})).status, 403);
     // Dev servers (also reachable from the phone apps): only the task's owner lists, starts or stops them.
     assert.equal((await as('ann@taskdesk.invalid', 'GET', '/api/tasks/bobt/devservers')).status, 403);
@@ -648,6 +648,16 @@ describe('service: multiplayer', () => {
     assert.ok(runs[0].startsWith('start td-bob git ') && runs[0].includes(`--cwd ${path.join(svc.peopleHome, 'td-bob', 'Source')} `), runs[0]);
     assert.ok(runs[1].startsWith('start td-bob git '), 'the task owner\'s git, also when a teammate looks');
     assert.ok(runs.every((l) => l.endsWith('-- status --porcelain=v2 --branch')), runs.join('\n'));
+  });
+
+  test('a file is not a folder: the picker says so and no chat starts there', async () => {
+    const cwd = path.join(svc.peopleHome, 'td-bob', 'notes.txt');
+    fs.writeFileSync(cwd, 'x');
+    const info = await as('bob@taskdesk.invalid', 'GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`);
+    assert.equal(info.json().exists, false);
+    const r = await as('bob@taskdesk.invalid', 'POST', '/api/tasks', { prompt: 'Do it', cwd });
+    assert.equal(r.status, 400, r.body);
+    assert.equal(r.json().error, 'This folder does not exist.');
   });
 
   test('/api/use: the default model of the caller, not of the server', async () => {

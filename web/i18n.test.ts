@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
 import { PARTS } from './i18n/de/index.ts';
-import { langOf, serverText, translate } from './i18n.ts';
+import { langOf, plural, serverText, translate } from './i18n.ts';
 // @ts-ignore: plain .mjs script
 import { scanWeb, keysUsed } from '../scripts/i18n-scan.mjs';
 
@@ -119,13 +119,43 @@ test('every key passed to t() has German and French', () => {
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
 });
 
-test('a key picked with ?:, || or ?? counts with each of its texts, so each needs German too', () => {
+type PluralCase = { name: string; one: string; other: string; n: number; vars?: Record<string, string>; want: string };
+const pluralCases = (JSON.parse(readFileSync(new URL('./plural.cases.json', import.meta.url), 'utf8')) as { cases: PluralCase[] }).cases;
+
+test('plural: the shared cases (the same the phone apps run)', () => {
+  assert.ok(pluralCases.length >= 5);
+  for (const c of pluralCases) assert.equal(plural(c.one, c.other, c.n, c.vars), c.want, c.name);
+});
+
+test('plural: in the translator it is given', () => {
+  const de = (k: string, v?: Record<string, string | number>) => translate('de', k, v);
+  assert.equal(plural('1 reply', '{n} replies', 1, undefined, de), '1 Antwort');
+  assert.equal(plural('1 reply', '{n} replies', 2, undefined, de), '2 Antworten');
+});
+
+test('a key picked with ?:, || or ?? counts with each of its texts, and plural() with both, so each needs German too', () => {
   const dir = mkdtempSync(join(tmpdir(), 'td-i18n-scan-'));
   const file = join(dir, 'Pick.tsx');
-  writeFileSync(file, 'export const f = (n: number, s?: string) => [tr(n === 1 ? "1 job" : "{n} jobs", { n }), t(s || "Untitled"), t(s ?? ""), translate("de", n ? ("Yes") : "No")];\n');
+  writeFileSync(file, 'export const f = (n: number, s?: string) => [tr(n === 1 ? "1 job" : "{n} jobs", { n }), t(s || "Untitled"), t(s ?? ""), translate("de", n ? ("Yes") : "No"), plural("1 reply", "{n} replies", n)];\n');
   try {
     const keys = (keysUsed([relative(fileURLToPath(new URL('..', import.meta.url)), file)]) as { key: string }[]).map((k) => k.key);
-    assert.deepEqual(keys, ['1 job', '{n} jobs', 'Untitled', 'Yes', 'No']);
+    assert.deepEqual(keys, ['1 job', '{n} jobs', 'Untitled', 'Yes', 'No', '1 reply', '{n} replies']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('keysUsed and scanWeb accept absolute paths and reject unreadable files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'td-i18n-abs-'));
+  const file = join(dir, 'Abs.tsx');
+  writeFileSync(file, 'export const label = () => [tr("Synthetic review label 47091"), <span>Untranslated text</span>];\n');
+  try {
+    const rel = relative(fileURLToPath(new URL('..', import.meta.url)), file);
+    assert.deepEqual((keysUsed([file]) as { key: string }[]).map((k) => k.key), (keysUsed([rel]) as { key: string }[]).map((k) => k.key));
+    assert.equal((scanWeb([file]) as { text: string }[]).length, (scanWeb([rel]) as { text: string }[]).length);
+    const missing = join(dir, 'missing.tsx');
+    assert.throws(() => keysUsed([missing]), (err: Error) => err.message.includes('missing.tsx'));
+    assert.throws(() => scanWeb([missing]), (err: Error) => err.message.includes('missing.tsx'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

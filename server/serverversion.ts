@@ -68,7 +68,7 @@ export function newestRelease(tags: string[]): string | null {
  * The newest tag the beta channel installs: vX.Y.Z-beta.N or vX.Y.Z, compared as versions (X.Y.Z is newer than every
  * X.Y.Z-beta.N; betas by their number). The same rule as td_newest_beta in scripts/update-channel.sh. Else null.
  */
-export function newestBeta(tags: string[]): string | null {
+export function betaChannelTag(tags: string[]): string | null {
   let best: { tag: string; v: number[] } | null = null;
   for (const tag of tags) {
     const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.(0|[1-9]\d*))?$/.exec(tag);
@@ -152,7 +152,7 @@ export async function checkBehind(run: Running, repo: string, channel: Channel |
   let target = 'HEAD';
   if (channel === 'stable' || channel === 'beta') {
     const tags = await tagsOf(repo, fetcher);
-    const tag = channel === 'beta' ? newestBeta(tags) : newestRelease(tags);
+    const tag = channel === 'beta' ? betaChannelTag(tags) : newestRelease(tags);
     if (!tag) return null; // no release yet: the channel stays where it is
     target = tag;
   }

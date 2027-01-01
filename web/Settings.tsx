@@ -6,11 +6,13 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 import { ariaKeys, keyText, onlyModKey } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
+import { undoable } from "./undo.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
 import { firstChar, isMultiplayer, myId, personColor } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
-import { canNotify } from "./notify.ts";
+import type { canNotify } from "./notify.ts";
+import { Skeleton } from "./components/ui/skeleton.tsx";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
@@ -252,7 +254,7 @@ export function Settings({
   const [target, setTarget] = useState<{ find: string; at: number } | null>(null);
   // The catalog's services are found too ("linear"), read once the search has text (catalogstore.ts).
   const services = useCatalogPage(!!q.trim()).entries;
-  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp, services)), [sections, ctx.server, ctx.mp, ctx.electron, services]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp, services)), [sections, ctx.server, ctx.mp, ctx.electron, ctx.practice, services]); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useMemo(() => searchSettings(q, rows), [q, rows]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
@@ -764,10 +766,11 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
         setEndpoint(null);
         fail(e);
       });
+  // App mounts this row only while the browser allows notifications (it reads the permission, #8453).
   useEffect(() => {
-    if (canNotify() === "on") void on();
+    void on();
   }, []);
-  if (!webPushPossible() || canNotify() !== "on") return null;
+  if (!webPushPossible()) return null;
   const test = () => {
     if (!endpoint) return;
     setNote({ text: tr("Sending…") });
@@ -789,7 +792,7 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
       )}
       {note && !note.warn && <span className="muted">{note.text}</span>}
       {endpoint === undefined ? (
-        <span className="muted">…</span>
+        <Skeleton shape="block" className="sk-badge" />
       ) : endpoint ? (
         <>
           <Badge tone="ok">{tr("On")}</Badge>
@@ -836,14 +839,14 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
       live = false;
     };
   }, [endpoint]);
-  const flip = (id: string, on: boolean) => {
+  const flip = (id: string, on: boolean, title: string) => {
     if (!off) return;
     const before = off;
     const next = withKind(off, id, on);
     setOff(next);
     setError(null);
-    api
-      .webPushKinds(endpoint, next)
+    // Z puts back the kinds this browser had before.
+    undoable(tr(on ? "{name} on" : "{name} off", { name: tr(title) }), () => api.webPushKinds(endpoint, next), () => api.webPushKinds(endpoint, before).then((r) => setOff(r.off)))
       .then((r) => setOff(r.off))
       .catch((e) => {
         setOff(before);
@@ -853,7 +856,7 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
   return (
     <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
       {NOTIFY_KINDS.map((k) => (
-        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on, k.title)} />
       ))}
     </SetGroup>
   );

@@ -20,6 +20,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
 import { readSettings } from './securitysettings.mjs';
 
 const HOUR = 3_600_000;
@@ -189,12 +190,6 @@ function readJson(file) {
     return null;
   }
 }
-function writeAtomic(file, text, mode) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, file);
-}
 function sh(cmd, args, timeout = 30_000) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, env: { ...process.env, LC_ALL: 'C' } });
 }
@@ -253,7 +248,7 @@ export function runAll({ data, state, trustPerson = false }) {
     } else {
       result = handle(req, { data, state, now, trustPerson });
     }
-    writeAtomic(path.join(state, 'results', `${id}.json`), `${JSON.stringify(result)}\n`, 0o644);
+    writeFileAtomic(path.join(state, 'results', `${id}.json`), `${JSON.stringify(result)}\n`, { mode: 0o644 });
     fs.appendFileSync(path.join(state, 'actions.jsonl'), `${JSON.stringify(result)}\n`, { mode: 0o644 });
     console.log(`${result.ok ? 'done' : 'refused'}: ${result.action ?? '?'} ${result.message}`);
   }
@@ -288,8 +283,8 @@ function handle(req, { data, state, now, trustPerson }) {
   if (!d.ok) return { ...base, ok: false, message: d.message };
   try {
     for (const [command, ...args] of d.run ?? []) sh(command, args, 30 * 60_000);
-    if (d.ignore) writeAtomic(ignoresFile, `${JSON.stringify([...ignores.filter((x) => x.id !== d.ignore.id && x.until > now), d.ignore])}\n`, 0o644);
-    if (d.unignore) writeAtomic(ignoresFile, `${JSON.stringify(ignores.filter((x) => x.id !== d.unignore))}\n`, 0o644);
+    if (d.ignore) writeFileAtomic(ignoresFile, `${JSON.stringify([...ignores.filter((x) => x.id !== d.ignore.id && x.until > now), d.ignore])}\n`, { mode: 0o644 });
+    if (d.unignore) writeFileAtomic(ignoresFile, `${JSON.stringify(ignores.filter((x) => x.id !== d.unignore))}\n`, { mode: 0o644 });
   } catch (e) {
     const err = String(e?.stderr || e?.message || e).slice(-1500);
     return { ...base, ok: false, message: `${d.message}: failed: ${err}`, ...(d.emergency ? { emergency: d.emergency } : {}) };

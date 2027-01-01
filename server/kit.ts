@@ -227,6 +227,7 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(c.protected ? { protected: typeof c.protected === 'string' ? c.protected : 'yes' } : {}),
       ...(c.level === 'never' || c.level === 'approval' ? { level: c.level as 'never' | 'approval' } : {}),
       ...(c.loginable === true ? { loginable: true } : {}),
+      ...(c.codeLogin === true ? { codeLogin: true } : {}),
       ...(str(c.signedInAt) ? { signedInAt: str(c.signedInAt) } : {}),
       ...(typeof c.maxAgeDays === 'number' && c.maxAgeDays > 0 ? { maxAgeDays: c.maxAgeDays } : {}),
       ...(c.sealed === true ? { sealed: true } : {}),

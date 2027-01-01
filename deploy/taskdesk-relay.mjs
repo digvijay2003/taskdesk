@@ -26,6 +26,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 export const KEEP = Number(process.env.RELAY_KEEP ?? 64 * 1024 * 1024);
 const LINGER_MS = Number(process.env.RELAY_LINGER_MS ?? 10 * 60_000);
@@ -294,7 +295,7 @@ function attach(sockPath, from) {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-const main = import.meta.url === `file://${process.argv[1]}`;
+const main = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (main && cmd === 'serve' && rest[1] === '--' && rest.length > 2) serve(rest[0], rest.slice(2));
 else if (main && cmd === 'attach' && rest.length === 2 && /^\d+$/.test(rest[1])) attach(rest[0], Number(rest[1]));
 else if (main) {

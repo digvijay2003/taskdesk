@@ -23,6 +23,12 @@ test("every route survives a round trip through its address", () => {
   for (const r of all) assert.deepEqual(parseRoute(routeHash(r)), r);
 });
 
+test("the welcome tour cannot open inside its own practice", () => {
+  assert.deepEqual(parseRoute("#/welcome", true), { page: "home" });
+  assert.deepEqual(parseRoute("#/welcome", false), { page: "welcome" });
+  assert.deepEqual(parseRoute("#/settings/app", true), { page: "settings", section: "app" });
+});
+
 test("one-key shortcuts of a chat work only while that chat is on screen", () => {
   for (const page of ["home", "settings"] as const) assert.equal(chatOnScreen(page), true, page);
   for (const page of ["todos", "later", "workflows", "inbox", "project"] as const) assert.equal(chatOnScreen(page), false, page);

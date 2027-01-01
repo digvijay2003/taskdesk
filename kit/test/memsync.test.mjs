@@ -38,6 +38,17 @@ test('MEMORY.md: server order, newer side wins per file, Mac-only lines appended
   assert.equal(mergeIndex('', ''), '')
 })
 
+test("MEMORY.md: a note's line comes from the side with the newer note, also when the other side's index is newer", () => {
+  const p = pair()
+  put(p.server, 'office.md', fm('office', 'Hamburg'), T + 60_000)
+  put(p.server, 'MEMORY.md', '- [Office](office.md) — Hamburg\n', T + 60_000)
+  put(p.mac, 'office.md', fm('office', 'Berlin'), T)
+  put(p.mac, 'coffee.md', fm('coffee', 'flat white'), T + 120_000)
+  put(p.mac, 'MEMORY.md', '- [Office](office.md) — Berlin\n- [Coffee](coffee.md) — flat white\n', T + 120_000)
+  syncSides(...sides(p), { stateFile: p.state, target: 't' })
+  for (const d of [p.mac, p.server]) assert.equal(read(d, 'MEMORY.md'), '- [Office](office.md) — Hamburg\n- [Coffee](coffee.md) — flat white\n')
+})
+
 test('plan: newer wins, tie goes to the server, one-sided files copied, known ones gone on one side are deletions', () => {
   const f = (sha, mtimeMs) => ({ sha, mtimeMs })
   const plan = planSync(
@@ -118,7 +129,7 @@ test('a file changed between plan and write is left alone (next run)', () => {
   assert.match(read(p.server, 'a.md'), /agent wrote this/)
 })
 
-test('through ssh: the script sent to the server lists, reads and writes; no ssh connection = Unreachable', () => {
+test('through ssh: the script sent to the server lists, reads and writes (writeatomic.cjs sent along: no temp file left, a note keeps its time); no ssh connection = Unreachable', () => {
   const p = pair()
   const bin = path.join(p.base, 'bin')
   fs.mkdirSync(bin, { recursive: true })
@@ -136,10 +147,28 @@ test('through ssh: the script sent to the server lists, reads and writes; no ssh
     const out = syncSides(mac, server, { stateFile: p.state, target: 't' })
     assert.ok(out.includes('MEMORY.md: merged'), out.join('\n'))
     assert.equal(read(p.server, 'MEMORY.md'), '- [S](s.md) — s\n- [M](m.md) — m\n')
+    assert.deepEqual(fs.readdirSync(p.server).sort(), ['MEMORY.md', 'm.md', 's.md'], 'no temp file left')
+    assert.equal(fs.statSync(path.join(p.server, 'm.md')).mtimeMs, T, 'a copied note keeps its time')
     assert.equal(read(p.mac, 's.md'), fm('s', 'server'))
     assert.equal(read(p.server, 'm.md'), fm('m', 'mac'))
     assert.throws(() => remoteSide(sshRemote('down', null), p.server).list(), Unreachable)
   } finally {
     process.env.PATH = PATH
   }
+})
+
+test('import: a note forgotten on the server keeps its MEMORY.md line out', async () => {
+  const { mergeMemoryIn } = await import('../lib/export.mjs')
+  const { listMemory, readMemory } = await import('../lib/memory-io.mjs')
+  const p = pair()
+  put(p.mac, 'a.md', fm('a', 'A'), T)
+  put(p.mac, 'b.md', fm('b', 'B'), T)
+  put(p.mac, 'MEMORY.md', '- [A](a.md) — a\n- [B](b.md) — b\n', T)
+  put(p.server, 'a.md', fm('a', 'A'), T)
+  put(p.server, 'MEMORY.md', '- [A](a.md) — a\n', T + 2000)
+  put(p.server, '.tombstones.json', JSON.stringify({ 'b.md': T + 2000 }))
+  const list = listMemory(p.mac)
+  mergeMemoryIn(p.server, { list, files: readMemory(p.mac, Object.keys(list.files)) }, new Date(T + 5000))
+  assert.equal(read(p.server, 'MEMORY.md'), '- [A](a.md) — a\n')
+  assert.equal(has(p.server, 'b.md'), false)
 })

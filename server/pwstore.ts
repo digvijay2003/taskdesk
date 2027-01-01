@@ -39,7 +39,8 @@ import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
@@ -281,11 +282,7 @@ onComputerRemoved((person, publicKey) => {
   }
 });
 function write(person: string, v: StoredVault) {
-  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
-  const f = fileOf(person, v.slug);
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
-  fs.renameSync(tmp, f);
+  writeFileAtomic(fileOf(person, v.slug), JSON.stringify(v), { mode: 0o600, dirMode: 0o700 });
 }
 function mustRead(person: string, slug: unknown): StoredVault {
   const v = typeof slug === 'string' && SLUG.test(slug) ? read(person, slug) : null;
@@ -599,6 +596,8 @@ export function phoneVaultsOf(person: string) {
     publicKey: v.publicKey,
     keep: v.keep ?? null,
     from: v.from ?? null,
+    // How many keys the vault holds, so a phone never shows a vault full of keys as an empty one.
+    secrets: secretCount(v),
     // Secrets (kind `secret`) stay off the phones for now: their apps list and edit website items only, and a phone
     // that does not know the kind must never turn one into a login. Settings › Passwords and keys › Keys on the web has them.
     items: v.items.filter((i) => i.kind !== 'secret').map((i) => ({ id: i.id, kind: i.kind, title: i.title, urls: i.urls, hosts: i.hosts, folder: i.folder ?? null, last4: i.last4 ?? null, exp: i.exp ?? null, updatedAt: i.updatedAt, archived: !!i.archivedAt, versions: i.history?.length ?? 0, fields: i.fields })),
@@ -866,6 +865,8 @@ function indexOf(person: string, v: StoredVault, priv: Buffer | null): ItemMeta[
     });
 }
 const live = (v: StoredVault) => v.items.filter((i) => !i.archivedAt);
+/** The keys and connector sign-ins a vault holds (kind `secret`), without archived ones. */
+const secretCount = (v: StoredVault) => live(v).filter((i) => i.kind === 'secret').length;
 const cardsOf = (v: StoredVault): CardMeta[] => live(v).filter((i) => i.kind === 'card' && i.last4).map((i) => ({ id: i.id, title: i.title, last4: i.last4!, ...(i.exp ? { exp: i.exp } : {}) }));
 
 /** The website logins learn the new list (after every write). */
@@ -918,8 +919,11 @@ export function renameVault(person: string, slug: unknown, name: unknown): Store
   return v;
 }
 
+/** Refused while the vault holds keys or connector sign-ins: no vault page lists them, so nobody would see them go. */
 export function deleteVault(person: string, slug: unknown): boolean {
   const v = mustRead(person, slug);
+  const n = secretCount(v);
+  if (n) throw new Error(`${v.name} still holds ${n === 1 ? '1 key or connector sign-in' : `${n} keys or connector sign-ins`}, so it was not deleted. Remove ${n === 1 ? 'it' : 'them'} first in Settings › Passwords and keys › Keys or Settings › Connectors.`);
   if (loginVaultsOf(person).some((x) => x.slug === v.slug && x.manager === 'taskdesk')) removeLoginVault(person, v.slug);
   fs.rmSync(fileOf(person, v.slug), { force: true });
   return true;
@@ -954,7 +958,7 @@ export function overviewOf(person: string) {
     cards: live(v).filter((i) => i.kind === 'card').length,
     notes: live(v).filter((i) => i.kind === 'note').length,
     passkeys: live(v).filter((i) => i.kind === 'passkey').length,
-    secrets: live(v).filter((i) => i.kind === 'secret').length,
+    secrets: secretCount(v),
     archived: v.items.length - live(v).length,
     onPhone: !!keepPhoneOf(person, v),
     onComputer: computersOf(person).some((m) => !!keepMacOf(person, v, m)),
@@ -1261,14 +1265,16 @@ export function purgeSecretsOf(person: string, services: Set<string>): number {
 }
 
 /** Notes a use or a check of a secret (metadata only). */
-export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check']; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
+export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check'] | null; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
   const v = read(person, slug);
   const it = v?.items.find((i) => i.id === id && i.kind === 'secret' && i.secret);
   if (!v || !it) return;
-  const { conflict, ...rest } = patch;
+  const { conflict, check, ...rest } = patch;
   it.secret = { ...it.secret!, ...rest };
   if (conflict === null) delete it.secret.conflict;
   else if (conflict) it.secret.conflict = conflict;
+  if (check === null) delete it.secret.check;
+  else if (check) it.secret.check = check;
   write(person, v);
 }
 

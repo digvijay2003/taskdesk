@@ -40,7 +40,7 @@ struct WebhooksView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var privateBase = false
-    @State private var created: (name: String, url: String)?
+    @State private var created: (id: String, name: String, url: String)?
     @State private var adding = false
     @State private var name = ""
     @State private var cwd = ""
@@ -162,7 +162,7 @@ struct WebhooksView: View {
             let c = cwd.trimmingCharacters(in: .whitespaces)
             let r = try await api.createWebhook(name: n, cwd: c.isEmpty ? nil : c, allowReply: allowReply)
             items.insert(r.webhook, at: 0)
-            created = (r.webhook.name, r.url)
+            created = (r.webhook.id, r.webhook.name, r.url)
             adding = false
             if r.isPublic == false { privateBase = true }
             name = ""
@@ -193,6 +193,7 @@ struct WebhooksView: View {
         do {
             try await api.revokeWebhook(item.id)
             items.removeAll { $0.id == item.id }
+            if created?.id == item.id { created = nil }
             store.show(tr("Webhook “{name}” revoked", ["name": item.name]), undo: nil, reopen: nil)
         } catch {
             store.show(error.localizedDescription, undo: nil, reopen: nil, icon: "exclamationmark.circle")

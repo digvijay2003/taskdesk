@@ -115,6 +115,8 @@ test('the address bar opens an address, searches words and refuses a foreign sch
   for (const [typed, opens] of cases) assert.equal(addressOrSearch(typed), opens, typed);
   // The server browser searches DuckDuckGo.
   assert.equal(addressOrSearch('TypeError: x', 'duckduckgo'), 'https://duckduckgo.com/?q=TypeError%3A%20x');
+  // Half an emoji (a lone surrogate) is searched as the replacement character, never thrown on.
+  assert.equal(addressOrSearch('ab\ud83d'), 'https://www.google.com/search?q=ab%EF%BF%BD');
 });
 
 test('rows preserve ranked history without recreating a removed start page', () => {

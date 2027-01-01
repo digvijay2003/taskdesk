@@ -1,5 +1,5 @@
 // Removing a person (removeperson.ts) takes them off other people's chats: their Bots ask the owner again, and a
-// handover to them ends.
+// handover to them ends. Their own kept chats stay, with nothing in them due any more.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,4 +62,16 @@ test('a handover to them ends, accepted or not', async () => {
   store.updateTask(accepted, { busy: false });
   afterTurnHandover(accepted);
   assert.deepEqual([offered, accepted].map((id) => [store.getTask(id)!.owner, store.getTask(id)!.ownerOffer ?? null]), [['max', null], ['max', null]]);
+});
+
+test('their kept chats leave them as in a handover: nothing goes on by itself, queued Care repairs end', async () => {
+  const { loadCare, saveCare } = await import('./care.ts');
+  const id = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ana' }).id;
+  const soon = Date.now() + 60_000;
+  store.updateTask(id, { status: 'input', pending: 'limit', limitResetsAt: soon, remindAt: soon, remindThen: { reply: 'go on' }, macWait: soon, wakeups: { due: [{ reason: 'reset', at: soon }] } });
+  saveCare('ana', { failures: [{ id: 'f1', at: 1, last: 1, count: 1, kind: 'run-failed', task: id, title: 'x', text: 'x', repair: { state: 'queued', at: 1 } }] as never, repairs: {} });
+  assert.equal((await removePerson('ana')).ok, true);
+  const t = store.getTask(id)!;
+  assert.deepEqual([t.pending, t.limitResetsAt, t.remindThen, t.macWait, t.wakeups], ['stopped', null, null, null, null]);
+  assert.equal(loadCare('ana').failures[0]?.repair?.state, 'dropped');
 });

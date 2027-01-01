@@ -682,5 +682,8 @@
   "No logins: the group name must match exactly; a subgroup as “Agents/Deep”.": "Keine Logins: Der Gruppenname muss genau stimmen; eine Untergruppe als „Agents/Deep“.",
   "Payment cards are never read from KeePassXC.": "Zahlungskarten werden aus KeePassXC nie gelesen.",
   "KeePassXC user guide": "KeePassXC-Handbuch",
-  "The sign-in changed since it was shown. Look at it again.": "Die Anmeldung hat sich geändert, seit sie angezeigt wurde. Sieh sie dir noch einmal an."
+  "The sign-in changed since it was shown. Look at it again.": "Die Anmeldung hat sich geändert, seit sie angezeigt wurde. Sieh sie dir noch einmal an.",
+  "1 key or connector sign-in": "1 Schlüssel oder Konnektor-Anmeldung",
+  "{n} keys or connector sign-ins": "{n} Schlüssel oder Konnektor-Anmeldungen",
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Um die Schlüssel und Konnektor-Anmeldungen zu sehen oder zu entfernen, öffne Einstellungen › Passwörter und Schlüssel › Schlüssel oder Einstellungen › Konnektoren. Der Tresor lässt sich löschen, sobald sie weg sind."
 }

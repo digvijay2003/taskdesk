@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
 const INDEX = path.join(AVATAR_DIR, 'index.json');
@@ -40,10 +41,7 @@ function readIndex(): Index {
   }
 }
 function writeIndex(ix: Index) {
-  fs.mkdirSync(AVATAR_DIR, { recursive: true, mode: 0o700 });
-  const tmp = `${INDEX}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(ix, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, INDEX);
+  writeFileAtomic(INDEX, JSON.stringify(ix, null, 2), { mode: 0o600, dirMode: 0o700 });
 }
 const fileOf = (id: string) => path.join(AVATAR_DIR, `${id}.img`);
 
@@ -98,10 +96,7 @@ export function avatarState(id: string): { mode: AvatarMode; url?: string } {
 function store(id: string, data: Buffer, type: string) {
   const ix = readIndex();
   const prev = ix[id];
-  fs.mkdirSync(AVATAR_DIR, { recursive: true, mode: 0o700 });
-  const tmp = `${fileOf(id)}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, data, { mode: 0o600 });
-  fs.renameSync(tmp, fileOf(id));
+  writeFileAtomic(fileOf(id), data, { mode: 0o600, dirMode: 0o700 });
   // The version also carries a hash of the picture, so a lost index.json never reuses an address a browser cached.
   const h = createHash('sha256').update(data).digest('hex').slice(0, 8);
   ix[id] = { type, has: 'upload', h, v: (prev?.v ?? 0) + 1 };

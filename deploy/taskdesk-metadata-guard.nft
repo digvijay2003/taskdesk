@@ -9,7 +9,10 @@ delete table inet taskdesk_metadata
 table inet taskdesk_metadata {
   chain output {
     type filter hook output priority filter; policy accept;
-    # On Google Cloud this address is also the DNS server, asked by systemd-resolved (not root): let DNS through.
+    # On Google Cloud this address is also the DNS server: systemd-resolved asks it, and on an image without it every
+    # process does (/etc/resolv.conf names it), so DNS goes through for every user. It reads no metadata (port 80 stays
+    # root's). No `meta skuid` by name here: nft refuses the whole file for a user that does not exist, and then the
+    # guard would be off.
     ip daddr 169.254.169.254 udp dport 53 accept
     ip daddr 169.254.169.254 tcp dport 53 accept
     meta skuid != 0 ip daddr 169.254.169.254 drop

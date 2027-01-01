@@ -4,7 +4,7 @@
 // The desktop app keeps its list in server.json instead (electron/servers.cjs); both use the rules of servers.ts.
 import { removeServer, serverKey, serverLabels, upsertServer } from "./servers.ts";
 import { altGrText } from "./keys.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 
 /** One saved server in the browser: servers.ts's entry plus where it is. */
 export type StoredServer = { id: string; name: string; host: string; url: string };

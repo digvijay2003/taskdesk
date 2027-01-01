@@ -3,6 +3,7 @@
 // (GET /api/me/needs-you, the server's own badge rule, server/push.ts needingFor) every minute, longer after failures,
 // and shows a system notification when a chat newly needs the person there. A click switches to that server and opens
 // the chat. A server from before that address answers 404: no count and no notifications from it until it updates.
+// COMPAT-UNTIL 2027-07-12: servers before the watch address (404: no count)
 
 /**
  * What is new since the last read: the first read only remembers (nothing old pops up when the app starts), later reads
@@ -59,7 +60,8 @@ function createWatcher({ base, headers = {}, seen: seenBefore = null, fetchImpl,
     const now = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === 'string');
     const { fresh, ids } = freshOf(seen, now);
     seen = ids;
-    onRead({ count: now.length, fresh, seen });
+    const count = new Set(now.filter((t) => t.row !== null).map((t) => t.row ?? t.id)).size;
+    onRead({ count, fresh, seen });
   }
   async function tick() {
     timer = null;

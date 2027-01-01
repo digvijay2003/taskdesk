@@ -5,7 +5,7 @@
  * stays a bare "Claude Code process exited with code 1" and the reason was only in the service log. `withStderrTail`
  * adds it in the SDK's own format, so the person sees why and crashRetryDelay treats it like the SDK's errors.
  */
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 import { scrubSecrets } from './secretmask.ts';
 import { stripAnsi } from '../web/ansi.ts';
 

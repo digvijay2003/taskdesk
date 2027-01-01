@@ -11,11 +11,12 @@
 // serve drops client-sent Tailscale-* headers, but it passes `Tailscale_User_Login` (underscore) through; Node keeps
 // that as its own header name, and it is never read here. Never map `_` to `-`.
 import type http from 'node:http';
-import os from 'node:os';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import type { Ctx } from './ctx.ts';
 import { LOCAL_AGENT, LOCAL_CTX } from './ctx.ts';
 import { type Caller, type Rules, callerOf, agentPeer } from './localcaller.ts';
 import { isServer } from './mode.ts';
+import { ownAddresses } from './netaddr.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -83,7 +84,7 @@ export function forwardedHost(req: http.IncomingMessage): string | undefined {
  * addresses, is treated as local, and so is one whose connection an agent opened. Only for the person-only routes that
  * must never come from an agent.
  */
-export function fromThisMachine(req: http.IncomingMessage, addrs = localAddrs()): boolean {
+export function fromThisMachine(req: http.IncomingMessage, addrs = ownAddresses(true)): boolean {
   if (!viaUnixSocket(req)) return false;
   // An agent connected to the socket itself (on a single-user server agents run as the service's own user): it did not
   // come through the Dreamshift network's serve, so its X-Forwarded-For is its own words (localcaller.ts unixCallerOf).
@@ -93,14 +94,13 @@ export function fromThisMachine(req: http.IncomingMessage, addrs = localAddrs())
   const list = (Array.isArray(raw) ? raw.join(',') : (raw ?? '')).split(',').map((x) => x.trim()).filter(Boolean);
   const last = list[list.length - 1]?.replace(/^::ffff:/, '');
   if (!last) return true;
-  return last === '127.0.0.1' || last === '::1' || addrs.has(last);
+  return isThisMachine(last) || addrs.has(last.toLowerCase());
 }
-const localAddrs = () => new Set(Object.values(os.networkInterfaces()).flatMap((l) => (l ?? []).map((i) => i.address.replace(/%.*$/, ''))));
 
 /** Did a TCP request to a local listener come from this machine itself (loopback or one of its addresses)? */
-export function tcpFromThisMachine(req: http.IncomingMessage, addrs = localAddrs()): boolean {
-  const a = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '').replace(/%.*$/, '');
-  return a === '127.0.0.1' || a === '::1' || addrs.has(a);
+export function tcpFromThisMachine(req: http.IncomingMessage, addrs = ownAddresses(true)): boolean {
+  const a = (req.socket.remoteAddress ?? '').toLowerCase().replace(/^::ffff:(?=\d+\.)/, '').replace(/%.*$/, '');
+  return isThisMachine(a) || addrs.has(a);
 }
 
 /**

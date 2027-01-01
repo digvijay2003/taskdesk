@@ -234,6 +234,32 @@ test('update-mac.sh: a fresh public install before the first release takes the t
   assert.equal(git(path.join(home, '.taskdesk/app'), 'rev-parse', 'HEAD'), ids.c)
 })
 
+test('update-mac.sh: a copy cloned from an old repository address is pointed at the new one, and still updates', () => {
+  const { dir: origin, ids } = repo()
+  const home = tmp()
+  const app = path.join(home, '.taskdesk/app')
+  assert.equal(updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge' }).code, 0)
+  fs.writeFileSync(path.join(origin, 'd'), 'd')
+  git(origin, 'add', '-A')
+  git(origin, 'commit', '-q', '-m', 'd')
+  // The new address leads to the test's origin, so the fetch after the switch never goes to GitHub.
+  const NEW = 'https://github.com/dreamshiftdev/dreamshift.git'
+  const toOrigin = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${origin}.insteadOf`, GIT_CONFIG_VALUE_0: NEW }
+  for (const old of ['https://github.com/linedesk/taskdesk.git', 'https://github.com/taskdeskdev/taskdesk', 'https://github.com/linedesk/taskdesk-oss']) {
+    git(app, 'remote', 'set-url', 'origin', old)
+    const r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge', ...toOrigin })
+    assert.equal(r.code, 0, r.out)
+    assert.equal(git(app, 'config', '--get', 'remote.origin.url'), NEW, old)
+  }
+  assert.equal(git(app, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'))
+  assert.notEqual(git(app, 'rev-parse', 'HEAD'), ids.c)
+  // An SSH clone keeps SSH.
+  git(app, 'remote', 'set-url', 'origin', 'git@github.com:taskdeskdev/taskdesk.git')
+  const r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge', ...toOrigin, GIT_CONFIG_VALUE_0: 'git@github.com:dreamshiftdev/dreamshift.git' })
+  assert.equal(r.code, 0, r.out)
+  assert.equal(git(app, 'config', '--get', 'remote.origin.url'), 'git@github.com:dreamshiftdev/dreamshift.git')
+})
+
 test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone run is taken over)', async () => {
   const { dir: origin } = repo()
   const home = tmp()

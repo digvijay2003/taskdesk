@@ -6,12 +6,14 @@
 // runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
 // from people.json.
 import { sidebarOf } from '../web/sidesort.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import type { Sidebar } from '../web/api.ts';
 import { AGENT_TODOS, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from '../web/issues.ts';
 export { AGENT_TODOS, agentTodosOf, type AgentTodos };
 import { chatStepsOf, type ChatSteps } from '../web/turnfold.ts';
 import { featuresOf, type FeatureSettings } from '../web/features.ts';
+import { LANGUAGES, languageOf as languageEntry } from '../shared/i18n/languages.ts';
+import type { Lang } from '../web/i18n/server.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,6 +27,7 @@ import { botsOn } from './bots.ts';
 import { careReportsOf, type CareReports } from './care.ts';
 import { loadTour, tourDeveloper } from './onboarding.ts';
 import { setAside } from './setaside.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
 export type McpRule = { folder: string; servers: string[] };
@@ -104,12 +107,14 @@ export const memoryModeOf = (v: unknown): MemoryMode => (v === 'native' || v ===
  *  in (firsttitle.ts, summarize in runner.ts). Each person's own, off by default. */
 /** fullContext: the person's tasks keep Claude's whole 1M context window (compact only near it) instead of compacting
  *  at 400k (Settings › AI providers › Advanced). A task's own window (⇧K, Task.contextWindow) wins. */
-/** language: the web and desktop UI language (web/i18n.ts). Each person's own; default English. */
-export type Language = 'en' | 'de' | 'es' | 'fr';
-export const languageOf = (v: unknown): Language => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
+/** language: the web and desktop UI language (web/i18n.ts), one of shared/i18n/languages.json. Each person's own;
+ *  default English. */
+export type Language = Lang;
+export const languageOf = (v: unknown): Language => languageEntry(v).code as Language;
+/** True for a language of the list (the settings routes refuse any other). */
+export const isLanguage = (v: unknown): v is Language => LANGUAGES.some((l) => l.code === v);
 /** The language's name in English, as agents are told to write in it (prompts.ts, setupPrompt.ts, runner.ts). */
-export const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German', es: 'Spanish', fr: 'French' };
-export const languageName = (l: Language | undefined): string => LANGUAGE_NAMES[l ?? 'en'];
+export const languageName = (l: Language | undefined): string => languageEntry(l ?? 'en').name;
 
 /** features: the side products the person turned on or off by hand (web/features.ts); a missing one is automatic.
  *  gitSeen: a task of the person ran in a git folder once, which turns Developer on by itself (`noteGitFolder`). */
@@ -122,7 +127,7 @@ export function keybindingsOf(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [saved, keys] of Object.entries(v as Record<string, unknown>).slice(0, 400)) {
-    // Preview became Local browser (#3658): a key saved under the old id moves along. Goes after 2027-06-30.
+    // Preview became Local browser (#3658): a key saved under the old id moves along. COMPAT-UNTIL 2027-07-01: settings saved under the Preview id
     const id = saved.replace(/^task\.preview(?=$|-)/, 'task.local-browser');
     if (id !== saved && Object.hasOwn(v, id)) continue;
     if (/^[a-z][a-z0-9-]*\.[a-z0-9-]+$/.test(id) && id.length <= 60 && typeof keys === 'string' && keys.length <= 40) out[id] = keys;
@@ -251,13 +256,11 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
     // Only a missing file is a first save; a file that does not read is kept aside, not saved over.
     setAside(file, e);
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   // Sidebar folders became projects (web/sidesort.ts `sidebarOf` reads the old shape the same way every time). The first
   // save in the new shape keeps the old one next to it, so nothing of the person's sidebar is lost and it can go back.
   const legacy = legacySidebar(raw);
   if (legacy) raw.sidebarFolders = legacy;
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(file, JSON.stringify({ ...raw, ...next }, null, 2));
   cache.set(person ?? '', next);
   // The person's open windows read their settings again at once (web/App.tsx, `settings`), also when an agent or another window changed one.
   broadcast(person ? { type: 'settings', person } : { type: 'settings' });

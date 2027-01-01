@@ -10,13 +10,14 @@ import { until } from './testuntil.ts';
 
 // The adapter test at the end sends a mail through email.ts, which reads the mailbox's password from the vaults and,
 // on a computer, from the kit's own store (the Keychain on a Mac). So this file gets its own data folder, home and kit
-// folder and the kit's file store, before anything of Dreamshift is imported: never the person's real ones.
+// folder, the kit's file store and its own secrets folder (server mode keeps them in /srv), before anything of Dreamshift is imported: never the person's real ones.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-email-'));
 fs.mkdirSync(path.join(dir, 'home'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 
 const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, slimSource, splitMail, textPartOf, toEmail, withRest, isAddress } = await import('./email.ts');
 
@@ -284,8 +285,9 @@ test('addresses and mail text', () => {
 });
 
 // Email has no buttons, so a card's text is the whole mail: cardAsk and cardDone list its choices, numbered, with one
-// hint in the person's language. Only a card whose question the agent's mail right before already asked (repeatsAsk)
-// comes without its list: then the adapter puts the numbered choices above the hint, as a mail of its own needs them.
+// hint in the person's language. A card whose question the agent's mail right before already asked (repeatsAsk) leaves
+// the question out but keeps its list; only one whose choices that mail listed comes without it: then the adapter puts
+// the numbered choices above the hint, as a mail of its own needs them.
 test('a card goes out by email with its choices once', async () => {
   const nodemailer = (await import('nodemailer')).default;
   const { DATA_DIR } = await import('./store.ts');
@@ -312,7 +314,7 @@ test('a card goes out by email with its choices once', async () => {
       mails.map((m) => m.text),
       [
         '❓ **Book the big room for Friday?**\n\n1. Yes – 10 to 12, for six people\n2. No (https://example.com/rooms)\n\n_Answer with a number, or write._',
-        '1. Yes\n2. [No](https://example.com/rooms)\n\n_Answer with a number, or write._',
+        '1. Yes – 10 to 12, for six people\n2. No (https://example.com/rooms)\n\n_Answer with a number, or write._',
       ],
     );
   } finally {
@@ -382,5 +384,158 @@ test('a temporary sign-in failure is tried again; a refused password stops the w
     imap.close();
     if (plain === undefined) delete process.env.TASKDESK_EMAIL_PLAIN;
     else process.env.TASKDESK_EMAIL_PLAIN = plain;
+  }
+});
+
+test('connecting a mailbox: a server that is busy for a moment is not a refused password', async () => {
+  const { setMailbox } = await import('./email.ts');
+  let imapLogin = '';
+  let smtpAuth = '';
+  const listen = async (greeting: string, answer: (line: string) => string) => {
+    const s = net.createServer((socket) => {
+      socket.on('error', () => {});
+      socket.write(greeting);
+      socket.on('data', (d) => d.toString().split('\r\n').filter(Boolean).forEach((line) => socket.write(`${answer(line)}\r\n`)));
+    });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    return { s, port: (s.address() as net.AddressInfo).port };
+  };
+  const imap = await listen('* OK [CAPABILITY IMAP4rev1] ready\r\n', (l) => `${l.split(' ')[0]} ${l.split(' ')[1] === 'LOGIN' ? imapLogin : 'OK done'}`);
+  const smtp = await listen('220 fake ESMTP\r\n', (l) => (/^EHLO/i.test(l) ? '250-fake\r\n250 AUTH PLAIN' : /^AUTH/i.test(l) ? smtpAuth : '221 bye'));
+  const said = (imapSays: string, smtpSays = '') => {
+    [imapLogin, smtpAuth] = [imapSays, smtpSays];
+    const servers = { imapHost: '127.0.0.1', imapPort: imap.port, smtpHost: '127.0.0.1', smtpPort: smtp.port };
+    return setMailbox(null, { address: 'saved@example.com', password: 'app-password', ...servers }).then(() => 'saved', (e: Error) => e.message);
+  };
+  // The fake mail servers have no TLS.
+  const plain = process.env.TASKDESK_EMAIL_PLAIN;
+  process.env.TASKDESK_EMAIL_PLAIN = '1';
+  try {
+    assert.match(await said('NO [AUTHENTICATIONFAILED] Invalid credentials'), /refused the password \(IMAP\)/);
+    assert.match(await said('NO [UNAVAILABLE] Temporary authentication failure'), /IMAP server cannot sign in right now/);
+    assert.match(await said('OK done', '535 5.7.8 Authentication credentials invalid'), /refused the password \(SMTP\)/);
+    assert.match(await said('OK done', '454 4.7.0 Temporary authentication failure'), /SMTP server cannot sign in right now/);
+  } finally {
+    imap.s.close();
+    smtp.s.close();
+    if (plain === undefined) delete process.env.TASKDESK_EMAIL_PLAIN;
+    else process.env.TASKDESK_EMAIL_PLAIN = plain;
+  }
+});
+
+test('the header block ends at the first empty line, whatever its line ends', async () => {
+  const { headOf } = await import('./email.ts');
+  const cut = (src: string) => headOf(Buffer.from(src)).toString();
+  assert.equal(cut('From: a@example.com\r\nSubject: x\r\n\r\nbody\r\n\r\nmore'), 'From: a@example.com\r\nSubject: x\r\n\r\n');
+  assert.equal(cut('From: a@example.com\nSubject: x\n\nbody'), 'From: a@example.com\nSubject: x\n\n');
+  assert.equal(cut('From: a@example.com\r\n\nbody'), 'From: a@example.com\r\n\n');
+  assert.equal(cut('From: a@example.com\n\r\nbody'), 'From: a@example.com\n\r\n');
+  assert.equal(cut('From: a@example.com\r\nSubject: x'), 'From: a@example.com\r\nSubject: x', 'no empty line: all of it');
+});
+
+test('a mail is read whole only once its headers pass: a big one from a sender off the list stays unread', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { fetchNew, readMail } = await import('./email.ts');
+  const { linkCode, dropCodes, store } = await import('./channels.ts');
+  const { MailParser } = await import('mailparser');
+  // Every byte any parse of mailparser reads, wherever in email.ts it is called.
+  let parsed = 0;
+  const transform = MailParser.prototype._transform;
+  MailParser.prototype._transform = function (chunk: Buffer, enc: BufferEncoding, done: () => void) {
+    parsed += chunk.length;
+    return transform.call(this, chunk, enc, done);
+  };
+  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  const cfgFile = path.join(box, 'config.json');
+  const keep = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile) : null;
+  fs.writeFileSync(cfgFile, JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: null, thread: null, uidValidity: null, lastUid: 0 }));
+  const secrets = store('email', () => ({ allow: [] as string[] }));
+  secrets.setSecret(null, { user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['mx.example.com'] });
+  const date = new Date().toUTCString();
+  let n = 0;
+  const headOf = (from: string, subject = 'Hi') =>
+    `From: <${from}>\r\nTo: agent@example.com\r\nDate: ${date}\r\nMessage-ID: <gate${++n}@example.com>\r\nSubject: ${subject}\r\nAuthentication-Results: mx.example.com; dmarc=pass header.from=${from.split('@')[1]}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n`;
+  const mail = (from: string, body: string, subject?: string) => Buffer.from(headOf(from, subject) + body);
+  const big = `<table><tr>${'<td>x</td>'.repeat(300_000)}</tr></table>`;
+  try {
+    // A made-up mailbox: per uid a whole source (small enough to download) or headers and a text (too big).
+    type Box = Record<number, { source?: Buffer; headers?: string; text?: string }>;
+    const downloads: string[] = [];
+    const mailbox = (box: Box) => ({
+      usable: true,
+      async *fetch() {
+        for (const [uid, m] of Object.entries(box)) yield { uid: Number(uid), size: m.source ? m.source.length : 50_000_000 };
+      },
+      async fetchOne(uid: string, q: { source?: boolean; headers?: boolean }) {
+        const m = box[Number(uid)];
+        if (m?.source && q.source) return { uid: Number(uid), source: m.source, size: m.source.length };
+        if (m?.headers && q.headers) return { uid: Number(uid), headers: Buffer.from(m.headers), bodyStructure: { type: 'text/html', part: '1' } };
+        return null;
+      },
+      async download(uid: string) {
+        downloads.push(uid);
+        const text = box[Number(uid)]?.text ?? '';
+        return { content: (async function* () { yield Buffer.from(text); })() };
+      },
+    });
+    const lastUid = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).lastUid as number;
+    const seen = () => (JSON.parse(fs.readFileSync(cfgFile, 'utf8')).seen ?? []) as string[];
+    // Off the list: neither mail is read past its headers, the big one is not even downloaded.
+    await fetchNew(null, mailbox({ 1: { source: mail('eve@example.org', big) }, 2: { headers: headOf('eve@example.org'), text: big } }) as never);
+    assert.ok(parsed < 2000, `only the header blocks were read: ${parsed} bytes`);
+    assert.deepEqual(downloads, [], 'a mail too big from someone off the list is not even downloaded');
+    assert.equal(lastUid(), 2, 'both are done with');
+    // Headers the parser refuses (too many lines) do not hold the mailbox up: the next mail is read.
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), lastUid: 0 }));
+    const refused = `From: <eve@example.org>\r\n${'X-A: b\r\n'.repeat(17_000)}\r\n`;
+    await fetchNew(null, mailbox({ 1: { headers: refused, text: 'x' }, 2: { source: Buffer.from(refused + 'x') } }) as never);
+    assert.equal(lastUid(), 2);
+    // A sender on the list, on both paths: read whole (the counter counts: the filler went through it), the big one
+    // downloaded, and both reach the channel (their Message-IDs are seen). Empty text: nothing goes on to an agent.
+    const nodemailer = (await import('nodemailer')).default;
+    const createTransport = nodemailer.createTransport;
+    const sent: unknown[] = [];
+    nodemailer.createTransport = (() => ({ sendMail: async (m: unknown) => (sent.push(m), { messageId: '<out@example.com>' }) })) as never;
+    const plain = process.env.TASKDESK_EMAIL_PLAIN;
+    process.env.TASKDESK_EMAIL_PLAIN = '1';
+    try {
+      fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), lastUid: 0 }));
+      const filler = `<!--${'f'.repeat(300_000)}-->`;
+      const reply = (h: string) => h.replace('Subject: Hi', 'Subject: Re: Hi\r\nIn-Reply-To: <earlier@example.com>');
+      const a1 = reply(headOf('ada@example.com'));
+      const a2 = reply(headOf('ada@example.com'));
+      parsed = 0;
+      await fetchNew(null, mailbox({ 1: { source: Buffer.from(a1 + filler) }, 2: { headers: a2, text: filler } }) as never);
+      assert.ok(parsed >= filler.length, `the whole mail went through the parser: ${parsed} bytes`);
+      assert.deepEqual(downloads, ['2']);
+      assert.equal(lastUid(), 2);
+      for (const h of [a1, a2]) assert.ok(seen().includes(/Message-ID: (<[^>]+>)/.exec(h)![1]!), 'reached the channel');
+    } finally {
+      nodemailer.createTransport = createTransport;
+      if (plain === undefined) delete process.env.TASKDESK_EMAIL_PLAIN;
+      else process.env.TASKDESK_EMAIL_PLAIN = plain;
+    }
+    // While a link code is open a stranger's short mail is read (the code may be in it); a big one only with the code in
+    // its Subject, as the link writes it.
+    const parse = (s: Buffer) => simpleParser(s);
+    const { code } = linkCode(null, 'email');
+    parsed = 0;
+    assert.equal(await readMail(null, mail('eve@example.org', big), parse), null);
+    assert.ok(parsed < 1000, `${parsed}`);
+    assert.equal((await readMail(null, mail('eve@example.org', `<p>${code}</p>`), parse))?.from?.value[0]?.address, 'eve@example.org');
+    // Over the cap for a code in the text, cheap to read: the gate goes by size alone.
+    assert.equal((await readMail(null, mail('eve@example.org', `<p>${'w'.repeat(300_000)}</p>`, code), parse))?.subject, code);
+    dropCodes(null, 'email');
+    // A sender on the list: read whole, as before.
+    assert.equal((await readMail(null, mail('ada@example.com', '<p>Yes, go ahead.</p>'), parse))?.text?.trim(), 'Yes, go ahead.');
+    // Not confirmed by the provider: unread even from an address on the list.
+    assert.equal(await readMail(null, Buffer.from(mail('ada@example.com', 'x').toString().replace('dmarc=pass', 'dmarc=fail')), parse), null);
+  } finally {
+    MailParser.prototype._transform = transform;
+    dropCodes(null, 'email');
+    secrets.setSecret(null, null);
+    if (keep) fs.writeFileSync(cfgFile, keep);
+    else fs.rmSync(cfgFile, { force: true });
   }
 });

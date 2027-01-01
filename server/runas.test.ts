@@ -8,7 +8,7 @@ import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasCodexNoCopy, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasHeavyEnv, wrapperHasTaskTmp, wrapperHasTz, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAcpRelay, wrapperHasAgentKeys, wrapperHasCodexNoCopy, wrapperHasEngineRelay, wrapperHasIncognito, wrapperHasRelay, wrapperHasHeavyEnv, wrapperHasTaskTmp, wrapperHasTz, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -425,6 +425,20 @@ test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --ac
   assert.ok(!runAsCommand(person, 'codex', [], { cwd: '/', unit: 'td-x' }).args.includes('--account'));
   assert.equal(wrapperHasAccounts(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true);
   assert.equal(wrapperHasAccounts('/nonexistent/taskdesk-as'), false);
+});
+
+test('older wrappers: no incognito modes, no ACP relay, no --account; the wrapper of this checkout has them', () => {
+  // The fake wrapper of the other tests is an older one that knows none of them.
+  const old = path.join(dir, 'taskdesk-as');
+  const deployed = fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url));
+  const relay = path.join(dir, 'relay-acp.mjs');
+  fs.writeFileSync(relay, '');
+  assert.equal(wrapperHasIncognito(old), false, 'incognito stays off');
+  assert.equal(wrapperHasIncognito(deployed), true);
+  assert.equal(wrapperHasAcpRelay(old, relay), false, 'ACP turns run without the relay');
+  assert.equal(wrapperHasAcpRelay(deployed, relay), true);
+  assert.equal(wrapperHasAcpRelay(deployed, path.join(dir, 'no-relay.mjs')), false, 'no relay file');
+  assert.equal(wrapperHasAccounts(old), false, 'no further sign-ins');
 });
 
 test("TZ (#2864): the wrapper's valid_tz takes zone names only, never a path or '..'", () => {

@@ -2,6 +2,7 @@
 // GET /api/connectors/catalog answers, how the page names sources and sign-in kinds, how it groups results, and what
 // the connect form asks for. Everything here reads the entry's manifest data (source, auth, vars, accounts);
 // nothing names a service. The page is web/ConnectorCatalog.tsx; the iPhone and Android apps follow the same rules.
+import { decimalSep, shortCount } from "../kit/lib/count.mjs";
 import { accountName } from "../kit/lib/letters.mjs";
 
 /** One entry of the catalog, as the server answers it (server/connectorcatalog.ts `CatalogEntry`). */
@@ -153,8 +154,8 @@ export function groupResults(entries: CatalogItem[], searching: boolean): Result
   for (const e of entries) groups[SEARCH_ONLY_SOURCES.has(sourceOf(e)) ? 1 : 0].entries.push(e);
   return groups.filter((g) => g.entries.length);
 }
-/** Stars, short: 950, 1.2k, 34k (the person's locale). */
-export const starsText = (n: number, locale?: string) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+/** Stars, short, the one rule of every count (kit/lib/count.mjs): 950, 1.2k, 34k (the person's decimal separator). */
+export const starsText = (n: number, locale?: string) => shortCount(n, { sep: decimalSep(locale) });
 /** Appends a next page, without an entry twice. */
 export const appendPage = (have: CatalogItem[], more: CatalogItem[]) => [...have, ...more.filter((m) => !have.some((h) => h.id === m.id))];
 

@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands, gitCall } from '../lib/shellcmd.mjs'
+import { commands, gitCall } from '../lib/shellwords.mjs'
 
 const TEXT = [
   [/co-authored-by:[^\n]*\b(claude|anthropic|copilot|chatgpt|openai)\b/i, 'Co-Authored-By line for an AI'],
@@ -41,12 +41,12 @@ export function check(call) {
     // the text is in the file.
     const cwd = call.cwd ?? process.cwd()
     for (const c of commands(cmd, { cwd })) {
-      const dir = (c.run[0] === 'git' ? gitCall(c).dir : c.dir) ?? cwd
-      c.run.forEach((w, i) => {
+      const dir = (gitCall(c) ?? c).dir ?? cwd
+      c.argv.forEach((w, i) => {
         const m = /^(?:-F|--(?:file|body-file|notes-file)(?:=|$))(.*)$/.exec(w)
         if (!m) return
         try {
-          text += `\n${fs.readFileSync(path.resolve(dir, m[1] || (c.run[i + 1] ?? '')), 'utf8')}`
+          text += `\n${fs.readFileSync(path.resolve(dir, m[1] || (c.argv[i + 1] ?? '')), 'utf8')}`
         } catch {}
       })
     }

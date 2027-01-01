@@ -385,8 +385,8 @@ enum RootLinks {
 /// The setup wizard's "Scan the QR code" (J1, SetupWizardView): pair with Dreamshift (a computer or a shared server). Every Dreamshift code works:
 /// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code; an old
 /// taskdesk://pair?… link says how to get a phone code (`Pairing.oldCodeText`), and so does the screen itself when
-/// an older build's pairing no longer loads (`Pairing.hasOld`). This screen scans the code with the camera right away. Pasting the code is the fallback below
-/// (opened by itself when the camera is off or denied). Pushed in SetupWizardView's NavigationStack, or shown as a sheet
+/// an older build's pairing no longer loads (`Pairing.hasOld`). This screen scans the code with the camera right away. Typing the server and the short
+/// code of Add phone (TypeCodeView) and pasting the link are the fallbacks below (opened by themselves when the camera is off or denied). Pushed in SetupWizardView's NavigationStack, or shown as a sheet
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store
@@ -396,6 +396,8 @@ struct PairView: View {
     @Environment(\.scenePhase) private var phase
     @State private var camera = CameraAccess.current
     @State private var manual = false
+    /// "Type the code instead" (TypeCodeView) is open.
+    @State private var typing = false
     @State private var notPairing = false
     @State private var badLink = false
     /// The scanned or pasted code is an old pairing link (or the saved pairing is one): `Pairing.oldCodeText` shows.
@@ -421,6 +423,11 @@ struct PairView: View {
                 }
             }
             Section {
+                DisclosureGroup(tr("Type the code instead"), isExpanded: $typing) {
+                    TypeCodeView(enabled: !joining) { link in pairWith(link) }
+                }
+            }
+            Section {
                 DisclosureGroup(tr("Paste the code instead"), isExpanded: $manual) {
                     Button(tr("Paste the link")) { pasteLink() }
                     if badLink {
@@ -439,7 +446,7 @@ struct PairView: View {
         }
         .task {
             camera = await CameraAccess.request()
-            if camera != .granted { manual = true }
+            if camera != .granted { manual = true; typing = true }
         }
         // Back from Settings with the camera allowed: scan at once.
         .onChange(of: phase) { _, p in if p == .active { camera = CameraAccess.current } }
@@ -502,6 +509,17 @@ struct PairView: View {
         oldCode = false
         Haptics.success()
         connect(p)
+    }
+
+    /// The invite link behind a typed code (or a link typed into its fields): pairs like a scanned one; false when it is
+    /// no Dreamshift code.
+    private func pairWith(_ link: String) -> Bool {
+        guard !joining, let url = URL(string: link) else { return false }
+        if Pairing.isOldCode(url) { oldCode = true; return true }
+        guard let p = Pairing.from(url: url) else { return false }
+        oldCode = false
+        connect(p)
+        return true
     }
 
     private func pasteLink() {
@@ -625,13 +643,15 @@ enum BackgroundRefresh {
 
 /// iOS 26.1 and later: "Leave the demo" in the tab bar's accessory slot, right above the floating tab bar on every tab
 /// (as Music's mini player). Older systems keep `DemoBarOverlay` at the bottom of the window.
+/// Only in the demo is the slot there at all, not just switched off: outside it nothing of the slot is left in the tab
+/// view (on the open iPhone Duo the tab bar sits in the side strip, so a slot would have nowhere to go but the bottom).
 struct DemoTabAccessory: ViewModifier {
     let shown: Bool
     let onLeave: () -> Void
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: shown) { LeaveDemoBar(inAccessory: true, onLeave: onLeave) }
+        if #available(iOS 26.1, *), shown {
+            content.tabViewBottomAccessory(isEnabled: true) { LeaveDemoBar(inAccessory: true, onLeave: onLeave) }
         } else {
             content
         }

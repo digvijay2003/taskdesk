@@ -1,8 +1,9 @@
 // Writes server/pwstore.cases.json: a Dreamshift vault as the phone listener hands it to the phone app (GET
 // /api/vault/passwords, server/pwstore.ts phoneVaultsOf; one archived item the phone must leave out), made by the
-// real pwstore.ts with a throwaway phone key, and the plain values each sealed field holds. The Android app's test
-// (android/.../PasswordsTest.kt) opens the keep copy with that key, reads the vault key from the token and opens every
-// field; it must fail for a field opened under another field's name. The boxes are random, so the file is made once.
+// real pwstore.ts with a throwaway phone key, and the plain values each sealed field holds. Both phones' tests read it
+// (android/.../PasswordsTest.kt, ios/DreamshiftTests/PasswordVaultTests.swift; server/pwstore.test.ts too): they open
+// the keep copy with that key, read the vault key from the token and open every field; it must fail for a field opened
+// under another field's name. The boxes are random, so the file is made once.
 // Run: node scripts/pwstore-cases.ts server/pwstore.cases.json
 import fs from 'node:fs';
 import os from 'node:os';

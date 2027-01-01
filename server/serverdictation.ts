@@ -18,6 +18,7 @@ import path from 'node:path';
 import { caps } from './mode.ts';
 import { localDictation } from './dictate.ts';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const DICTATION_STATUS = process.env.TASKDESK_DICTATION_STATUS ?? '/var/lib/taskdesk-dictation/status.json';
 export const DICTATION_DIR = path.join(DATA_DIR, 'dictation');
@@ -83,10 +84,7 @@ export function dictationRequest(body: Record<string, unknown>): 'install' | str
 
 /** Leaves the request for the root side (the path unit starts it at once). */
 export function requestDictation(dir = DICTATION_DIR): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
-  const tmp = path.join(dir, `.request.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, 'install\n', { mode: 0o640 });
-  fs.renameSync(tmp, path.join(dir, 'request'));
+  writeFileAtomic(path.join(dir, 'request'), 'install\n', { mode: 0o640, dirMode: 0o750 });
 }
 
 /** An agent asked for the install: one card in its task, applied on an admin's click (routes/tasks.ts). */

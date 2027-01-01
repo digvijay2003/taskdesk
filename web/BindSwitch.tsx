@@ -12,8 +12,8 @@ import { StepNumber, Button, Notice, SkeletonRows } from "./ui.tsx";
 import { api, type PwComputer } from "./api.ts";
 import { computerLabel } from "./device.ts";
 import { nextRun, phoneTurn, shownSteps, switchDone, switchSteps, type Step } from "./bindswitch.ts";
-import { useT } from "./i18n.ts";
-import { inOverlay, escUsed } from "./typing.ts";
+import { useT, plural } from "./i18n.ts";
+import { inOverlay, escUsed, ownEnter } from "./typing.ts";
 
 type Tr = ReturnType<typeof useT>;
 
@@ -24,7 +24,7 @@ export const BIND_SWITCH_CLOSED = "taskdesk:bind-switch-closed";
 export const openBindSwitch = (c: { mac: string | null; host: string; label?: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host, label: c.label } }));
 
 function stepTitle(tr: Tr, s: Step): string {
-  if (s.id === "give") return s.n === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: s.n ?? 0 });
+  if (s.id === "give") return plural("Copy the vault only this Mac holds to your phone", "Copy the {n} vaults only this Mac holds to your phone", s.n ?? 0, undefined, tr);
   if (s.id === "bind") return tr("Touch ID on this Mac");
   return tr("Confirm on your phone");
 }
@@ -126,7 +126,7 @@ export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onCl
       if (e.key === "Escape") {
         escUsed(e);
         if (!busy) (running ? onClose() : later());
-      } else if (e.key === "Enter" && !running && !e.metaKey && !e.ctrlKey) {
+      } else if (e.key === "Enter" && !running && !e.metaKey && !e.ctrlKey && !ownEnter(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         setRunning(true);
@@ -146,7 +146,7 @@ export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onCl
           <p>{tr("Dreamshift moves the key for your vaults into this Mac's Secure Enclave. Then no other program on this Mac can use it, not even an agent.")}</p>
           <p className="muted">{tr("Takes a minute. Keep your phone at hand:")}</p>
           <ol className="bind-preview">
-            {only > 0 && <li>{only === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: only })}</li>}
+            {only > 0 && <li>{plural("Copy the vault only this Mac holds to your phone", "Copy the {n} vaults only this Mac holds to your phone", only)}</li>}
             <li>{tr("Touch ID on this Mac")}</li>
             <li>{tr("Confirm on your phone (we send you a notification)")}</li>
           </ol>

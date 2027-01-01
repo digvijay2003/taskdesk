@@ -104,6 +104,9 @@ enum ApproveActions {
             try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         } catch { return nil }
         authed()
+        // A sealed sign-in this phone refreshed and sealed again: if the answer cannot be handed over, /fail carries
+        // it, so a rotated refresh token is never lost (server sitelogins.ts failLogin, keepResealed).
+        var resealed: Any?
         do {
             var body: [String: Any] = ["rev": g.rev ?? 1]
             var afterChange: [String] = []
@@ -142,6 +145,7 @@ enum ApproveActions {
                 let at = try ConnMint.claimed(shown: mint, fresh: fresh)
                 let minted = try await ConnMint.mintFromAsk(person: page.person, mint: at.mint, vaultToken: at.moved ? (targetToken ?? "") : vaultToken, targetToken: at.moved ? nil : targetToken, clear: ConnMint.clearRotate(oldServer: fresh == nil))
                 if let held = minted.held { await MintHolder.shared.hold(g.id, held, minutes: g.minutes) }
+                resealed = minted.answer["resealed"]
                 body["tokens"] = tokens
                 body["mint"] = minted.answer
             } else {
@@ -191,7 +195,7 @@ enum ApproveActions {
                 return (reply.grant.state == "active" || reply.grant.state == "ended") ? (true, tr("Handed back to the server.")) : (false, tr("Could not hand the sign-in back to the server."))
             }
             return reply.note(kind: g.kind, minutes: g.minutes)
-        } catch { return await failed(api: api, path: "/api/vault/logins/\(g.id)", error) }
+        } catch { return await failed(api: api, path: "/api/vault/logins/\(g.id)", error, resealed: resealed) }
     }
 
     /// Makes a signed change here, when this phone has the token of every vault it touches: the change as the text
@@ -283,10 +287,12 @@ enum ApproveActions {
     /// Face ID passed but this phone could not do it (1Password, the network, the provider): Dreamshift ends the request
     /// with why (never a denial; the agent is told it may ask again) and returns the text to show, readable
     /// (server/vaulterrors.ts). Offline, the phone's own error.
-    static func failed(api: API, path: String, _ error: Error) async -> Note {
+    static func failed(api: API, path: String, _ error: Error, resealed: Any? = nil) async -> Note {
         let raw = error.localizedDescription
         retryable.remove(path)
-        guard let data = try? await api.send("\(path)/fail", method: "POST", body: ["error": raw], timeout: 20),
+        var body: [String: Any] = ["error": raw]
+        if let resealed { body["resealed"] = resealed }
+        guard let data = try? await api.send("\(path)/fail", method: "POST", body: body, timeout: 20),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (false, raw) }
         if o["retry"] as? Bool != false { retryable.insert(path) }
         let text = ((o["grant"] as? [String: Any])?["error"] as? String) ?? raw

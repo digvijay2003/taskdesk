@@ -10,6 +10,12 @@ test('SPDX expressions', () => {
   assert.equal(allowedExpr('AGPL-3.0'), false)
   assert.equal(allowedExpr('Unknown'), false)
   assert.equal(allowedExpr(''), false)
+
+  // Parenthesized compound expressions and malformed inputs
+  assert.equal(allowedExpr('(MIT OR Apache-2.0) AND (GPL-3.0 OR AGPL-3.0)'), false)
+  assert.equal(allowedExpr('MIT AND (Apache-2.0 OR BSD-3-Clause)'), true)
+  assert.equal(allowedExpr('(MIT OR Apache-2.0) AND ISC'), true)
+  assert.equal(allowedExpr('(MIT'), false)
 })
 
 test('copyleft and unknown licenses fail unless they are a reviewed exception', () => {

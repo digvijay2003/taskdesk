@@ -81,11 +81,50 @@ enum OutboxRules {
         state == .failed && c.online && c.loadedSince && !c.triedSince && c.now - at <= autoResendMs
     }
 
+    /// Whether the loaded part of a chat reaches back to when a message was sent (`after`, Msg): only then does a
+    /// missing copy mean that it did not arrive. `from`: the time of the first event of the loaded run (an older open
+    /// card the page brings along does not count); nil: the whole chat is loaded. web/outbox.ts `reachesBack`.
+    static func reachesBack(after: Double, from: Double?) -> Bool {
+        guard let from else { return true }
+        return from <= after
+    }
+
+    /// What the order rule reads of a message of mine in one chat (#7396): when I pressed Send (this phone's clock, the
+    /// item's `at`; Retry and automatic tries keep it), never when it reached the service; `overtaken` a message
+    /// pressed after it went through (kept with it, also across a restart: the newer one is no longer here).
+    struct Mine: Equatable {
+        var pressed: Double
+        var state: State
+        var overtaken = false
+    }
+
+    /// Whether a message I pressed Send on after `m` went through or is on its way. `all`: my messages of its chat here.
+    /// web/outbox.ts `newerWent`.
+    static func newerWent(_ m: Mine, _ all: [Mine]) -> Bool {
+        m.overtaken || all.contains { $0.pressed > m.pressed && $0.state != .failed }
+    }
+
+    /// Whether `m` is overtaken once a message pressed at `went` went through. web/outbox.ts `overtakenBy`.
+    static func overtakenBy(_ m: Mine, went: Double) -> Bool {
+        m.state != .sent && m.pressed < went
+    }
+
     /// The call ended without an answer of the service (the request rule's whole budget, `API.perform`): it goes into
     /// the outbox. Any answer of the service (a refusal too) is not this.
     static func noAnswer(_ error: Error) -> Bool {
         if case APIError.offline = error { return true }
         return false
+    }
+}
+
+/// Both outboxes of the phone (texts and voice messages): a message of mine in `taskId` pressed at `pressed` went
+/// through, so the "Not sent" ones pressed before it wait for Retry (`OutboxRules.overtakenBy`, #7396). One place for
+/// every "went through" spot: an answer, a settled copy, a voice message delivered.
+@MainActor
+enum Outboxes {
+    static func wentThrough(taskId: String, pressed: Double) {
+        MessageOutbox.shared.wentThrough(taskId: taskId, pressed: pressed)
+        VoiceOutbox.shared.wentThrough(taskId: taskId, pressed: pressed)
     }
 }
 
@@ -133,11 +172,18 @@ final class MessageOutbox: ObservableObject {
         var refused: String?
         /// The screenshots' sample: never sent, never saved.
         var demo: Bool?
+        /// A message of mine pressed after it went through (`OutboxRules.overtakenBy`, #7396): it no longer goes out by
+        /// itself and waits for Retry, also after an app restart. Retry clears it.
+        var overtaken: Bool?
+        /// The loaded chat does not reach back to it (`OutboxRules.reachesBack`): it waits for the person, so its line
+        /// does not say it sends by itself. Set again each time its chat loads (`loaded`).
+        var outOfReach: Bool?
 
         var event: ChatEvent {
             ChatEvent(id: MessageOutbox.prefix + id, at: at, kind: "user", text: text, by: "person", mode: mode, person: person)
         }
         var msg: OutboxRules.Msg { OutboxRules.Msg(text: text, person: person, after: after) }
+        var mine: OutboxRules.Mine { OutboxRules.Mine(pressed: at, state: state, overtaken: overtaken == true) }
         /// Goes out again by itself (`OutboxRules.resendNow`) once the connection is back.
         var auto: Bool { refused == nil && demo != true }
     }
@@ -199,6 +245,10 @@ final class MessageOutbox: ObservableObject {
     /// empty for one older than a day (only Retry sends it).
     nonisolated static func line(_ it: Item, now: Double = Date().timeIntervalSince1970 * 1000) -> String {
         if let r = it.refused { return r }
+        // One a later message of mine went past waits for Retry (#7396), and says why.
+        if it.overtaken == true { return tr("Waits for Retry: you wrote again since") }
+        // One the loaded chat does not reach back to waits for the person too: no promise that it sends by itself.
+        if it.outOfReach == true { return "" }
         return now - it.at <= OutboxRules.autoResendMs ? tr("Sends when you are back online") : ""
     }
 
@@ -216,6 +266,11 @@ final class MessageOutbox: ObservableObject {
 
     func remove(_ id: String) {
         if items.contains(where: { $0.id == id }) { items.removeAll { $0.id == id } }
+    }
+
+    /// A removed server's items go (`sid` nil: every item, the last server went).
+    func forget(sid: String?) {
+        if items.contains(where: { sid == nil || $0.sid == sid }) { items.removeAll { sid == nil || $0.sid == sid } }
     }
 
     /// The try ended without an answer (`refused` nil) or with the service's refusal (its words).
@@ -237,7 +292,20 @@ final class MessageOutbox: ObservableObject {
     /// The person's Retry: the same call again, with the same key.
     func retry(_ id: String, store: Store) {
         guard let it = item(id), it.state == .failed else { return }
+        // The person's Retry sends it even when a later message went through (#7396).
+        update(id) { $0.overtaken = nil }
         send(it.id, store: store)
+    }
+
+    /// A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" ones pressed before it wait for
+    /// Retry now (`OutboxRules.overtakenBy`).
+    func wentThrough(taskId: String, pressed: Double) {
+        guard items.contains(where: { Self.overtook($0, taskId: taskId, pressed: pressed) }) else { return }
+        for i in items.indices where Self.overtook(items[i], taskId: taskId, pressed: pressed) { items[i].overtaken = true }
+    }
+
+    nonisolated static func overtook(_ it: Item, taskId: String, pressed: Double) -> Bool {
+        it.taskId == taskId && it.overtaken != true && OutboxRules.overtakenBy(it.mine, went: pressed)
     }
 
     private func update(_ id: String, _ change: (inout Item) -> Void) {
@@ -255,26 +323,41 @@ final class MessageOutbox: ObservableObject {
         let left = Set(OutboxRules.stillKept(mine.map(\.msg), ev).map { mine[$0].id })
         let gone = Set(mine.map(\.id)).subtracting(left)
         // Only when one went: `items` is @Published, and the chat calls this on every poll.
-        if !gone.isEmpty { items.removeAll { gone.contains($0.id) } }
+        guard let went = mine.filter({ gone.contains($0.id) }).map(\.at).max() else { return }
+        items.removeAll { gone.contains($0.id) }
+        // One whose copy came did go through (only its answer was lost): older ones wait for Retry, as after an answer.
+        Outboxes.wentThrough(taskId: taskId, pressed: went)
     }
 
     /// A load of the task's chat that began at `started` got the service's chat (settled before): what is due goes now.
-    func loaded(taskId: String, started: Date) {
+    /// `from`: where the loaded run of that chat starts (the time of its first event), nil when the whole chat is
+    /// loaded: a kept message older than it may have a copy further up and waits for the person (`OutboxRules.reachesBack`).
+    func loaded(taskId: String, started: Date, from: Double? = nil) {
         let at = started.timeIntervalSince1970 * 1000
         loadedAt[taskId] = max(loadedAt[taskId] ?? 0, at)
+        for i in items.indices where items[i].taskId == taskId && items[i].state == .failed {
+            let far: Bool? = OutboxRules.reachesBack(after: items[i].after, from: from) ? nil : true
+            if items[i].outOfReach != far { items[i].outOfReach = far }
+        }
         guard let store = Store.live else { return }
         let online = !store.offline && store.api != nil
         let now = Date().timeIntervalSince1970 * 1000
-        for id in Self.due(items(for: taskId), now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId]) { send(id, store: store) }
+        let voices = VoiceOutbox.shared.mine(taskId: taskId)
+        for id in Self.due(items(for: taskId), now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId], others: voices, from: from) { send(id, store: store) }
         VoiceOutbox.shared.resendDue(taskId: taskId, now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId], store: store)
     }
 
     /// The items that go out again by themselves now (`OutboxRules.resendNow`), in the order they were written. Pure.
-    nonisolated static func due(_ items: [Item], now: Double, online: Bool, backAt: Double?, loadedAt: Double?) -> [String] {
+    /// `others`: the task's voice messages of mine, which count for the order rule too (#7396). `from`: where the loaded
+    /// run of the chat starts, nil when the whole chat is loaded (`OutboxRules.reachesBack`).
+    nonisolated static func due(_ items: [Item], now: Double, online: Bool, backAt: Double?, loadedAt: Double?, others: [OutboxRules.Mine], from: Double?) -> [String] {
         guard let backAt else { return [] }
         let loadedSince = (loadedAt ?? -1) >= backAt
+        let all = items.map(\.mine) + others
         return items.filter { it in
-            it.auto && OutboxRules.resendNow(at: it.at, state: it.state,
+            // Never one that a later message of mine went past or is on its way ahead of (`OutboxRules.newerWent`), and
+            // only when the loaded chat reaches back to it.
+            !OutboxRules.newerWent(it.mine, all) && OutboxRules.reachesBack(after: it.after, from: from) && it.auto && OutboxRules.resendNow(at: it.at, state: it.state,
                                              OutboxRules.Ctx(now: now, online: online, loadedSince: loadedSince, triedSince: Self.triedSince(it.tried, it.failedAt, backAt: backAt)))
         }.map(\.id)
     }
@@ -310,6 +393,8 @@ final class MessageOutbox: ObservableObject {
                     }
                 }
                 update(id) { $0.state = .sent }
+                // A later message of mine went through: older "Not sent" ones of this task wait for Retry (#7396).
+                Outboxes.wentThrough(taskId: it.taskId, pressed: it.at)
                 NotificationCenter.default.post(name: LiveStream.taskChanged, object: it.taskId)
                 await store.refresh()
                 try? await Task.sleep(for: .seconds(Self.sentKeep))
