@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS, nearAddress, type Provider } from './providers.ts';
-import { chatUrl, patientFetch } from './agentloop.ts';
+import { modelsUrl, patientFetch } from './agentloop.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
@@ -125,7 +125,7 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
     } else if (p.kind === 'anthropic' && p.baseUrl) {
       const { baseUrl, headers } = loopEndpoint(p, key);
       // Next to the address the chat goes to. A custom endpoint's key must stay at its own address.
-      const r = await f(chatUrl(baseUrl).replace(/chat\/completions$/, 'models'), { headers: key ? { ...headers, authorization: `Bearer ${key}` } : headers, redirect: key ? 'error' : 'follow', signal: AbortSignal.timeout(5000) });
+      const r = await f(modelsUrl(baseUrl), { headers: key ? { ...headers, authorization: `Bearer ${key}` } : headers, redirect: key ? 'error' : 'follow', signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return endpointWindow(await r.json(), model) ?? value;
     }

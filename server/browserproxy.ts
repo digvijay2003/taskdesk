@@ -426,11 +426,12 @@ function basic(l: { user: string; pass: string }): string {
   return `Basic ${Buffer.from(`${l.user}:${l.pass}`).toString('base64')}`;
 }
 
-function ipv6Bytes(ip: string): Buffer {
-  const [a, b = ''] = ip.split('::');
+export function ipv6Bytes(ip: string): Buffer {
+  const norm = ip.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) => `${((+a << 8) | +b).toString(16)}:${((+c << 8) | +d).toString(16)}`);
+  const [a, b = ''] = norm.split('::');
   const left = a ? a.split(':') : [];
   const right = b ? b.split(':') : [];
-  const parts = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  const parts = norm.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
   const out = Buffer.alloc(16);
   parts.forEach((h, i) => out.writeUInt16BE(parseInt(h || '0', 16), i * 2));
   return out;

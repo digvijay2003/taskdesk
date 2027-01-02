@@ -11,7 +11,7 @@ object CardParts {
 
     // A bare link ends where every link finder ends it (UrlFind, web/urlfind.ts): only a link when nothing is cut off.
     private val URL_IN = UrlFind.char("""<>`()\[\]""")
-    private val BARE = Regex("""^(https?://(?:$URL_IN|\($URL_IN*\)){1,2000})$""")
+    private val BARE = Regex("""^(https?://(?:$URL_IN|\($URL_IN*\)|\[$URL_IN*\]){1,2000})$""")
     private val ANGLE = Regex("^<(https?://[^\\s<>`]{1,2000})>$")
     private val MDLINK = Regex("^\\[([^\\]\\n`]{1,160})\\]\\((https?://(?:[^\\s<>`()]|\\([^\\s<>`()]*\\)){1,2000})\\)$")
     private val ALERT = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\][ \\t]*(?:\\n|$)", RegexOption.IGNORE_CASE)

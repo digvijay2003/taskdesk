@@ -574,6 +574,19 @@ test('xlsx: filled formulas keep the sheet names in a 3-D reference', () => {
   ]);
 });
 
+test('xlsx: filled formulas keep defined names outside the sheet grid', () => {
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Totals" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData>'
+      + '<row r="1"><c r="B1"><f t="shared" ref="B1:B2" si="0">A1/YTD2026+A1048577+A1048576</f><v>1</v></c></row>'
+      + '<row r="2"><c r="B2"><f t="shared" si="0"/><v>2</v></c></row>'
+      + '</sheetData></worksheet>',
+  });
+  const formulas = [...xlsxPage('names.xlsx', buf, '').matchAll(/data-f="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(formulas, ['A1/YTD2026+A1048577+A1048576', 'A2/YTD2026+A1048577+#REF!']);
+});
+
 test('xlsx: custom number format conditions choose the displayed scale', () => {
   const fmt = '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0';
   const values = [12, 999, 1000, 1200, 1000000, 2500000];

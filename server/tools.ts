@@ -32,7 +32,7 @@ import { NOT_REACHABLE, reachableFrom, startNoteFor, tellChat } from './overlap.
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
-import { clockLabel, personZone, timeLabel } from './cronzone.ts';
+import { clockLabel, personZone, timeLabel, zoneForEdit } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
@@ -42,7 +42,7 @@ import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
-import { jobConnectors } from './schedgate.ts';
+import { jobConnectors, jobEnded } from './schedgate.ts';
 import { addJob, checkCron, jobWithCron, normalizeCron } from './addjob.ts';
 import { metrics } from './goaltypes.ts';
 import { cleanDue } from '../web/todos.ts';
@@ -757,6 +757,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         fresh: z.boolean().optional().describe('Default true for a new job: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this chat. false only when a run really needs this chat. On an existing job: omitted keeps its setting.'),
         connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : computer ? `, "cua_pc" = computer use on the ${cw}` : ''}). Dreamshift's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional model for the runs: "sonnet" (or "haiku") for simple triage runs on the quick model of whatever provider the chat uses (Claude, Codex, Gemini, …); a model id of the chat\'s own provider also works.'),
+        until: z.string().optional().describe('Only when it should end by itself: "2026-12-03 18:30" (no run starts from then on) or "2026-12-03" (the whole day still runs), in the job\'s time zone. Then the job pauses; its history stays. On an existing job: omitted keeps its end, empty removes it. A job that has ended needs one of the two.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
         about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
       },
@@ -764,16 +765,28 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         // Calling it again with the same cron updates that job: fields not given keep their current values.
         const old = jobWithCron(getTask(taskId), args.cron);
         const gate = args.gate !== undefined ? args.gate.trim() || undefined : old?.gate;
-        const c = checkCron(args.cron, gate);
+        const zone = zoneForEdit(getTask(taskId)?.owner, old, undefined).run;
+        const c = checkCron(args.cron, gate, zone);
         if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A scheduled chat keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a scheduled chat Dreamshift puts it into a chat of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
+        let endsAt: number | null | undefined;
+        if (args.until === undefined) {
+          if (jobEnded(old)) return text(`Not scheduled: this job ended ${timeLabel(old!.endsAt!, zone)}. Only when the person wants it to go on: give \`until\` a new end, or an empty one for none.`, true);
+        } else {
+          try {
+            endsAt = parseWhen(args.until, true, zone) ?? null;
+          } catch (e) {
+            return text((e as Error).message, true);
+          }
+          if (endsAt && c.next >= endsAt) return text('Not scheduled: `until` is before its next run.', true);
+        }
         const fresh = args.fresh ?? (old ? old.fresh === true : true);
         // A job that ran in the task's own session has no list: made fresh, it starts with none, like a new job. A fresh
         // job without a list (New task's Repeat, jobs from before) keeps every connector.
         const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old?.fresh ? old.connectors : [];
-        const { next, connectors: saved, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about });
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Dreamshift's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
+        const { next, connectors: saved, task: t, tz, endsAt: end } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about, endsAt });
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${end ? ` It ends ${timeLabel(end, tz)}.` : ''}${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Dreamshift's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
       },
     ),
     def(

@@ -423,6 +423,26 @@ describe('HTTP trigger & management routes', () => {
     );
   });
 
+  test('Linear gets a 200 for a started task: it sends anything else again, hours later', async () => {
+    const { token } = webhooks.createWebhook(null, { name: 'Linear' });
+    await withServer(
+      (req, res) => {
+        void routes.handleIncomingWebhook(req, res, new URL(req.url ?? '/', 'http://127.0.0.1'), {
+          startTask: async () => ({ status: 201, body: { ok: true, taskId: 'task-1', created: true } }),
+        });
+      },
+      async (baseUrl) => {
+        const r = await fetch(`${baseUrl}/webhook/${token}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'linear-event': 'Issue', 'linear-delivery': 'd0000000-0000-0000-0000-000000000031' },
+          body: JSON.stringify({ action: 'create', data: { title: 'Fix login' } }),
+        });
+        assert.equal(r.status, 200);
+        assert.deepEqual(await r.json(), { ok: true, taskId: 'task-1', created: true });
+      },
+    );
+  });
+
   test('a refused delivery runs again when it is redelivered, one that started a task does not', async () => {
     let folder = false;
     let started = 0;

@@ -67,6 +67,7 @@ test('setupAgentPrompt on S1 (where) does not infer server choice from radio sel
   assert.match(pRent, /TASKDESK_CLAIM=tok123/);
   assert.match(pRent, /#cloud-config/);
   assert.match(pRent, /sudo taskdesk-join/);
+  assert.match(pRent, /Start-Process '<invite-link>'/);
   assert.equal(setupAgentPrompt(model, { screen: 'host', where: 'rent', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), 'HETZNER_PROMPT');
   assert.match(setupAgentPrompt(model, { screen: 'own-server', where: 'existing', ownChoice: 'install', host: 'hetzner', other: 'lightsail' }), /check whether Dreamshift is already installed/);
   assert.match(setupAgentPrompt(model, { screen: 'invite', where: 'existing', ownChoice: 'invite', host: 'hetzner', other: 'lightsail' }), /sudo taskdesk-join/);

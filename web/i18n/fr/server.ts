@@ -118,6 +118,7 @@ export const FR_SERVER: Record<string, string> = {
   "Resumed {cron} ({extras}), next run {when}": "Reprise de {cron} ({extras}), prochaine exécution {when}",
   "Paused the schedule {cron}": "Planification {cron} mise en pause",
   "Paused the schedule {cron}: {n} failed runs in a row": "Planification {cron} mise en pause : {n} échecs d’exécution consécutifs",
+  "Paused the schedule {cron}: end reached": "Planification {cron} mise en pause : fin atteinte",
   "Resumed the schedule {cron}": "Planification {cron} reprise",
   "New time for {job}: {cron}": "Nouvel horaire pour {job} : {cron}",
   "Gate set for {job}": "Gate défini pour {job}",

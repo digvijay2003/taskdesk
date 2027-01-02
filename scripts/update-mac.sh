@@ -227,7 +227,7 @@ if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
     # Antigravity and the ACP agents run under names of their own (or as node with a script), Dreamshift's own agent loop
     # inside the service. The chat that runs this script does not count (as in update-server.sh).
     WORKING="$("${NODE:-node}" -e 'const [f, self] = process.argv.slice(1); const t = JSON.parse(require("fs").readFileSync(f, "utf8"))
-      console.log(Array.isArray(t) ? t.filter((x) => x && x.id !== self && (x.busy === true || x.status === "working")).length : 0)' \
+      console.log(String(Array.isArray(t) ? t.filter((x) => x && x.id !== self && (x.busy === true || x.status === "working")).length : 0))' \
       "$HOME/.taskdesk/tasks.json" "${TASKDESK_TASK:-}" 2>/dev/null || echo 0)"
     case "$WORKING" in '' | *[!0-9]*) WORKING=0 ;; esac
     if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && [ "$WORKING" -gt 0 ]; then

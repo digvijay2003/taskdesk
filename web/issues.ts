@@ -202,6 +202,13 @@ export async function addThenClear(save: () => Promise<unknown>, clear: () => vo
   return true;
 }
 
+/** After + New group creates a group: pass it to the caller and reload the to-do lists (Demo mode has no server push). */
+export async function addGroupThenReload<T>(create: () => Promise<T>, onDone: (g: T) => void, reload: () => void): Promise<void> {
+  const g = await create();
+  onDone(g);
+  reload();
+}
+
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */
 export function byPriority<T extends { priority: number; order?: number; at: number }>(a: T, b: T): number {
   const p = (x: T) => (x.priority === 0 ? 5 : x.priority);

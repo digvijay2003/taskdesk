@@ -70,9 +70,26 @@ export function logTail(log: string | undefined, n = 12): string {
 export function devStartTarget(returnedUrl: string | null | undefined, currentUrl: string, origin: string): string | null {
   if (!returnedUrl) return null;
   const resolved = previewUrlHere(returnedUrl, origin);
-  if (!resolved || resolved === currentUrl || !PREVIEW_OK.test(resolved)) return null;
+  if (!resolved || resolved === currentUrl) return null;
   try {
-    return new URL(resolved).origin !== new URL(currentUrl).origin ? resolved : null;
+    const nextUrl = new URL(resolved);
+    const currUrl = new URL(currentUrl);
+    let originUrl: URL | null = null;
+    try {
+      originUrl = origin ? new URL(origin) : null;
+    } catch {
+      originUrl = null;
+    }
+    const hosts = originUrl?.hostname ? [originUrl.hostname] : [];
+    const nextShare = routeLink(resolved, { mesh: false, hosts });
+    const ownShare = nextShare.kind === 'share' && originUrl !== null && nextUrl.origin === originUrl.origin;
+    if (!PREVIEW_OK.test(resolved) && !ownShare) return null;
+    if (nextUrl.origin !== currUrl.origin) return resolved;
+    const currShare = routeLink(currentUrl, { mesh: false, hosts });
+    if (nextShare.kind === 'share' || currShare.kind === 'share') {
+      return nextShare.kind === 'share' && currShare.kind === 'share' && nextShare.id === currShare.id ? null : resolved;
+    }
+    return null;
   } catch {
     return null;
   }

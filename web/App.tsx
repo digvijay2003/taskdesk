@@ -4775,7 +4775,7 @@ export function App() {
       }
       // The message and the answered card show now; the service gets them in the background.
       // Files still uploading: the typed text shows now, the reply goes when they are up and then shows them too.
-      recordSent(task.id, text, card?.kind === "ask" ? `Answered “${clip(card.question, 40)}”` : "Sent a message");
+      recordSent(task.id, text, card?.kind === "ask" ? tr("Answered “{question}”", { question: clip(card.question, 40) }) : tr("Sent a message"));
       const p = mutate(task.id, patches.reply(mode), () =>
         sendNow(task.id, text, mode, askId, (key, sent) => api.reply(task.id, sent, mode, askId, undefined, key), undefined, full),
       );
@@ -4841,7 +4841,7 @@ export function App() {
       if (!task) return;
       const text = withNote(reply, note);
       decided(task, tr("Sent"), false);
-      recordSent(task.id, text, `Picked “${clip(reply, 40)}”`);
+      recordSent(task.id, text, tr("Picked “{option}”", { option: clip(reply, 40) }));
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, (key) => api.reply(task.id, reply, "continue", askId, note, key)),
       ).catch((e) => {

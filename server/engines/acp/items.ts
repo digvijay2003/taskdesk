@@ -3,7 +3,7 @@
 // Antigravity (`agy`) into ChatItem updates keyed by stable native ids. Reuses `toolEvent` from server/antigravity.ts.
 import type { ChatItem, ItemStatus } from '../../../shared/contracts/chatitem.gen.ts';
 import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
-import { toolEvent } from '../../antigravity.ts';
+import { callEnd, toolEvent } from '../../antigravity.ts';
 import {
   buildReasoningItem,
   settleOpenItems,
@@ -145,8 +145,7 @@ export const acpAdapter: EngineAdapter<AcpNativeEvent> = {
                 merged[k] = k === '_meta' && typeof v === 'object' && typeof merged[k] === 'object' ? { ...(merged[k] as object), ...(v as object) } : v;
               }
               u = merged;
-              const st = str(u.status);
-              if (st === 'completed' || st === 'failed' || st === 'cancelled') calls.delete(callId);
+              if (callEnd(u)) calls.delete(callId);
               else calls.set(callId, u);
             }
             const ev = toolEvent(u, mcpServers);

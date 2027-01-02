@@ -394,10 +394,10 @@ test('runGate: a timed-out pipeline ends as a whole and does not keep the caller
   assert.ok(Date.now() - t0 < 5_000);
 });
 
-test('a pending gate cannot start a paused or deleted routine, or one with a new gate; other edits start it as it is now', async () => {
+test('a pending gate cannot start a paused, ended or deleted routine, or one with a new gate; other edits start it as it is now', async () => {
   const { gated } = await import('./runner.ts');
   const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
-  for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
+  for (const edit of [null, { paused: 1 }, { endsAt: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
     const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
     store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
     let finish!: (result: ReturnType<typeof r>) => void;
@@ -407,7 +407,7 @@ test('a pending gate cannot start a paused or deleted routine, or one with a new
     store.updateTask(task.id, { workflow: { jobs: edit ? [{ ...job, ...edit }] : [] } });
     finish(r(0));
     await checking;
-    const shouldLaunch = edit !== null && !('paused' in edit) && !('gate' in edit);
+    const shouldLaunch = edit !== null && !('paused' in edit) && !('endsAt' in edit) && !('gate' in edit);
     assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
     if (shouldLaunch) assert.deepEqual(launches[0], { ...job, ...edit }, 'it starts as the job is now');
     assert.notEqual(store.getTask(task.id)!.workflow?.jobs[0]?.nextRunAt, job.nextRunAt, 'not due again at the next tick');

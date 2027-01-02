@@ -76,3 +76,13 @@ test('with a header only the header counts and none there is one column; the pre
 test('a quoted single-column header preserves semicolons in task titles (#9247)', () => {
   assert.deepEqual(parseCsv('"Title"\nCall Anna; ask Friday\n'), [['Title'], ['Call Anna; ask Friday']]);
 });
+
+test('a tab before a quoted field stays a TSV separator', () => {
+  assert.deepEqual(parseCsv('First, Last\tMiddle\tNote\nDoe, John\t\t"hello"\nSmith, Jane\t\t"world"\n'), [
+    ['First, Last', 'Middle', 'Note'],
+    ['Doe, John', '', 'hello'],
+    ['Smith, Jane', '', 'world'],
+  ]);
+  assert.deepEqual(parseCsv('A, B\tC\n\t"hello"\n\t"world"\n'), [['A, B', 'C'], ['', 'hello'], ['', 'world']]);
+  assert.equal(sep('Name\tMiddle\tNote\nDoe, John, Jr.\t\t"hello"\nSmith, Jane, Sr.\t\t"world"\n'), '\t');
+});

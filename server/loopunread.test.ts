@@ -276,3 +276,27 @@ test('a Stop before the model answered a message taken in between tool calls lea
   await until('the next turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
   assert.deepEqual([times('also count them'), /Stop was pressed[^)]*also count them/.test(read)], [1, false]);
 });
+
+test('an error before the model answered a message taken in between tool calls leaves it Queued, and a Delete keeps it from the agent', async () => {
+  const { id } = store.createTask({ prompt: 'list files', cwd: dir, model: 'mock', provider: p.id });
+  const settled = () => until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  status = 400;
+  why = 'no';
+  fine = 1; // the first call asks for a tool, the next one, with the waiting message, fails
+  let first = () => {};
+  hold = new Promise((r) => (first = r));
+  const before = asked;
+  const turn = send(id, 'list files', 'wait', 'person');
+  await until('the model works on the first step', () => asked > before && isRunning(id));
+  await send(id, 'also delete them', 'wait', 'person');
+  (hold = null), first();
+  await turn;
+  await settled();
+  const row = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'also delete them') as { id: string; queued?: boolean };
+  assert.equal(row.queued, true);
+  await cancelQueued(id, row.id);
+  status = 200;
+  await send(id, 'what now', 'wait', 'person');
+  await settled();
+  assert.deepEqual([times('also delete them'), times('what now')], [0, 1]);
+});

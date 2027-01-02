@@ -891,6 +891,11 @@ export const slackToken = c => {
   return t
 }
 
+/** The day for a Slack search's `after:` that finds everything since `ms`. `after:` leaves out the day it names and
+ *  seems to read it in the member's own zone, where it can still be the day before the UTC one: so two days back.
+ *  The caller drops what is older than `ms`. */
+export const slackAfterDay = ms => new Date(ms - 2 * DAY).toISOString().slice(0, 10)
+
 export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = {}) {
   const token = slackToken(c)
   const auth = await slackCall(fetcher, token, 'auth.test')
@@ -898,8 +903,8 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
   const since = src.cursor ?? String((now - FIRST_DAYS * DAY) / 1000)
   // Slack's search index lags a little: every run looks 5 minutes back too (messages merge by id, nothing doubles).
   const from = String(Number(since) - (src.cursor ? OVERLAP_S : 0))
-  // search's after: is by day and exclusive; a day earlier, then the exact cut by ts.
-  const day = new Date(Number(from) * 1000 - DAY).toISOString().slice(0, 10)
+  // By whole days here (slackAfterDay), then the exact cut by ts (slackHits).
+  const day = slackAfterDay(Number(from) * 1000)
   const matches = []
   let complete = false
   for (let page = 1; page <= 3; page++) {

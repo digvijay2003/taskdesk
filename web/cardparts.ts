@@ -20,7 +20,7 @@ export type Callout = 'note' | 'tip' | 'important' | 'warning' | 'caution';
 // nothing of it is cut off, so the Open button goes where the chat's own link goes. The plain-text end (a sign-in
 // token's last `_` stays), as the link row opens exactly the address the agent wrote.
 const IN = urlChar('<>`()[\\]');
-const BARE = new RegExp(String.raw`^(https?:\/\/(?:${IN}|\(${IN}*\)){1,2000})$`, 'u');
+const BARE = new RegExp(String.raw`^(https?:\/\/(?:${IN}|\(${IN}*\)|\[${IN}*\]){1,2000})$`, 'u');
 const ANGLE = /^<(https?:\/\/[^\s<>`]{1,2000})>$/;
 const MDLINK = /^\[([^\]\n`]{1,160})\]\((https?:\/\/(?:[^\s<>`()]|\([^\s<>`()]*\)){1,2000})\)$/;
 

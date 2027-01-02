@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, modelsUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { REPO_FILE_MAX } from './safefile.ts';
@@ -68,6 +68,9 @@ test('chatUrl adds /v1/chat/completions where needed', () => {
   assert.equal(chatUrl('https://openrouter.ai/api'), 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(chatUrl('http://127.0.0.1:1234/v1/'), 'http://127.0.0.1:1234/v1/chat/completions');
   assert.equal(chatUrl('http://127.0.0.1:11434'), 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(chatUrl('https://api.deepinfra.com/v1/openai'), 'https://api.deepinfra.com/v1/openai/chat/completions');
+  assert.equal(chatUrl('https://example.com/v2/proxy'), 'https://example.com/v2/proxy/v1/chat/completions');
+  assert.equal(modelsUrl('https://api.deepinfra.com/v1/openai/'), 'https://api.deepinfra.com/v1/openai/models');
 });
 
 test('tool names are valid function names, unique and short', () => {

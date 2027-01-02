@@ -579,6 +579,7 @@
   "The router gave no clear answer; Quality runs it at high effort.": "El router no dio una respuesta clara; Calidad lo ejecuta con esfuerzo alto.",
   "Paused the schedule {cron}": "Programación {cron} pausada",
   "Paused the schedule {cron}: {n} failed runs in a row": "Programación {cron} pausada: {n} ejecuciones fallidas seguidas",
+  "Paused the schedule {cron}: end reached": "Programación {cron} pausada: fin alcanzado",
   "Resumed the schedule {cron}": "Programación {cron} reanudada",
   "Moved the schedule \"{name}\" to {to}": "Programación \"{name}\" movida a {to}",
   "Took over the schedule \"{name}\" from \"{from}\"": "Programación \"{name}\" asumida de \"{from}\"",

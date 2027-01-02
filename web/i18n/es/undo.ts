@@ -242,6 +242,7 @@ export const ES_UNDO: Record<string, string> = {
   "Opened a side chat": "Chat lateral abierto",
   "Merged {title}": "{title} fusionado",
   "Answered “{question}”": "Respondido «{question}»",
+  "Picked “{option}”": "Elegido «{option}»",
   "The state went to the other chat; unarchive this one with Archive's Undo there.": "El estado pasó al otro chat; desarchiva este allí con Deshacer de Archivar.",
   "Dreamshift already acted on it.": "Dreamshift ya actuó al respecto.",
   "Showed Set up in the sidebar": "Configuración mostrada en la barra lateral",

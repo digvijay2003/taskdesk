@@ -57,6 +57,15 @@ test('a URL-format proxy with unencoded password characters or a trailing slash 
   assert.equal(parseUpstream('http://evil.example.com:80/path@isp.example.com:12323'), null);
 });
 
+test('a URL-format proxy with literal % in its login encodes it instead of failing decodeURIComponent', () => {
+  const up = parseUpstream('http://ann:100%safe@isp.example.com:12323');
+  assert.equal(up, 'http://ann:100%25safe@isp.example.com:12323');
+  assert.equal(decodeURIComponent(new URL(up!).password), '100%safe');
+  assert.equal(parseUpstream('socks5://ann:pass%@isp.example.com:1080'), 'socks5://ann:pass%25@isp.example.com:1080');
+  assert.equal(parseUpstream('http://ann:pass%FF@isp.example.com:12323'), 'http://ann:pass%25FF@isp.example.com:12323');
+  assert.equal(parseUpstream('http://ann:p%40ss@isp.example.com:12323'), 'http://ann:p%40ss@isp.example.com:12323');
+});
+
 test('set up in the app: the careful exit with its login, the whole list on it once, never shown with the login', () => {
   const env = envOf();
   assert.equal(homeIpSet(env), false);

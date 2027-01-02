@@ -97,7 +97,7 @@ test('signalGroup with a bare pid: only its group gets the signal, signal 0 only
 
 test('endProcess with group: a leader that ends on SIGTERM does not end it while one of its group ignores it', { skip: !posix }, async () => {
   // The shell ends on SIGTERM; the node it started ignores SIGTERM and prints its pid once it does.
-  const ignorer = `process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 1000)`
+  const ignorer = `process.on('SIGTERM', () => {}); console.log(String(process.pid)); setInterval(() => {}, 1000)`
   const leader = spawn('bash', ['-c', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(ignorer)} & wait`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
   const member = Number(String(await started(leader)).trim())
   const again = spawn('bash', ['-c', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(ignorer)} & wait`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })

@@ -119,12 +119,16 @@ const OUT_MAX = 30_000;
 /** The lines of one Read: OUT_MAX with room for the note on the rest. */
 const READ_MAX = OUT_MAX - 100;
 
-/** The chat completions URL of a base address: `https://openrouter.ai/api` → `…/api/v1/chat/completions`. */
+/** The chat completions URL of a base address: `https://openrouter.ai/api` → `…/api/v1/chat/completions`. One that ends in
+ *  its version, or in `/openai` right after it (DeepInfra's `…/v1/openai`), gets no second /v1. */
 export function chatUrl(base: string): string {
   const b = base.replace(/\/+$/, '');
   if (/\/chat\/completions$/.test(b)) return b;
-  return `${b}${/\/v\d+$/.test(b) ? '' : '/v1'}/chat/completions`;
+  return `${b}${/\/v\d+((beta\d*)?\/openai)?$/.test(b) ? '' : '/v1'}/chat/completions`;
 }
+
+/** The model list next to `chatUrl`. */
+export const modelsUrl = (base: string) => chatUrl(base).replace(/chat\/completions$/, 'models');
 
 // ---- session ----
 

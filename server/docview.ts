@@ -866,26 +866,36 @@ type FormulaRef = { col?: number; colFixed?: boolean; row?: number; rowFixed?: b
  *  functions (`LOG10(`) and names are plain text, also where they look like a cell. */
 function formulaParts(formula: string): (string | FormulaRef)[] {
   const parts: (string | FormulaRef)[] = [];
-  const refOf = (r: string): FormulaRef => {
+  const refOf = (r: string): FormulaRef | null => {
     const m = /^(\$?)([A-Z]*)(\$?)(\d*)$/.exec(r)!;
+    const col = m[2] ? colIndex(m[2]) : undefined;
+    const row = m[4] ? Number(m[4]) - 1 : undefined;
+    if ((col !== undefined && col >= LAST_COL) || (row !== undefined && (row < 0 || row >= LAST_ROW))) return null;
     // In `$1` the only dollar sign is the row's.
-    return { ...(m[2] ? { col: colIndex(m[2]), colFixed: !!m[1] } : {}), ...(m[4] ? { row: Number(m[4]) - 1, rowFixed: !!(m[2] ? m[3] : m[1]) } : {}) };
+    return { ...(col !== undefined ? { col, colFixed: !!m[1] } : {}), ...(row !== undefined ? { row, rowFixed: !!(m[2] ? m[3] : m[1]) } : {}) };
   };
   // Quotes and brackets that never close run to the end, so a crafted formula takes one pass.
   // Read an unquoted sheet span before cell references: Q1 in Q1:Q4!A3 is a sheet name.
   const re = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|\[(?:'[\s\S]|[^[\]']|\[(?:'[\s\S]|[^\]'])*(?:\]|$))*(?:\]|$)|[\p{L}\p{M}\p{N}_.$]+:[\p{L}\p{M}\p{N}_.$]+!|(\$?[A-Z]{1,3}):(\$?[A-Z]{1,3})(?![\p{L}\p{N}_.\\$(!])|(\$?\d{1,7}):(\$?\d{1,7})(?![\p{L}\p{N}_.\\$(!])|[\p{L}\p{N}_.\\$?]+/gu;
   let at = 0;
-  const push = (from: number, r: string) => {
+  const push = (from: number, len: number, ref: FormulaRef) => {
     if (from > at) parts.push(formula.slice(at, from));
-    parts.push(refOf(r));
-    at = from + r.length;
+    parts.push(ref);
+    at = from + len;
   };
   for (const m of formula.matchAll(re)) {
     const range = m[1] ? [m[1], m[2]!] : m[3] ? [m[3], m[4]!] : undefined;
     if (range) {
-      push(m.index, range[0]!);
-      push(m.index + range[0]!.length + 1, range[1]!);
-    } else if (/^\$?[A-Z]{1,3}\$?[1-9]\d{0,6}$/.test(m[0]) && !/[(![]/.test(formula[m.index + m[0].length] ?? '')) push(m.index, m[0]);
+      const a = refOf(range[0]!);
+      const b = refOf(range[1]!);
+      if (a && b) {
+        push(m.index, range[0]!.length, a);
+        push(m.index + range[0]!.length + 1, range[1]!.length, b);
+      }
+    } else if (/^\$?[A-Z]{1,3}\$?[1-9]\d{0,6}$/.test(m[0]) && !/[(![]/.test(formula[m.index + m[0].length] ?? '')) {
+      const ref = refOf(m[0]);
+      if (ref) push(m.index, m[0].length, ref);
+    }
   }
   if (at < formula.length) parts.push(formula.slice(at));
   return parts;

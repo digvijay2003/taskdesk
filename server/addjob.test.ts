@@ -209,6 +209,47 @@ test('schedule tool: a job made fresh with the same cron gets no connectors, as 
   assert.match(said(again), /Fresh runs with every connector of the task/);
 });
 
+test('a job with an end pauses when it comes, before anything due starts; Resume runs it without that end', async () => {
+  const { tick } = await import('./runner.ts');
+  const t = store.createTask({ prompt: 'Watch', cwd: dir, model: 'sonnet' });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  const set = (patch: object) => store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ ...job(), ...patch }] } });
+  addJob(t.id, { cron: '0 * * * *', prompt: 'Watch', title: 'Watch', gate: 'exit 1', tz: 'Asia/Tokyo' });
+  const schedule = dreamshiftTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;
+  const again = async (until?: string) => (await schedule.handler({ cron: '0 * * * *', prompt: 'Watch', until })) as { isError?: boolean };
+
+  for (const bad of ['2020-01-01', 'soon']) assert.equal((await again(bad)).isError, true, bad);
+  await again('2099-01-02');
+  assert.equal(job().endsAt, Date.UTC(2099, 0, 2, 15) - 1, 'a day alone: the whole day still runs');
+  await again('');
+  assert.equal(job().endsAt, undefined, 'an empty one removes it');
+  await again('2099-01-02 18:30');
+  const end = Date.UTC(2099, 0, 2, 9, 30);
+  assert.equal(job().endsAt, end, "on the clock of the job's time zone");
+  await again();
+  assert.equal(job().endsAt, end, 'the same cron again keeps it');
+
+  const jobs = `/api/tasks/${t.id}`;
+  await callApi(LOCAL_CTX, 'POST', `${jobs}/pause-job`, { jobId: job().id });
+  await callApi(LOCAL_CTX, 'POST', `${jobs}/resume-job`, { jobId: job().id });
+  assert.equal(job().endsAt, end, 'a pause before the end does not lose it');
+
+  // Due before the end, the end passed since (a restart, a long wait): no run.
+  const due = Date.now() - 60_000;
+  set({ nextRunAt: due, endsAt: Date.now() - 1000, gate: undefined });
+  tick();
+  assert.ok(job().paused);
+  assert.equal(job().nextRunAt, due);
+  assert.equal(job().lastRunAt, undefined);
+  assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text === 'Paused the schedule 0 * * * *: end reached'));
+
+  assert.equal((await again()).isError, true, 'an agent sets it up again only with a new end or none');
+  assert.ok(job().paused);
+
+  await callApi(LOCAL_CTX, 'POST', `${jobs}/resume-job`, { jobId: job().id });
+  assert.ok(!job().paused && !job().endsAt && job().nextRunAt > Date.now());
+});
+
 test('a title or about cut at its limit keeps a whole emoji', () => {
   const t = store.createTask({ prompt: 'Emoji', cwd: dir, model: 'sonnet' });
   addJob(t.id, { cron: '0 9 * * *', prompt: 'Check', tz: 'UTC', title: `${'a'.repeat(47)}📅`, about: `${'b'.repeat(199)}📅` });

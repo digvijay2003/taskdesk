@@ -34,13 +34,17 @@ export function folder(dir, to, { home = os.homedir(), path: p = path } = {}) {
   return p.isAbsolute(to) ? p.resolve(to) : dir && p.resolve(dir, to)
 }
 
+// git's own options that take their value as the next word.
+const GIT_VALUE_OPTS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'])
+
 /** A git command without git's own options: { sub, args, dir }, dir after its `-C`s; null for any other command. */
 export function gitCall({ argv, dir }, opts) {
   if (argv[0] !== 'git') return null
   let i = 1
   for (; argv[i]?.startsWith('-'); i++) {
     if (argv[i] === '-C') dir = folder(dir, argv[++i] ?? '.', opts)
-    else if (argv[i] === '-c') i++
+    else if (argv[i].startsWith('-C')) dir = folder(dir, argv[i].slice(2), opts)
+    else if (GIT_VALUE_OPTS.has(argv[i])) i++
   }
   return { sub: argv[i] ?? '', args: argv.slice(i + 1), dir }
 }

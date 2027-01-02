@@ -7,8 +7,8 @@ const LEADING_BLANK = /^\uFEFF?(?:[^\S\r\n]*(?:\r\n|\r|\n))*/;
 /** How much of the text the separator rule reads: the first rows are enough, and a big file is not scanned twice. */
 const SAMPLE = 4096;
 
-/** A quoted field (a space or tab before it belongs to it), also one the sample cut short. */
-const QUOTED_FIELD = /(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g;
+/** A quoted field (spaces before it belong to it, not a tab which may be the separator), also one the sample cut short. */
+const QUOTED_FIELD = /(^|[,;\t\r\n]) *"(?:[^"]|"")*(?:"|$)/g;
 
 const SEPARATORS = [',', ';', '\t'];
 

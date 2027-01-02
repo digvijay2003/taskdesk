@@ -463,8 +463,9 @@ function dayInZone(ms: number, tz?: string | null): string | null {
 // The US zone names a text time stamp may end with (RFC 2822), as minutes east of UTC.
 const US_ZONES: Record<string, number> = { est: -300, edt: -240, cst: -360, cdt: -300, mst: -420, mdt: -360, pst: -480, pdt: -420 };
 // A time, then its zone: Z, UTC or GMT (with an offset or not), an offset (±hh, ±hhmm, ±hh:mm) or a US zone name, in
-// brackets too as Notion writes it ("(GMT+5:30)", "(EST)"), and a name in brackets after an offset ("-0500 (EST)").
-const ZONED = /^(.*?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:\s*([ap]m))?)\s*\(?(?:(z)|(?:utc|gmt)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|([+-])(\d{2})(?::?(\d{2}))?|([ecmp][sd]t))\)?(?:\s*\([a-z]{3,4}\))?$/i;
+// brackets too as Notion writes it ("(GMT+5:30)", "(EST)"), and a name in brackets after an offset ("-0500 (EST)",
+// "GMT-0500 (Eastern Standard Time)").
+const ZONED = /^(.*?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:\s*([ap]m))?)\s*\(?(?:(z)|(?:utc|gmt)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|([+-])(\d{2})(?::?(\d{2}))?|([ecmp][sd]t))\)?(?:\s*\([^()\r\n]+\))?$/i;
 
 /** The day a date cell names, as written (no zone): ISO, Jira's 16/Dec/26, Excel's 16-Dec-26, US 12/16/2026 or
  *  12-16-2026 (16/12/2026 with `dayFirst`), German 16.12.2026, or text with a year ("Dec 16, 2026", "Wed, 16 Dec 2026"). */

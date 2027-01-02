@@ -35,3 +35,10 @@ test('gitCall: -C against the command folder, -c and flags taken off, other comm
   assert.deepEqual(gitCall({ argv: ['git', '-C', 'sub', '-c', 'a=b', '--no-pager', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w/sub' })
   assert.equal(gitCall({ argv: ['gh', 'pr', 'create'], dir: '/w' }), null)
 })
+
+test('cd options, attached -C<dir>, and separate-value git options still resolve folder and subcommand', () => {
+  assert.equal(commands('cd -- sub && git status', { cwd: '/w' })[1].dir, '/w/sub')
+  assert.equal(commands('cd -P sub && git status', { cwd: '/w' })[1].dir, '/w/sub')
+  assert.deepEqual(gitCall({ argv: ['git', '-Csub', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w/sub' })
+  assert.deepEqual(gitCall({ argv: ['git', '--git-dir', '/r/.git', '--work-tree', '/r', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w' })
+})

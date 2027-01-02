@@ -341,6 +341,29 @@ test('slackHits: a labeled channel mention matches the same member as a plain me
   assert.deepEqual(s.slackHits(hits, 'U25', '9'), hits.slice(0, 2))
 })
 
+test('syncSlack: an evening mention west of UTC is found (Slack reads after: in the member\'s own zone)', async () => {
+  const seconds = iso => String(Date.parse(iso) / 1000)
+  const cursor = seconds('2026-12-15T16:30:00-08:00') // 16 December in UTC, still the 15th in Los Angeles
+  const mention = { ts: seconds('2026-12-15T17:30:00-08:00'), user: 'U1', channel: { id: 'C1', name: 'team' }, text: '<@ME> can you look?' }
+  const dayThere = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Number(mention.ts) * 1000)
+  const fetcher = async url => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    const after = /after:(\S+)/.exec(u.searchParams.get('query'))?.[1]
+    const answers = {
+      'auth.test': { user_id: 'ME', team_id: 'T-west' },
+      // after: leaves out the day it names.
+      'search.messages': { messages: { matches: dayThere > after ? [mention] : [], paging: { pages: 1 } } },
+      'conversations.replies': { messages: [mention] },
+      'users.info': { user: { real_name: 'Jane Weber' } },
+    }
+    return new Response(JSON.stringify({ ok: true, ...answers[m] }), { status: 200 })
+  }
+  const r = await s.syncSlack({ cursor }, { env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } }, { fetcher, now: Date.parse('2026-12-15T17:35:00-08:00') })
+  assert.deepEqual(r.threads.map(t => t.ext), [`C1:${mention.ts}`])
+  assert.equal(r.cursor, mention.ts)
+})
+
 test('slackText, slackHits, slackConversations', () => {
   assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')

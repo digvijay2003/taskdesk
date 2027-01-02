@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { SiteProxy, proxyPort, splitHostPort } from './browserproxy.ts';
+import { SiteProxy, ipv6Bytes, proxyPort, splitHostPort } from './browserproxy.ts';
 import { browserNetworkArgs, proxyConfig } from './browsernet.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserproxy-test-'));
@@ -171,6 +171,13 @@ test('host names, CONNECT targets and local hosts', () => {
   assert.equal(splitHostPort('example.com'), null);
   assert.equal(splitHostPort('a b:1'), null);
   assert.equal(splitHostPort('x.com:70000'), null);
+});
+
+test('ipv6Bytes encodes standard and IPv4-mapped/embedded IPv6 addresses', () => {
+  assert.equal(ipv6Bytes('2001:db8::1').toString('hex'), '20010db8000000000000000000000001');
+  assert.equal(ipv6Bytes('::ffff:192.0.2.128').toString('hex'), '00000000000000000000ffffc0000280');
+  assert.equal(ipv6Bytes('0:0:0:0:0:ffff:192.0.2.128').toString('hex'), '00000000000000000000ffffc0000280');
+  assert.equal(ipv6Bytes('64:ff9b::192.0.2.128').toString('hex'), '0064ff9b0000000000000000c0000280');
 });
 
 test('the exit per host: default, env routes, the routes file (subdomains too), local hosts direct', () => {

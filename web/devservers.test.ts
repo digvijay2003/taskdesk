@@ -74,6 +74,22 @@ test('devStartTarget resolves autoPort share links and port changes for this cli
   );
 });
 
+test('devStartTarget switches browser /s/<id>/ previews when the share id changes', () => {
+  const origin = 'https://box.example.com';
+  assert.equal(
+    devStartTarget('taskdesk://netshare/fedcba9876543210', 'https://box.example.com/s/0123456789abcdef/', origin),
+    'https://box.example.com/s/fedcba9876543210/',
+  );
+  assert.equal(
+    devStartTarget('taskdesk://netshare/0123456789abcdef', 'https://box.example.com/s/0123456789abcdef/dashboard', origin),
+    null,
+  );
+  assert.equal(
+    devStartTarget('https://other.example.com/s/fedcba9876543210/', 'https://box.example.com/s/0123456789abcdef/', origin),
+    null,
+  );
+});
+
 test('shareErrorDetail keeps short plain-text proxy errors and ignores HTML or oversized bodies', () => {
   assert.equal(
     shareErrorDetail('  The server on port 5412 returned an invalid or broken response (HPE_INVALID_CONTENT_LENGTH).\n'),

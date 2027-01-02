@@ -37,7 +37,7 @@ import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { channelStates } from './channels.ts';
 import { vaultsOf } from '../sitelogins.ts';
-import { accountsOf } from '../vault.ts';
+import { accountsOf, kitAccountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
 import { getSettings, saveSettings, userName } from '../settings.ts';
 import { saveOwnName } from './settings.ts';
@@ -115,9 +115,10 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     ? { ok: true, detail: [login || (server.length ? plural(server.length, 'Claude account') : ''), ...others.map((p) => p.name)].filter(Boolean).join(', ') }
     : { ok: false };
   const places = listPlaces(person).filter((p) => p.id !== 'mac');
-  // A shared server: the person's own connectors, from their kit (the service's ~/.claude.json holds none of them).
+  // A shared server: the person's own connectors, from their kit (the service's ~/.claude.json holds none of them), and
+  // those at "Asks you", which are never registered.
   const me = isMultiplayer() ? ctxPerson(ctx) : undefined;
-  const names = me ? ((await personServerNames(me)) ?? []) : s.connections;
+  const names = me ? [...new Set([...((await personServerNames(me)) ?? []), ...kitAccountsOf(me.id).map((a) => a.connector!)])] : s.connections;
   const conns = names.filter((c) => !setUpElsewhere(c));
   const wa = messengersState(person);
   const phones = phonesOf(person);

@@ -5,7 +5,7 @@
 // It reads lines, not a syntax tree: it finds the common UI calls (Text("…"), Button("…"), title = "…", …) and a
 // fallback after ?? (Swift) or ?: (Kotlin), which most often stands in for text the server did not send.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -114,7 +114,7 @@ export function appFiles(app) {
 
 export function scanApp(app, files) {
   const list = files?.length ? files : appFiles(app);
-  return list.flatMap((f) => scanSource(app, f, readFileSync(join(root, f), 'utf8')));
+  return list.flatMap((f) => scanSource(app, f, readFileSync(resolve(root, f), 'utf8')));
 }
 
 /** The app's dictionary for `lang` (default 'de'), per file: { file: { key: translation } }. */
@@ -158,7 +158,7 @@ export function keysUsed(app, files) {
   const list = files?.length ? files : appFiles(app);
   const out = [];
   for (const file of list) {
-    const src = readFileSync(join(root, file), 'utf8');
+    const src = readFileSync(resolve(root, file), 'utf8');
     const re = /\btr\(\s*"((?:[^"\\]|\\.)*)"/g;
     let m;
     while ((m = re.exec(src))) {
@@ -177,7 +177,7 @@ export function keysUsed(app, files) {
   return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const args = process.argv.slice(2);
   const apps = args.filter((a) => a in APPS);
   const files = args.filter((a) => !a.startsWith('--') && !(a in APPS));

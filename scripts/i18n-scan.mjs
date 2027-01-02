@@ -37,7 +37,7 @@ function children(n) {
 }
 const calleeName = (c) => (c.type === 'Identifier' ? c.name : c.type === 'MemberExpression' && c.property?.type === 'Identifier' ? c.property.name : '');
 // Calls whose string arguments the person reads (toasts, confirms, errors).
-const UI_CALLS = new Set(['flash', 'flashNote', 'current', 'setToast', 'record', 'recordCant', 'undoable', 'cant', 'toast', 'notify', 'confirm', 'alert', 'prompt', 'setError', 'setErr', 'setMsg', 'setMessage', 'setStatus', 'setNote', 'setHint', 'say', 'showToast', 'fail', 'setFlash', 'setInfo', 'setWarn', 'setProblem']);
+const UI_CALLS = new Set(['flash', 'flashNote', 'current', 'setToast', 'record', 'recordSent', 'recordCant', 'undoable', 'cant', 'toast', 'notify', 'confirm', 'alert', 'prompt', 'setError', 'setErr', 'setMsg', 'setMessage', 'setStatus', 'setNote', 'setHint', 'say', 'showToast', 'fail', 'setFlash', 'setInfo', 'setWarn', 'setProblem']);
 // Object properties that hold UI text (command lists, menus, steps).
 const PROPS = new Set(['label', 'title', 'text', 'hint', 'desc', 'description', 'placeholder', 'sub', 'help', 'tip', 'body', 'empty', 'heading', 'summary', 'detail', 'blurb', 'caption', 'subtitle', 'question', 'confirm', 'cta', 'button', 'action', 'lead', 'what', 'why', 'how', 'note', 'message', 'msg', 'name']);
 const PASS = new Set(['ConditionalExpression', 'LogicalExpression', 'ParenthesizedExpression', 'TemplateLiteral', 'TSAsExpression', 'TSNonNullExpression']);

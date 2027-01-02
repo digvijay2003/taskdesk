@@ -172,12 +172,15 @@ async function waitUp(person: string | null) {
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
 type TgFile = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
+type TgEntity = { type: string; offset: number; length: number; url?: string };
 type TgMsg = {
   message_id: number;
   from?: TgUser;
   chat: { id: number; type: string };
   text?: string;
+  entities?: TgEntity[];
   caption?: string;
+  caption_entities?: TgEntity[];
   voice?: TgFile;
   audio?: TgFile;
   photo?: (TgFile & { width: number })[];
@@ -265,6 +268,23 @@ function allowed(person: string | null, from: TgUser | undefined, text: string):
   return 'no';
 }
 
+/** A Telegram message's text or caption with the address of each `text_link` entity after its words, as `fromSlack` does. */
+function textWithLinks(m: TgMsg): string {
+  const raw = m.text ?? m.caption ?? '';
+  const entities = m.text !== undefined ? m.entities : m.caption_entities;
+  const links = entities?.filter((e): e is TgEntity & { url: string } => e.type === 'text_link' && !!e.url);
+  if (!links?.length) return raw;
+  let out = raw;
+  for (const e of [...links].sort((a, b) => b.offset - a.offset)) {
+    const end = e.offset + e.length;
+    if (e.offset < 0 || e.length <= 0 || end > raw.length) continue;
+    const label = out.slice(e.offset, end);
+    if (label === e.url) continue;
+    out = label === e.url.replace(/^https?:\/\//, '') ? out.slice(0, e.offset) + e.url + out.slice(end) : `${out.slice(0, end)} (${e.url})${out.slice(end)}`;
+  }
+  return out;
+}
+
 async function update(person: string | null, token: string, u: TgUpdate) {
   const key = keyOf(person);
   if (u.callback_query) {
@@ -310,8 +330,8 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));
   }
-  const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
-  await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id }, lostFile: lost });
+  const quoted = m.reply_to_message ? textWithLinks(m.reply_to_message) : undefined;
+  await inbound(person, 'telegram', { text: textWithLinks(m).trim().replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id }, lostFile: lost });
 }
 
 // ---------- the adapter ----------

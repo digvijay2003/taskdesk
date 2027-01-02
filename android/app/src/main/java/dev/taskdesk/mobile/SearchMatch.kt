@@ -14,14 +14,14 @@ object SearchMatch {
     /** A highlight: [start, end) in the original text. */
     data class Hit(val start: Int, val end: Int)
 
-    /** Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ and ʼ/ʻ, the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه (kit/lib/fold.mjs SPECIAL). */
+    /** Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ and ʼ/ʻ, the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х, the Ukrainian ґ→г, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه (kit/lib/fold.mjs SPECIAL). */
     private val SPECIAL = mapOf(
         0xDF to "ss", 0x1E9E to "ss", 0xE6 to "ae", 0xC6 to "ae", 0x153 to "oe", 0x152 to "oe", 0xF8 to "o", 0xD8 to "o",
         0x142 to "l", 0x141 to "l", 0x111 to "d", 0x110 to "d", 0xF0 to "d", 0xD0 to "d", 0xFE to "th", 0xDE to "th",
         0x131 to "i", 0x130 to "i", 0x3C2 to "σ", 0x2019 to "'", 0x2018 to "'", 0x2BC to "'", 0x2BB to "'",
         0x4D9 to "\u0430", 0x4D8 to "\u0430", 0x493 to "\u0433", 0x492 to "\u0433", 0x49B to "\u043A", 0x49A to "\u043A",
         0x4A3 to "\u043D", 0x4A2 to "\u043D", 0x4E9 to "\u043E", 0x4E8 to "\u043E", 0x4B1 to "\u0443", 0x4B0 to "\u0443",
-        0x4AF to "\u0443", 0x4AE to "\u0443", 0x4BB to "\u0445", 0x4BA to "\u0445", 0x4B3 to "\u0445", 0x4B2 to "\u0445",
+        0x4AF to "\u0443", 0x4AE to "\u0443", 0x4BB to "\u0445", 0x4BA to "\u0445", 0x4B3 to "\u0445", 0x4B2 to "\u0445", 0x491 to "\u0433", 0x490 to "\u0433",
         0xEB3 to "\u0ECD\u0EB2", 0xEDC to "\u0EAB\u0E99", 0xEDD to "\u0EAB\u0EA1", 0xE33 to "\u0E4D\u0E32",
         0x6CC to "\u064A", 0x649 to "\u064A", 0x6A9 to "\u0643", 0x629 to "\u0647",
         0x6C1 to "\u0647", 0x6C3 to "\u0647",

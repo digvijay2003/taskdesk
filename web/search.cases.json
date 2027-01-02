@@ -71,6 +71,8 @@
     { "name": "у and к find the Kazakh ұ and қ", "fields": ["Ұлттық"], "q": "улттык", "score": 0 },
     { "name": "и does not find і, a letter of its own", "fields": ["кіт"], "q": "кит", "score": null },
     { "name": "х finds the Uzbek ҳ and Ҳ", "fields": ["Ҳамма шаҳар"], "q": "хамма шахар", "score": 0 },
+    { "name": "г finds the Ukrainian ґ and Ґ", "fields": ["Ґрунт і ґудзики"], "q": "грунт гудзики", "score": 2 },
+    { "name": "the Ukrainian ґ finds г", "fields": ["Грунт для балкона"], "q": "ґрунт", "score": 1 },
     { "name": "a plain apostrophe finds a curly one", "fields": ["Don’t restart the server"], "q": "don't", "score": 1 },
     { "name": "a curly apostrophe finds a plain one", "fields": ["Corriger l'affichage"], "q": "l’affichage", "score": 2 },
     { "name": "a plain apostrophe finds the Uzbek turned comma ʻ", "fields": ["Oʻzbekiston"], "q": "o'zbekiston", "score": 0 },
@@ -117,6 +119,7 @@
     { "name": "ae and o highlight æ and ø", "text": "Ærøskøbing", "q": "aero", "ranges": [[0, 3]] },
     { "name": "th highlights þ", "text": "Thor Þór", "q": "thor", "ranges": [[0, 4], [5, 8]] },
     { "name": "highlight with dotless ı", "text": "Kırmızı", "q": "kirmizi", "ranges": [[0, 7]] },
+    { "name": "г highlights the Ukrainian ґ", "text": "Купити ґудзики", "q": "гудзики", "ranges": [[7, 14]] },
     { "name": "a plain apostrophe highlights a curly one", "text": "Corriger l’affichage", "q": "l'affichage", "ranges": [[9, 20]] },
     { "name": "a plain apostrophe highlights an Uzbek turned comma ʻ", "text": "Salom Oʻzbekiston", "q": "o'zbekiston", "ranges": [[6, 17]] },
 

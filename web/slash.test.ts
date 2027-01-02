@@ -96,3 +96,13 @@ test("shownCommands keeps a long description and argument hint whole at their li
   assert.equal(c.description, "d".repeat(199));
   assert.equal(c.argumentHint, "h".repeat(79));
 });
+
+test("commands typed with Japanese ・ or Chinese 、 on the slash key parse and normalize", () => {
+  const list = slashList(session);
+  assert.deepEqual(parseSlash("・model"), { name: "model", args: "" });
+  assert.equal(slashAction("・model", list)?.slash.name, "model");
+  assert.equal(slashAction("、clear", list)?.slash.run.kind, "clear");
+  assert.equal(commandText("・compact 要点，保留"), "/compact 要点，保留");
+  assert.equal(isAgentCommand("、review 123", session), true);
+  assert.equal(parseSlash("・項目"), null);
+});

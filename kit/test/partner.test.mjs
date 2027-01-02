@@ -106,7 +106,7 @@ test('job prompt and lines: marker, Slack only, silent when nothing is new, seen
   assert.match(lines, /Slack: {4}slack-acme \(tools mcp__slack-acme__…\)/)
   assert.match(lines, /Every: {4}30 min, cron "7,37 \* \* \* \*"/)
   assert.match(lines, /Window: {3}since 2026-11-16T11:37:00.000Z \(Unix 1794829020\) until 2026-11-16T12:07:00.000Z/)
-  assert.match(lines, /Search: {3}from:<@U11111111> after:2026-11-15/)
+  assert.match(lines, /Search: {3}from:<@U11111111> after:2026-11-14/)
   assert.match(lines, /After: {4}taskdesk partner seen --at 2026-11-16T12:07:00.000Z/)
   assert.match(partnerLines({ config: { profiles: [] }, kit: KIT }).join('\n'), /not configured/)
   fs.rmSync(kit, { recursive: true, force: true })

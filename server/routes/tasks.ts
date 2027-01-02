@@ -63,6 +63,7 @@ import { planOf } from '../../web/plan.ts';
 import { activity, backToBotsRow, byOf, refOf } from '../activity.ts';
 import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
 import { addJob, checkCron, jobWithCron, normalizeCron } from '../addjob.ts';
+import { endAhead, jobEnded } from '../schedgate.ts';
 import { botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, backToBots, botFrom, botOf, botTitle, DEFAULT_BOT_FACE, fixedBotOf, fixedBotOwn, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
@@ -2299,9 +2300,11 @@ export function register(router: Router) {
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
+          // A repair or the nightly care resumes jobs too: an end that has come stays until the person clicks.
+          if (byAgent(ctx) && jobEnded(job)) return json(res, 409, { error: 'This schedule has reached its end: only the person resumes it.' });
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
           const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
-          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
+          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt, endsAt: endAhead(j) } : j)) } });
           if (!task.bot || byAgent(ctx) || ctx.person !== task.owner) activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }

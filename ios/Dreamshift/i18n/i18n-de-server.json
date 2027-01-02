@@ -580,6 +580,7 @@
   "The router gave no clear answer; Quality runs it at high effort.": "Der Router hat keine klare Antwort gegeben; Qualität führt sie mit hohem Aufwand aus.",
   "Paused the schedule {cron}": "Zeitplan {cron} pausiert",
   "Paused the schedule {cron}: {n} failed runs in a row": "Zeitplan {cron} pausiert: {n} fehlgeschlagene Läufe in Folge",
+  "Paused the schedule {cron}: end reached": "Zeitplan {cron} pausiert: Ende erreicht",
   "Resumed the schedule {cron}": "Zeitplan {cron} fortgesetzt",
   "Moved the schedule \"{name}\" to {to}": "Zeitplan „{name}“ verschoben zu {to}",
   "Took over the schedule \"{name}\" from \"{from}\"": "Zeitplan „{name}“ von „{from}“ übernommen",

@@ -32,6 +32,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!opening) return;
   // allow: the fake holds the run open until the test lets go
   while (text.includes('ROUTINE') && fs.existsSync(${JSON.stringify(hold)})) await new Promise((r) => setTimeout(r, 50));
+  if (text.includes('ROUTINE')) out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'Failed: the inbox is down.' }], stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'a' + process.pid });
   out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r' + process.pid });
   setTimeout(() => process.exit(0), 100);
 });
@@ -60,10 +61,16 @@ test('a card answered while a fresh run works waits and reaches the chat, not th
   fs.writeFileSync(hold, '');
   assert.equal(runJobNow(t.id, 'j1'), null);
   await until('the run starts', () => seen().some((x) => x.text.includes('ROUTINE')), 20_000);
+  await until('the run has its session', () => !!store.getTask(t.id)!.freshRun?.sessionId, 20_000);
+  const runSession = store.getTask(t.id)!.freshRun!.sessionId!;
+  store.addEvent(t.id, { kind: 'ask', question: 'Try the backup login?', options: [{ label: 'Yes' }], links: [], commands: [], freshSession: runSession });
   await send(t.id, 'Yes, send it', 'continue', 'person', card.id);
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'user' && e.queued), 'the answer waits');
   fs.rmSync(hold);
   await until('the answer arrives', () => answers().length, 20_000);
   assert.deepEqual(answers().map((x) => x.sid), ['main-session']);
   await until('the turn ends', () => !store.getTask(t.id)!.busy, 20_000);
+  const job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.deepEqual([job.failures, job.last?.end], [1, 'failed'], 'the run still counts for its job');
+  assert.deepEqual(store.getTask(t.id)!.freshCards?.map((c) => c.sessionId), [runSession], 'its own card is still answered in its session');
 });

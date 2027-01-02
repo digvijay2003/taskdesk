@@ -14,12 +14,13 @@ paths:
   - "kit/test/loopowner.test.mjs"
   - "deploy/taskdesk-gateway@.socket"
   - "deploy/taskdesk.socket"
+  - "kit/test/gateway-cancel.test.mjs"
   - "kit/test/gateway-key.test.mjs"
   - "kit/test/gateway-listchanged.test.mjs"
   - "server/mcpproxylistchanged.test.ts"
 ---
 
-The proxy cache lifetime belongs to the lists too. Opening a connection must not extend it. A new cache period starts with empty lists, and a malformed entry is a cache miss. Cache keys exclude rotating auth header values and token-renewal timestamps (while upstream connection keys still include them), `pruneCache` keeps only the newest hashed entry per connector prefix, and `mcp-cache.json` loads and saves asynchronously (parsing oversized legacy files off the main thread). Tests in `server/mcpproxy.test.ts`.
+The proxy cache lifetime belongs to the lists too. Opening a connection must not extend it. A new cache period starts with empty lists, and a malformed entry is a cache miss. Cache keys exclude rotating auth header values and token-renewal timestamps (while upstream connection keys still include them), `pruneCache` keeps only the newest hashed entry per connector prefix, and `mcp-cache.json` loads and saves asynchronously (parsing oversized legacy files off the main thread). Tests in `server/mcpproxy.test.ts`. A list call that started before a `list_changed` (the epoch in `listEpochs`) still answers its caller, but its answer is not cached over the invalidation. Test in `server/mcpproxylistchanged.test.ts`.
 
 A remote connector that answers 404 for the shared connection's session (it restarted or expired it) gets a new connection and the request once more (`request` in `mcpproxy.ts`, test `server/mcpproxysession.test.ts`).
 
@@ -30,6 +31,8 @@ Replacing a connector's key or renewing the GitHub App token changes its stamp i
 Every Dreamshift server requires the task token on the local engine MCP route. Codex passes it in an environment-backed header, and the ACP bridge passes it in its environment. A desktop service with one person still accepts its existing loopback clients. Away agents use their separate turn token.
 
 A local connector in the gateway serves the Streamable HTTP GET stream (`text/event-stream`, same key as POST; POST answers stay one JSON body): its process's `notifications/{tools,prompts,resources}/list_changed` go to every open stream of that connector, after the tool list kept for "Asks you" (`protected.mjs` cache) is asked again from that process (dropped if it does not answer); other notifications, progress too, are dropped (`noticeOf`, `renewKept`, test `kit/test/gateway-listchanged.test.mjs`, which also checks that a remote connector's GET passes through). In `mcpproxy.ts` (engines reach person connectors through it) a list_changed drops the cached list and is sent on to every attached session (`listChanged`, test `server/mcpproxylistchanged.test.ts`).
+
+A client's `notifications/cancelled` reaches a local connector's process in the gateway under the id the process knows, only for a request that client has running (`Local.cancel`): all chats share the process and their request ids are the same numbers, so a request is found by session id and request id together. The gateway gives the session id at `initialize` and keeps no list of them; a client without one cannot cancel, and "Asks you" gives none (Dreamshift is its one client for all chats). A closed HTTP connection is not a cancel. Test `kit/test/gateway-cancel.test.mjs`.
 
 When a turn ends or is replaced, its engine links release pending requests with the connector-closed error, including calls still waiting for the SDK server to connect. A late connection must never dispatch those calls. The link also tells its SDK server that it closed, so `mcpproxy.ts` cancels the calls that still run at the connector and frees the server browser's queue (tests `server/mcpproxycancel.test.ts`, `server/enginemcp.test.ts`).
 `server/gatewayroute.ts`: `/gateway/u/<person>/(connectors|mcp/<name>)` on the web port forwards to the caller's own kit gateway on loopback (the Dreamshift network's way to it from the computer, `handleGateway`: allowed Host, else 404; the gateway still checks its key). The kit always reaches the gateway this way (`gatewayUrl` in `kit/lib/export.mjs`; the gateway listens on loopback only), and sends the key to the app's proxy port only while that app runs (`mayCall` in `kit/lib/meshlive.mjs`). Tests `server/gatewayroute.test.ts` (end to end with the real `allowedHost`).

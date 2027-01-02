@@ -6,7 +6,7 @@ import { clip } from '../shared/text/clip.ts';
 import { type By, activity } from './activity.ts';
 import { nameJobs } from './runner.ts';
 import { nextCron, timeLabel, zoneForEdit, zoneOrNull } from './cronzone.ts';
-import { GATE_MIN_GAP, minGap } from './schedgate.ts';
+import { endAhead, GATE_MIN_GAP, minGap } from './schedgate.ts';
 import { getTask, updateTask, type Task } from './store.ts';
 import { metrics } from './goaltypes.ts';
 
@@ -44,6 +44,8 @@ export type JobArgs = {
   by?: By;
   /** the time zone of the app that set it up (`tz` in the request); none: the existing job's own zone, else the person's current one */
   tz?: unknown;
+  /** no run starts from this time on; null: no end; none: the existing job's, while it is still ahead */
+  endsAt?: number | null;
   /** its first run is now (New task's Repeat): Scheduled shows it as its last run, and the job is the person's (`repeat`) */
   ranNow?: boolean;
 };
@@ -72,13 +74,14 @@ export function addJob(taskId: string, args: JobArgs) {
   const about = clip(args.about?.replace(/\s+/g, ' ').trim() ?? '', 200) || old?.about;
   const fresh = args.fresh !== false;
   const connectors = fresh && args.connectors ? args.connectors : null;
+  const endsAt = args.endsAt === undefined ? endAhead(old) : args.endsAt;
   // New task's Repeat is the person's own schedule, also when the same cron changes it later: no forgotten monitor (straycron.ts).
   const repeat = args.ranNow || old?.repeat;
   // The same cron again: the same job (its id names its state file), resumed if it was paused.
-  jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), ...(old?.stateTaskId ? { stateTaskId: old.stateTaskId } : {}), cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(own ? { tz: own } : {}), ...(args.ranNow ? { lastRunAt: Date.now() } : {}), ...(repeat ? { repeat: true } : {}), ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
+  jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), ...(old?.stateTaskId ? { stateTaskId: old.stateTaskId } : {}), cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(own ? { tz: own } : {}), ...(args.ranNow ? { lastRunAt: Date.now() } : {}), ...(repeat ? { repeat: true } : {}), ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}), ...(endsAt ? { endsAt } : {}) });
   updateTask(taskId, { workflow: { jobs } });
   if (!title) void nameJobs(taskId).catch(() => {});
-  const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');
+  const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model, endsAt && `until ${timeLabel(endsAt, tz)}`].filter(Boolean).join(', ');
   activity(taskId, 'schedule', `${old?.paused ? 'Resumed' : 'Scheduled'} ${cron}${extras ? ` (${extras})` : ''}, next run ${timeLabel(next, tz)}${tz ? ` (${tz})` : ''}`, args.by ? { by: args.by } : undefined);
-  return { next, fresh, connectors, task: t, tz };
+  return { next, fresh, connectors, task: t, tz, endsAt };
 }

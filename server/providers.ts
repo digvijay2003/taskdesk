@@ -41,6 +41,7 @@ import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
+import { modelsUrl } from './agentloop.ts';
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 import { isLocalNetwork } from '../kit/lib/localaddr.mjs';
 export type { Engine } from './engines.ts';
@@ -1697,7 +1698,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       const key = p.kind === 'anthropic' && !p.keyless && p.key ? readSharedKeyFor(p, person).key : null;
       const headers: Record<string, string> = key ? { 'x-api-key': key, Authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' } : {};
       // A custom endpoint's key must stay at its own address.
-      const j = await getJson(`${withoutV1(p.baseUrl)}/v1/models`, headers, key ? 'error' : 'follow');
+      const j = await getJson(ownLoop(p) ? modelsUrl(p.baseUrl) : `${withoutV1(p.baseUrl)}/v1/models`, headers, key ? 'error' : 'follow');
       ids.push(...chatModelIds(j));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };

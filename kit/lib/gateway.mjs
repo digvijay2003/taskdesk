@@ -5,7 +5,8 @@
 // That folder holds connectors.json, secrets.json (keys and the bearer key), gateway-logins.json
 // (OAuth logins), google/ (Google logins); a person's key opens only that person's connectors.
 // - Local (stdio) connectors run here, one shared process each (`taskdesk run <name>`, keys from this user's store).
-//   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client.
+//   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client, and a
+//   client's notifications/cancelled goes to the process for that client's own request (`Local.cancel`).
 //   A GET opens the server's stream (Streamable HTTP, text/event-stream): the process's list_changed notifications
 //   (tools, prompts, resources) go to every open stream of that connector; its other notifications are dropped.
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
@@ -564,6 +565,9 @@ function idOf(body) {
 
 // ---------- Local (stdio) connectors: one shared process ----------
 
+/** A client's request: its session and its own id, as the client wrote it (1 and "1" are two ids). */
+const requestKey = (session, id) => JSON.stringify([session, id])
+
 class Local {
   constructor(name, command, env, idleMs = IDLE_MS) {
     this.name = name
@@ -576,6 +580,8 @@ class Local {
     this.seq = 0
     this.timer = null
     this.busy = 0
+    // The requests that run now of clients with a session id, by `requestKey`: what a client may cancel.
+    this.requests = new Map()
   }
   start() {
     if (this.ready) return this.ready
@@ -630,8 +636,10 @@ class Local {
     const stdin = this.proc?.stdin
     if (stdin && !stdin.destroyed && stdin.writable) stdin.write(`${JSON.stringify(m)}\n`)
   }
-  call(method, params, ms = CALL_MS) {
+  /** `request`: the client's entry in `requests`, which gets the id the process knows the call by. */
+  call(method, params, ms = CALL_MS, request = null) {
     const id = `g${++this.seq}`
+    if (request) request.id = id
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => (this.pending.delete(id), reject(new Error(`${this.name}: ${method} timed out`))), ms)
       this.pending.set(id, { resolve: v => (clearTimeout(t), resolve(v)), reject: e => (clearTimeout(t), reject(e)) })
@@ -660,9 +668,31 @@ class Local {
     // Notifications from the server (list_changed, progress, log messages): to whoever listens (serve: noticeOf).
     if (m.id === undefined && typeof m.method === 'string') this.onNotify?.(m)
   }
-  /** One JSON-RPC message from a client; the answer (or null for a notification). */
-  async handle(msg) {
-    if (msg.id === undefined) return null
+  /**
+   * A client cancels a request: the process is told, under the id it knows, and the request ends. Nothing
+   * happens when that client has no such request running (never had, answered, cancelled before).
+   */
+  cancel(key, reason) {
+    const request = this.requests.get(key)
+    if (!request) return
+    request.cancelled = true
+    const waiting = this.pending.get(request.id)
+    // Not with the process yet (it still starts): `handle` does not send it.
+    if (!waiting) return
+    this.pending.delete(request.id)
+    this.write({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: request.id, ...(typeof reason === 'string' ? { reason } : {}) } })
+    waiting.reject(new Error(`${this.name}: cancelled`))
+  }
+  /** One JSON-RPC message from a client; the answer (or null for a notification). `session`: that client's session id
+   *  (`local`); without one it cannot cancel, since nothing tells its request ids from another client's. */
+  async handle(msg, session = null) {
+    if (msg.id === undefined) {
+      if (session && msg.method === 'notifications/cancelled') this.cancel(requestKey(session, msg.params?.requestId), msg.params?.reason)
+      return null
+    }
+    const key = session ? requestKey(session, msg.id) : null
+    const request = { id: null, cancelled: false }
+    if (key) this.requests.set(key, request)
     this.busy++
     clearTimeout(this.timer)
     this.timer = null
@@ -675,18 +705,22 @@ class Local {
       }
       if (init.error) return { jsonrpc: '2.0', id: msg.id, error: init.error }
       if (msg.method === 'ping') return { jsonrpc: '2.0', id: msg.id, result: {} }
-      const r = await this.call(msg.method, msg.params)
+      if (request.cancelled) throw new Error(`${this.name}: cancelled`)
+      const r = await this.call(msg.method, msg.params, CALL_MS, request)
       return { jsonrpc: '2.0', id: msg.id, ...r }
     } catch (e) {
       return rpcError(msg.id, e.message)
     } finally {
+      if (key && this.requests.get(key) === request) this.requests.delete(key)
       this.busy--
       if (this.proc) this.touch()
     }
   }
 }
 
-async function local(l, req, res, body, listen) {
+/** `sessions`: each client gets a session id at initialize and can cancel its requests. The gateway keeps no list of
+ *  them, so a client goes on with its id after the gateway restarted. */
+async function local(l, req, res, body, listen, sessions = false) {
   if (req.method === 'GET') return listen ? listen(req, res) : send(res, 405, '', { allow: 'POST' })
   if (req.method === 'DELETE') return send(res, 200, '{}')
   let j
@@ -696,9 +730,11 @@ async function local(l, req, res, body, listen) {
     return send(res, 400, rpcError(null, 'Parse error', -32700))
   }
   const list = Array.isArray(j) ? j : [j]
-  const answers = (await Promise.all(list.map(m => l.handle(m)))).filter(Boolean)
+  const session = sessions ? req.headers['mcp-session-id'] : null
+  const answers = (await Promise.all(list.map(m => l.handle(m, session)))).filter(Boolean)
   if (!answers.length) return send(res, 202, '')
-  send(res, 200, Array.isArray(j) ? answers : answers[0])
+  const opened = sessions && j?.method === 'initialize' && answers[0].result
+  send(res, 200, Array.isArray(j) ? answers : answers[0], opened ? { 'mcp-session-id': crypto.randomUUID() } : {})
 }
 
 // ---------- Server notifications: the GET stream (Streamable HTTP) ----------
@@ -1082,7 +1118,8 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
         }
       }
       // GET: the connector's stream of notifications (its lists changed), for as long as the client keeps it open.
-      return local(locals.get(id).l, req, res, body, (_rq, rs) => streams.open(id, rs))
+      // "Asks you" goes through Dreamshift (vaultmcp.ts), one client for all chats: no session ids there.
+      return local(locals.get(id).l, req, res, body, (_rq, rs) => streams.open(id, rs), !asksFirst(c))
     }
     return passThrough(store, name, c, req, res, body, f, keep)
   }

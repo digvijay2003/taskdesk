@@ -215,6 +215,15 @@ test('an add field keeps the typed title when the save fails and clears only aft
   assert.equal(field, '');
 });
 
+test('creating a group notifies the caller and triggers a reload, and does neither on failure', async () => {
+  const { addGroupThenReload } = await import('./issues.ts');
+  const order: string[] = [];
+  await addGroupThenReload(async () => ({ id: 'ig1', name: 'Design' }), (g) => order.push(`done:${g.id}`), () => order.push('reload'));
+  assert.deepEqual(order, ['done:ig1', 'reload']);
+  await assert.rejects(addGroupThenReload(() => Promise.reject(new Error('500')), () => order.push('bad'), () => order.push('bad')), /500/);
+  assert.deepEqual(order, ['done:ig1', 'reload']);
+});
+
 test('done ones go last in a group, last done first', async () => {
   const { doneLast, orderSorter: os } = await import('./issues.ts');
   const xs = [

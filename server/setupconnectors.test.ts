@@ -30,6 +30,7 @@ process.env.TASKDESK_RUNAS_SUDO = sudo;
 const { callApi } = await import('./tools.ts');
 const { createTask } = await import('./store.ts');
 const { forgetPersonServers } = await import('./mcp.ts');
+const { setKitAsk } = await import('./vault.ts');
 const ctx = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
 
 test('a person\'s own connectors tick Connectors and Mail on a shared server', async () => {
@@ -60,4 +61,14 @@ test('connectors set up by other checklist items do not tick Connectors, another
   };
   assert.equal((await connectors(['github', 'chrome-devtools', 'cua-driver']))?.state, 'todo');
   assert.equal((await connectors(['github', 'chrome-devtools', 'cua-driver', 'linear']))?.detail, '1 connector');
+});
+
+test('connectors at "Asks you" tick Connectors and Mail', async () => {
+  const kit = fs.readFileSync(sudo, 'utf8');
+  fs.writeFileSync(sudo, kit.replace(/\[.*\](?=\})/, '[{"name":"google","type":"stdio","kind":"local","state":"asks","level":"approval"}]'));
+  forgetPersonServers('ann');
+  setKitAsk('ann', 'google', true);
+  const items = ((await callApi(ctx, 'GET', '/api/setup-items')).body as { items: { id: string; state: string; detail?: string }[] }).items;
+  assert.equal(items.find((i) => i.id === 'connectors')?.detail, '1 connector');
+  assert.equal(items.find((i) => i.id === 'mail')?.state, 'done');
 });

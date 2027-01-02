@@ -56,7 +56,8 @@ const OPEN_JOIN_STEPS = [
   'Open that link directly on my computer so the Dreamshift desktop app connects automatically without me clicking or pasting anything:',
   '- macOS: `open \'<invite-link>\'`',
   '- Linux: `xdg-open \'<invite-link>\'`',
-  '- Windows: `start "" "<invite-link>"`',
+  '- Windows (PowerShell): `Start-Process \'<invite-link>\'`',
+  '- Windows (Command Prompt, Git Bash): `start "" "<invite-link>"`',
 ];
 
 const AUTO_WATCH_NOTE =

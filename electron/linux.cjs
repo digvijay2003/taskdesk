@@ -129,7 +129,7 @@ function setAutostart({ kind, on, env = process.env, home = os.homedir() }) {
 /** The taskdesk:// address the app was started with (the desktop opens a link with it), else null. */
 function protocolUrl(argv) {
   // Either name of the scheme (deeplink.cjs); the handlers read its taskdesk:// form.
-  for (const a of argv || []) if (isAppLink(a)) return canonicalLink(a);
+  for (const a of argv || []) if (isAppLink(a)) return canonicalLink(a).replace('/?', '?');
   return null;
 }
 

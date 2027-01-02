@@ -9,7 +9,7 @@ enum CardParts {
 
     // A bare link ends where every link finder ends it (UrlFind, web/urlfind.ts): only a link when nothing is cut off.
     private static let urlIn = UrlFind.char(#"<>`()\[\]"#)
-    private static let bare = try! NSRegularExpression(pattern: #"^(https?://(?:"# + urlIn + #"|\("# + urlIn + #"*\)){1,2000})$"#)
+    private static let bare = try! NSRegularExpression(pattern: #"^(https?://(?:"# + urlIn + #"|\("# + urlIn + #"*\)|\["# + urlIn + #"*\]){1,2000})$"#)
     private static let angle = try! NSRegularExpression(pattern: "^<(https?://[^\\s<>`]{1,2000})>$")
     private static let mdLink = try! NSRegularExpression(pattern: "^\\[([^\\]\\n`]{1,160})\\]\\((https?://(?:[^\\s<>`()]|\\([^\\s<>`()]*\\)){1,2000})\\)$")
     private static let alert = try! NSRegularExpression(pattern: "^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\][ \\t]*(?:\\n|$)", options: [.caseInsensitive])

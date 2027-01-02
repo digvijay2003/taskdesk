@@ -180,7 +180,9 @@ export async function handleIncomingWebhook(
     });
 
     if (result.status < 400) recordWebhookUse(rec.id);
-    json(res, result.status, result.body);
+    // Linear counts only a 200 as delivered. On a 201 it sends the event again after 1 minute, 1 hour and 6 hours,
+    // and the last two come after KEEP_MS: each would start one more task.
+    json(res, ev?.sender === 'Linear' && result.status === 201 ? 200 : result.status, result.body);
   }, Date.now(), ev?.delivery, (status) => status < 300);
 }
 

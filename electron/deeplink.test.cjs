@@ -28,6 +28,7 @@ test('both schemes are registered; links Dreamshift makes stay taskdesk:// for n
 test('Windows and Linux: a dreamshift:// argument is the link, in its taskdesk:// form; a restart drops it', () => {
   assert.equal(linux.protocolUrl(['/opt/Taskdesk/taskdesk', 'dreamshift://netshare/0123456789abcdef']), 'taskdesk://netshare/0123456789abcdef');
   assert.equal(linux.protocolUrl(['x', 'taskdesk://join?key=k']), 'taskdesk://join?key=k');
+  assert.equal(linux.protocolUrl(['x', 'taskdesk://join/?key=k']), 'taskdesk://join?key=k');
   assert.equal(linux.protocolUrl(['x', '--flag']), null);
   assert.deepEqual(platform.restartArgs(['--a', 'dreamshift://join?key=k', 'taskdesk://join?key=k', '--server=x']), ['--a']);
 });

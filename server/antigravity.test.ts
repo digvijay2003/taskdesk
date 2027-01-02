@@ -542,6 +542,19 @@ test('Updates tracks active tools and fires onStepBoundary when the last tool fi
   assert.equal(boundaries, 1);
 });
 
+test('a cancelled tool call is over: its step ends, its subagent stops and the next message can go in', () => {
+  for (const status of ['cancelled', 'canceled']) {
+    const seen: unknown[] = [];
+    const u = new Updates({ text: () => {}, tool: (id, ev, done) => seen.push([id, ev.status, ev.result, done]), context: () => {}, subagent: (id, info) => seen.push([id, info.status]) });
+    u.onStepBoundary = () => seen.push('boundary');
+    u.on({ sessionUpdate: 'tool_call', toolCallId: 's1', name: 'invoke_subagent', status: 'in_progress', rawInput: { Role: 'Check the docs' } });
+    seen.length = 0;
+    u.on({ sessionUpdate: 'tool_call_update', toolCallId: 's1', status, rawOutput: { output: 'Not allowed' } });
+    assert.equal(u.busy, false);
+    assert.deepEqual(seen, ['boundary', ['s1', 'cancelled', 'Not allowed', true], ['s1', 'stopped']]);
+  }
+});
+
 test('agyStartFailure: only the start failure on the last line counts', async () => {
   const { agyStartFailure } = await import('./antigravity.ts');
   assert.equal(

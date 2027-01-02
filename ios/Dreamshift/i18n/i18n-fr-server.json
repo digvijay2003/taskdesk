@@ -580,6 +580,7 @@
   "The router gave no clear answer; Quality runs it at high effort.": "Le routeur n’a pas donné de réponse claire ; le mode Qualité l’exécute avec un effort élevé.",
   "Paused the schedule {cron}": "Planification {cron} mise en pause",
   "Paused the schedule {cron}: {n} failed runs in a row": "Planification {cron} mise en pause : {n} échecs d’exécution consécutifs",
+  "Paused the schedule {cron}: end reached": "Planification {cron} mise en pause : fin atteinte",
   "Resumed the schedule {cron}": "Planification {cron} reprise",
   "Moved the schedule \"{name}\" to {to}": "Planification « {name} » déplacée vers {to}",
   "Took over the schedule \"{name}\" from \"{from}\"": "Planification « {name} » reprise de « {from} »",

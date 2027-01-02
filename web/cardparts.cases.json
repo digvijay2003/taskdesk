@@ -14,6 +14,8 @@
     { "name": "bare link with balanced parentheses", "src": "https://en.wikipedia.org/wiki/Mercury_(planet)", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "" },
     { "name": "markdown link with balanced parentheses", "src": "[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "Mercury" },
     { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null },
+    { "name": "bare link with balanced square brackets", "src": "https://api.example.com/items?ids[0]=1&ids[1]=2", "url": "https://api.example.com/items?ids[0]=1&ids[1]=2", "label": "" },
+    { "name": "unmatched closing square bracket", "src": "https://example.com/a]", "url": null },
     { "name": "a Chinese full stop after it", "src": "https://x.example.com/a。", "url": null },
     { "name": "a fullwidth closing bracket after it", "src": "https://x.example.com/a）", "url": null },
     { "name": "a Japanese closing quote after it", "src": "https://x.example.com/a」", "url": null },

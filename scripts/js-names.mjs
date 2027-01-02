@@ -53,7 +53,7 @@ function needsCopy(dir) {
 }
 
 // A copy of `parent` where `dir` comes without declaration files and with its commands also as `<name>.mjs`; every
-// other entry is a link.
+// other folder is a link, every other file a copy.
 function mirror(parent, dir) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'js-names-'));
   for (const name of fs.readdirSync(parent)) {
@@ -62,8 +62,11 @@ function mirror(parent, dir) {
     if (name === dir) {
       fs.cpSync(from, to, { recursive: true, filter: (f) => !DECLARATION.test(f) });
       for (const f of commands(from)) fs.copyFileSync(path.join(from, f), path.join(to, `${f}.mjs`));
-    } else if (fs.statSync(from).isDirectory()) fs.symlinkSync(from, to, 'junction');
-    else fs.copyFileSync(from, to);
+    } else {
+      const stat = fs.statSync(from);
+      if (stat.isDirectory()) fs.symlinkSync(from, to, 'junction');
+      else if (stat.isFile()) fs.copyFileSync(from, to); // a test instance's socket cannot be copied
+    }
   }
   return tmp;
 }

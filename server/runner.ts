@@ -47,7 +47,7 @@ import { ASKED_UP, clampEffort, earlyCheckDue, earlyPrompt, earlySystem, failSaf
 import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
-import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, jobEnded, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { commandText, isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { movesOn } from '../web/dock.ts';
@@ -3056,6 +3056,13 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
   return first;
 }
 
+/** The own loop's messages taken between tool calls that no answer followed: out of its session, newest first. */
+function takenUnread(run: Run): Pushed[] {
+  const taken = run.loopTaken?.splice(0) ?? [];
+  if (run.loopMessage?.file) for (const p of [...taken].reverse()) takeBackMessage(run.loopMessage.file, p.text);
+  return taken;
+}
+
 /** Takes every message a stopped turn's engine did not read, to wait for the next turn. Once the engine started,
  *  Claude Code's (and the other engines') own first message is the turn's, not a queued one: it is not sent again,
  *  only the messages it carried (`Run.waited`). Before the engine has it (`!run.got`, engineGot), no session has it, so it
@@ -3071,10 +3078,7 @@ function takeLeft(run: Run): Pushed[] {
       : unreadFirst
         ? (run.waited ?? [])
         : [];
-  // The own loop's messages taken between tool calls that no answer followed: out of its session, newest first.
-  const taken = run.loopTaken?.splice(0) ?? [];
-  if (run.loopMessage?.file) for (const p of [...taken].reverse()) takeBackMessage(run.loopMessage.file, p.text);
-  const left = [...first, ...taken, ...run.inbox.left(run.firstUuid ?? undefined)];
+  const left = [...first, ...takenUnread(run), ...run.inbox.left(run.firstUuid ?? undefined)];
   // Claude Code reads what it still holds while it shuts down, and saves it in the session: it gives these up first.
   if (run.q) {
     const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
@@ -6297,6 +6301,30 @@ async function compactionSummary(task: Task): Promise<string | null> {
   return null;
 }
 
+/** A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again. */
+function endFreshRun(taskId: string, run: Run) {
+  const fr = getTask(taskId)?.freshRun;
+  if (!run.fresh || run.keepFresh || running.has(taskId) || !fr) return;
+  // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+  // another fresh run's card from earlier may still be open and waiting for its own answer.
+  const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
+  const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+  updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+}
+
+/** A scheduled run ended: its last run, its failure count, and a quiet end leaves no line in the chat.
+ *  True when this failure paused the job. */
+function endJobRun(taskId: string, jobId: string | undefined, outcome: Run['outcome']): boolean {
+  const { lastText } = outcome;
+  if (jobId && isQuietEnd(lastText, getSettings(getTask(taskId)?.owner ?? null).quietFyi)) bumpTally(taskId, jobId, 'quiet');
+  if (jobId) noteLast(taskId, jobId, lastText || outcome.done?.summary || '');
+  const paused = jobId ? countFailure(taskId, jobId, lastText) : false;
+  // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
+  const quietId = quietLineToHide(getEvents(taskId), lastText);
+  if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
+  return paused;
+}
+
 async function afterTurn(taskId: string, run: Run) {
   // A compaction's summary (the sizes come with the boundary, the summary from the session file): into its chat row.
   if (run.compact && run.compact.summary === undefined) {
@@ -6321,15 +6349,8 @@ async function afterTurn(taskId: string, run: Run) {
     const clean = !run.outcome.error && !run.outcome.limit && !run.outcome.aborted;
     if (isManagerTask(chat) && (clean || !autoOf(chat.owner ?? null).on)) managerTurnEnded(chat.owner ?? null);
   }
-  // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
-  const fr = getTask(taskId)?.freshRun;
-  if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
-    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
-    // another fresh run's card from earlier may still be open and waiting for its own answer.
-    const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
-  }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
+  endFreshRun(taskId, run);
+  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
 
@@ -6426,7 +6447,7 @@ async function settleTurn(taskId: string, run: Run) {
   // scheduled run's prompt); else the next turn writes its own.
   // At a limit the queued follow-ups never ran either; the turn's own message stays in the session then. A fresh
   // scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
-  if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? firstUnread(run, !unreadTurn(outcome)) : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
+  if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? [...firstUnread(run, !unreadTurn(outcome)), ...takenUnread(run)] : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
   // What waits is in Task.unread now: what is left of Task.unsent (a note the next turn writes again) goes.
   if ((outcome.error || outcome.limit) && !outcome.aborted && getTask(taskId)?.unsent) updateTask(taskId, { unsent: null });
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
@@ -6434,9 +6455,16 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
-  const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', pending.find((p) => p.askId)?.askId, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
+  const startPending = () => {
+    // Keep the run's own card in freshCards before runTurn clears freshRun.
+    endFreshRun(taskId, run);
+    return runTurn(getTask(taskId) ?? task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', pending.find((p) => p.askId)?.askId, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
+  };
   if (pending.length && !outcome.aborted && !outcome.error && !outcome.limit) {
     if (queuedLater.length) queuedAfter.set(taskId, queuedLater);
+    // The run is over before that turn starts: it counts for its job. "Send now" cut it off in the middle, so there is
+    // no end to count.
+    if (scheduled && !sentNow) endJobRun(taskId, jobId, outcome);
     await startPending();
     return;
   }
@@ -6896,12 +6924,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
     // The person's quietFyi setting: the run decided itself that its report needs no one (a last line "Quiet: …").
     const fyi = getSettings(task.owner ?? null).quietFyi;
-    if (scheduled && jobId && isQuietEnd(outcome.lastText, fyi)) bumpTally(taskId, jobId, 'quiet');
-    if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
-    const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
-    // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
-    const quietId = scheduled ? quietLineToHide(getEvents(taskId), outcome.lastText) : null;
-    if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
+    const paused = scheduled ? endJobRun(taskId, jobId, outcome) : false;
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior, fyi) });
     return;
   }
@@ -9199,6 +9222,7 @@ export function tick() {
   fireReminders(now);
   // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
   for (const t of listTasks()) if (t.ownerOffer?.taken && !t.busy) afterTurnHandover(t.id);
+  pauseEndedJobs(now);
   startRepairs(now);
   dropEndedWaits();
   for (const t of listTasks()) {
@@ -9317,6 +9341,17 @@ function waitingYes(taskId: string, job: WorkflowJob): { note: string; launch: L
   return yes.gate === job.gate ? yes : null;
 }
 
+/** A job whose end (`endsAt`) has come pauses, before anything due starts: also after a restart, while its gate runs or
+ *  while a run waits. A run in progress goes on. It counts like a pause by hand (`failures`: 0), so no repair resumes it. */
+function pauseEndedJobs(now: number) {
+  for (const t of listTasks()) {
+    const ended = (t.workflow?.jobs ?? []).filter((j) => jobEnded(j, now) && (!j.paused || j.failures));
+    if (!ended.length) continue;
+    updateTask(t.id, { workflow: { jobs: t.workflow!.jobs.map((j) => (ended.includes(j) ? { ...j, paused: j.paused ?? now, failures: 0 } : j)) } });
+    for (const j of ended) if (!j.paused) activity(t.id, 'schedule', `Paused the schedule ${j.cron}: end reached`);
+  }
+}
+
 /** Kept outputs whose wait ended without a run (2 h passed, a new time from an edit or Resume, Pause, the chat or the
  *  routine deleted): gone, so the map holds only waits that still are. */
 function dropEndedWaits() {
@@ -9343,9 +9378,9 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const now = getTask(t.id);
   const current = now?.workflow?.jobs.find((j) => j.id === job.id);
-  // A pause, deletion or a new gate can land while the old gate is still running: its answer no longer counts. Any other
-  // edit is fine: the run starts with the job as it is now (`current`).
-  if (!now || !current || current.paused || current.gate !== job.gate) return patchJob();
+  // A pause, the job's end, deletion or a new gate can land while the old gate is still running: its answer no longer
+  // counts. Any other edit is fine: the run starts with the job as it is now (`current`).
+  if (!now || !current || current.paused || jobEnded(current) || current.gate !== job.gate) return patchJob();
   // Its place could not be reached (the computer is offline, SSH failed): no run this time and no check counted. A run
   // could not start there either, and a gate that could not look must not start a paid run.
   if (result.unreachable) {
@@ -9494,7 +9529,7 @@ export function startRepairs(now = Date.now(), dispatch = send) {
       if (t.bot?.aiLimit && botAiLimitReached(t, now)) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
       if (job?.paused && (job.failures ?? 0) < FAIL_PAUSE) {
-        setRepair(person, f.id, 'dropped', 'the job was paused by hand');
+        setRepair(person, f.id, 'dropped', 'the job is paused');
         continue;
       }
       if (f.job && !job) {

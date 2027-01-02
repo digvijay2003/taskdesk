@@ -185,6 +185,7 @@ import { diffStats, editStats } from './editstats.ts';
 import { splitMcpTool } from './enginemcp.ts';
 import { toolItem } from '../web/toolitem.ts';
 import type { ItemStatus } from '../shared/contracts/chatitem.gen.ts';
+import { engineStatus } from '../shared/items/chatitem.ts';
 
 // ---- ACP client ----
 
@@ -446,7 +447,7 @@ export type Sink = {
   context: (used: number, capacity: number) => void;
   title?: (title: string) => void;
   commands?: (cmds: { name: string; description: string; argumentHint?: string }[]) => void;
-  subagent?: (id: string, info: { description: string; type?: string; status: 'running' | 'completed' | 'failed' }) => void;
+  subagent?: (id: string, info: { description: string; type?: string; status: 'running' | 'completed' | 'failed' | 'stopped' }) => void;
   /** Called when the first agent_thought_chunk of a run arrives, so the chat can show a running thought right away. */
   thoughtStart?: () => void;
   /** The agent's thinking (agent_thought_chunk), one piece per run of chunks, with how long it took. */
@@ -503,20 +504,26 @@ export function mcpFromTitle(title: string): { server: string; tool: string } | 
   return m ? { server: m[2], tool: m[1] } : null;
 }
 
+/** How an ACP tool call ended, undefined while it is open. Cancelled is an end too: no later update comes. */
+export function callEnd(u: Record<string, unknown>): 'completed' | 'failed' | 'cancelled' | undefined {
+  const s = engineStatus(u.status);
+  return s === 'completed' || s === 'failed' || s === 'cancelled' ? s : undefined;
+}
+
 /** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
   const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
   const kind = str(u.kind);
-  const status = str(u.status);
-  const done = status === 'completed' || status === 'failed';
+  const end = callEnd(u);
+  const done = !!end;
   const exit = (u.rawOutput as { exit_code?: unknown } | undefined)?.exit_code;
-  const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
+  const failed = end === 'failed' || (typeof exit === 'number' && exit !== 0);
   const json = (v: unknown, max = 4000) => clip(JSON.stringify(v, null, 2), max);
   // A finished call: its result, whether it failed, and for the item its status and exit code.
   // The kept tail of a result never starts on the second half of an emoji.
-  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: clipEnd(resultText(u), 4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
+  const finish = (ev: ToolEv): ToolEv => (end ? { ...ev, result: clipEnd(resultText(u), 4000), isError: failed, status: failed ? 'failed' : end, ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
   const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
   // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.
@@ -661,7 +668,7 @@ export class Updates {
           }
           u = merged;
           const wasOpen = this.calls.has(id);
-          if (str(u.status) === 'completed' || str(u.status) === 'failed') {
+          if (callEnd(u)) {
             this.calls.delete(id);
             if (wasOpen && this.calls.size === 0) this.onStepBoundary?.();
           } else this.calls.set(id, u);
@@ -672,15 +679,12 @@ export class Updates {
         // own (toolEvent null): ask_user and report_done read the chat to see whether the agent answered (asks.ts
         // cardBeforeAnswer, cardWithoutText), and their card belongs after that text.
         this.flush();
-        if (ev) {
-          const status = str(u.status);
-          this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
-        }
+        const end = callEnd(u);
+        if (ev) this.sink.tool(str(u.toolCallId), ev, !!end);
         // After its step: the subagent's state goes onto that step (runner.ts syncSubStep).
         if (name === 'invoke_subagent' && this.sink.subagent) {
           const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
-          const status = str(u.status);
-          const state = status === 'failed' ? 'failed' : status === 'completed' ? 'completed' : 'running';
+          const state = end === 'cancelled' ? 'stopped' : end ?? 'running';
           const desc = summaryLine(str(input.Role) || str(input.Prompt) || str(u.title) || 'Subagent');
           const type = str(input.TypeName) || undefined;
           this.sink.subagent(str(u.toolCallId) || `sub-${Date.now()}`, { description: desc, type, status: state });

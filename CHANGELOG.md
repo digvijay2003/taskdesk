@@ -5,6 +5,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 ## Unreleased
 
 - After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
+- Connectors: Stop in a chat now also cancels the call that still runs at a local connector reached through the connector gateway; other chats' calls there go on.
 
 ## 0.6.4 (2026-12-22)
 

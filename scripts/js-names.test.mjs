@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -34,6 +36,25 @@ test('a name that is not defined fails the check; a type tsc only guesses or a p
     assert.match(run('').stderr, /proj\/user\.cjs\(1,9\): error TS2305: Module '"\.\/lib\.cjs"' has no exported member 'fromTaskdesk'/);
     assert.equal(fs.existsSync(path.join(dir, 'util.d.mts')), true);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a socket next to the checked folder does not stop the check', { skip: process.platform === 'win32' && 'no socket files on Windows' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'js-names-test-'));
+  const dir = path.join(root, 'proj');
+  fs.mkdirSync(dir);
+  const server = net.createServer().listen(path.join(root, 'test.sock'));
+  try {
+    await once(server, 'listening');
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, module: 'NodeNext', moduleResolution: 'NodeNext', types: [] }, include: ['*.mjs'] }));
+    // A declaration makes the check run in a copy of the parent folder.
+    fs.writeFileSync(path.join(dir, 'util.mjs'), 'export const HOME = "/h";\n');
+    fs.writeFileSync(path.join(dir, 'util.d.mts'), 'export const HOME: string;\n');
+    const run = spawnSync(process.execPath, [SCRIPT, path.join(dir, 'tsconfig.json')], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  } finally {
+    server.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

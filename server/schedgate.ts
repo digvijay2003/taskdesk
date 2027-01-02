@@ -140,6 +140,11 @@ export function endText(line: string): string {
 /** Failed runs in a row after which Dreamshift pauses the job and asks the person once. */
 export const FAIL_PAUSE = 3;
 
+/** A job's end (`endsAt`) has come: no run starts any more. */
+export const jobEnded = (job?: { endsAt?: number }, now = Date.now()) => !!job?.endsAt && job.endsAt <= now;
+/** A job's end while it is still ahead. One that has passed is gone once the job runs again (Resume). */
+export const endAhead = (job?: { endsAt?: number }) => (jobEnded(job) ? undefined : job?.endsAt);
+
 /** A scheduled run's last text says it failed: one line that starts with `Failed:`. */
 export function isFailedEnd(lastText: string): boolean {
   const t = lastText.trim();

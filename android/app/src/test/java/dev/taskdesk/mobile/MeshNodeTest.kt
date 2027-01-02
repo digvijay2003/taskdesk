@@ -441,7 +441,7 @@ class MeshNodeTest {
             assertEquals("/api/mesh?self=100.64.0.9", synchronized(seenPaths) { seenPaths.last() })
 
             val gotRemoved = kotlinx.coroutines.CompletableDeferred<MeshLink>()
-            val collector = launch(Dispatchers.IO) {
+            val collector = launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 MeshNode.deviceRemoved.collect { if (!gotRemoved.isCompleted) gotRemoved.complete(it) }
             }
             mode = "removed"

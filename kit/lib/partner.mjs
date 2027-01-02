@@ -10,6 +10,7 @@
 // State: <coordinator state folder>/partner-check.json ({ "lastCheck": ISO }), local, never in a repo.
 import path from 'node:path'
 import { stateDir } from './coordinator.mjs'
+import { slackAfterDay } from './inboxsync.mjs'
 import { CONFIG_DIR, KIT, readJson, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
 
@@ -117,7 +118,7 @@ export function partnerLines({ config = loadCfg(), kit = KIT, connectors, state,
     `Slack:    ${slack.length ? `${slack.join(', ')} (tools mcp__${slack[0]}__…)` : 'no Slack connector registered (taskdesk add slack)'}`,
     `Every:    ${p.everyMinutes} min, cron "${cronFor(p.everyMinutes)}"`,
     `Window:   since ${w.since} (Unix ${unix(w.since)}${w.first ? ', no check yet: last 24 hours' : ''}) until ${w.until}`,
-    `Search:   from:<@${p.slackUser}> after:${new Date(Date.parse(w.since) - 864e5).toISOString().slice(0, 10)} (then drop messages older than the window)`,
+    `Search:   from:<@${p.slackUser}> after:${slackAfterDay(Date.parse(w.since))} (then drop messages older than the window)`,
     `After:    taskdesk partner seen --at ${w.until}`,
     `Job:      ${jobPrompt(p)}`,
   ]

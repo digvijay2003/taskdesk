@@ -11,14 +11,14 @@ enum SearchMatch {
         var to: [Int] = []
     }
 
-    /// Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ and ʼ/ʻ, the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه (kit/lib/fold.mjs SPECIAL).
+    /// Letters that do not come apart under NFD, the final sigma, the apostrophes ’/‘ and ʼ/ʻ, the Kazakh and Uzbek Cyrillic letters ә→а, ғ→г, қ→к, ң→н, ө→о, ұ/ү→у, һ/ҳ→х, the Ukrainian ґ→г, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة/ہ/ۃ→ه (kit/lib/fold.mjs SPECIAL).
     private static let special: [UInt32: String] = [
         0xDF: "ss", 0x1E9E: "ss", 0xE6: "ae", 0xC6: "ae", 0x153: "oe", 0x152: "oe", 0xF8: "o", 0xD8: "o", 0x142: "l", 0x141: "l",
         0x111: "d", 0x110: "d", 0xF0: "d", 0xD0: "d", 0xFE: "th", 0xDE: "th", 0x131: "i", 0x130: "i", 0x3C2: "\u{3C3}",
         0x2019: "'", 0x2018: "'", 0x2BC: "'", 0x2BB: "'",
         0x4D9: "\u{430}", 0x4D8: "\u{430}", 0x493: "\u{433}", 0x492: "\u{433}", 0x49B: "\u{43A}", 0x49A: "\u{43A}",
         0x4A3: "\u{43D}", 0x4A2: "\u{43D}", 0x4E9: "\u{43E}", 0x4E8: "\u{43E}", 0x4B1: "\u{443}", 0x4B0: "\u{443}",
-        0x4AF: "\u{443}", 0x4AE: "\u{443}", 0x4BB: "\u{445}", 0x4BA: "\u{445}", 0x4B3: "\u{445}", 0x4B2: "\u{445}",
+        0x4AF: "\u{443}", 0x4AE: "\u{443}", 0x4BB: "\u{445}", 0x4BA: "\u{445}", 0x4B3: "\u{445}", 0x4B2: "\u{445}", 0x491: "\u{433}", 0x490: "\u{433}",
         0xEB3: "\u{ECD}\u{EB2}", 0xEDC: "\u{EAB}\u{E99}", 0xEDD: "\u{EAB}\u{EA1}", 0xE33: "\u{E4D}\u{E32}",
         0x6CC: "\u{64A}", 0x649: "\u{64A}", 0x6A9: "\u{643}", 0x629: "\u{647}",
         0x6C1: "\u{647}", 0x6C3: "\u{647}",
